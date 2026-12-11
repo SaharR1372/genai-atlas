@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       days:
-        description: "How many days back to sweep"
+        description: "Days back to sweep (blank = since the last run, minimum 4)"
         required: false
-        default: "4"
+        default: ""
 
 permissions:
   contents: write
@@ -20,6 +20,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # Each run rebuilds the PR branch from main. Without this step, candidates still
+      # awaiting review, and the run history used to size the sweep window, were
+      # thrown away every three days.
+      - name: Carry over the open review queue
+        run: |
+          if git ls-remote --exit-code --heads origin living-update/candidates >/dev/null; then
+            git fetch origin living-update/candidates
+            git checkout FETCH_HEAD -- data/monitor/ || true
+            echo "Carried over $(ls data/monitor/candidates 2>/dev/null | wc -l) queued candidates"
+          else
+            echo "No open queue branch; starting from main"
+          fi
 
       - uses: actions/setup-python@v5
         with:
@@ -32,7 +47,14 @@ jobs:
         run: python scripts/validate.py
 
       - name: Discover and score new candidates
-        run: python -m pipeline.run --days "${{ github.event.inputs.days || 4 }}"
+        env:
+          DAYS: ${{ github.event.inputs.days }}
+        run: |
+          if [ -n "$DAYS" ]; then
+            python -m pipeline.run --days "$DAYS"
+          else
+            python -m pipeline.run
+          fi
 
       - name: Validate again (candidates must satisfy the paper schema)
         run: python scripts/validate.py

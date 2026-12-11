@@ -2,7 +2,8 @@
 Orchestrator for the living-update run. Intended to be called every 3 days.
 
     python -m pipeline.run                 # discover, score, write candidate queue
-    python -m pipeline.run --days 14       # wider sweep, e.g. after a gap
+                                           # (window = time since the last run, min 4 days)
+    python -m pipeline.run --days 14       # force a specific window
     python -m pipeline.run --dry-run       # report only, write nothing
     python -m pipeline.run --top 40        # how many admitted candidates to keep
 
@@ -20,8 +21,8 @@ from datetime import date, datetime, timezone
 import yaml
 
 from . import config
-from .discover import discover
-from .score import assess_all
+from .discover import Candidate, discover
+from .score import assess, assess_all, load_atlas_index
 
 
 def _slug(title: str, arxiv: str) -> str:
@@ -64,20 +65,107 @@ def write_candidate(a) -> str:
     return doc["id"]
 
 
+def load_state() -> dict:
+    if config.STATE_FILE.exists():
+        return json.loads(config.STATE_FILE.read_text())
+    return {}
+
+
+def lookback_days(state: dict, now: datetime) -> int:
+    """Cover everything since the last recorded run, never less than the normal window.
+
+    A fixed 4-day window silently lost three months when the workflow failed from
+    September to December 2026: once runs resumed, they only looked back four days.
+    """
+    last = state.get("last_run")
+    if not last:
+        return config.LOOKBACK_DAYS
+    try:
+        gap = (now - datetime.fromisoformat(last)).days + 1
+    except ValueError:
+        return config.LOOKBACK_DAYS
+    return max(config.LOOKBACK_DAYS, min(gap, config.MAX_LOOKBACK_DAYS))
+
+
+def queue_size(days: int) -> int:
+    return max(config.QUEUE_MIN, min(round(days * config.QUEUE_PER_DAY), config.QUEUE_MAX))
+
+
+def already_proposed(state: dict) -> set[str]:
+    """Candidate ids from earlier runs, plus any still sitting in the queue.
+
+    A reviewer rejects a candidate by deleting its file; remembering it in state.json
+    keeps the next wide sweep from proposing it again.
+    """
+    seen = {cid for run in state.get("runs", []) for cid in run.get("admitted", [])}
+    if config.CANDIDATES.exists():
+        seen |= {f.stem for f in config.CANDIDATES.glob("*.yaml")}
+    return seen
+
+
+def prune_queue(dry_run: bool = False) -> list[str]:
+    """Drop queued candidates that the current filter would no longer admit.
+
+    Only machine-written files (those still carrying `_review`) are touched, so a
+    candidate a reviewer has started editing is left alone. Runs when the filter is
+    tightened, so the open queue does not keep papers the new rules reject.
+    """
+    if not config.CANDIDATES.exists():
+        return []
+    atlas = load_atlas_index()
+    dropped = []
+    for f in sorted(config.CANDIDATES.glob("*.yaml")):
+        doc = yaml.safe_load(f.read_text()) or {}
+        review = doc.get("_review")
+        if not review:
+            continue
+        c = Candidate(
+            arxiv=str(doc.get("arxiv", "")), title=doc.get("title", ""),
+            abstract=doc.get("summary", ""), authors=doc.get("authors") or [],
+            published=str(doc.get("date", "")), hf_upvotes=review.get("hf_upvotes"),
+        )
+        a = assess(c, atlas)
+        # The stored summary is the abstract cut at 700 characters, so a missing core
+        # term may just have been truncated away. Drop only on positive evidence.
+        if a.duplicate_of or a.excluded_by in config.EXCLUDE_TERMS:
+            why = "now in the atlas" if a.duplicate_of else f"excluded by '{a.excluded_by}'"
+            dropped.append(f"{f.stem} ({why})")
+            if not dry_run:
+                f.unlink()
+    return dropped
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--days", type=int, default=config.LOOKBACK_DAYS)
-    ap.add_argument("--top", type=int, default=25)
+    ap.add_argument("--days", type=int, default=None,
+                    help="window to sweep; default: since the last run (min 4 days)")
+    ap.add_argument("--top", type=int, default=None,
+                    help="admitted candidates to keep; default scales with the window")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
     started = datetime.now(timezone.utc)
+    state = load_state()
+    if args.days is None:
+        args.days = lookback_days(state, started)
+    if args.top is None:
+        args.top = queue_size(args.days)
+    seen = already_proposed(state)
+
+    dropped = prune_queue(args.dry_run)
+    if dropped:
+        print(f"Dropped {len(dropped)} queued candidates the current filter rejects:")
+        for d in dropped:
+            print(f"  - {d}")
     print(f"Discovering papers from the last {args.days} days...")
     cands = discover(args.days)
     print(f"  {len(cands)} raw candidates")
 
     assessments = assess_all(cands)
-    admitted = [a for a in assessments if a.admitted][: args.top]
+    fresh = [a for a in assessments if a.admitted
+             and _slug(a.candidate.title, a.candidate.arxiv) not in seen]
+    repeats = sum(1 for a in assessments if a.admitted) - len(fresh)
+    admitted = fresh[: args.top]
     dupes = [a for a in assessments if a.duplicate_of]
     off_topic = [a for a in assessments if a.excluded_by == "no core image-generation term"]
     excluded = [a for a in assessments if a.excluded_by and a.excluded_by != "no core image-generation term"]
@@ -87,6 +175,7 @@ def main() -> int:
     print(f"  {len(off_topic)} not about image generation or editing")
     print(f"  {len(excluded)} out of scope (video/3D/audio, perception, LLM/agent work)")
     print(f"  {len(irrelevant)} matched no section")
+    print(f"  {repeats} already proposed by an earlier run")
     print(f"  {len(admitted)} admitted to the review queue\n")
 
     for a in admitted:
@@ -101,19 +190,16 @@ def main() -> int:
     written = [write_candidate(a) for a in admitted]
 
     config.STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
-    state = {}
-    if config.STATE_FILE.exists():
-        state = json.loads(config.STATE_FILE.read_text())
     state["last_run"] = started.isoformat()
     state["last_run_stats"] = {
         "raw": len(cands), "admitted": len(admitted), "duplicates": len(dupes),
         "off_topic": len(off_topic), "out_of_scope": len(excluded),
-        "irrelevant": len(irrelevant),
+        "irrelevant": len(irrelevant), "repeats": repeats, "days": args.days,
     }
     state.setdefault("runs", []).append(
         {"at": started.isoformat(), "admitted": written}
     )
-    state["runs"] = state["runs"][-30:]
+    state["runs"] = state["runs"][-60:]
     config.STATE_FILE.write_text(json.dumps(state, indent=2) + "\n")
 
     print(f"\nWrote {len(written)} candidates to {config.CANDIDATES.relative_to(config.ROOT)}/")

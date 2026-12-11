@@ -132,3 +132,41 @@ def test_hf_upvotes_raise_the_score(atlas):
 
 def test_title_normalisation_ignores_punctuation_and_case():
     assert _norm_title("Foo-Bar: A Study!") == _norm_title("foo bar a study")
+
+
+# ---- regressions from the Dec 2026 queue (substring matching admitted junk) ----
+
+def test_terms_match_whole_words_only():
+    from pipeline.score import has_term
+    assert has_term("mit", "researchers at MIT")
+    assert not has_term("mit", "we submit a method")
+    assert has_term("vae", "two VAEs are compared")
+    assert not has_term("eth", "our method")
+
+
+def test_atlas_acronym_does_not_match_ordinary_word(atlas):
+    from pipeline.score import _names_atlas_paper
+    assert _names_atlas_paper("STREAM", "we compare against STREAM")
+    assert not _names_atlas_paper("STREAM", "downstream tasks and a data stream")
+
+
+def test_quantum_and_agent_papers_are_excluded(atlas):
+    for title in (
+        "Quantum Reservoir Computing as a Denoiser for Diffusion-Based Image Generation",
+        "OmniSyntax: Code as a Unified Multimodal Representation for Agents",
+    ):
+        a = assess(cand(title, "A diffusion model for image generation."), atlas)
+        assert a.excluded_by is not None, title
+
+
+def test_lookback_widens_to_cover_a_gap():
+    from datetime import datetime, timezone
+    from pipeline import config
+    from pipeline.run import lookback_days, queue_size
+    now = datetime(2026, 12, 11, tzinfo=timezone.utc)
+    assert lookback_days({}, now) == config.LOOKBACK_DAYS
+    assert lookback_days({"last_run": "2026-12-09T06:00:00+00:00"}, now) == config.LOOKBACK_DAYS
+    assert lookback_days({"last_run": "2026-09-10T01:36:24+00:00"}, now) == 92
+    assert lookback_days({"last_run": "2025-01-01T00:00:00+00:00"}, now) == config.MAX_LOOKBACK_DAYS
+    assert queue_size(4) == config.QUEUE_MIN
+    assert queue_size(92) == 64

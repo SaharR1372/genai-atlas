@@ -16,8 +16,16 @@ STATE_FILE = DATA / "monitor" / "state.json"
 ARXIV_CATEGORIES = ["cs.CV", "cs.LG", "cs.AI"]
 
 # How far back a normal run looks. The cron runs every 3 days; the extra day is slack
-# for a missed or delayed run.
+# for a missed or delayed run. When state.json shows a longer gap since the last
+# successful run, the run widens itself to cover the gap, up to MAX_LOOKBACK_DAYS.
 LOOKBACK_DAYS = 4
+MAX_LOOKBACK_DAYS = 120
+
+# The review queue keeps the top N admitted candidates per run. A normal run keeps
+# QUEUE_MIN; a wide catch-up run keeps QUEUE_PER_DAY per day swept, up to QUEUE_MAX.
+QUEUE_MIN = 25
+QUEUE_PER_DAY = 0.7
+QUEUE_MAX = 80
 
 # ---------------------------------------------------------------------------
 # Relevance: a candidate must hit at least one section's terms to survive at all.
@@ -85,19 +93,26 @@ EXCLUDE_TERMS = [
     "reasoning path", "chain-of-thought reasoning", "post-training recipe",
     "reinforcement learning from human feedback for language",
     "code generation", "math reasoning", "retrieval-augmented",
+    "for agents", "llm agent", "ai agent", "gui agent",
+    # unrelated fields that borrow image-generation vocabulary
+    "quantum", "jailbreak", "censorship circumvention", "time series", "eeg",
 ]
 
 # ---------------------------------------------------------------------------
 # Quality signals. None of these alone admits a paper; they produce a score that
 # ranks the candidate queue for human/model review (D006: nothing auto-merges).
 # ---------------------------------------------------------------------------
+# Matched as whole words, case-insensitively.
 STRONG_ORGS = [
-    "google", "deepmind", "openai", "meta", "fair", "microsoft", "nvidia", "adobe",
-    "apple", "alibaba", "qwen", "bytedance", "seed", "tencent", "hunyuan", "kuaishou",
-    "kling", "stability", "black forest", "baai", "deepseek", "stepfun", "moonshot",
-    "mit", "stanford", "berkeley", "cmu", "carnegie mellon", "nyu", "princeton",
-    "oxford", "cambridge", "eth", "tsinghua", "peking", "hku", "cuhk", "nus", "kaist",
+    "google", "deepmind", "openai", "microsoft", "nvidia", "adobe",
+    "alibaba", "qwen", "bytedance", "tencent", "hunyuan", "kuaishou",
+    "kling", "stability ai", "black forest labs", "baai", "deepseek", "stepfun", "moonshot",
+    "stanford", "berkeley", "cmu", "carnegie mellon", "nyu", "princeton",
+    "oxford", "tsinghua", "peking", "hku", "cuhk", "kaist",
 ]
+# Names that are also ordinary words ("meta", "fair", "seed", "apple"), matched only
+# with this exact capitalization.
+STRONG_ORGS_CASED = ["Meta", "FAIR", "Apple", "Seed", "MIT", "ETH", "NUS", "Cambridge"]
 
 # Authors whose involvement is a strong signal in this specific field. Kept short and
 # purely as a ranking hint, never as an automatic admit.

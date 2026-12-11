@@ -79,27 +79,48 @@ def _parse_feed(xml_text: str, source: str) -> list[Candidate]:
     return out
 
 
-def from_arxiv(days: int = config.LOOKBACK_DAYS, max_results: int = 300) -> list[Candidate]:
-    """Recent submissions in the atlas's categories, newest first."""
+def _arxiv_query() -> str:
+    """Categories AND at least one core image-generation phrase in the abstract.
+
+    The unfiltered category feed carries well over a thousand papers a day, so a
+    300-result sweep saw only a few hours of submissions. Narrowing server-side to the
+    core terms (the same list the scorer's hard gate uses) cuts that to a few dozen a
+    day, which lets a sweep actually reach its cutoff date.
+    """
     cats = " OR ".join(f"cat:{c}" for c in config.ARXIV_CATEGORIES)
+    terms = " OR ".join(f'abs:"{t}"' for t in config.REQUIRED_CORE_TERMS)
+    return f"({cats}) AND ({terms})"
+
+
+def from_arxiv(days: int = config.LOOKBACK_DAYS, max_results: int | None = None) -> list[Candidate]:
+    """Recent submissions in the atlas's categories, newest first."""
     found: dict[str, Candidate] = {}
     cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).date().isoformat()
+    page = 200
+    if max_results is None:
+        # Generous ceiling (~200/day); the loop normally stops at the cutoff long before.
+        max_results = min(max(days, 1) * 200, 30000)
 
     # arXiv's date filtering is unreliable across mirrors, so sort by date and stop
     # once we pass the cutoff rather than trusting a submittedDate range query.
-    for start in range(0, max_results, 100):
+    reached_cutoff = False
+    for start in range(0, max_results, page):
         _throttle()
-        resp = requests.get(
-            ARXIV_API,
-            params={
-                "search_query": f"({cats})",
-                "sortBy": "submittedDate",
-                "sortOrder": "descending",
-                "start": start,
-                "max_results": 100,
-            },
-            timeout=45,
-        )
+        try:
+            resp = requests.get(
+                ARXIV_API,
+                params={
+                    "search_query": _arxiv_query(),
+                    "sortBy": "submittedDate",
+                    "sortOrder": "descending",
+                    "start": start,
+                    "max_results": page,
+                },
+                timeout=60,
+            )
+        except requests.RequestException as e:
+            print(f"  arXiv request failed ({e}); stopping discovery early")
+            break
         if resp.status_code != 200:
             print(f"  arXiv returned {resp.status_code}; stopping discovery early")
             break
@@ -109,9 +130,13 @@ def from_arxiv(days: int = config.LOOKBACK_DAYS, max_results: int = 300) -> list
         for c in batch:
             found[c.arxiv] = c
         if batch[-1].published and batch[-1].published < cutoff:
+            reached_cutoff = True
             break
 
-    return [c for c in found.values() if not c.published or c.published >= cutoff]
+    kept = [c for c in found.values() if not c.published or c.published >= cutoff]
+    note = "" if reached_cutoff else " (did NOT reach the cutoff date; coverage is partial)"
+    print(f"  arXiv: {len(kept)} papers since {cutoff}{note}")
+    return kept
 
 
 def from_huggingface(days: int = config.LOOKBACK_DAYS) -> list[Candidate]:

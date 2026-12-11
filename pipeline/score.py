@@ -20,6 +20,28 @@ def _norm_title(t: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", (t or "").lower()).strip()
 
 
+def has_term(term: str, text: str, *, case_sensitive: bool = False) -> bool:
+    """Whole-word (or whole-phrase) match, tolerating a plural "s".
+
+    Plain substring matching made "mit" hit "submit", "eth" hit "method", and the
+    atlas paper STREAM hit "downstream", which put off-topic papers in the queue.
+    """
+    flags = 0 if case_sensitive else re.IGNORECASE
+    pattern = r"(?<![A-Za-z0-9])" + re.escape(term) + r"s?(?![A-Za-z0-9])"
+    return re.search(pattern, text, flags) is not None
+
+
+def _any_term(terms, text: str) -> list[str]:
+    return [t for t in terms if has_term(t, text)]
+
+
+def _names_atlas_paper(short: str, text: str) -> bool:
+    # An all-caps short name (STREAM, REPA) is an acronym: match its case exactly,
+    # or ordinary English words collide with it.
+    acronym = short.isupper() and len(short) <= 10
+    return has_term(short, text, case_sensitive=acronym)
+
+
 @dataclass
 class Assessment:
     candidate: Candidate
@@ -56,7 +78,8 @@ def load_atlas_index() -> dict:
 
 def assess(cand: Candidate, atlas: dict) -> Assessment:
     a = Assessment(candidate=cand)
-    haystack = f"{cand.title} {cand.abstract}".lower()
+    raw = f"{cand.title} {cand.abstract}"
+    haystack = raw.lower()
 
     # ---- duplicate check (deterministic, runs first: cheapest rejection) ----
     if cand.arxiv in atlas["arxiv_ids"]:
@@ -67,25 +90,25 @@ def assess(cand: Candidate, atlas: dict) -> Assessment:
         return a
 
     # ---- scope exclusion (D005: images only) ----
-    for term in config.EXCLUDE_TERMS:
-        if term in haystack:
-            a.excluded_by = term
-            return a
+    excluded = _any_term(config.EXCLUDE_TERMS, haystack)
+    if excluded:
+        a.excluded_by = excluded[0]
+        return a
 
     # ---- hard gate: must actually be about generating or editing images ----
-    core_hits = [t for t in config.REQUIRED_CORE_TERMS if t in haystack]
+    core_hits = _any_term(config.REQUIRED_CORE_TERMS, haystack)
     if not core_hits:
         a.excluded_by = "no core image-generation term"
         return a
     a.reasons.append(f"core topic: {', '.join(core_hits[:3])}")
     # a core term in the TITLE is much stronger evidence than one buried in the abstract
-    if any(t in cand.title.lower() for t in config.REQUIRED_CORE_TERMS):
+    if _any_term(config.REQUIRED_CORE_TERMS, cand.title):
         a.score += config.SCORE_WEIGHTS["core_in_title"]
         a.reasons.append("core topic appears in the title")
 
     # ---- relevance: which sections does it touch? ----
     for section, terms in config.SECTION_TERMS.items():
-        if any(t in haystack for t in terms):
+        if _any_term(terms, haystack):
             a.sections.append(section)
     if not a.sections:
         return a
@@ -94,7 +117,9 @@ def assess(cand: Candidate, atlas: dict) -> Assessment:
 
     # ---- quality signals ----
     author_blob = " ".join(cand.authors).lower()
-    if any(org in haystack or org in author_blob for org in config.STRONG_ORGS):
+    if _any_term(config.STRONG_ORGS, raw) or any(
+        has_term(org, raw, case_sensitive=True) for org in config.STRONG_ORGS_CASED
+    ):
         a.score += config.SCORE_WEIGHTS["strong_org"]
         a.reasons.append("affiliated with a major lab or university")
 
@@ -106,7 +131,7 @@ def assess(cand: Candidate, atlas: dict) -> Assessment:
     # does it reference something already in the atlas by name?
     named = [
         short for short in atlas["papers"].values()
-        if short and len(short) > 3 and short.lower() in haystack
+        if short and len(short) > 3 and _names_atlas_paper(short, raw)
     ]
     if named:
         a.score += config.SCORE_WEIGHTS["cites_atlas_paper"]
