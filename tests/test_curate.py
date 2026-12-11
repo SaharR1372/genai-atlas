@@ -11,7 +11,9 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from pipeline import config, curate, review_gpt, sources  # noqa: E402
+from pipeline import config, curate, judges, review_gpt, sources  # noqa: E402
+
+PASS = {"verdict": "pass", "findings": [], "notes": ""}
 
 DRAFT = {
     "decision": "include", "reason": "", "short": "TestGen", "tier": "emerging",
@@ -35,6 +37,7 @@ def queue_dir(tmp_path, monkeypatch):
                         lambda a, b: sources.Source("full text " * 1000, "full-text", "stub"))
     monkeypatch.setattr(curate, "claude_final",
                         lambda *a: {"decision": "approve", "reason": "all claims supported"})
+    monkeypatch.setattr(judges, "run_all", lambda *a: {n: dict(PASS) for n in judges.NAMES})
     yield path, cand
     for f in (config.DATA / "papers").glob("testgen-2026*.yaml"):
         f.unlink()
@@ -70,7 +73,8 @@ def test_revision_round_then_approval(queue_dir, monkeypatch):
     log = run(path, cand)
     assert revised and log["outcome"] == "published"
     steps = [r["step"] for r in log["rounds"]]
-    assert steps == ["claude-draft", "gpt-review-1", "claude-revise-1", "gpt-review-2", "claude-final"]
+    assert steps == ["claude-draft", "judge-correctness", "judge-clarity", "judge-placement",
+                     "gpt-review-1", "claude-revise-1", "gpt-review-2", "claude-final"]
 
 
 def test_claude_final_hold_blocks_publishing(queue_dir, monkeypatch):
@@ -133,3 +137,40 @@ def test_missing_cli_tools_means_no_op(monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", ["curate"])
     assert curate.main() == 0
     assert "skipped" in capsys.readouterr().out
+
+
+def test_judge_findings_trigger_one_revision_before_gpt(queue_dir, monkeypatch):
+    path, cand = queue_dir
+    order, seen = [], {}
+    monkeypatch.setattr(curate, "claude_draft", lambda *a: dict(DRAFT))
+    monkeypatch.setattr(judges, "run_all", lambda *a: {
+        "correctness": dict(PASS),
+        "clarity": {"verdict": "fix", "notes": "",
+                    "findings": [{"field": "idea", "problem": "needs the method", "suggestion": "say X"}]},
+        "placement": dict(PASS)})
+
+    def revise(system, block, schema, draft, review, by=""):
+        order.append("revise")
+        seen.update(review=review, by=by)
+        return dict(DRAFT)
+    monkeypatch.setattr(curate, "claude_revise", revise)
+    monkeypatch.setattr(review_gpt, "review", lambda *a: order.append("gpt") or
+                        {"verdict": "approve", "in_scope": True, "issues": [], "notes": ""})
+    log = run(path, cand)
+    assert order == ["revise", "gpt"] and log["outcome"] == "published"
+    assert "judges" in seen["by"] and seen["review"]["issues"][0]["problem"].startswith("[clarity]")
+
+
+def test_judges_skipped_when_claude_rejects(queue_dir, monkeypatch):
+    path, cand = queue_dir
+    monkeypatch.setattr(curate, "claude_draft", lambda *a: dict(DRAFT, decision="reject", reason="video"))
+    monkeypatch.setattr(judges, "run_all", lambda *a: pytest.fail("judges should not run"))
+    assert run(path, cand)["outcome"] == "rejected"
+
+
+def test_placement_context_lists_line_papers():
+    lines = curate.load_lines()
+    ctx = judges.line_context({"lines": ["line-flow-matching"]}, lines)
+    assert "Core bet:" in ctx and "line-flow-matching" in ctx and "SD3" in ctx
+    assert all(judges.prompt(n) for n in judges.NAMES)
+    assert "decision" not in judges._entry_only(DRAFT)

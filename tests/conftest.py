@@ -79,3 +79,14 @@ def sample_data_dir(tmp_path, monkeypatch):
         "  status: verified\n"
     )
     return data
+
+
+@pytest.fixture(autouse=True)
+def no_real_model_calls(monkeypatch):
+    """Tests must never reach the real claude/codex CLIs: that spends the owner's subscription."""
+    from pipeline import llm_cli
+
+    def refuse(*a, **k):
+        raise AssertionError("a test tried to call a real model CLI; stub it")
+    monkeypatch.setattr(llm_cli, "claude_json", refuse)
+    monkeypatch.setattr(llm_cli, "codex_json", refuse)

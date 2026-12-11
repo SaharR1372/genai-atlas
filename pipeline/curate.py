@@ -5,6 +5,9 @@ checking each other (D026).
 For each candidate, highest score first:
   1. fetch the full text (pipeline.sources)
   2. Claude drafts the entry from that text, or rejects the paper as out of scope
+  2b. Claude's three initial judges check the draft independently (pipeline/judges.py, D028):
+     correctness of concepts and claims, clarity of the writing, and placement among the atlas's
+     lines; if any finds a problem, Claude revises once from their pooled findings
   3. GPT fact-checks the draft against the same text and writes its issues and notes
                                                                 (review round 1)
   4. if GPT raised anything, Claude fixes what is right and keeps what the paper supports,
@@ -44,7 +47,7 @@ from datetime import date, datetime, timezone
 
 import yaml
 
-from . import config, review_gpt, sources
+from . import config, judges, review_gpt, sources
 
 CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL") or "sonnet"
 REVIEW_ROUNDS = 2
@@ -150,10 +153,10 @@ def claude_draft(system, block, schema) -> dict:
     return _claude(system, block, "Write the atlas entry for this paper, or reject it.", schema)
 
 
-def claude_revise(system, block, schema, draft, review) -> dict:
+def claude_revise(system, block, schema, draft, review,
+                  by="an independent reviewer against the same paper text") -> dict:
     prompt = (
-        "Your earlier draft was fact-checked by an independent reviewer against the same paper "
-        "text. Check each issue against the paper. Where the reviewer is right, fix it; where the "
+        f"Your earlier draft was checked by {by}. Check each issue against the paper. Where the reviewer is right, fix it; where the "
         "paper supports your original wording, keep it and say why in `reason`. Return the full "
         "corrected entry. If the reviewer showed the paper is out of scope, reject it.\n\n"
         f"<draft>\n{json.dumps(draft, indent=2, ensure_ascii=False)}\n</draft>\n\n"
@@ -171,7 +174,9 @@ def claude_final(system, block, draft, review) -> dict:
         "points to a real error or overstatement. `hold` if something should be fixed before it "
         "is published (a person will look at it); say exactly what in `reason`. `reject` if the "
         "paper does not belong in the atlas.\n\n"
-        f"<draft>\n{json.dumps(draft, indent=2, ensure_ascii=False)}\n</draft>\n\n"
+        "The entry's own `decision` and `reason` working fields are left out; judge only the "
+        "entry content.\n\n"
+        f"<draft>\n{json.dumps(judges._entry_only(draft), indent=2, ensure_ascii=False)}\n</draft>\n\n"
         f"<review>\n{json.dumps(review['issues'], indent=2, ensure_ascii=False)}\n"
         f"Reviewer notes: {review['notes']}\n</review>"
     )
@@ -274,6 +279,15 @@ def curate_one(path, doc, lines, schema, system, dry_run) -> dict:
     draft = claude_draft(system, block, schema)
     log["rounds"].append({"step": "claude-draft", "output": draft})
     outcome, reason = "held", "reviewers did not agree within the round limit"
+
+    if draft["decision"] == "include":
+        verdicts = judges.run_all(draft, block["text"], doc.get("summary", ""), lines)
+        for name, v in verdicts.items():
+            log["rounds"].append({"step": f"judge-{name}", "output": v})
+        if any(v["verdict"] != "pass" for v in verdicts.values()):
+            draft = claude_revise(system, block, schema, draft, judges.as_review(verdicts),
+                                  by="three independent judges (correctness, clarity, placement)")
+            log["rounds"].append({"step": "claude-revise-judges", "output": draft})
 
     for rnd in range(1, REVIEW_ROUNDS + 1):
         if draft["decision"] == "reject":
