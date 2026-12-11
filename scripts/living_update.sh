@@ -56,7 +56,7 @@ fi
 if [ -n "$(git status --porcelain -- data/papers)" ]; then
   n=$(git status --porcelain -- data/papers | grep -c '^??' || true)
   "$PY" scripts/build_graph.py >/dev/null
-  git add data/papers site/src/data/graph.json
+  git add data/papers
   git commit -q -m "Living update: $n papers curated by Claude, checked by GPT"
   git push -q origin main
   echo "pushed $n new papers to main"
