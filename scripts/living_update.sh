@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # The living update, run on the owner's machine so Claude and GPT use the owner's existing
-# subscriptions through the `claude` and `codex` CLIs (D026). Scheduled by cron every 3 days;
-# safe to run by hand any time:   scripts/living_update.sh
+# subscriptions through the `claude` and `codex` CLIs (D026). Works on macOS and Linux.
+# Scheduled daily (launchd on macOS: scripts/setup_updater_mac.sh; cron on Linux) and skips
+# itself unless 3 days have passed since the last run, so a sleeping laptop just catches up.
+# Run by hand any time; FORCE=1 ignores the 3-day spacing:   FORCE=1 scripts/living_update.sh
 #
 # Works in its own clone ($UPDATER_DIR), never in a working copy someone is editing. Pushes
-# with a repo-scoped deploy key ($DEPLOY_KEY). Each run:
+# with a repo-scoped deploy key ($DEPLOY_KEY) when one exists, else with normal git auth.
+# Each run:
 #   1. reset the clone to origin/main and carry over the open queue from the queue branch
 #   2. discover new candidates (window = time since the last run, minimum 4 days)
 #   3. curate the top few: Claude drafts, GPT fact-checks, Claude revises, GPT re-checks
@@ -12,28 +15,51 @@
 #   5. push the remaining queue and the review logs to the queue branch
 set -euo pipefail
 
-REPO_SSH="git@github.com:SaharR1372/genai-atlas.git"
 UPDATER_DIR="${UPDATER_DIR:-$HOME/.local/share/genai-atlas-updater}"
 DEPLOY_KEY="${DEPLOY_KEY:-$HOME/.ssh/genai_atlas_deploy}"
 QUEUE_BRANCH="living-update/candidates"
-PY="${PYTHON:-/home/exx/anaconda3/bin/python3.11}"
 LOG_DIR="$HOME/.local/state/genai-atlas-updater"
+MIN_HOURS="${MIN_HOURS:-70}"
 
-# cron starts with a bare PATH; claude and codex live in user-level locations.
-export PATH="$HOME/.local/bin:$(ls -d "$HOME"/.nvm/versions/node/*/bin 2>/dev/null | sort -V | tail -1):/usr/local/bin:/usr/bin:/bin"
-export GIT_SSH_COMMAND="ssh -i $DEPLOY_KEY -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+# launchd and cron start with a bare PATH; claude, codex and python live in user locations.
+NVM_BIN="$(ls -d "$HOME"/.nvm/versions/node/*/bin 2>/dev/null | tail -1 || true)"
+export PATH="$HOME/.local/bin:${NVM_BIN:+$NVM_BIN:}/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
 unset ANTHROPIC_API_KEY OPENAI_API_KEY   # never fall back to paid API billing
 
-mkdir -p "$LOG_DIR"
-exec > >(tee -a "$LOG_DIR/run-$(date +%F).log") 2>&1
-echo "=== living update $(date -Is) ==="
+if [ -z "${PYTHON:-}" ]; then
+  for c in python3.13 python3.12 python3.11 python3; do
+    if command -v "$c" >/dev/null && "$c" -c 'import sys; sys.exit(sys.version_info < (3, 10))'; then
+      PYTHON="$(command -v "$c")"; break
+    fi
+  done
+fi
+PY="${PYTHON:?no Python 3.10+ found; set PYTHON=/path/to/python3}"
 
-# One run at a time.
-exec 9>"$LOG_DIR/lock"
-flock -n 9 || { echo "another run is in progress; exiting"; exit 0; }
+if [ -f "$DEPLOY_KEY" ]; then
+  REPO_URL="git@github.com:SaharR1372/genai-atlas.git"
+  export GIT_SSH_COMMAND="ssh -i $DEPLOY_KEY -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+else
+  REPO_URL="https://github.com/SaharR1372/genai-atlas.git"
+fi
+
+now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+mkdir -p "$LOG_DIR"
+exec > >(tee -a "$LOG_DIR/run-$(date +%Y-%m-%d).log") 2>&1
+echo "=== living update $(now) ==="
+
+# One run at a time (mkdir is atomic everywhere; flock is not on macOS).
+LOCK="$LOG_DIR/lock.d"
+if ! mkdir "$LOCK" 2>/dev/null; then
+  if [ -n "$(find "$LOCK" -maxdepth 0 -mmin +360 2>/dev/null)" ]; then
+    echo "removing a stale lock (older than 6 hours)"; rm -rf "$LOCK"; mkdir "$LOCK"
+  else
+    echo "another run is in progress; exiting"; exit 0
+  fi
+fi
+trap 'rm -rf "$LOCK"' EXIT
 
 if [ ! -d "$UPDATER_DIR/.git" ]; then
-  git clone -q "$REPO_SSH" "$UPDATER_DIR"
+  git clone -q "$REPO_URL" "$UPDATER_DIR"
 fi
 cd "$UPDATER_DIR"
 git config user.name "Atlas living update"
@@ -43,8 +69,25 @@ git fetch -q origin
 git checkout -q -B main origin/main
 git reset -q --hard origin/main
 git clean -qfd
+git remote set-url origin "$REPO_URL"
+git fetch -q origin
 if git rev-parse -q --verify "origin/$QUEUE_BRANCH" >/dev/null; then
   git checkout "origin/$QUEUE_BRANCH" -- data/monitor/ 2>/dev/null || true
+fi
+
+# Daily trigger, 3-day cadence: skip unless MIN_HOURS have passed since the last run.
+if [ "${FORCE:-0}" != "1" ] && [ -f data/monitor/state.json ]; then
+  if ! "$PY" - "$MIN_HOURS" <<'PYEOF'
+import json, sys
+from datetime import datetime, timezone
+last = json.load(open("data/monitor/state.json")).get("last_run")
+if last:
+    hours = (datetime.now(timezone.utc) - datetime.fromisoformat(last)).total_seconds() / 3600
+    if hours < float(sys.argv[1]):
+        print(f"last run {hours:.0f}h ago; next run after {sys.argv[1]}h")
+        sys.exit(1)
+PYEOF
+  then exit 0; fi
 fi
 
 "$PY" scripts/validate.py >/dev/null
@@ -70,4 +113,4 @@ if ! git diff --cached --quiet; then
 fi
 git push -q -f origin "$QUEUE_BRANCH"
 git checkout -q main
-echo "=== done $(date -Is) ==="
+echo "=== done $(now) ==="
