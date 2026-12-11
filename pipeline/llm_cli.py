@@ -1,0 +1,83 @@
+"""
+Run Claude and GPT through their command-line tools, so curation uses the owner's existing
+Claude and ChatGPT subscriptions instead of pay-per-token API keys (D026).
+
+- Claude: `claude -p` (Claude Code), signed in with a claude.ai account.
+- GPT:    `codex exec` (OpenAI Codex CLI), signed in with a ChatGPT account.
+
+Both run with no tools, so they can only work from the text they are given (D004), and
+with any API-key variables removed from their environment, so a stray key can never
+switch them to paid API billing. Large inputs go through stdin, never argv.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+
+TIMEOUT = 1800  # seconds; a full paper at high effort can take several minutes
+
+
+class CLIError(RuntimeError):
+    pass
+
+
+def _env(drop: str) -> dict:
+    env = dict(os.environ)
+    env.pop(drop, None)
+    return env
+
+
+def available() -> list[str]:
+    """Names of missing tools; empty when both are installed."""
+    return [t for t in ("claude", "codex") if not shutil.which(t)]
+
+
+def claude_json(system: str, stdin_text: str, prompt: str, schema: dict) -> dict:
+    model = os.environ.get("CLAUDE_MODEL") or "sonnet"
+    cmd = [
+        "claude", "-p", prompt,
+        "--output-format", "json",
+        "--json-schema", json.dumps(schema),
+        "--system-prompt", system,
+        "--tools", "",
+        "--no-session-persistence",
+        "--model", model,
+        "--effort", os.environ.get("CLAUDE_EFFORT") or "high",
+    ]
+    with tempfile.TemporaryDirectory() as cwd:  # empty cwd: no project files or CLAUDE.md
+        r = subprocess.run(cmd, input=stdin_text, capture_output=True, text=True,
+                           timeout=TIMEOUT, cwd=cwd, env=_env("ANTHROPIC_API_KEY"))
+    try:
+        out = json.loads(r.stdout)
+    except json.JSONDecodeError:
+        raise CLIError(f"claude exited {r.returncode}: {(r.stderr or r.stdout)[-500:]}")
+    if out.get("is_error") or out.get("structured_output") is None:
+        raise CLIError(f"claude failed ({out.get('subtype')}): {str(out.get('result'))[-500:]}")
+    return out["structured_output"]
+
+
+def codex_json(instructions: str, stdin_text: str, schema: dict) -> dict:
+    with tempfile.TemporaryDirectory() as cwd:
+        schema_path = os.path.join(cwd, "schema.json")
+        out_path = os.path.join(cwd, "out.json")
+        with open(schema_path, "w") as fh:
+            json.dump(schema, fh)
+        cmd = ["codex", "exec", "--skip-git-repo-check", "--ephemeral",
+               "--sandbox", "read-only", "--output-schema", schema_path, "-o", out_path]
+        if os.environ.get("OPENAI_MODEL"):
+            cmd += ["-m", os.environ["OPENAI_MODEL"]]
+        if os.environ.get("CODEX_EFFORT"):
+            cmd += ["-c", f"model_reasoning_effort={os.environ['CODEX_EFFORT']}"]
+        cmd.append(instructions)
+        r = subprocess.run(cmd, input=stdin_text, capture_output=True, text=True,
+                           timeout=TIMEOUT, cwd=cwd, env=_env("OPENAI_API_KEY"))
+        if r.returncode != 0 or not os.path.exists(out_path):
+            tail = (r.stderr or r.stdout)[-600:]
+            if "sign in again" in tail or "401" in tail:
+                raise CLIError("codex is signed out; run `codex login` on this machine")
+            raise CLIError(f"codex exited {r.returncode}: {tail}")
+        with open(out_path) as fh:
+            return json.load(fh)

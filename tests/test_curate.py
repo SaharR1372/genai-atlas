@@ -92,9 +92,9 @@ def test_gpt_reject_removes_candidate(queue_dir, monkeypatch):
     assert log["outcome"] == "rejected" and not path.exists()
 
 
-def test_no_keys_means_no_op(monkeypatch, capsys):
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+def test_missing_cli_tools_means_no_op(monkeypatch, capsys):
+    import shutil
+    monkeypatch.setattr(shutil, "which", lambda name: None)
     monkeypatch.setattr(sys, "argv", ["curate"])
     assert curate.main() == 0
     assert "skipped" in capsys.readouterr().out

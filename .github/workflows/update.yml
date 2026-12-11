@@ -1,9 +1,10 @@
 name: Living update
 
-# Every 3 days, per the blueprint's update cadence. Also runnable on demand.
+# The scheduled living update runs on the owner's machine (scripts/living_update.sh, cron),
+# because curation uses the owner's Claude and ChatGPT subscriptions through their CLIs,
+# which cannot sign in from GitHub's runners (D026). This workflow is a manual fallback
+# for discovery only: it refreshes the candidate queue without curating anything.
 on:
-  schedule:
-    - cron: "0 6 */3 * *"
   workflow_dispatch:
     inputs:
       days:
@@ -18,8 +19,6 @@ permissions:
 jobs:
   discover:
     runs-on: ubuntu-latest
-    outputs:
-      published: ${{ steps.curate.outputs.published }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -43,7 +42,7 @@ jobs:
           python-version: "3.11"
 
       - name: Install dependencies
-        run: pip install PyYAML "jsonschema<5" requests anthropic openai pypdf
+        run: pip install PyYAML "jsonschema<5" requests
 
       - name: Validate the atlas before touching anything
         run: python scripts/validate.py
@@ -60,31 +59,6 @@ jobs:
 
       - name: Validate again (candidates must satisfy the paper schema)
         run: python scripts/validate.py
-
-      # Claude drafts each entry from the full text, GPT fact-checks it, Claude revises,
-      # GPT checks again; only entries both approve, and that validate, are published
-      # (D026). Without both API keys this step does nothing and the queue just waits.
-      - name: Curate the queue (Claude drafts, GPT reviews)
-        id: curate
-        env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          CLAUDE_MODEL: ${{ vars.CLAUDE_MODEL }}
-          OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
-          CURATE_MAX_PER_RUN: ${{ vars.CURATE_MAX_PER_RUN }}
-        run: python -m pipeline.curate
-
-      - name: Publish curated papers to main
-        if: steps.curate.outputs.published != '' && steps.curate.outputs.published != '0'
-        run: |
-          python scripts/validate.py
-          python scripts/build_graph.py
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/papers site/src/data/graph.json
-          git commit -m "Living update: ${{ steps.curate.outputs.published }} papers curated by Claude, checked by GPT"
-          git pull --rebase --autostash origin main
-          git push origin HEAD:main
 
       - name: Open a pull request with the candidate queue
         uses: peter-evans/create-pull-request@v6
@@ -108,13 +82,3 @@ jobs:
             (DECISIONS.md D026).
           delete-branch: true
 
-  deploy:
-    needs: discover
-    if: needs.discover.outputs.published != '' && needs.discover.outputs.published != '0'
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
-    uses: ./.github/workflows/deploy.yml
-    with:
-      ref: main

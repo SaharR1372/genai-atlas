@@ -20,7 +20,8 @@ data/monitor/curation/<candidate>.json so any entry can be audited later.
     python -m pipeline.curate --max 2        # fewer, e.g. to test
     python -m pipeline.curate --dry-run      # run the models, write nothing
 
-Needs ANTHROPIC_API_KEY and OPENAI_API_KEY; without both it exits cleanly and does nothing.
+Uses the `claude` and `codex` command-line tools signed in with the owner's subscriptions
+(no API keys, no per-token fees); without both installed it exits cleanly and does nothing.
 Automation never assigns `landmark` or `core` and never edits a line's arc: those stay
 with review sessions (D007).
 """
@@ -38,7 +39,7 @@ import yaml
 
 from . import config, review_gpt, sources
 
-CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL") or "claude-sonnet-5-5"
+CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL") or "sonnet"
 REVIEW_ROUNDS = 2
 AUTO_TIERS = ["strong-followup", "emerging", "watchlist"]
 SECTIONS = ["generation", "rae", "editing", "unified", "vfm", "vlm", "medical"]
@@ -118,32 +119,14 @@ Research lines:
 # --------------------------------------------------------------------------- Claude
 
 def _claude(system: str, paper_block: dict, prompt: str, schema: dict) -> dict:
-    import anthropic
-
-    client = anthropic.Anthropic()
-    resp = client.beta.messages.create(
-        model=CLAUDE_MODEL,
-        max_tokens=16000,
-        betas=["server-side-fallback-2026-07-01"],
-        fallbacks="default",
-        system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
-        output_config={"effort": "high", "format": {"type": "json_schema", "schema": schema}},
-        messages=[{"role": "user", "content": [paper_block, {"type": "text", "text": prompt}]}],
-    )
-    if resp.stop_reason == "refusal":
-        raise RuntimeError(f"Claude declined: {getattr(resp.stop_details, 'category', None)}")
-    if resp.stop_reason == "max_tokens":
-        raise RuntimeError("Claude hit max_tokens before finishing the entry")
-    text = "".join(b.text for b in resp.content if b.type == "text")
-    return json.loads(text)
+    from .llm_cli import claude_json
+    return claude_json(system, paper_block["text"], prompt + " The paper text is on stdin.", schema)
 
 
 def _paper_block(meta: dict, src: sources.Source) -> dict:
     header = (f"Title: {meta['title']}\narXiv: {meta['arxiv']}\nAuthors: {', '.join(meta['authors'])}\n"
               f"Source: {src.origin} ({src.depth})\n\n")
-    # Cached so the revision call reuses the paper text instead of paying for it twice.
-    return {"type": "text", "text": f"<paper>\n{header}{src.text}\n</paper>",
-            "cache_control": {"type": "ephemeral"}}
+    return {"type": "text", "text": f"<paper>\n{header}{src.text}\n</paper>"}
 
 
 def claude_draft(system, block, schema) -> dict:
@@ -198,7 +181,7 @@ def build_entry(meta: dict, draft: dict, src: sources.Source, abstract: str) -> 
         "links": {"code": None, "weights": None, "project": None, "pdf": f"https://arxiv.org/pdf/{meta['arxiv']}"},
         "status": {"code": "none", "weights": "none", "verified": True,
                    "verified_on": date.today().isoformat(),
-                   "verified_by": f"pipeline ({CLAUDE_MODEL} drafted, {os.environ.get('OPENAI_MODEL') or 'gpt-5'} checked)"},
+                   "verified_by": f"pipeline (Claude {CLAUDE_MODEL} drafted, GPT {os.environ.get('OPENAI_MODEL') or 'via Codex'} checked)"},
         "summary": draft["summary"].strip(),
         "explanation": None,
         "explained": explained,
@@ -295,9 +278,10 @@ def main() -> int:
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
-    missing = [k for k in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY") if not os.environ.get(k)]
+    from .llm_cli import available
+    missing = available()
     if missing:
-        print(f"Curation skipped: {', '.join(missing)} not set. Candidates stay in the review queue.")
+        print(f"Curation skipped: {', '.join(missing)} not installed. Candidates stay in the queue.")
         return 0
 
     lines = load_lines()

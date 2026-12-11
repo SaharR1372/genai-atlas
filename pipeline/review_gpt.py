@@ -1,8 +1,8 @@
 """
 The second reviewer: an OpenAI model checks Claude's draft against the same source text.
 
-Kept in its own module so the Anthropic and OpenAI code paths never mix. The model is
-set by the OPENAI_MODEL environment variable (a GitHub repository variable in CI).
+Runs through the Codex CLI signed in with the owner's ChatGPT account (no API key).
+OPENAI_MODEL overrides the model; otherwise Codex's own configured default is used.
 """
 from __future__ import annotations
 
@@ -57,26 +57,14 @@ actually says in `paper_says`."""
 
 
 def review(paper_text: str, draft: dict, round_no: int) -> dict:
-    from openai import OpenAI
+    """Fact-check the draft with GPT through the Codex CLI (ChatGPT subscription)."""
+    from .llm_cli import codex_json
 
-    client = OpenAI()
-    model = os.environ.get("OPENAI_MODEL") or "gpt-5"
-    resp = client.responses.create(
-        model=model,
-        instructions=INSTRUCTIONS,
-        input=[{
-            "role": "user",
-            "content": [
-                {"type": "input_text", "text": f"<paper>\n{paper_text}\n</paper>"},
-                {"type": "input_text", "text": (
-                    f"Review round {round_no}. The draft entry:\n"
-                    f"<draft>\n{json.dumps(draft, indent=2, ensure_ascii=False)}\n</draft>"
-                )},
-            ],
-        }],
-        text={"format": {"type": "json_schema", "name": "atlas_review",
-                         "schema": REVIEW_SCHEMA, "strict": True}},
-    )
-    result = json.loads(resp.output_text)
-    result["model"] = model
+    payload = (f"{paper_text}\n\nReview round {round_no}. The draft entry:\n"
+               f"<draft>\n{json.dumps(draft, indent=2, ensure_ascii=False)}\n</draft>")
+    task = (INSTRUCTIONS + "\n\nThe paper text and the draft are in the <stdin> block. "
+            "Do not use any tools, files, or the web; judge only from that text. "
+            "Reply with the JSON review only.")
+    result = codex_json(task, payload, REVIEW_SCHEMA)
+    result["model"] = os.environ.get("OPENAI_MODEL") or "codex default"
     return result
