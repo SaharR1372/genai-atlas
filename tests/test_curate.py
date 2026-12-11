@@ -174,3 +174,42 @@ def test_placement_context_lists_line_papers():
     assert "Core bet:" in ctx and "line-flow-matching" in ctx and "SD3" in ctx
     assert all(judges.prompt(n) for n in judges.NAMES)
     assert "decision" not in judges._entry_only(DRAFT)
+
+
+@pytest.fixture
+def published(monkeypatch):
+    """A temporary published paper to re-curate; removed afterwards."""
+    f = config.DATA / "papers" / "testgen-2026.yaml"
+    src = yaml.safe_load((config.DATA / "papers" / "welm-image-2026.yaml").read_text())
+    src.update(id="testgen-2026", short="TestGen", lines=["line-flow-matching"])
+    f.write_text(yaml.safe_dump(src, sort_keys=False, allow_unicode=True, width=100))
+    before = f.read_text()
+    yield f, before
+    f.unlink(missing_ok=True)
+
+
+def test_requeue_replaces_in_place_when_approved(queue_dir, published, monkeypatch):
+    f, before = published
+    stem = curate.requeue("testgen-2026")
+    path = config.CANDIDATES / f"{stem}.yaml"
+    cand = yaml.safe_load(path.read_text())
+    assert cand["_review"]["replaces"] == "testgen-2026"
+    monkeypatch.setattr(curate, "claude_draft", lambda *a: dict(DRAFT, lines=[]))
+    monkeypatch.setattr(review_gpt, "review",
+                        lambda *a: {"verdict": "approve", "in_scope": True, "issues": [], "notes": ""})
+    log = run(path, cand)
+    assert log["outcome"] == "published" and log["paper_id"] == "testgen-2026"
+    assert yaml.safe_load(f.read_text())["lines"] == []
+    assert not list((config.DATA / "papers").glob("testgen-2026-*.yaml"))
+
+
+def test_requeue_keeps_old_entry_when_new_one_fails(queue_dir, published, monkeypatch):
+    f, before = published
+    stem = curate.requeue("testgen-2026")
+    path = config.CANDIDATES / f"{stem}.yaml"
+    monkeypatch.setattr(curate, "claude_draft", lambda *a: dict(DRAFT))
+    monkeypatch.setattr(review_gpt, "review",
+                        lambda *a: {"verdict": "approve", "in_scope": True, "issues": [], "notes": ""})
+    monkeypatch.setattr(curate, "validates", lambda: (False, "boom"))
+    log = run(path, yaml.safe_load(path.read_text()))
+    assert log["outcome"] == "held" and f.read_text() == before

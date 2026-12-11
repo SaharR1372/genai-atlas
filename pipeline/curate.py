@@ -26,6 +26,11 @@ data/monitor/curation/<candidate>.json so any entry can be audited later.
     python -m pipeline.curate                # up to the daily budget (CURATE_MAX_PER_DAY, default 2)
     python -m pipeline.curate --max 2        # fewer, e.g. to test
     python -m pipeline.curate --dry-run      # run the models, write nothing
+    python -m pipeline.curate --requeue welm-image-2026   # re-curate a published paper
+    python -m pipeline.curate --only <candidate>          # just these (held ones included)
+
+A re-curated paper keeps its id. Its published entry is replaced only if the new entry is
+approved by everyone and validates; otherwise the old entry stays exactly as it was.
 
 The daily budget counts every candidate attempted (published, rejected, held, or failed) in
 data/monitor/curation/budget.json, so a manual run on the same day cannot exceed it.
@@ -254,12 +259,25 @@ def validates() -> tuple[bool, str]:
 
 # --------------------------------------------------------------------------- main loop
 
-def queue() -> list[tuple[float, object, dict]]:
+def requeue(paper: str) -> str:
+    """Put a published paper back in the queue to be curated again; returns the candidate stem."""
+    d = yaml.safe_load((config.DATA / "papers" / f"{paper}.yaml").read_text())
+    stem = f"recurate-{paper}"
+    cand = {"id": stem, "title": d["title"], "arxiv": str(d["arxiv"]), "date": str(d.get("date") or ""),
+            "authors": d.get("authors") or [], "summary": d.get("abstract") or "",
+            "_review": {"score": 0, "replaces": paper}}
+    config.CANDIDATES.mkdir(parents=True, exist_ok=True)
+    (config.CANDIDATES / f"{stem}.yaml").write_text(
+        yaml.safe_dump(cand, sort_keys=False, allow_unicode=True, width=100))
+    return stem
+
+
+def queue(include_held: bool = False) -> list[tuple[float, object, dict]]:
     items = []
     for f in config.CANDIDATES.glob("*.yaml"):
         doc = yaml.safe_load(f.read_text()) or {}
         rev = doc.get("_review") or {}
-        if (rev.get("curation") or {}).get("status") == "held":
+        if (rev.get("curation") or {}).get("status") == "held" and not include_held:
             continue
         items.append((float(rev.get("score", 0)), f, doc))
     items.sort(key=lambda t: t[0], reverse=True)
@@ -315,9 +333,15 @@ def curate_one(path, doc, lines, schema, system, dry_run) -> dict:
             reason = f"still disputed after {REVIEW_ROUNDS} reviews: " + "; ".join(
                 i["problem"] for i in rev["issues"][:3])
 
+    replaces = (doc.get("_review") or {}).get("replaces")
+    if replaces:
+        log["replaces"] = replaces
     if outcome == "approved":
         entry = build_entry(meta, draft, src, doc.get("summary", ""))
+        if replaces:
+            entry["id"] = replaces
         target = config.DATA / "papers" / f"{entry['id']}.yaml"
+        previous = target.read_text() if target.exists() else None
         if dry_run:
             outcome = "published (dry run)"
         else:
@@ -328,7 +352,10 @@ def curate_one(path, doc, lines, schema, system, dry_run) -> dict:
                 log["paper_id"] = entry["id"]
                 path.unlink()
             else:
-                target.unlink()
+                if previous is not None:
+                    target.write_text(previous)
+                else:
+                    target.unlink()
                 outcome, reason = "held", "entry failed validation: " + out[-600:]
 
     if outcome == "rejected" and not dry_run:
@@ -350,6 +377,10 @@ def main() -> int:
     ap.add_argument("--max", type=int, default=MAX_PER_DAY,
                     help="per-run cap; the daily budget still applies")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--requeue", action="append", default=[], metavar="PAPER_ID",
+                    help="re-curate a published paper; its entry is replaced only if approved")
+    ap.add_argument("--only", action="append", default=[], metavar="CANDIDATE",
+                    help="curate only these candidates (file stems), held ones included")
     args = ap.parse_args()
 
     from .llm_cli import available
@@ -361,11 +392,20 @@ def main() -> int:
     lines = load_lines()
     schema = draft_schema([l["id"] for l in lines])
     system = system_prompt(lines)
+    only = list(args.only)
+    for pid in args.requeue:
+        only.append(requeue(pid))
+    items = queue(include_held=bool(only))
+    if only:
+        items = [t for t in items if t[1].stem in only]
+        missing = set(only) - {t[1].stem for t in items}
+        if missing:
+            print(f"Not in the queue: {', '.join(sorted(missing))}")
     published = []
     room = max(0, MAX_PER_DAY - attempted_today())
     n = min(args.max, room)
     print(f"Daily budget: {MAX_PER_DAY} papers; {MAX_PER_DAY - room} used today; curating {n} now.")
-    for _, path, doc in queue()[:n]:
+    for _, path, doc in items[:n]:
         print(f"\n== {doc['title'][:90]} ({doc['arxiv']})")
         if not args.dry_run:
             record_attempt()

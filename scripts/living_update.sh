@@ -110,15 +110,16 @@ fi
 
 "$PY" scripts/validate.py >/dev/null
 if [ "$DISCOVER" = "1" ]; then "$PY" -m pipeline.run; else echo "discovery not due; curating only"; fi
-"$PY" -m pipeline.curate | tee "$LOG_DIR/curate-last.txt"
+# CURATE_ARGS passes options through, e.g. CURATE_ARGS="--requeue welm-image-2026"
+"$PY" -m pipeline.curate ${CURATE_ARGS:-} | tee "$LOG_DIR/curate-last.txt"
 "$PY" scripts/validate.py | tail -1
 
 # 4. Published papers go to main.
 if [ -n "$(git status --porcelain -- data/papers)" ]; then
-  n=$(git status --porcelain -- data/papers | grep -c '^??' || true)
+  n=$(git status --porcelain -- data/papers | grep -c . || true)
   "$PY" scripts/build_graph.py >/dev/null
   git add data/papers
-  git commit -q -m "Living update: $n papers curated by Claude, checked by GPT"
+  git commit -q -m "Living update: $n papers curated by Claude, checked by GPT (new or re-curated)"
   git push -q origin main
   echo "pushed $n new papers to main"
 fi
