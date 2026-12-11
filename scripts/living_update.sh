@@ -60,7 +60,20 @@ if ! mkdir "$LOCK" 2>/dev/null; then
     echo "another run is in progress; exiting"; exit 0
   fi
 fi
-trap 'rm -rf "$LOCK"' EXIT
+on_exit() {
+  rc=$?
+  rm -rf "$LOCK"
+  # A status line a person (or a check) can read without opening the logs; a failure also
+  # posts a macOS notification, so a broken updater is never silent again.
+  if [ "$rc" -eq 0 ]; then
+    echo "ok $(now)" > "$LOG_DIR/last-status"
+  else
+    echo "FAILED (exit $rc) $(now); see $LOG_DIR/run-$(date +%Y-%m-%d).log" > "$LOG_DIR/last-status"
+    command -v osascript >/dev/null && osascript -e \
+      "display notification \"Run failed (exit $rc). See $LOG_DIR\" with title \"Atlas living update\"" || true
+  fi
+}
+trap on_exit EXIT
 
 if [ ! -d "$UPDATER_DIR/.git" ]; then
   git clone -q "$REPO_URL" "$UPDATER_DIR"
