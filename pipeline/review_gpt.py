@@ -53,7 +53,10 @@ Check, field by field:
 Verdict: `approve` only if there are no factual errors (minor style is not an issue). `revise` if
 the errors are fixable from the text. `reject` if the paper is out of scope or not a substantive
 contribution worth an atlas entry. For each issue, quote or closely paraphrase what the paper
-actually says in `paper_says`."""
+actually says in `paper_says`. Use `notes` for anything else the author should weigh before
+the entry is published, even when you approve: the author reads your notes at final approval.
+In round 2 the draft has been revised in answer to your round-1 issues: check that each was
+fixed or that the author's `reason` shows the paper supports the original wording."""
 
 
 def review(paper_text: str, draft: dict, round_no: int) -> dict:

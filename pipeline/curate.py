@@ -5,20 +5,27 @@ checking each other (D026).
 For each candidate, highest score first:
   1. fetch the full text (pipeline.sources)
   2. Claude drafts the entry from that text, or rejects the paper as out of scope
-  3. GPT fact-checks the draft against the same text           (review round 1)
-  4. Claude revises to answer every issue GPT raised, or rejects
-  5. GPT checks again                                           (review round 2)
-  6. only an `approve` from GPT, after Claude's own include, publishes the entry, and
-     only if scripts/validate.py still passes with it in place
+  3. GPT fact-checks the draft against the same text and writes its issues and notes
+                                                                (review round 1)
+  4. if GPT raised anything, Claude fixes what is right and keeps what the paper supports,
+     or rejects; GPT then checks the revision and writes any notes  (review round 2)
+  5. Claude's final approval: Claude reads GPT's last review and approves, holds, or
+     rejects the exact text GPT approved (it cannot change it here, so nothing unreviewed
+     is published)
+  6. the entry is published only if GPT approved, Claude approved, and
+     scripts/validate.py still passes with it in place
 
 Outcomes: `published` (written to data/papers/, candidate deleted), `rejected` (candidate
 deleted, reason logged), `held` (still disputed after the last round; left in the queue,
 marked, and not retried automatically). Every round is logged to
 data/monitor/curation/<candidate>.json so any entry can be audited later.
 
-    python -m pipeline.curate                # up to CURATE_MAX_PER_RUN candidates
+    python -m pipeline.curate                # up to the daily budget (CURATE_MAX_PER_DAY, default 2)
     python -m pipeline.curate --max 2        # fewer, e.g. to test
     python -m pipeline.curate --dry-run      # run the models, write nothing
+
+The daily budget counts every candidate attempted (published, rejected, held, or failed) in
+data/monitor/curation/budget.json, so a manual run on the same day cannot exceed it.
 
 Uses the `claude` and `codex` command-line tools signed in with the owner's subscriptions
 (no API keys, no per-token fees); without both installed it exits cleanly and does nothing.
@@ -41,6 +48,16 @@ from . import config, review_gpt, sources
 
 CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL") or "sonnet"
 REVIEW_ROUNDS = 2
+MAX_PER_DAY = int(os.environ.get("CURATE_MAX_PER_DAY") or 2)
+FINAL_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["decision", "reason"],
+    "properties": {
+        "decision": {"type": "string", "enum": ["approve", "hold", "reject"]},
+        "reason": {"type": "string"},
+    },
+}
 AUTO_TIERS = ["strong-followup", "emerging", "watchlist"]
 SECTIONS = ["generation", "rae", "editing", "unified", "vfm", "vlm", "medical"]
 EXPLAINED_FIELDS = ["before", "problem", "idea", "method", "evidence", "limitations", "why_it_matters"]
@@ -146,6 +163,41 @@ def claude_revise(system, block, schema, draft, review) -> dict:
     return _claude(system, block, prompt, schema)
 
 
+def claude_final(system, block, draft, review) -> dict:
+    prompt = (
+        "Final approval. The independent reviewer has approved the entry below after checking it "
+        "against the same paper text, and left the notes shown. You cannot edit the entry now. "
+        "`approve` only if every claim is supported by the paper and none of the reviewer's notes "
+        "points to a real error or overstatement. `hold` if something should be fixed before it "
+        "is published (a person will look at it); say exactly what in `reason`. `reject` if the "
+        "paper does not belong in the atlas.\n\n"
+        f"<draft>\n{json.dumps(draft, indent=2, ensure_ascii=False)}\n</draft>\n\n"
+        f"<review>\n{json.dumps(review['issues'], indent=2, ensure_ascii=False)}\n"
+        f"Reviewer notes: {review['notes']}\n</review>"
+    )
+    return _claude(system, block, prompt, FINAL_SCHEMA)
+
+
+# --------------------------------------------------------------------------- daily budget
+
+def _budget_path():
+    return LOG_DIR / "budget.json"
+
+
+def attempted_today() -> int:
+    try:
+        b = json.loads(_budget_path().read_text())
+    except (OSError, ValueError):
+        return 0
+    return int(b.get("attempted", 0)) if b.get("date") == date.today().isoformat() else 0
+
+
+def record_attempt() -> None:
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+    _budget_path().write_text(json.dumps(
+        {"date": date.today().isoformat(), "attempted": attempted_today() + 1}) + "\n")
+
+
 # --------------------------------------------------------------------------- writing
 
 def _slug(s: str) -> str:
@@ -230,7 +282,14 @@ def curate_one(path, doc, lines, schema, system, dry_run) -> dict:
         rev = review_gpt.review(block["text"], draft, rnd)
         log["rounds"].append({"step": f"gpt-review-{rnd}", "output": rev})
         if rev["verdict"] == "approve" and rev["in_scope"]:
-            outcome, reason = "approved", "approved by both reviewers"
+            final = claude_final(system, block, draft, rev)
+            log["rounds"].append({"step": "claude-final", "output": final})
+            if final["decision"] == "approve":
+                outcome, reason = "approved", "approved by GPT, then by Claude at final approval"
+            elif final["decision"] == "reject":
+                outcome, reason = "rejected", f"Claude final: {final['reason']}"
+            else:
+                outcome, reason = "held", f"Claude final: {final['reason']}"
             break
         if rev["verdict"] == "reject" or not rev["in_scope"]:
             outcome, reason = "rejected", f"GPT: {rev['notes']}"
@@ -274,7 +333,8 @@ def curate_one(path, doc, lines, schema, system, dry_run) -> dict:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--max", type=int, default=int(os.environ.get("CURATE_MAX_PER_RUN") or 5))
+    ap.add_argument("--max", type=int, default=MAX_PER_DAY,
+                    help="per-run cap; the daily budget still applies")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
@@ -288,8 +348,13 @@ def main() -> int:
     schema = draft_schema([l["id"] for l in lines])
     system = system_prompt(lines)
     published = []
-    for _, path, doc in queue()[: args.max]:
+    room = max(0, MAX_PER_DAY - attempted_today())
+    n = min(args.max, room)
+    print(f"Daily budget: {MAX_PER_DAY} papers; {MAX_PER_DAY - room} used today; curating {n} now.")
+    for _, path, doc in queue()[:n]:
         print(f"\n== {doc['title'][:90]} ({doc['arxiv']})")
+        if not args.dry_run:
+            record_attempt()
         try:
             log = curate_one(path, doc, lines, schema, system, args.dry_run)
         except Exception as e:  # noqa: BLE001 - one bad paper must not stop the run

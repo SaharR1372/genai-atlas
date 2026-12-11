@@ -1,16 +1,20 @@
 #!/usr/bin/env bash
 # The living update, run on the owner's machine so Claude and GPT use the owner's existing
 # subscriptions through the `claude` and `codex` CLIs (D026). Works on macOS and Linux.
-# Scheduled daily (launchd on macOS: scripts/setup_updater_mac.sh; cron on Linux) and skips
-# itself unless 3 days have passed since the last run, so a sleeping laptop just catches up.
-# Run by hand any time; FORCE=1 ignores the 3-day spacing:   FORCE=1 scripts/living_update.sh
+# Scheduled daily (launchd on macOS: scripts/setup_updater_mac.sh; cron on Linux). Discovery
+# runs only when 3 days have passed since the last discovery, so a sleeping laptop just catches
+# up; curation runs every day but on at most CURATE_MAX_PER_DAY papers (default 2), to stay
+# within the owner's subscription limits while the backlog drains.
+# Run by hand any time; FORCE=1 forces discovery:   FORCE=1 scripts/living_update.sh
+# (the daily curation budget still applies to manual runs)
 #
 # Works in its own clone ($UPDATER_DIR), never in a working copy someone is editing. Pushes
 # with a repo-scoped deploy key ($DEPLOY_KEY) when one exists, else with normal git auth.
 # Each run:
 #   1. reset the clone to origin/main and carry over the open queue from the queue branch
-#   2. discover new candidates (window = time since the last run, minimum 4 days)
-#   3. curate the top few: Claude drafts, GPT fact-checks, Claude revises, GPT re-checks
+#   2. every 3 days: discover new candidates (window = time since the last run, minimum 4 days)
+#   3. curate at most 2 a day: Claude drafts, GPT fact-checks, Claude revises, GPT re-checks,
+#      Claude gives final approval
 #   4. push approved papers to main (which triggers the site deploy)
 #   5. push the remaining queue and the review logs to the queue branch
 set -euo pipefail
@@ -75,7 +79,8 @@ if git rev-parse -q --verify "origin/$QUEUE_BRANCH" >/dev/null; then
   git checkout "origin/$QUEUE_BRANCH" -- data/monitor/ 2>/dev/null || true
 fi
 
-# Daily trigger, 3-day cadence: skip unless MIN_HOURS have passed since the last run.
+# Daily trigger: discovery on a 3-day cadence (MIN_HOURS since the last discovery).
+DISCOVER=1
 if [ "${FORCE:-0}" != "1" ] && [ -f data/monitor/state.json ]; then
   if ! "$PY" - "$MIN_HOURS" <<'PYEOF'
 import json, sys
@@ -87,11 +92,11 @@ if last:
         print(f"last run {hours:.0f}h ago; next run after {sys.argv[1]}h")
         sys.exit(1)
 PYEOF
-  then exit 0; fi
+  then DISCOVER=0; fi
 fi
 
 "$PY" scripts/validate.py >/dev/null
-"$PY" -m pipeline.run
+if [ "$DISCOVER" = "1" ]; then "$PY" -m pipeline.run; else echo "discovery not due; curating only"; fi
 "$PY" -m pipeline.curate | tee "$LOG_DIR/curate-last.txt"
 "$PY" scripts/validate.py | tail -1
 

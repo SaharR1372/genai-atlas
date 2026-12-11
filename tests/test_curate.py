@@ -33,6 +33,8 @@ def queue_dir(tmp_path, monkeypatch):
     path.write_text(yaml.safe_dump(cand, sort_keys=False))
     monkeypatch.setattr(sources, "fetch",
                         lambda a, b: sources.Source("full text " * 1000, "full-text", "stub"))
+    monkeypatch.setattr(curate, "claude_final",
+                        lambda *a: {"decision": "approve", "reason": "all claims supported"})
     yield path, cand
     for f in (config.DATA / "papers").glob("testgen-2026*.yaml"):
         f.unlink()
@@ -67,6 +69,39 @@ def test_revision_round_then_approval(queue_dir, monkeypatch):
         "issues": [{"field": "evidence", "problem": "wrong number", "paper_says": "0.88"}], "notes": ""})
     log = run(path, cand)
     assert revised and log["outcome"] == "published"
+    steps = [r["step"] for r in log["rounds"]]
+    assert steps == ["claude-draft", "gpt-review-1", "claude-revise-1", "gpt-review-2", "claude-final"]
+
+
+def test_claude_final_hold_blocks_publishing(queue_dir, monkeypatch):
+    path, cand = queue_dir
+    monkeypatch.setattr(curate, "claude_draft", lambda *a: dict(DRAFT))
+    monkeypatch.setattr(review_gpt, "review", lambda *a: {
+        "verdict": "approve", "in_scope": True, "issues": [], "notes": "FID is on a different split"})
+    monkeypatch.setattr(curate, "claude_final",
+                        lambda *a: {"decision": "hold", "reason": "GPT's FID note is right"})
+    log = run(path, cand)
+    assert log["outcome"] == "held" and "FID" in log["reason"]
+    assert yaml.safe_load(path.read_text())["_review"]["curation"]["status"] == "held"
+    assert not list((config.DATA / "papers").glob("testgen-2026*.yaml"))
+
+
+def test_daily_budget_caps_attempts(queue_dir, monkeypatch, capsys):
+    path, cand = queue_dir
+    attempted = []
+    monkeypatch.setattr(curate, "curate_one", lambda p, *a: attempted.append(p) or
+                        {"outcome": "held", "reason": "x", "depth": "full-text"})
+    monkeypatch.setattr(curate, "MAX_PER_DAY", 2)
+    for i in range(3):  # 4 candidates in the queue
+        (config.CANDIDATES / f"extra-{i}.yaml").write_text(yaml.safe_dump(
+            {"title": f"Extra {i}", "arxiv": f"2699.0000{i}", "_review": {"score": 1.0}}))
+    monkeypatch.setattr(sys, "argv", ["curate"])
+    import shutil
+    monkeypatch.setattr(shutil, "which", lambda name: "/bin/" + name)
+    curate.main()
+    assert len(attempted) == 2
+    curate.main()  # a second run the same day does nothing
+    assert len(attempted) == 2 and "curating 0 now" in capsys.readouterr().out
 
 
 def test_unresolved_dispute_is_held_not_published(queue_dir, monkeypatch):
