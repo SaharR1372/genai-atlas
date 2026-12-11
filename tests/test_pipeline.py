@@ -170,3 +170,16 @@ def test_lookback_widens_to_cover_a_gap():
     assert lookback_days({"last_run": "2025-01-01T00:00:00+00:00"}, now) == config.MAX_LOOKBACK_DAYS
     assert queue_size(4) == config.QUEUE_MIN
     assert queue_size(92) == 64
+
+
+def test_queue_cap_drops_lowest_scores_and_keeps_held(tmp_path, monkeypatch):
+    import yaml
+    from pipeline import config
+    from pipeline.run import cap_queue
+    monkeypatch.setattr(config, "CANDIDATES", tmp_path)
+    for i, score in enumerate([3, 9, 5, 7]):
+        (tmp_path / f"c{i}.yaml").write_text(yaml.safe_dump({"_review": {"score": score}}))
+    (tmp_path / "held.yaml").write_text(yaml.safe_dump(
+        {"_review": {"score": 0, "curation": {"status": "held"}}}))
+    assert sorted(cap_queue(cap=2)) == ["c0", "c2"]
+    assert sorted(f.stem for f in tmp_path.glob("*.yaml")) == ["c1", "c3", "held"]

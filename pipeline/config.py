@@ -27,6 +27,11 @@ QUEUE_MIN = 25
 QUEUE_PER_DAY = 0.7
 QUEUE_MAX = 80
 
+# The open queue never holds more than this many candidates awaiting curation; the
+# lowest-scoring ones are dropped first. Curation handles a few per run (D026), so
+# without a cap the queue would grow forever. Held candidates don't count.
+QUEUE_CAP = 40
+
 # ---------------------------------------------------------------------------
 # Relevance: a candidate must hit at least one section's terms to survive at all.
 # Keys match the `section` enum in schema/common.schema.json.

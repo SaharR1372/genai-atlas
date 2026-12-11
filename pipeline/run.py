@@ -135,6 +135,24 @@ def prune_queue(dry_run: bool = False) -> list[str]:
     return dropped
 
 
+def cap_queue(cap: int = config.QUEUE_CAP, dry_run: bool = False) -> list[str]:
+    """Keep the `cap` best-scoring unheld candidates; drop the rest (logged by caller)."""
+    if not config.CANDIDATES.exists():
+        return []
+    open_items = []
+    for f in config.CANDIDATES.glob("*.yaml"):
+        rev = (yaml.safe_load(f.read_text()) or {}).get("_review") or {}
+        if (rev.get("curation") or {}).get("status") == "held":
+            continue
+        open_items.append((float(rev.get("score", 0)), f))
+    open_items.sort(key=lambda t: t[0], reverse=True)
+    dropped = [f for _, f in open_items[cap:]]
+    if not dry_run:
+        for f in dropped:
+            f.unlink()
+    return [f.stem for f in dropped]
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--days", type=int, default=None,
@@ -188,6 +206,9 @@ def main() -> int:
         return 0
 
     written = [write_candidate(a) for a in admitted]
+    trimmed = cap_queue()
+    if trimmed:
+        print(f"Queue over {config.QUEUE_CAP}: dropped {len(trimmed)} lowest-scoring candidates")
 
     config.STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
     state["last_run"] = started.isoformat()
@@ -195,6 +216,7 @@ def main() -> int:
         "raw": len(cands), "admitted": len(admitted), "duplicates": len(dupes),
         "off_topic": len(off_topic), "out_of_scope": len(excluded),
         "irrelevant": len(irrelevant), "repeats": repeats, "days": args.days,
+        "trimmed": len(trimmed),
     }
     state.setdefault("runs", []).append(
         {"at": started.isoformat(), "admitted": written}

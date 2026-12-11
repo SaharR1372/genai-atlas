@@ -1,0 +1,100 @@
+"""
+Offline tests for automatic curation. Both models and the source fetch are replaced with
+stubs, so these check the control flow and the written entry, not model quality.
+"""
+import sys
+from pathlib import Path
+
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from pipeline import config, curate, review_gpt, sources  # noqa: E402
+
+DRAFT = {
+    "decision": "include", "reason": "", "short": "TestGen", "tier": "emerging",
+    "sections": ["generation"], "lines": ["line-flow-matching"], "orgs": [],
+    "summary": "A test entry.",
+    "explained": {f: f"Test {f}." for f in curate.EXPLAINED_FIELDS},
+}
+
+
+@pytest.fixture
+def queue_dir(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "CANDIDATES", tmp_path / "candidates")
+    monkeypatch.setattr(curate, "LOG_DIR", tmp_path / "curation")
+    config.CANDIDATES.mkdir()
+    cand = {"id": "testgen-269999999", "title": "TestGen: A Test", "arxiv": "2699.99999",
+            "date": "2026-12", "authors": ["A. Author"], "summary": "abstract",
+            "_review": {"score": 9.0}}
+    path = config.CANDIDATES / "testgen-269999999.yaml"
+    path.write_text(yaml.safe_dump(cand, sort_keys=False))
+    monkeypatch.setattr(sources, "fetch",
+                        lambda a, b: sources.Source("full text " * 1000, "full-text", "stub"))
+    yield path, cand
+    for f in (config.DATA / "papers").glob("testgen-2026*.yaml"):
+        f.unlink()
+
+
+def run(path, cand):
+    lines = curate.load_lines()
+    return curate.curate_one(path, cand, lines, curate.draft_schema([l["id"] for l in lines]),
+                             "sys", dry_run=False)
+
+
+def test_both_approve_publishes_a_valid_entry(queue_dir, monkeypatch):
+    path, cand = queue_dir
+    monkeypatch.setattr(curate, "claude_draft", lambda *a: dict(DRAFT))
+    monkeypatch.setattr(review_gpt, "review",
+                        lambda *a: {"verdict": "approve", "in_scope": True, "issues": [], "notes": ""})
+    log = run(path, cand)
+    assert log["outcome"] == "published", log["reason"]
+    entry = yaml.safe_load((config.DATA / "papers" / f"{log['paper_id']}.yaml").read_text())
+    assert entry["status"]["verified"] and entry["explained"]["depth"] == "full-text"
+    assert entry["tier"] == "emerging" and not path.exists()
+
+
+def test_revision_round_then_approval(queue_dir, monkeypatch):
+    path, cand = queue_dir
+    verdicts = iter(["revise", "approve"])
+    revised = []
+    monkeypatch.setattr(curate, "claude_draft", lambda *a: dict(DRAFT))
+    monkeypatch.setattr(curate, "claude_revise", lambda *a: revised.append(1) or dict(DRAFT))
+    monkeypatch.setattr(review_gpt, "review", lambda *a: {
+        "verdict": next(verdicts), "in_scope": True,
+        "issues": [{"field": "evidence", "problem": "wrong number", "paper_says": "0.88"}], "notes": ""})
+    log = run(path, cand)
+    assert revised and log["outcome"] == "published"
+
+
+def test_unresolved_dispute_is_held_not_published(queue_dir, monkeypatch):
+    path, cand = queue_dir
+    monkeypatch.setattr(curate, "claude_draft", lambda *a: dict(DRAFT))
+    monkeypatch.setattr(curate, "claude_revise", lambda *a: dict(DRAFT))
+    monkeypatch.setattr(review_gpt, "review", lambda *a: {
+        "verdict": "revise", "in_scope": True,
+        "issues": [{"field": "method", "problem": "unsupported", "paper_says": "-"}], "notes": ""})
+    log = run(path, cand)
+    assert log["outcome"] == "held"
+    held = yaml.safe_load(path.read_text())
+    assert held["_review"]["curation"]["status"] == "held"
+    assert not list((config.DATA / "papers").glob("testgen-2026*.yaml"))
+
+
+def test_gpt_reject_removes_candidate(queue_dir, monkeypatch):
+    path, cand = queue_dir
+    monkeypatch.setattr(curate, "claude_draft", lambda *a: dict(DRAFT))
+    monkeypatch.setattr(review_gpt, "review",
+                        lambda *a: {"verdict": "reject", "in_scope": False, "issues": [], "notes": "video"})
+    log = run(path, cand)
+    assert log["outcome"] == "rejected" and not path.exists()
+
+
+def test_no_keys_means_no_op(monkeypatch, capsys):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.setattr(sys, "argv", ["curate"])
+    assert curate.main() == 0
+    assert "skipped" in capsys.readouterr().out
