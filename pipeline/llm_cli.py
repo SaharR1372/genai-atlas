@@ -48,8 +48,9 @@ def available() -> list[str]:
     return [t for t in ("claude", "codex") if not shutil.which(t)]
 
 
-def claude_json(system: str, stdin_text: str, prompt: str, schema: dict) -> dict:
-    model = os.environ.get("CLAUDE_MODEL") or "sonnet"
+def claude_json(system: str, stdin_text: str, prompt: str, schema: dict,
+                model: str | None = None) -> dict:
+    model = model or os.environ.get("CLAUDE_MODEL") or "sonnet"
     cmd = [
         "claude", "-p", prompt,
         "--output-format", "json",

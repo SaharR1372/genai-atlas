@@ -12,6 +12,7 @@ Their findings are pooled and handed to Claude for one revision; then GPT review
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import yaml
@@ -19,6 +20,7 @@ import yaml
 from . import config
 
 PROMPTS = Path(__file__).parent / "judge_prompts"
+JUDGE_MODEL = os.environ.get("CLAUDE_JUDGE_MODEL") or "haiku"   # D029: one tier below the drafter
 NAMES = ["correctness", "clarity", "placement"]
 
 JUDGE_SCHEMA = {
@@ -97,7 +99,8 @@ def run(name: str, draft: dict, paper_text: str, abstract: str, lines: list[dict
     else:
         raise ValueError(name)
     return claude_json(prompt(name), stdin,
-                       "Judge the draft as instructed. Everything you need is on stdin.", JUDGE_SCHEMA)
+                       "Judge the draft as instructed. Everything you need is on stdin.", JUDGE_SCHEMA,
+                       model=JUDGE_MODEL)
 
 
 def run_all(draft: dict, paper_text: str, abstract: str, lines: list[dict]) -> dict:

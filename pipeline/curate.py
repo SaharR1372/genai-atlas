@@ -55,9 +55,12 @@ import yaml
 from . import config, judges, review_gpt, sources
 from .llm_cli import UsageLimit
 
+# Models (D029): Sonnet drafts and revises; the judges run one tier cheaper (judges.JUDGE_MODEL,
+# Haiku) from checklists written by Opus; Opus gives the final approval.
 CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL") or "sonnet"
+FINAL_MODEL = os.environ.get("CLAUDE_FINAL_MODEL") or "opus"
 REVIEW_ROUNDS = 2
-MAX_PER_DAY = int(os.environ.get("CURATE_MAX_PER_DAY") or 2)
+MAX_PER_DAY = int(os.environ.get("CURATE_MAX_PER_DAY") or 1)
 FINAL_SCHEMA = {
     "type": "object",
     "additionalProperties": False,
@@ -144,9 +147,10 @@ Research lines:
 
 # --------------------------------------------------------------------------- Claude
 
-def _claude(system: str, paper_block: dict, prompt: str, schema: dict) -> dict:
+def _claude(system: str, paper_block: dict, prompt: str, schema: dict, model: str | None = None) -> dict:
     from .llm_cli import claude_json
-    return claude_json(system, paper_block["text"], prompt + " The paper text is on stdin.", schema)
+    return claude_json(system, paper_block["text"], prompt + " The paper text is on stdin.", schema,
+                       model=model or CLAUDE_MODEL)
 
 
 def _paper_block(meta: dict, src: sources.Source) -> dict:
@@ -186,7 +190,7 @@ def claude_final(system, block, draft, review) -> dict:
         f"<review>\n{json.dumps(review['issues'], indent=2, ensure_ascii=False)}\n"
         f"Reviewer notes: {review['notes']}\n</review>"
     )
-    return _claude(system, block, prompt, FINAL_SCHEMA)
+    return _claude(system, block, prompt, FINAL_SCHEMA, model=FINAL_MODEL)
 
 
 # --------------------------------------------------------------------------- daily budget
@@ -294,6 +298,7 @@ def curate_one(path, doc, lines, schema, system, dry_run) -> dict:
             "date": str(doc.get("date") or "")}
     log = {"candidate": path.stem, "arxiv": meta["arxiv"], "title": meta["title"],
            "started": datetime.now(timezone.utc).isoformat(), "claude_model": CLAUDE_MODEL,
+           "judge_model": judges.JUDGE_MODEL, "final_model": FINAL_MODEL,
            "rounds": []}
     src = sources.fetch(meta["arxiv"], doc.get("summary", ""))
     log.update(source=src.origin, depth=src.depth, truncated=src.truncated)
