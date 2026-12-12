@@ -1,0 +1,148 @@
+{
+ "paper": "cfg-2022",
+ "tier": "landmark",
+ "started": "2026-12-12T08:51:00+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Trains one network on both conditional and unconditional objectives by randomly dropping the condition, then at sampling time extrapolates away from the unconditional prediction toward the conditional one. Removes the need for a separate classifier, and the guidance weight it introduces has to be read alongside the FID and IS numbers it produces.",
+    "explained": {
+     "before": "Classifier guidance was the existing way to trade sample fidelity against diversity in a conditional diffusion model after training, in the same spirit as low-temperature sampling or truncation in other generative models. It works by combining the diffusion model's score estimate with the gradient of an image classifier trained on noisy images. That requires training and maintaining a second network, the classifier, separate from the generator, which raised the open question of whether guidance could be done without one.",
+     "problem": "Get the fidelity/diversity trade-off that classifier guidance provides without training a separate classifier.",
+     "idea": "Jointly train a single network to do both conditional and unconditional denoising by randomly dropping the conditioning signal during training with some probability. At sampling time, extrapolate the conditional prediction away from the unconditional prediction using a guidance weight w. The extrapolated score is inspired by the gradient of an implicit classifier p(c|z) proportional to p(z|c)/p(z), but it is not in general the gradient of any classifier, so it comes with no guarantees; the paper shows empirically that it trades off FID and IS like classifier guidance.",
+     "method": "Training: sample a data pair (x, c), replace c with a null token with probability p_uncond, sample a noise level and noise, and optimize the ordinary denoising loss on the resulting (possibly unconditional) prediction. This is one network; for the unconditional prediction the null token is passed in place of the class identifier c, and no parameters are added. Sampling: replace the conditional noise prediction with the extrapolated estimate epsilon-tilde = (1+w)*epsilon_theta(z,c) - w*epsilon_theta(z), which requires two forward passes of the same network per step, one conditional and one unconditional.",
+     "evidence": "On ImageNet 64x64 (Table 1, p_uncond=0.1), unguided sampling (w=0) gives FID 1.8 and IS 53.71; w=0.1 gives FID 1.55, IS 66.11; w=0.3 gives FID 3.03, IS 92.8; w=1.0 gives FID 12.6, IS 170.1; w=4.0 gives FID 26.22, IS 260.2. IS rises with w, while FID first drops at small w and then rises. On ImageNet 128x128 (Table 2, T=256 steps), unguided sampling (w=0) gives FID 7.27, IS 82.45; w=0.3 gives the best FID in the sweep, 2.43, with IS 158.47, against 2.97 for the classifier-guided ADM-G; w=4.0 gives FID 21.53 and IS 421.03, and the paper reports that this outperforms BigGAN-deep at its best-IS truncation level (FID 25, IS 253). At T=128, the setting the paper calls the fairer comparison in sampling cost to ADM-G because each step needs two model evaluations, w=0.3 gives FID 3.04 and underperforms ADM-G on FID. An ablation over the conditioning-dropout probability, run on 64x64 only, found p_uncond=0.5 consistently worse than p_uncond of 0.1 or 0.2, which perform about equally. Caveats from the paper: architecture and hyperparameters were taken from Dhariwal & Nichol, were tuned for classifier guidance and may be suboptimal for classifier-free guidance; the model uses less capacity than prior work; the 64x64 models were trained for 400 thousand steps and the 128x128 models for 2.7 million; FID and IS use 50,000 samples; the authors describe the experiments as a proof of concept.",
+     "limitations": "The trade-off is only partly removed. Table 1 shows both FID and IS improving at a small weight (p_uncond=0.1, w=0.1), but the atlas notes that beyond roughly w=0.1 to 0.3 FID rises again while IS keeps increasing, so past that point fidelity is bought with diversity. The authors explicitly raise the question of whether reduced diversity is acceptable in deployed systems. They also note a practical downside relative to classifier guidance: since classifiers can be smaller and cheaper than the generator itself, classifier-guided sampling can in principle be faster, whereas classifier-free guidance always needs two forward passes of the full generative model per step.",
+     "why_it_matters": "It removed the dependency on an auxiliary classifier for guided diffusion sampling. In this atlas, the guidance weight it introduced is treated as a setting that has to accompany benchmark numbers for guided models, as the paper itself reports w alongside every FID and IS result in Tables 1 and 2."
+    },
+    "changes": [
+     {
+      "finding": "idea: extrapolation 'reproduces the effect of an implicit classifier gradient'",
+      "action": "fixed",
+      "why": "The paper says the score is only inspired by an implicit classifier gradient, is not in general the gradient of any classifier, and has no guarantees; the effect is shown empirically."
+     },
+     {
+      "finding": "limitations: 'no setting improves both at once' contradicted by Table 1; FID observation unlabelled",
+      "action": "fixed",
+      "why": "At p_uncond=0.1, w=0.1 improves both FID (1.55 vs 1.8) and IS (66.11 vs 53.71). The FID rise reading is now labelled as the atlas's, and the paper's deployment-diversity concern and speed point are kept."
+     },
+     {
+      "finding": "evidence: paper's caveats dropped",
+      "action": "fixed",
+      "why": "Added the inherited, possibly suboptimal hyperparameters, lower capacity, training steps, 50k samples, and 64x64-only ablation, all of which are in the paper. Also replaced 'monotonically' with the pattern the table shows."
+     },
+     {
+      "finding": "evidence: 128x128 numbers lack baseline and setting",
+      "action": "fixed",
+      "why": "Every number now states T=256 and Table 2, with the ADM-G 2.97 and BigGAN-deep comparisons the paper makes. Also added the paper's own note that T=128 underperforms ADM-G."
+     },
+     {
+      "finding": "method: 'learned null-conditioning branch'",
+      "action": "fixed",
+      "why": "The paper uses one network that receives a null token in place of c, with no separate branch and no added parameters."
+     },
+     {
+      "finding": "why_it_matters and summary: unsupported adoption claims",
+      "action": "fixed",
+      "why": "The paper does not say the method became the default or most consequential knob. Removed these claims and kept an atlas-labelled statement tied to the paper's reporting of w, naming no unlisted papers."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "evidence",
+      "problem": "Check 2c/2d. The T=128 comparison is given a wrong justification. The paper says the T=128 setting is the fair speed comparison 'because we used the same model architecture as ADM-G'. The draft instead says it is fair 'because each step needs two model evaluations', which is a different reason. The two-evaluation cost is the paper's separate point about why the T=256 comparison is not fully fair.",
+      "suggestion": "Reword to match the paper: 'Because the model uses the same architecture as ADM-G, the paper calls T=128 the fair sampling-speed comparison, since each step needs two evaluations. At T=128, w=0.3 gives FID 3.04 against 2.97 for ADM-G, so it underperforms on FID.'"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2c. The 64x64 numbers are given with no baseline. Table 1 lists ADM at FID 2.07 and CDM at FID 1.48 (IS 67.95). The draft's best 64x64 FID, 1.55 at w=0.1 with p_uncond=0.1, is therefore worse than CDM. Leaving this out makes the 64x64 results look more favorable than the paper's own table shows.",
+      "suggestion": "Add the baselines from Table 1 and state the result: 'At w=0.1 (p_uncond=0.1) FID is 1.55, which is worse than CDM's 1.48 (IS 67.95 for CDM, 66.11 here). The paper presents these as a proof of concept, not state of the art.'"
+     },
+     {
+      "field": "limitations",
+      "problem": "Check 5. 'The trade-off is only partly removed' is the atlas's own interpretive judgment, but it is not labelled as such. It also conflicts with the paper's conclusion that classifier-free guidance trades off FID and IS 'in the same way' as classifier guidance. The paper's own statement is that FID decreases monotonically between the extremes, so the FID-rise observation is the atlas's reading of the tables and must be labelled as one.",
+      "suggestion": "Label the interpretation explicitly, for example: 'Atlas observation: in Tables 1 and 2 the best FID occurs at w≈0.1 to 0.3, and FID rises at larger w while IS keeps increasing. The paper instead describes a monotone FID/IS trade-off and concludes it matches classifier guidance.' Remove the unlabelled 'only partly removed' wording."
+     }
+    ],
+    "notes": "Checked novelty wording (no \"first\"/\"novel\" claims found), all Table 1 and Table 2 numbers cited in evidence (values, variants, and the T=256 setting match), the training and sampling mechanics (single network, null token, p_uncond, two passes, no added parameters, epsilon-tilde formula), the 400k/2.7M steps, 50k samples, the less-capacity caveat, and the p_uncond ablation. These are correct. Limitations cover the paper's diversity and sampling-speed concerns. The main problems are the misattributed fairness reason at T=128, the missing 64x64 baselines, and the unlabelled trade-off interpretation in limitations."
+   }
+  },
+  {
+   "revision": {
+    "summary": "Trains one network on both conditional and unconditional objectives by randomly dropping the condition, then at sampling time extrapolates away from the unconditional prediction toward the conditional one. Removes the need for a separate classifier, and the guidance weight it introduces has to be read alongside the FID and IS numbers it produces.",
+    "explained": {
+     "before": "Classifier guidance was the existing way to trade sample fidelity against diversity in a conditional diffusion model after training, in the same spirit as low-temperature sampling or truncation in other generative models. It works by combining the diffusion model's score estimate with the gradient of an image classifier trained on noisy images. That requires training and maintaining a second network, the classifier, separate from the generator, which raised the open question of whether guidance could be done without one.",
+     "problem": "Get the fidelity/diversity trade-off that classifier guidance provides without training a separate classifier.",
+     "idea": "Jointly train a single network to do both conditional and unconditional denoising by randomly dropping the conditioning signal during training with some probability. At sampling time, extrapolate the conditional prediction away from the unconditional prediction using a guidance weight w. The extrapolated score is inspired by the gradient of an implicit classifier p(c|z) proportional to p(z|c)/p(z), but it is not in general the gradient of any classifier, so it comes with no guarantees; the paper shows empirically that it trades off FID and IS like classifier guidance.",
+     "method": "Training: sample a data pair (x, c), replace c with a null token with probability p_uncond, sample a noise level and noise, and optimize the ordinary denoising loss on the resulting (possibly unconditional) prediction. This is one network; for the unconditional prediction the null token is passed in place of the class identifier c, and no parameters are added. Sampling: replace the conditional noise prediction with the extrapolated estimate epsilon-tilde = (1+w)*epsilon_theta(z,c) - w*epsilon_theta(z), which requires two forward passes of the same network per step, one conditional and one unconditional.",
+     "evidence": "On ImageNet 64x64 (Table 1, p_uncond=0.1), unguided sampling (w=0) gives FID 1.8 and IS 53.71; w=0.1 gives FID 1.55, IS 66.11; w=0.3 gives FID 3.03, IS 92.8; w=1.0 gives FID 12.6, IS 170.1; w=4.0 gives FID 26.22, IS 260.2. IS rises with w, while FID first drops at small w and then rises. The table's baselines are ADM at FID 2.07 and CDM at FID 1.48 with IS 67.95, so the best 64x64 FID here, 1.55 at w=0.1, is worse than CDM's; the paper presents the experiments as a proof of concept, not as state of the art. On ImageNet 128x128 (Table 2, T=256 steps), unguided sampling (w=0) gives FID 7.27, IS 82.45; w=0.3 gives the best FID in the sweep, 2.43, with IS 158.47, against 2.97 for the classifier-guided ADM-G; w=4.0 gives FID 21.53 and IS 421.03, and the paper reports that this outperforms BigGAN-deep at its best-IS truncation level (FID 25, IS 253). Because the model uses the same architecture as ADM-G and each step needs two model evaluations, the paper calls T=128 the fair sampling-speed comparison with ADM-G; there, w=0.3 gives FID 3.04 against 2.97 for ADM-G, so it underperforms on FID. An ablation over the conditioning-dropout probability, run on 64x64 only, found p_uncond=0.5 consistently worse than p_uncond of 0.1 or 0.2, which perform about equally. Caveats from the paper: architecture and hyperparameters were taken from Dhariwal & Nichol, were tuned for classifier guidance and may be suboptimal for classifier-free guidance; the model uses less capacity than prior work; the 64x64 models were trained for 400 thousand steps and the 128x128 models for 2.7 million; FID and IS use 50,000 samples; the authors describe the experiments as a proof of concept.",
+     "limitations": "The atlas notes that in Tables 1 and 2 the best FID occurs at roughly w=0.1 to 0.3, and FID rises at larger w while IS keeps increasing, so past that point fidelity is bought with diversity; the paper itself describes a FID/IS trade-off that matches classifier guidance. The authors explicitly raise the question of whether reduced diversity is acceptable in deployed systems. They also note a practical downside relative to classifier guidance: since classifiers can be smaller and cheaper than the generator itself, classifier-guided sampling can in principle be faster, whereas classifier-free guidance always needs two forward passes of the full generative model per step.",
+     "why_it_matters": "It removed the dependency on an auxiliary classifier for guided diffusion sampling. In this atlas, the guidance weight it introduced is treated as a setting that has to accompany benchmark numbers for guided models, as the paper itself reports w alongside every FID and IS result in Tables 1 and 2."
+    },
+    "changes": [
+     {
+      "finding": "T=128 comparison given the wrong justification",
+      "action": "fixed",
+      "why": "The paper says the same architecture as ADM-G makes T=128 the fair speed comparison, given two evaluations per step. The entry now states this and adds the 2.97 ADM-G figure."
+     },
+     {
+      "finding": "64x64 results lack baselines from Table 1",
+      "action": "fixed",
+      "why": "Table 1 lists ADM at FID 2.07 and CDM at FID 1.48 with IS 67.95. Best FID 1.55 is worse than CDM, so I added the baselines and the proof-of-concept framing."
+     },
+     {
+      "finding": "Limitations contains an unlabelled atlas judgment ('only partly removed')",
+      "action": "fixed",
+      "why": "That reading of the tables is the atlas's own, and the paper describes a trade-off matching classifier guidance. I removed the unlabelled claim and labelled the observation as the atlas's."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.evidence",
+      "problem": "Selective framing of the paper's claims (Check 2d and Check 1). The draft says the paper presents the experiments 'as a proof of concept, not as state of the art.' The paper also explicitly claims: 'our 128x128 results are the state of the art in the literature' (Section 4.1). The draft omits this claim, so the reader gets only the paper's hedge and not its stated SOTA claim.",
+      "suggestion": "Keep the proof-of-concept framing and add the paper's claim: 'Section 4.1 states the 128x128 results are the state of the art in the literature, while Section 4 says the experiments are a proof of concept and not necessarily aimed at state-of-the-art sample quality.' Note that the 64x64 best FID (1.55) is worse than CDM (1.48), so the SOTA claim applies only to 128x128."
+     },
+     {
+      "field": "explained.limitations",
+      "problem": "Check 5: the paper's stated limitations are incomplete. Section 5 says classifier-free guidance 'relies on training an unconditional model' and that the class-marginal shortcut to avoid it 'would require as many forward passes as there are possible values of c and would be inefficient for high dimensional conditioning.' Neither point appears. The paper also says the two-pass cost 'might be mitigated by changing the architecture to inject conditioning late in the network, but we leave this exploration for future work,' and the draft omits this as well.",
+      "suggestion": "Add the paper's own caveats: 'The paper notes that the method relies on training an unconditional model; it says this could be avoided only with a small number of classes, since that route needs one forward pass per class value. It also leaves the reduction of the two-pass sampling cost (for example, late conditioning injection) to future work.'"
+     },
+     {
+      "field": "explained.limitations",
+      "problem": "Check 5 labelling: the first sentence ('The atlas notes that... FID rises at larger w while IS keeps increasing...') is the atlas's own observation, and it is labelled as such. The paper's limitations section is not the source of this point, and the field presents it alongside the paper's concessions. This is allowed only because it is labelled, so it should stay clearly separate from the paper's concessions.",
+      "suggestion": "Keep the label, and move the atlas observation into a separate sentence, for example: 'Atlas observation (not stated by the paper): ...' Then list the paper's own concessions separately."
+     }
+    ],
+    "notes": "I checked every number in the evidence field against Tables 1 and 2 and the text. All values are correct for the stated variants (64x64 p_uncond=0.1; 128x128 T=256 for the best-FID and w=4.0 values; T=128 for the sampling-speed comparison), including the baselines (ADM 2.07, CDM 1.48/67.95, ADM-G 2.97, BigGAN-deep max-IS 25/253). The caveats are preserved (tuned for classifier guidance, less capacity, 400k/2.7M steps, 50k samples, proof-of-concept framing). Method and mechanism claims are correct: the null-token dropout with p_uncond, no added parameters, the two forward passes, and the implicit-classifier inspiration with no guarantee. The idea matches the paper's core contribution. No unsupported affiliations, release claims, or dataset facts appear. No novelty claims beyond the existing \"the existing way\" wording, which is a mild uniqueness implication but not contradicted by the paper. The verdict is fix, not reject: the paper is in scope, and the issues are omissions and framing, not factual errors."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written (Opus accepted the round-2 revision with small edits)",
+ "left": [
+  {
+   "field": "explained.evidence",
+   "problem": "Selective framing of the paper's claims (Check 2d and Check 1). The draft says the paper presents the experiments 'as a proof of concept, not as state of the art.' The paper also explicitly claims: 'our 128x128 results are the state of the art in the literature' (Section 4.1). The draft omits this claim, so the reader gets only the paper's hedge and not its stated SOTA claim.",
+   "suggestion": "Keep the proof-of-concept framing and add the paper's claim: 'Section 4.1 states the 128x128 results are the state of the art in the literature, while Section 4 says the experiments are a proof of concept and not necessarily aimed at state-of-the-art sample quality.' Note that the 64x64 best FID (1.55) is worse than CDM (1.48), so the SOTA claim applies only to 128x128."
+  },
+  {
+   "field": "explained.limitations",
+   "problem": "Check 5: the paper's stated limitations are incomplete. Section 5 says classifier-free guidance 'relies on training an unconditional model' and that the class-marginal shortcut to avoid it 'would require as many forward passes as there are possible values of c and would be inefficient for high dimensional conditioning.' Neither point appears. The paper also says the two-pass cost 'might be mitigated by changing the architecture to inject conditioning late in the network, but we leave this exploration for future work,' and the draft omits this as well.",
+   "suggestion": "Add the paper's own caveats: 'The paper notes that the method relies on training an unconditional model; it says this could be avoided only with a small number of classes, since that route needs one forward pass per class value. It also leaves the reduction of the two-pass sampling cost (for example, late conditioning injection) to future work.'"
+  },
+  {
+   "field": "explained.limitations",
+   "problem": "Check 5 labelling: the first sentence ('The atlas notes that... FID rises at larger w while IS keeps increasing...') is the atlas's own observation, and it is labelled as such. The paper's limitations section is not the source of this point, and the field presents it alongside the paper's concessions. This is allowed only because it is labelled, so it should stay clearly separate from the paper's concessions.",
+   "suggestion": "Keep the label, and move the atlas observation into a separate sentence, for example: 'Atlas observation (not stated by the paper): ...' Then list the paper's own concessions separately."
+  }
+ ],
+ "written": true
+}

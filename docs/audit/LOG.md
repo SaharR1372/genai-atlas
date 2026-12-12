@@ -2,10 +2,10 @@
 
 ## Where we are
 - **Phase:** 4 (correctness of every explanation against full text), starting.
-- **Next step:** build `scripts/audit_fix.py` (Sonnet revises an entry from full text + findings,
-  Haiku re-checks, write only if it passes), trial on the 14 calibrated landmarks, then run
-  correctness + fix by tier: landmark → core → strong-followup → emerging. Opus reviews
-  landmark/core diffs.
+- **Next step:** run `scripts/audit_run.sh` (resumable; exits 75 on a usage limit: re-run it
+  after the limit resets). Progress in `docs/audit/run.log`. Then Opus reviews the
+  `needs-opus` papers (`grep -l needs-opus docs/audit/papers/*.fix.json`) and the landmark/core
+  diffs (`git diff` on data/papers), and commits.
 - **Blocked on:** nothing.
 
 ## Entries (newest last)
@@ -54,3 +54,10 @@
   against overall NoCaps. Hit the 5-hour usage limit once mid-run; resumed after reset.
   Adjudication rule: "why it matters" influence claims (e.g. DiT → SD3) are kept when a later
   atlas paper supports them, labelled as the atlas's view.
+- Fix step built (`scripts/audit_fix.py`, driver `scripts/audit_run.sh`): Sonnet revises from full
+  text + findings, Haiku re-checks and grades each finding `error` or `nuance`; written once no
+  error remains, else left for Opus. Trial: flow matching and CFG. All 11 flow-matching errors
+  fixed (FIDs now match Table 1, invented NFE/baseline numbers removed, models correctly
+  unconditional); CFG's concept error fixed ("inspired by... not in general the gradient of any
+  classifier"). Opus accepted both with small edits and wrote them. Lesson: each re-check finds
+  new, milder points, so the gate is severity, not a count.
