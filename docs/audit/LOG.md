@@ -2,8 +2,9 @@
 
 ## Where we are
 - **Phase:** 3 (placement and selection of every paper), starting.
-- **Next step:** build `scripts/audit_papers.py` (Haiku runs the placement checklist on each
-  existing paper; findings only) and run it in batches; then Opus adjudicates.
+- **Next step:** placement audit running (`python3 scripts/audit_papers.py --check placement`,
+  resumable: it skips papers that already have `docs/audit/papers/<id>.placement.json`). When all
+  205 are done, Opus adjudicates the findings into `phase3.md` and applies them.
 - **Blocked on:** nothing.
 
 ## Entries (newest last)
@@ -30,3 +31,8 @@
   architecture question widened. Validate OK, 52 tests, site builds. Biggest gap found: no
   foundations (DDPM, score SDE, DDIM, EDM, ADM U-Net, consistency/distillation, DreamBooth,
   VQGAN/MaskGIT/Parti, SDXL, DALL-E 3, DINO v1...). Planned as a stage after Phase 4.
+- `scripts/audit_papers.py` built: runs a judge checklist on existing papers (Haiku by default),
+  given each paper's real venue, citations and arc membership; findings only. Trial on 3 papers
+  was substantive (STREAM core → emerging; DiT wrongly in the `rae` section). It can also be
+  wrong: for AIMv2 it called "CLIP ~40B" an error, which may be samples seen and not dataset
+  size. Every finding gets adjudicated against the paper before anything is applied.
