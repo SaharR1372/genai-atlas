@@ -1,0 +1,157 @@
+{
+ "paper": "autoguidance-2024",
+ "tier": "landmark",
+ "started": "2026-12-12T08:57:57+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Observes that classifier-free guidance conflates two things, improving image quality and narrowing diversity, and separates them by guiding with a deliberately weaker version of the same model rather than with an unconditional one. Sets record ImageNet FIDs of 1.01 at 64x64 and 1.25 at 512x512, using publicly available networks.",
+    "explained": {
+     "before": "Classifier-free guidance became the standard way to focus generation on well-learned, high-probability regions by guiding a conditional model with its own unconditional counterpart. That approach simultaneously improves prompt alignment and image quality but reduces sample diversity, and these effects seemed inherently entangled and hard to control. Several recent studies reduced its downsides by making the guidance weight depend on the noise level, for example the guidance-interval method. Classifier-free guidance is also only defined for conditional generation, since the guiding signal is the unconditional model.",
+     "problem": "Obtain quality improvements from guidance without narrowing diversity, and make guidance work for unconditional diffusion models too, where standard classifier-free guidance does not apply in the same way.",
+     "idea": "Guide a fully-trained diffusion model using a deliberately worse version of the same model, rather than an unconditional model, obtained by giving it less capacity and/or less training. Because the bad model shares the same conditioning as the good one and differs only in how well it predicts, its errors act as a quality-only correction signal that is disentangled from the diversity-narrowing effect that comes from contrasting conditional against unconditional predictions.",
+     "method": "Two networks are used: D1, the fully trained main model, and D0, an inferior version of the same architecture family created by reducing capacity (for example an XS-size variant instead of S) and/or by using an early training snapshot (for example a model trained for 1/16th of D1's iterations). D1 is used as trained, but its post-hoc EMA length is tuned separately from D0's; allowing independent EMA lengths improved FID (1.34 versus 1.53 with the same EMA for both). D0 requires its own separate training run but no other new components are introduced. At sampling time the two predictions are combined with the same interpolation form as classifier-free guidance, D_w = w*D1 + (1-w)*D0, using a guidance weight w greater than 1. For the EDM2 experiments this uses 32 deterministic Heun sampling steps. The DeepFloyd IF experiments use its stochastic DDPM sampler with 100 steps for the base model, apply autoguidance to the base stage only, and combine it with classifier-free guidance through a multi-model form of the guidance equation.",
+     "evidence": "On ImageNet-512 with an EDM2-S backbone (unguided baseline FID 2.56), autoguidance using an XS model trained for 1/16th as long reaches FID 1.34 at w=2.10, compared to 2.23 for standard classifier-free guidance and 1.68 for classifier-free guidance combined with a limited guidance interval. Scaling to EDM2-XXL gives a record FID of 1.25 at w=2.05. On ImageNet-64 with EDM2-S (baseline FID 1.58), autoguidance reaches FID 1.01 at w=1.70 (guiding model XS, trained for 1/8th as long), versus 1.48 for standard classifier-free guidance. On unconditional ImageNet-512 with EDM2-S (baseline FID 11.67), autoguidance reaches FID 3.86 at w=2.85. Using the FD-DINOv2 metric on EDM2-XXL at ImageNet-512, autoguidance gives 24.18 versus 29.16 for classifier-free guidance with a limited interval. Each reported result is the best of three evaluations after an automated grid search over guidance weight, EMA lengths, guiding-model capacity and training time, run directly on FID and FD-DINOv2. In four cases no pre-trained model was available and the authors trained the models themselves. The guiding model adds training cost, about 3.6% for the S/XS pair and about 11% for XXL with an M-sized guide.",
+     "limitations": "The paper names one main limitation: a separate guiding model must be trained, though the extra cost can be modest (about 3.6% for the S/XS pair and about 11% for XXL with M). The two degradations have to be of compatible type: in a synthetic-corruption experiment on a trained EDM2-S, mismatching them (dropout on D1 with input noise on D0, or vice versa) did not improve results at all, and the best FID came from w=1. Results are described as fairly insensitive to the guidance weight, but a guiding model two capacity steps smaller (XXS) showed excessive sensitivity to the guidance weight, and results are sensitive to the EMA length. The authors state plainly that their recommended recipe, an early snapshot of a smaller model, is easy to satisfy in principle but that such snapshots are not available for current large-scale image generators in practice, which limits direct reuse of the method on existing pretrained systems. The atlas notes that the paper's ablations show both degradations help: reducing training alone gives FID 1.51 and reducing capacity alone gives FID 2.13, versus 1.34 combined.",
+     "why_it_matters": "It shows that classifier-free guidance's coupling of quality and diversity is not a fundamental property of guidance itself, only of using an unconditional model as the contrast term. Reframing guidance as extrapolation away from any sufficiently bad predictor of the same target opens a design space beyond the conditional/unconditional split. The paper reports record FIDs of 1.01 on ImageNet-64 and 1.25 on ImageNet-512 (EDM2-XXL) with publicly available networks."
+    },
+    "changes": [
+     {
+      "finding": "Summary claims several representation-latent results depend on autoguidance",
+      "action": "fixed",
+      "why": "The paper says nothing about representation-latent models or downstream dependence; the clause was removed and the paper's record FIDs were stated instead."
+     },
+     {
+      "finding": "why_it_matters claims later guidance work compares against the record FIDs",
+      "action": "fixed",
+      "why": "The paper cannot support a claim about future citation practice; replaced with the records the paper itself reports."
+     },
+     {
+      "finding": "before uses absolute claims (only common way, no known way)",
+      "action": "fixed",
+      "why": "The paper says the effects 'seem' entangled and cites noise-level-dependent guidance schedules, including the interval method, as reducing CFG's downsides; the wording was narrowed to match."
+     },
+     {
+      "finding": "evidence omits best-of-three, grid search on the metric, self-trained guides, and training cost",
+      "action": "fixed",
+      "why": "Appendix B.1 and Section 5.1 state these; they were added to the evidence field."
+     },
+     {
+      "finding": "limitations omits the need to train a separate guiding model",
+      "action": "fixed",
+      "why": "Section 5.1 explicitly names this as the limitation of autoguidance; added with its cost figures."
+     },
+     {
+      "finding": "limitations contains ablation numbers, mislabels the mismatch study, and omits XXS sensitivity",
+      "action": "fixed",
+      "why": "The ablations show both degradations help, so they are now labelled as the atlas's observation. The mismatch result is described as a synthetic-corruption experiment, and the paper's XXS weight-sensitivity caveat was added."
+     },
+     {
+      "finding": "method generalizes 32 Heun steps to all experiments",
+      "action": "fixed",
+      "why": "Appendix B.2 says DeepFloyd IF uses a stochastic DDPM sampler with 100 base steps, applies autoguidance to the base stage only, and combines it with CFG via a multi-model form."
+     },
+     {
+      "finding": "'D1 is used unchanged' hides the separately tuned EMA length for the main model",
+      "action": "fixed",
+      "why": "Table 1 and Section 5.1 show EMAm is searched separately from EMAg, and that independent EMA lengths improve FID from 1.53 to 1.34."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "evidence",
+      "problem": "Check 2 (baseline identity): the draft says autoguidance gives 24.18 FD-DINOv2 versus 29.16 'for classifier-free guidance with a limited interval'. In Table 1, 29.16 is the '+ Guidance interval [27]' row for EDM2-XXL (w=2.90), not a CFG row. The CFG row for XXL is 33.09. The baseline is mislabelled.",
+      "suggestion": "Change to: autoguidance gives 24.18 versus 29.16 for the guidance-interval method (CFG alone gives 33.09) on EDM2-XXL at ImageNet-512.",
+      "severity": "error"
+     },
+     {
+      "field": "why_it_matters",
+      "problem": "Check 6 / Check 2 (caveat): the draft states the ImageNet-64 record of 1.01 was achieved 'with publicly available networks'. The paper's abstract says 'using publicly available networks', but Algorithm 2 shows the ImageNet-64 conditional XS guiding model (used for the 1.01 result, T/8 via the XS variant) was trained by the authors, and the paper says four configurations required self-trained models. The draft's own evidence section acknowledges this, so the two statements conflict.",
+      "suggestion": "Hedge the claim: 'record FIDs of 1.01 (ImageNet-64) and 1.25 (ImageNet-512, EDM2-XXL), as stated by the paper as using publicly available networks; some guiding models were trained by the authors (Appendix B)'.",
+      "severity": "nuance"
+     },
+     {
+      "field": "idea",
+      "problem": "Check 4 / Check 3: 'its errors act as a quality-only correction signal' is stronger than the paper. The paper argues autoguidance isolates the image-quality effect, and says CFG's quality and diversity effects are entangled. It does not claim the guide is purely quality-only with no diversity effect. Its Section 5 discussion also says autoguidance may not suffer the diversity loss at high noise levels, but that is a hypothesis, not a proven disentanglement.",
+      "suggestion": "Use the paper's framing: 'the aim is to isolate the image-quality improvement from the diversity reduction that comes from contrasting conditional and unconditional predictions; the paper's experiments show this largely preserves variation (e.g., Figure 7)'.",
+      "severity": "nuance"
+     },
+     {
+      "field": "limitations",
+      "problem": "Check 5 (placement): the final sentence, with the ablation numbers (1.51 vs 2.13 vs 1.34), is not a limitation in the paper. It is the atlas's own observation, placed under 'limitations' without a clear label. The paper reports these ablations as evidence that both degradations help.",
+      "suggestion": "Move the ablation sentence to the evidence or method field, or label it explicitly as the atlas's observation. Keep the limitations field to what the paper concedes: the need to train a separate guiding model, the cost, the sensitivity of XXS and EMA length, and the unavailability of early snapshots for current large-scale generators.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "Most numbers check out: 1.34 and 2.23 and 1.68 at ImageNet-512 S; 1.25 at XXL; 1.01 and 1.48 and 1.58 at ImageNet-64; 3.86 and 11.67 unconditional; the EDM2-S-vs-XS cost figures of 3.6% and 11%; the 1.34 vs 1.53 EMA ablation; 1.51 and 2.13 ablations; the best-of-three evaluation caveat; the four trained-from-scratch cases; and the DeepFloyd sampler and step counts. The main error is the mislabelled 29.16 baseline. No novelty-priority claims appear in the draft, so Check 1 yields nothing. The draft does not describe any mechanism wrongly (frozen vs trained, objective, and so on)."
+   }
+  },
+  {
+   "revision": {
+    "summary": "Observes that classifier-free guidance conflates two things, improving image quality and narrowing diversity, and separates them by guiding with a deliberately weaker version of the same model rather than with an unconditional one. Sets record ImageNet FIDs of 1.01 at 64x64 and 1.25 at 512x512, using publicly available networks.",
+    "explained": {
+     "before": "Classifier-free guidance became the standard way to focus generation on well-learned, high-probability regions by guiding a conditional model with its own unconditional counterpart. That approach simultaneously improves prompt alignment and image quality but reduces sample diversity, and these effects seemed inherently entangled and hard to control. Several recent studies reduced its downsides by making the guidance weight depend on the noise level, for example the guidance-interval method. Classifier-free guidance is also only defined for conditional generation, since the guiding signal is the unconditional model.",
+     "problem": "Obtain quality improvements from guidance without narrowing diversity, and make guidance work for unconditional diffusion models too, where standard classifier-free guidance does not apply in the same way.",
+     "idea": "Guide a fully-trained diffusion model using a deliberately worse version of the same model, rather than an unconditional model, obtained by giving it less capacity and/or less training. Because the bad model shares the same conditioning as the good one and differs only in how well it predicts, its errors act as a quality-only correction signal that is disentangled from the diversity-narrowing effect that comes from contrasting conditional against unconditional predictions.",
+     "method": "Two networks are used: D1, the fully trained main model, and D0, an inferior version of the same architecture family created by reducing capacity (for example an XS-size variant instead of S) and/or by using an early training snapshot (for example a model trained for 1/16th of D1's iterations). D1 is used as trained, but its post-hoc EMA length is tuned separately from D0's; allowing independent EMA lengths improved FID (1.34 versus 1.53 with the same EMA for both). D0 requires its own separate training run but no other new components are introduced. At sampling time the two predictions are combined with the same interpolation form as classifier-free guidance, D_w = w*D1 + (1-w)*D0, using a guidance weight w greater than 1. For the EDM2 experiments this uses 32 deterministic Heun sampling steps. The DeepFloyd IF experiments use its stochastic DDPM sampler with 100 steps for the base model, apply autoguidance to the base stage only, and combine it with classifier-free guidance through a multi-model form of the guidance equation.",
+     "evidence": "On ImageNet-512 with an EDM2-S backbone (unguided baseline FID 2.56), autoguidance using an XS model trained for 1/16th as long reaches FID 1.34 at w=2.10, compared to 2.23 for standard classifier-free guidance and 1.68 for classifier-free guidance combined with a limited guidance interval. Scaling to EDM2-XXL gives a record FID of 1.25 at w=2.05. On ImageNet-64 with EDM2-S (baseline FID 1.58), autoguidance reaches FID 1.01 at w=1.70 (guiding model XS, trained for 1/8th as long), versus 1.48 for standard classifier-free guidance. On unconditional ImageNet-512 with EDM2-S (baseline FID 11.67), autoguidance reaches FID 3.86 at w=2.85. Using the FD-DINOv2 metric on EDM2-XXL at ImageNet-512, autoguidance gives 24.18 versus 29.16 for the guidance-interval method, while classifier-free guidance alone gives 33.09. Each reported result is the best of three evaluations after an automated grid search over guidance weight, EMA lengths, guiding-model capacity and training time, run directly on FID and FD-DINOv2. In four cases no pre-trained model was available and the authors trained the models themselves. The guiding model adds training cost, about 3.6% for the S/XS pair and about 11% for XXL with an M-sized guide.",
+     "limitations": "The paper names one main limitation: a separate guiding model must be trained, though the extra cost can be modest (about 3.6% for the S/XS pair and about 11% for XXL with M). The two degradations have to be of compatible type: in a synthetic-corruption experiment on a trained EDM2-S, mismatching them (dropout on D1 with input noise on D0, or vice versa) did not improve results at all, and the best FID came from w=1. Results are described as fairly insensitive to the guidance weight, but a guiding model two capacity steps smaller (XXS) showed excessive sensitivity to the guidance weight, and results are sensitive to the EMA length. The authors state plainly that their recommended recipe, an early snapshot of a smaller model, is easy to satisfy in principle but that such snapshots are not available for current large-scale image generators in practice, which limits direct reuse of the method on existing pretrained systems. The atlas notes that the paper's ablations show both degradations help: reducing training alone gives FID 1.51 and reducing capacity alone gives FID 2.13, versus 1.34 combined.",
+     "why_it_matters": "It shows that classifier-free guidance's coupling of quality and diversity is not a fundamental property of guidance itself, only of using an unconditional model as the contrast term. Reframing guidance as extrapolation away from any sufficiently bad predictor of the same target opens a design space beyond the conditional/unconditional split. The paper reports record FIDs of 1.01 on ImageNet-64 and 1.25 on ImageNet-512 (EDM2-XXL) with publicly available networks."
+    },
+    "changes": [
+     {
+      "finding": "Evidence mislabels the 29.16 FD-DINOv2 baseline as classifier-free guidance with a limited interval; in Table 1 it is the Guidance interval row for EDM2-XXL, and the CFG row is 33.09.",
+      "action": "fixed",
+      "why": "Table 1 lists 29.16 under '+ Guidance interval' and 33.09 under '+ Classifier-free guidance' for EDM2-XXL. The sentence now names the guidance-interval method as the 29.16 baseline and gives CFG alone as 33.09."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "summary; explained.why_it_matters",
+      "problem": "Check 6 and Check 2(d). The draft says the records (1.01 at 64x64, 1.25 at 512x512) were set 'using publicly available networks'. Appendix B (Algorithm 2) says four models had no pre-trained version and the authors trained them. One of these is the conditional EDM2-XS at ImageNet-64, which is the guiding model for the 1.01 record. The abstract makes the 'publicly available' claim, but the appendix contradicts it for the 64x64 record. The draft also omits that the unconditional EDM2-S main model behind the 3.86 result was trained by the authors.",
+      "suggestion": "Replace with: the 512x512 record (1.25, EDM2-XXL guided by an M model) and the 512 EDM2-S result use released models. The 64x64 record (1.01) uses a conditional XS guiding model that the authors trained themselves with the official implementation (Algorithm 2). Keep the paper's abstract wording only with that qualification.",
+      "severity": "error"
+     },
+     {
+      "field": "explained.limitations",
+      "problem": "Check 5. The paper's own limitations and discussion include points the draft leaves out. Combining autoguidance with the guidance-interval method 'reduced its benefits to some extent', and the authors did not find the combination beneficial. The paper also says the conditions for benefit are not formally proven and lists this as future work. The draft lists the paper's limitations without these points.",
+      "suggestion": "Add: 'The paper also reports that stacking the guidance-interval method on top reduced autoguidance's benefit, and it does not formally prove when autoguidance helps; deriving rules for choosing the guiding model is left to future work.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.idea",
+      "problem": "Check 4 and Check 3. The draft calls the guiding model's errors a 'quality-only correction signal'. The paper says it isolates the image-quality effect without reducing variation, but it does not describe the signal as quality-only. The phrase 'differs only in how well it predicts' also simplifies a model that differs in capacity and training budget.",
+      "suggestion": "Use the paper's framing: guiding with a weaker version of the same model, sharing the same conditioning and target distribution, separates the image-quality improvement from the diversity loss caused by contrasting conditional and unconditional predictions.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.why_it_matters",
+      "problem": "Check 4. 'CFG's coupling of quality and diversity is not a fundamental property of guidance itself, only of using an unconditional model as the contrast term' goes beyond the paper. The paper says CFG 'entangles several phenomena' and that a different perspective opens a new design space. It does not claim the coupling is caused only by the unconditional contrast.",
+      "suggestion": "Soften to: the paper suggests the quality and diversity effects of CFG can be separated by choosing a different contrast model, and that the coupling is tied to using an unconditional model as that contrast.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "Most numbers check out against Table 1 and the text: 2.56→1.34 (w=2.10), CFG 2.23, guidance interval 1.68, XXL 1.25 (w=2.05), 64x64 1.01 (w=1.70, XS T/8) vs CFG 1.48, unconditional 11.67→3.86, FD-DINOv2 24.18 vs 29.16 vs 33.09, EMA 1.34 vs 1.53, ablations 1.51 and 2.13, cost +3.6% and +11%, sampler steps and DeepFloyd settings. Mechanisms (frozen/trained, shared conditioning, interpolation form, separate EMA) are accurate. No novelty-priority claims were found. The main problem is the 'publicly available networks' framing for the 64x64 record, which depends on an author-trained guider. The rest are framing and completeness points."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written (Opus resolved the remaining error)",
+ "left": [
+  {
+   "field": "summary; explained.why_it_matters",
+   "problem": "Check 6 and Check 2(d). The draft says the records (1.01 at 64x64, 1.25 at 512x512) were set 'using publicly available networks'. Appendix B (Algorithm 2) says four models had no pre-trained version and the authors trained them. One of these is the conditional EDM2-XS at ImageNet-64, which is the guiding model for the 1.01 record. The abstract makes the 'publicly available' claim, but the appendix contradicts it for the 64x64 record. The draft also omits that the unconditional EDM2-S main model behind the 3.86 result was trained by the authors.",
+   "suggestion": "Replace with: the 512x512 record (1.25, EDM2-XXL guided by an M model) and the 512 EDM2-S result use released models. The 64x64 record (1.01) uses a conditional XS guiding model that the authors trained themselves with the official implementation (Algorithm 2). Keep the paper's abstract wording only with that qualification.",
+   "severity": "error"
+  }
+ ],
+ "written": true
+}

@@ -30,11 +30,11 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
+  verified_on: '2026-12-12'
+  verified_by: 'audit 2026-12-12: sonnet revised from full text, haiku re-checked'
 summary: Bridges a frozen image encoder to a frozen language model with a lightweight Q-Former whose learnable
-  queries cross-attend to image features. The other major answer to the same question Flamingo asked,
-  and arguably the more widely copied one.
+  queries cross-attend to image features. It offers an alternative to Flamingo's in-LLM cross-attention
+  for the same problem.
 explanation: null
 abstract: The cost of vision-and-language pre-training has become increasingly prohibitive due to end-to-end
   training of large-scale models. This paper proposes BLIP-2, a generic and efficient pre-training strategy
@@ -49,11 +49,13 @@ abstract: The cost of vision-and-language pre-training has become increasingly p
   instructions.
 explained:
   before: Vision-language pre-training before BLIP-2 was dominated by end-to-end training of large multimodal
-    models, either training the whole stack from scratch or, as in Flamingo, freezing the language model
-    but inserting new gated cross-attention layers directly into it and training those plus a Perceiver
-    resampler on hundreds of millions of image-text pairs. Both routes required large compute budgets
-    and large trainable parameter counts, and unfreezing or heavily modifying the LLM risked catastrophic
-    forgetting of its language ability.
+    models. Some methods already froze the language model. Frozen finetuned an image encoder whose outputs
+    were used directly as soft prompts for the LLM. Flamingo froze the language model, inserted new cross-attention
+    layers into it to inject visual features, and pre-trained those layers on billions of image-text pairs
+    (with a Perceiver Resampler). Both used a language modeling loss, which the BLIP-2 paper argues is
+    insufficient to bridge the modality gap. End-to-end routes required large compute budgets and large
+    trainable parameter counts, and the paper notes that keeping unimodal models frozen helps counteract
+    catastrophic forgetting.
   problem: How to connect an already-strong frozen image encoder to an already-strong frozen language
     model, getting vision-language competence without paying to train either backbone and without eroding
     the LLM's original capabilities.
@@ -63,27 +65,30 @@ explained:
     and are then projected and prepended as soft prompts to the frozen LLM's input.
   method: 'The Q-Former has 32 learnable queries of dimension 768, cross-attending to frozen image encoder
     features every other transformer block; it is initialized from BERT-base weights (cross-attention
-    layers randomly initialized), giving it 188M parameters. Training has two frozen-backbone stages.
-    Stage 1 (representation learning) jointly optimizes image-text contrastive learning, image-grounded
-    text generation, and image-text matching, using different attention masks so queries and text interact
-    in task-specific ways. Stage 2 (generative learning) attaches the Q-Former plus frozen image encoder
-    to a frozen LLM: the 32 output query embeddings are linearly projected into the LLM''s embedding dimension
-    and prepended to the input text embeddings as soft visual prompts, trained with a language-modeling
-    (or prefix-LM) loss. Only the Q-Former and this projection layer are trained; the image encoder and
-    LLM are frozen throughout.'
-  evidence: 'Zero-shot VQAv2: BLIP-2 (ViT-g + FlanT5-XXL) reaches 65.0% accuracy versus Flamingo80B''s
-    56.3%, an 8.7-point gain with 54x fewer trainable parameters (188M vs Flamingo''s 10.2B). On NoCaps
-    captioning (validation), BLIP-2 (ViT-g + OPT-2.7B) gets CIDEr 123.0 / SPICE 15.8, above prior BLIP''s
-    113.2 / 14.8. Zero-shot Flickr30K retrieval: image-to-text R@1 97.6% and text-to-image R@1 89.7%,
-    both above BLIP''s 96.7% / 86.7%.'
+    layers randomly initialized), giving it 188M parameters. Training has two pre-training stages with
+    frozen backbones. Stage 1 (representation learning) jointly optimizes image-text contrastive learning,
+    image-grounded text generation, and image-text matching, using different attention masks so queries
+    and text interact in task-specific ways. Stage 2 (generative learning) attaches the Q-Former plus
+    frozen image encoder to a frozen LLM: the 32 output query embeddings are linearly projected into the
+    LLM''s embedding dimension and prepended to the input text embeddings as soft visual prompts, trained
+    with a language-modeling (or prefix-LM) loss. During both pre-training stages the image encoder and
+    LLM are frozen, and only the Q-Former and the projection layer are trained. For downstream finetuning,
+    the Q-Former and image encoder are updated while the LLM stays frozen (captioning, VQA), or the image
+    encoder and Q-Former are updated without an LLM (retrieval).'
+  evidence: 'Zero-shot VQAv2 (test-dev): BLIP-2 (ViT-g + FlanT5-XXL) reaches 65.0% accuracy versus Flamingo80B''s
+    56.3%, an 8.7-point gain with 54x fewer trainable parameters (188M Q-Former parameters as in Table
+    1, versus Flamingo''s 10.2B; Table 2 lists 108M trainable for this model in the VQA setting). On NoCaps
+    (validation), after finetuning on COCO and zero-shot transfer to NoCaps, BLIP-2 (ViT-g + OPT-2.7B)
+    gets overall CIDEr 119.7 / SPICE 15.4, versus BLIP''s overall 113.2 / 14.8. Flickr30K retrieval, after
+    COCO finetuning and zero-shot transfer, with ITM re-ranking of the top-128 candidates: BLIP-2 ViT-g
+    image-to-text R@1 97.6% and text-to-image R@1 89.7%, versus BLIP''s 96.7% / 86.7%.'
   limitations: The paper's own limitations section states that in-context few-shot VQA examples did not
     improve performance, which it attributes to the pretraining data containing only single image-text
     pairs per sample rather than multi-pair sequences. It concedes BLIP-2 inherits LLM risks such as offensive
     language, social bias, and leaked private information. It also reports generation errors from inaccurate
     LLM knowledge, incorrect reasoning paths, or lack of up-to-date information about image content.
-  why_it_matters: It showed that near-Flamingo-level vision-language performance is reachable with orders
-    of magnitude fewer trainable parameters by never touching the LLM's own weights, only feeding it a
-    short, learned visual prefix. That prefix-injection pattern (compress image into a handful of tokens,
-    prepend, keep the LLM frozen or later fine-tune it cheaply) became one of the two dominant templates
-    for connecting vision to LLMs, alongside Flamingo's in-LLM cross-attention.
+  why_it_matters: It showed that zero-shot VQAv2 accuracy above Flamingo80B is reachable with far fewer
+    trainable parameters by never touching the LLM's own weights during pre-training, only feeding it
+    a short, learned visual prefix. In this atlas, it is read as an alternative to Flamingo's in-LLM cross-attention
+    for connecting a vision encoder to a language model.
   depth: full-text

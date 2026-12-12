@@ -29,48 +29,63 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
+  verified_on: '2026-12-12'
+  verified_by: 'audit 2026-12-12: sonnet revised from full text, haiku re-checked'
 summary: An early-fusion, token-based decoder-only transformer that represents text and images as one
   unified token vocabulary and one interleaved sequence from the start of pretraining, so there is no
   separate conditioning module at all — an earlier image (or text) token is simply an earlier position
   in the same autoregressive stream the model already predicts next-tokens over.
 explanation: null
 explained:
-  depth: full-text
   before: Multimodal systems combined modality-specific components, separate image encoders bolted onto
     a text-pretrained language model for understanding, in systems such as Flamingo, LLaVA and IDEFICS,
-    and separate DALL-E-style diffusion decoders attached externally for generation. This late-fusion design
-    limited a model's ability to reason over and generate arbitrary interleaved sequences of text and images.
+    and separate domain-specific image decoders (for example DALL-E-style systems) attached externally
+    for generation. This late-fusion design limited a model's ability to reason over and generate arbitrary
+    interleaved sequences of text and images.
   problem: Whether a single early-fusion, token-based transformer trained from scratch on one shared vocabulary
-    can understand and generate arbitrary interleaved text-image documents, with no modality-specific encoder
-    or decoder, and remain numerically stable at scale.
+    can understand and generate arbitrary interleaved text-image documents, with no modality-specific
+    encoder or decoder, and remain numerically stable at scale.
   idea: Turn images into discrete tokens drawn from a fixed codebook, splice those tokens into the same
-    vocabulary as text BPE tokens, and train one autoregressive transformer with one next-token prediction
-    loss over the fully interleaved sequence from the start of pretraining.
-  method: One transformer, one set of weights, and literally one vocabulary, 65,536 BPE text tokens plus
-    8,192 image tokens from a discrete image tokenizer that encodes a 512x512 image into 1,024 tokens. There
-    is no separate conditioning pathway and no diffusion loss anywhere; an image token earlier in the sequence
-    is simply an earlier position that the same autoregressive objective already predicts over. Training
-    stably at 7B and 34B scale required specific fixes the paper documents in detail, query-key normalization
-    to directly bound attention-norm growth, a 1e-5 z-loss penalizing the softmax partition function, and
-    reordering normalization to post-attention and post-feedforward placement rather than Llama's pre-norm.
-    The paper traces divergence to text and image tokens having such different entropy that shared softmax
-    weights let norms grow unchecked and exceed bf16 range, typically after 20 to 30 percent of training.
-  evidence: Chameleon-34B reaches COCO Karpathy captioning CIDEr 140.8 zero-shot after supervised fine-tuning,
-    ahead of Flamingo-80B's 32-shot 113.8, and beats Llama-2-34B on MMLU, 65.8 versus 62.6, GSM8K maj@8,
-    61.4 versus Llama-2-70B's 56.8, and MATH maj@1, 22.5 versus 6.24. In human evaluation on long-form mixed-modal
-    generation it wins 60.4% of comparisons against a Gemini-Pro-based pipeline and 51.6% against a GPT-4V-based
-    pipeline augmented with DALL-E 3 images.
+    vocabulary as text BPE tokens, and train one autoregressive transformer with one autoregressive cross-entropy
+    objective (plus a z-loss regularizer on the softmax partition function) over the fully interleaved
+    sequence from the start of pretraining.
+  method: One transformer, one set of weights, and literally one vocabulary, a 65,536-token BPE vocabulary
+    that includes the 8,192 image codebook tokens from a discrete image tokenizer that encodes a 512x512
+    image into 1,024 tokens. There is no separate conditioning pathway and no diffusion loss anywhere;
+    an image token earlier in the sequence is simply an earlier position that the same autoregressive
+    objective already predicts over. Training stably required specific fixes the paper documents in detail,
+    and they differ by model size. Both models use query-key normalization to directly bound attention-norm
+    growth and a 1e-5 z-loss penalizing the softmax partition function. Chameleon-7B additionally used
+    dropout of 0.1, while Chameleon-34B instead reordered normalization to post-attention and post-feedforward
+    placement rather than Llama's pre-norm, and was trained without dropout. The paper traces divergence
+    to text and image tokens having such different entropy that shared softmax weights let norms grow
+    unchecked and exceed bf16 range, and divergence can manifest after as much as 20-30 percent of training
+    progress.
+  evidence: On COCO Karpathy captioning, the pre-trained Chameleon-34B (2-shot) reaches CIDEr 120.2, above
+    Flamingo-80B (113.8, 32-shot) and IDEFICS-80B (116.6, 32-shot). The fine-tuned Chameleon-34B-SFT reaches
+    140.8 (0-shot), which is not a like-for-like comparison with those pre-trained models. On text benchmarks,
+    the pre-trained Chameleon-34B beats Llama-2-34B on MMLU, 65.8 versus 62.6, and on 8-shot GSM8K maj@1
+    scores 61.4 versus Llama-2-70B's 56.8. On 4-shot MATH maj@4 it scores 24.7, outperforming Llama-2-70B
+    and approaching Mixtral 8x7B's 28.4. In human evaluation on long-form mixed-modal generation, Chameleon
+    has win rates of 60.4% against Gemini+ and 51.6% against GPT-4V+, where both baselines are Gemini
+    Pro and GPT-4V responses augmented with DALL-E 3 images. These win rates count a tie as half a point;
+    the raw outcomes against Gemini+ are 41.5% wins, 34.5% ties and 24.0% losses, and against GPT-4V+
+    35.8% wins, 31.6% ties and 32.6% losses. The evaluation uses 1,048 crowdsourced prompts, and inter-rater
+    reliability for task fulfillment is low (Krippendorff's alpha 0.338).
   limitations: The paper concedes the image tokenizer's core weakness is reconstructing images containing
     a large amount of text, which upper-bounds performance on OCR-heavy tasks. It also concedes its human-evaluation
     prompt set was crowdsourced rather than drawn from real user queries and explicitly excluded OCR and
-    infographic-interpretation prompts, and that despite only 0.095% unsafe outputs on standard prompts,
-    adversarial red-teaming found 1.6% unsafe outputs, indicating safety tuning needs further work.
-  why_it_matters: Chameleon is the reference point for what a literally shared, single-vocabulary, single-loss
-    unified model looks like. Every later paper that adds a separate tokenizer, a separate expert, or an
-    added diffusion loss should be read against Chameleon as a deliberate departure from full sharing, not
-    as a synonym for it.
+    infographic-interpretation prompts, and that the baselines are not native mixed-modal models, since
+    existing APIs return only text and the baselines were augmented with separately generated images.
+    On safety, it reports only 0.095% unsafe outputs on crowdsourced prompts but 1.6% unsafe outputs in
+    internal red-teaming, and says its current safety tuning provides significant protection for reasonable,
+    benign usage while further RLHF/RLAIF could harden the model against jailbreaking and intentional
+    malicious attacks.
+  why_it_matters: Chameleon is the reference point for what a literally shared, single-vocabulary, single-objective
+    unified model looks like. Every later paper that adds a separate tokenizer, a separate expert, or
+    an added diffusion loss should be read against Chameleon as a deliberate departure from full sharing,
+    not as a synonym for it.
+  depth: full-text
 abstract: We present Chameleon, a family of early-fusion token-based mixed-modal models capable of understanding
   and generating images and text in any arbitrary sequence. We outline a stable training approach from
   inception, an alignment recipe, and an architectural parameterization tailored for the early-fusion,

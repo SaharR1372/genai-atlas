@@ -1,0 +1,223 @@
+{
+ "paper": "controlnet-2023",
+ "tier": "landmark",
+ "started": "2026-12-12T09:00:42+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Freezes a pretrained UNet diffusion model entirely and adds a trainable copy of its encoder blocks, fed a spatial control signal (edges, depth, pose, segmentation) and connected back into the frozen backbone through zero-initialized convolutions, so training starts as a no-op and the trainable copy cannot inject noise into the locked model at the start of training. An early zero-initialized adapter for spatial control of Stable Diffusion, positioned by the paper against prior adapter and additive-learning methods.",
+    "explained": {
+     "before": "Adding spatial structure control (edges, depth, pose, segmentation) to an image model meant learning a mapping from conditioning images to target images, as Pix2Pix-style conditional GANs do, or using conditional diffusion models such as Palette (trained from scratch) and PITI (pretraining-based). Other routes encoded segmentation masks into tokens (Make-A-Scene, SpaText), added new parameters in attention layers (GLIGEN), or fit the diffusion process to sketches by optimization (Sketch-Guided Diffusion). Personalization methods like Textual Inversion and DreamBooth finetune the diffusion model on a small set of user-provided images. The paper notes that the largest datasets for specific conditions are about 100K in size, 50,000 times smaller than LAION-5B, and that directly finetuning or continuing to train a large pretrained model on limited data may cause overfitting and catastrophic forgetting.",
+     "problem": "Add diverse, spatially precise conditioning signals to a large pretrained text-to-image diffusion model using only modest task-specific data and compute, without damaging the pretrained model's existing generative prior.",
+     "idea": "Freeze the entire pretrained diffusion model and make a trainable copy of its encoder blocks. Feed the copy the spatial condition, and connect its outputs to the frozen U-Net's 12 skip connections and middle block through convolution layers initialized to zero, so training begins as an exact no-op and cannot inject harmful noise into the base model in early training.",
+     "method": "This is attention-and-feature-space conditioning; no new latent is written, and pixels are never touched directly. A small encoder network of four convolution layers (4x4 kernels, 2x2 strides) maps a 512x512 spatial condition image down to a 64x64 feature map matching Stable Diffusion's latent resolution. A trainable copy of the UNet's 12 encoding blocks and 1 middle block, spanning four resolutions (64, 32, 16, 8), consumes this feature map, and its outputs are added into the 12 skip connections and the middle block of the frozen UNet through zero-initialized convolutions. The base UNet's encoder, decoder, and attention layers are entirely frozen; only the trainable copy, the small condition encoder, and the zero convolutions are trained. There is no mask or region-preservation mechanism for arbitrary \"keep this part unchanged\" edits. The spatial condition map itself is the only locality signal, since ControlNet performs condition-to-image synthesis rather than editing an existing image in place.",
+     "evidence": "On ADE20K segmentation-conditioned generation (Table 3), ControlNet reaches FID 15.27, CLIP-score 0.26, CLIP-aesthetic 6.31, against PITI's FID 19.74 and CLIP-score 0.20, and against from-scratch baselines VQGAN (FID 26.28) and LDM (FID 25.35); unconditioned Stable Diffusion scores FID 6.09. On condition reconstruction (Table 2), segmentations are re-detected with the external segmenter OneFormer, which scores 0.58 IoU on the ground-truth set; ControlNet reaches 0.35 versus PITI's 0.26. The paper notes that PITI's backbone is OpenAI GLIDE, which has different visual quality and performance, so the comparison is not backbone-matched. In a user study on sketch conditioning (20 unseen sketches, 12 users, ranking 1 to 5, Table 1), ControlNet scores 4.22 +/- 0.43 on result quality and 4.28 +/- 0.45 on condition fidelity, against PITI's 1.10 +/- 0.05 and 1.02 +/- 0.01. A depth-conditioned ControlNet trained on one RTX 3090Ti with 200k samples over 5 days was almost indistinguishable by users (average precision 0.52 +/- 0.17) from Stable Diffusion V2 Depth-to-Image, trained with more than 12M images on an A100 cluster. The atlas notes that chance would be 0.50. The paper also reports a \"sudden convergence phenomenon,\" where the model abruptly starts following the conditioning image, usually in under 10K optimization steps.",
+     "limitations": "The paper has no dedicated limitations section; its discussion covers dataset-scale robustness and content interpretation but does not otherwise quantify failure modes. It notes that when the input is ambiguous and the prompt does not mention object contents, the results look like the model is trying to interpret the input shapes (Figure 11). It tests only Stable Diffusion and says the architecture is likely to be applicable to other models, without testing this. The user study is small, with 20 sketches and 12 raters, and the PITI comparison is not backbone-matched.",
+     "why_it_matters": "The paper shows that a zero-initialized trainable copy can attach new, spatially precise conditioning to a frozen foundation model without retraining it, with training that holds up on datasets from about 1k images to over 1M. Zero-initialization itself builds on earlier zero-weight practice the paper cites, such as Nichol et al.'s zero_module and Stability's model cards. In this atlas, ControlNet is treated as an early reference point for adapter-style spatial control, alongside the concurrent T2I-Adapter."
+    },
+    "changes": [
+     {
+      "finding": "Summary: \"origin of adapter-based spatial conditioning\" is a priority claim",
+      "action": "fixed",
+      "why": "The paper's related work describes earlier adapters and calls T2I-Adapter concurrent. I replaced the claim with a narrower one, positioned against prior adapter and additive-learning methods."
+     },
+     {
+      "finding": "Summary: \"can never inject harmful noise\" overstates",
+      "action": "fixed",
+      "why": "The paper's claim is about the start of training (Eq. 3, y_c = y). I limited the wording to that."
+     },
+     {
+      "finding": "Before: \"no comparable approach existed for spatial conditioning\"",
+      "action": "fixed",
+      "why": "The related work lists Make-A-Scene, SpaText, GLIGEN, Sketch-Guided Diffusion and PITI. I rewrote the passage using the paper's own descriptions of them."
+     },
+     {
+      "finding": "Before: \"under 100k\", cluster availability and hand-crafted rules",
+      "action": "fixed",
+      "why": "Changed to \"about 100K\" and 50,000 times smaller than LAION-5B. Removed the cluster and hand-crafted-rules claims, which the paper does not make."
+     },
+     {
+      "finding": "Idea: connection into the frozen decoder is misplaced",
+      "action": "fixed",
+      "why": "The paper adds the outputs to the 12 skip connections and the middle block of the U-Net."
+     },
+     {
+      "finding": "Sections tag \"editing\" unsupported",
+      "action": "rejected",
+      "why": "The entry I was given has no sections field, so there is nothing to change. I did not add one."
+     },
+     {
+      "finding": "Evidence: training-compute figures for Canny, HED, segmentation and normals",
+      "action": "fixed",
+      "why": "None of these figures or the COCO reference appear in the paper text, so I removed them."
+     },
+     {
+      "finding": "Evidence: \"indistinguishable\" and unlabelled chance level",
+      "action": "fixed",
+      "why": "Changed to \"almost indistinguishable\" with average precision 0.52 +/- 0.17, and labelled chance 0.50 as the atlas's note."
+     },
+     {
+      "finding": "Evidence: 0.58 IoU is not ground truth against itself",
+      "action": "fixed",
+      "why": "The paper says OneFormer achieves 0.58 IoU on the ground-truth set. I reworded it as the external segmenter's score."
+     },
+     {
+      "finding": "Evidence: missing PITI backbone caveat and user-study scope",
+      "action": "fixed",
+      "why": "Added that PITI's backbone is GLIDE, so the comparison is not backbone-matched, and added the 20-sketch, 12-user scope."
+     },
+     {
+      "finding": "Limitations: quoted sentence not in paper",
+      "action": "fixed",
+      "why": "Removed the quote and replaced it with the paper's Figure 11 observation about ambiguous input."
+     },
+     {
+      "finding": "Limitations: 50% sampling iterations claim",
+      "action": "fixed",
+      "why": "The paper reports no partial-sampling experiment, so I deleted the sentence."
+     },
+     {
+      "finding": "Limitations: missing stated limits",
+      "action": "fixed",
+      "why": "Added that only Stable Diffusion was tested, that applicability to other models is stated as likely but untested, and that the user study is small."
+     },
+     {
+      "finding": "Why it matters: \"standard\", \"every later method\" and \"few thousand pairs\"",
+      "action": "fixed",
+      "why": "Dropped the adoption claims and reported the paper's 1k to over 1M data range. Noted the earlier zero-weight work the paper cites. Phrased the influence view as the atlas's own and named only T2I-Adapter, which is in the atlas list."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.method",
+      "problem": "Check 3 (mechanism). The draft calls the method 'attention-and-feature-space conditioning.' The paper does not condition through attention layers. Its Eq. 2 adds the zero-convolution outputs as residuals to the frozen block's skip connections and middle block, so the conditioning is additive feature injection. The added clause 'no new latent is written, and pixels are never touched directly' is not in the paper and does not clarify the mechanism.",
+      "severity": "error",
+      "suggestion": "Replace with: 'Conditioning is additive feature injection: zero-convolution outputs from the trainable copy are added to the frozen U-Net's 12 skip connections and middle block (Eq. 2). No attention layers are modified for conditioning.' Delete the unsupported 'no new latent / pixels' sentence or attribute it to the atlas."
+     },
+     {
+      "field": "explained.method",
+      "problem": "Check 3 (mechanism). The draft says the trainable copy 'consumes this feature map' (the 64x64 encoded condition). Per Eq. 2 the condition does not go in directly. It first passes through a zero convolution Z(c; Θz1) and is added to the block input x before entering the trainable copy. The draft's idea and method sections omit this input-side zero convolution, although the paper describes two zero convolutions (Θz1 and Θz2).",
+      "severity": "nuance",
+      "suggestion": "Say: 'The encoded condition passes through a zero-initialized 1x1 convolution and is added to the block input; the trainable copy's output then passes through a second zero convolution into the frozen U-Net.' This matches the paper's statement that 'we use two instances of zero convolutions'."
+     },
+     {
+      "field": "summary / explained.why_it_matters",
+      "problem": "Check 1/Check 6. The draft calls ControlNet 'an early zero-initialized adapter' and says it is 'positioned by the paper against prior adapter and additive-learning methods.' The paper never labels ControlNet an adapter. It discusses adapters and additive learning as background in related work, and it describes T2I-Adapter as concurrent work. The 'early' framing is the atlas's own, but it is not marked as such.",
+      "severity": "nuance",
+      "suggestion": "Write: 'The paper discusses adapter and additive-learning methods in related work; it describes T2I-Adapter as concurrent work and does not frame ControlNet as an adapter.' Mark 'early' as the atlas's framing."
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2(c). The user-study sentence compares only against PITI ('against PITI's 1.10 and 1.02'). Table 1 also includes Sketch-Guided Diffusion at two scales and ControlNet-lite. Sketch-Guided at beta=3.2 reaches 3.28 on condition fidelity, which is the strongest baseline on that metric. Presenting only PITI makes the baseline comparison look one-sided.",
+      "severity": "nuance",
+      "suggestion": "Add the other rows: Sketch-Guided beta=1.6 (3.21 quality / 2.31 fidelity), beta=3.2 (2.52 / 3.28), and ControlNet-lite (3.93 / 4.09), alongside ControlNet (4.22 / 4.28) and PITI (1.10 / 1.02). Note that the scale is 1–5 and the study is 20 sketches with 12 users, as the paper states."
+     },
+     {
+      "field": "explained.limitations",
+      "problem": "Check 5. The draft says the paper tests only Stable Diffusion and says 'without testing this' about applicability to other models. The paper does test transfer to community fine-tuned models, Comic Diffusion and Protogen 3.4, without retraining (Section 4.5, Figure 12). The claim is therefore too strong. The paper's stated point is architecture-level applicability, which it does not test on a different architecture.",
+      "severity": "nuance",
+      "suggestion": "Write: 'The paper tests Stable Diffusion and its community fine-tunes (Comic Diffusion, Protogen 3.4, Figure 12). It states the architecture is 'likely to be applicable with other models' and does not test a different base architecture.'"
+     },
+     {
+      "field": "explained.method",
+      "problem": "Check 4/Check 5 (atlas observation not labelled). The sentence 'since ControlNet performs condition-to-image synthesis rather than editing an existing image in place' and 'the spatial condition map itself is the only locality signal' are the atlas's interpretation. The paper does not make these claims. The draft presents them alongside paper-derived mechanism.",
+      "severity": "nuance",
+      "suggestion": "Label as the atlas's own observation, e.g., 'Atlas note: the paper does not discuss region-preservation or editing; the condition map is the only spatial input it describes.'"
+     },
+     {
+      "field": "explained.why_it_matters",
+      "problem": "Check 1 (framing). The draft says 'Zero-initialization itself builds on earlier zero-weight practice the paper cites.' The paper cites prior work on weight initialization and notes Nichol et al.'s zero_module is 'an extreme case' of scaling to zero. It does not say ControlNet's zero-initialization builds on that work, so 'builds on' overstates the lineage.",
+      "severity": "nuance",
+      "suggestion": "Write: 'The paper notes earlier uses of zero-scaled weights (Nichol et al.'s zero_module; Stability's model cards) and then applies zero-initialized convolutions to connect the trainable copy to the frozen model.'"
+     }
+    ],
+    "notes": "Checked every number in Tables 1, 2 and 3 and in the depth/SDv2 comparison against the paper. All match in value, variant, baseline and setting: FID 15.27/19.74/26.28/25.35/6.09, CLIP 0.26/0.20, aesthetic 6.31, IoU 0.35 vs 0.26 vs 0.58 GT, user ranking 4.22/4.28 vs 1.10/1.02, 0.52 ± 0.17 precision, 200k samples, RTX 3090Ti, 5 days, A100 cluster, 12M images, 10K steps. The limitations claim that the paper has no dedicated limitations section is correct. The paper's own GLIDE-backbone caveat is preserved. Novelty checks found no 'first' or 'novel' claims. Highest-severity item: the mechanism is mislabelled as 'attention-and-feature-space' conditioning, when the paper injects residuals into skip connections. The rest are framing and completeness issues."
+   }
+  },
+  {
+   "revision": {
+    "summary": "Freezes a pretrained UNet diffusion model entirely and adds a trainable copy of its encoder blocks, fed a spatial control signal (edges, depth, pose, segmentation) and connected back into the frozen backbone through zero-initialized convolutions, so training starts as a no-op and the trainable copy cannot inject noise into the locked model at the start of training. An early zero-initialized adapter for spatial control of Stable Diffusion, positioned by the paper against prior adapter and additive-learning methods.",
+    "explained": {
+     "before": "Adding spatial structure control (edges, depth, pose, segmentation) to an image model meant learning a mapping from conditioning images to target images, as Pix2Pix-style conditional GANs do, or using conditional diffusion models such as Palette (trained from scratch) and PITI (pretraining-based). Other routes encoded segmentation masks into tokens (Make-A-Scene, SpaText), added new parameters in attention layers (GLIGEN), or fit the diffusion process to sketches by optimization (Sketch-Guided Diffusion). Personalization methods like Textual Inversion and DreamBooth finetune the diffusion model on a small set of user-provided images. The paper notes that the largest datasets for specific conditions are about 100K in size, 50,000 times smaller than LAION-5B, and that directly finetuning or continuing to train a large pretrained model on limited data may cause overfitting and catastrophic forgetting.",
+     "problem": "Add diverse, spatially precise conditioning signals to a large pretrained text-to-image diffusion model using only modest task-specific data and compute, without damaging the pretrained model's existing generative prior.",
+     "idea": "Freeze the entire pretrained diffusion model and make a trainable copy of its encoder blocks. Feed the copy the spatial condition, and connect its outputs to the frozen U-Net's 12 skip connections and middle block through convolution layers initialized to zero, so training begins as an exact no-op and cannot inject harmful noise into the base model in early training.",
+     "method": "Conditioning is additive feature injection: zero-convolution outputs from the trainable copy are added to the frozen U-Net's 12 skip connections and middle block (Eq. 2). No attention layers are modified for conditioning. A small encoder network of four convolution layers (4x4 kernels, 2x2 strides) maps a 512x512 spatial condition image down to a 64x64 feature map matching Stable Diffusion's latent resolution. A trainable copy of the UNet's 12 encoding blocks and 1 middle block, spanning four resolutions (64, 32, 16, 8), consumes this feature map, and its outputs are added into the 12 skip connections and the middle block of the frozen UNet through zero-initialized convolutions. The base UNet's encoder, decoder, and attention layers are entirely frozen; only the trainable copy, the small condition encoder, and the zero convolutions are trained. There is no mask or region-preservation mechanism for arbitrary \"keep this part unchanged\" edits. The spatial condition map itself is the only locality signal, since ControlNet performs condition-to-image synthesis rather than editing an existing image in place.",
+     "evidence": "On ADE20K segmentation-conditioned generation (Table 3), ControlNet reaches FID 15.27, CLIP-score 0.26, CLIP-aesthetic 6.31, against PITI's FID 19.74 and CLIP-score 0.20, and against from-scratch baselines VQGAN (FID 26.28) and LDM (FID 25.35); unconditioned Stable Diffusion scores FID 6.09. On condition reconstruction (Table 2), segmentations are re-detected with the external segmenter OneFormer, which scores 0.58 IoU on the ground-truth set; ControlNet reaches 0.35 versus PITI's 0.26. The paper notes that PITI's backbone is OpenAI GLIDE, which has different visual quality and performance, so the comparison is not backbone-matched. In a user study on sketch conditioning (20 unseen sketches, 12 users, ranking 1 to 5, Table 1), ControlNet scores 4.22 +/- 0.43 on result quality and 4.28 +/- 0.45 on condition fidelity, against PITI's 1.10 +/- 0.05 and 1.02 +/- 0.01. A depth-conditioned ControlNet trained on one RTX 3090Ti with 200k samples over 5 days was almost indistinguishable by users (average precision 0.52 +/- 0.17) from Stable Diffusion V2 Depth-to-Image, trained with more than 12M images on an A100 cluster. The atlas notes that chance would be 0.50. The paper also reports a \"sudden convergence phenomenon,\" where the model abruptly starts following the conditioning image, usually in under 10K optimization steps.",
+     "limitations": "The paper has no dedicated limitations section; its discussion covers dataset-scale robustness and content interpretation but does not otherwise quantify failure modes. It notes that when the input is ambiguous and the prompt does not mention object contents, the results look like the model is trying to interpret the input shapes (Figure 11). It tests only Stable Diffusion and says the architecture is likely to be applicable to other models, without testing this. The user study is small, with 20 sketches and 12 raters, and the PITI comparison is not backbone-matched.",
+     "why_it_matters": "The paper shows that a zero-initialized trainable copy can attach new, spatially precise conditioning to a frozen foundation model without retraining it, with training that holds up on datasets from about 1k images to over 1M. Zero-initialization itself builds on earlier zero-weight practice the paper cites, such as Nichol et al.'s zero_module and Stability's model cards. In this atlas, ControlNet is treated as an early reference point for adapter-style spatial control, alongside the concurrent T2I-Adapter."
+    },
+    "changes": [
+     {
+      "finding": "explained.method called the mechanism 'attention-and-feature-space conditioning' and added an unsupported 'no new latent is written, and pixels are never touched directly' clause.",
+      "action": "fixed",
+      "why": "The paper's Eq. 2 and Section 3.2 add zero-convolution outputs to the frozen U-Net's 12 skip connections and middle block. That is additive feature injection, and the paper does not modify attention layers for conditioning. I replaced the opening with that description and deleted the unsupported clause. The rest of the field is unchanged."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "evidence",
+      "problem": "Check 2(d): the Table 3 comparison omits a caveat that matters for reading the results. ControlNet's CLIP-score (0.26) equals unconditioned Stable Diffusion's (0.26), so the segmentation conditioning does not improve text-image alignment. The draft reports only the FID and aesthetic gains.",
+      "suggestion": "Add: 'ControlNet's CLIP text-image score (0.26) matches unconditioned Stable Diffusion (0.26) and is above PITI's 0.20.' The paper's Table 3 reports these values side by side.",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2(d): Table 1 values are average user rankings on a 1-to-5 scale among the five methods evaluated together. They are relative ranks, not absolute quality scores. The draft presents the gap (4.22 vs 1.10) without this framing. The rankings also come from 12 users on 20 sketches, and the draft gives that size only in the limitations section.",
+      "suggestion": "State that the values are average rankings (1 = worst, 5 = best) among the five compared methods, from 12 users ranking 20 sets of results, as the paper's Table 1 caption describes.",
+      "severity": "nuance"
+     },
+     {
+      "field": "method",
+      "problem": "Check 3: the draft says the trainable copy 'consumes this feature map' directly. Per Eq. 2, the condition enters through a zero convolution added to the block input, F(x + Z(c; Θz1); Θc). It is not fed in as a separate input to the copy. The paper's Section 3.1 also says the copy receives the input x.",
+      "suggestion": "Reword to: 'the encoded condition is passed through a zero convolution and added to the input feature map of the trainable copy, which also receives the original input x (Eq. 2).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "limitations",
+      "problem": "Check 5: 'It tests only Stable Diffusion' is slightly inaccurate. The paper also trains a ControlNet for Stable Diffusion V2 (the depth comparison) and reports transfer to community SD-derived models (Comic Diffusion, Protogen 3.4). It states the architecture 'is likely to be applicable' to other models, which the draft does say.",
+      "suggestion": "Replace with: 'It is tested on Stable Diffusion V1.5 and V2 and on community models derived from it. The paper states the architecture is likely applicable to other U-Net diffusion models, which it does not test.'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked every number in the draft against Tables 1, 2, and 3 and the depth-user-study text. All values match the paper (Table 3: 15.27/0.26/6.31, PITI 19.74/0.20, VQGAN 26.28, LDM 25.35, SD 6.09; Table 2: ControlNet 0.35, PITI 0.26, OneFormer 0.58; Table 1: 4.22±0.43, 4.28±0.45, PITI 1.10±0.05, 1.02±0.01; user study 0.52±0.17, 200k samples, 5 days, RTX 3090Ti, SDv2-D2I >12M images, A100 cluster). The PITI backbone (GLIDE) caveat is kept. The mechanism descriptions (frozen locked model, trainable encoder copy with 12 blocks plus middle block, zero convolutions, 4-layer condition encoder at 4x4/2x2, 64x64 latent) match Section 3. The idea matches the paper's core contribution. The draft makes no novelty claim that a table contradicts. Nothing in the draft is unsupported by the text (the 0.50 chance level is labelled as the atlas's own note). The paper has no limitations section, which the draft correctly states. All findings are nuance; none are errors."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "evidence",
+   "problem": "Check 2(d): the Table 3 comparison omits a caveat that matters for reading the results. ControlNet's CLIP-score (0.26) equals unconditioned Stable Diffusion's (0.26), so the segmentation conditioning does not improve text-image alignment. The draft reports only the FID and aesthetic gains.",
+   "suggestion": "Add: 'ControlNet's CLIP text-image score (0.26) matches unconditioned Stable Diffusion (0.26) and is above PITI's 0.20.' The paper's Table 3 reports these values side by side.",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "Check 2(d): Table 1 values are average user rankings on a 1-to-5 scale among the five methods evaluated together. They are relative ranks, not absolute quality scores. The draft presents the gap (4.22 vs 1.10) without this framing. The rankings also come from 12 users on 20 sketches, and the draft gives that size only in the limitations section.",
+   "suggestion": "State that the values are average rankings (1 = worst, 5 = best) among the five compared methods, from 12 users ranking 20 sets of results, as the paper's Table 1 caption describes.",
+   "severity": "nuance"
+  },
+  {
+   "field": "method",
+   "problem": "Check 3: the draft says the trainable copy 'consumes this feature map' directly. Per Eq. 2, the condition enters through a zero convolution added to the block input, F(x + Z(c; Θz1); Θc). It is not fed in as a separate input to the copy. The paper's Section 3.1 also says the copy receives the input x.",
+   "suggestion": "Reword to: 'the encoded condition is passed through a zero convolution and added to the input feature map of the trainable copy, which also receives the original input x (Eq. 2).'",
+   "severity": "nuance"
+  },
+  {
+   "field": "limitations",
+   "problem": "Check 5: 'It tests only Stable Diffusion' is slightly inaccurate. The paper also trains a ControlNet for Stable Diffusion V2 (the depth comparison) and reports transfer to community SD-derived models (Comic Diffusion, Protogen 3.4). It states the architecture 'is likely to be applicable' to other models, which the draft does say.",
+   "suggestion": "Replace with: 'It is tested on Stable Diffusion V1.5 and V2 and on community models derived from it. The paper states the architecture is likely applicable to other U-Net diffusion models, which it does not test.'",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

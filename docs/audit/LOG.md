@@ -61,3 +61,11 @@
   unconditional); CFG's concept error fixed ("inspired by... not in general the gradient of any
   classifier"). Opus accepted both with small edits and wrote them. Lesson: each re-check finds
   new, milder points, so the gate is severity, not a count.
+- **2026-12-12, landmark tier partly fixed.** All 35 landmarks checked; 17 fixed before the usage
+  limit stopped the run (Sonnet fixed 133 findings, rejected 4). 14 written automatically, 3 held
+  with one error each, resolved by Opus: Autoguidance claimed "publicly available networks" for the
+  64x64 record, which its own Appendix B contradicts (fixed); Kontext attributed "explicit masks" to
+  inpainting tools the paper doesn't describe that way (fixed); DINOv2's influence sentence is
+  atlas commentary naming atlas papers (kept, per the adjudication rule). Spot-checked DiT: the
+  "every diffusion model used a U-Net" absolute was softened, and `idea` now states the paper's
+  claim instead of listing steps. Remaining: 16 landmarks, then core and below.

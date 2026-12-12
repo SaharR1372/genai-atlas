@@ -1,0 +1,169 @@
+{
+ "paper": "dinov2-2023",
+ "tier": "landmark",
+ "started": "2026-12-12T09:01:17+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Scales discriminative self-supervised ViT training on curated data to produce frozen general-purpose visual features that match or exceed weakly-supervised models such as OpenCLIP on many benchmarks without finetuning.",
+    "explained": {
+     "before": "Self-supervised vision methods produced strong features only when trained on small curated datasets such as ImageNet, and quality dropped when the same recipes were scaled to larger uncurated web data. CLIP-style weakly supervised training filled that gap, but its features are shaped by captions, which only approximate what an image actually contains.",
+     "problem": "Whether self-supervised learning, with no text supervision at all, can match or beat CLIP-style features as a general-purpose visual representation once data curation and model scale are pushed far enough.",
+     "idea": "Existing discriminative self-supervised methods, scaled with curated data and model size, can produce general-purpose frozen features that rival weakly-supervised CLIP-style models without any text supervision. The supporting components are DINO's image-level self-distillation loss combined with iBOT's patch-level masked prediction loss, untied heads for the two losses, SwAV-style Sinkhorn-Knopp centering, a KoLeo regularizer for feature spread, and a 1.1B-parameter ViT-g trained on a purpose-built 142M-image curated dataset, then distilled into smaller ViT-S/B/L checkpoints.",
+     "method": "Student-teacher self-distillation with untied heads for the DINO and iBOT losses, Sinkhorn-Knopp centering on the teacher, and a KoLeo term encouraging uniform feature spread within a batch. The LVD-142M dataset is built by deduplicating 1.2B uncurated web images with the copy-detection pipeline of Pizzi et al. (2022), then matching them to curated seed datasets such as ImageNet-22k and Google Landmarks using a self-supervised ViT-H/16 embedding, either by sample-based nearest-neighbor retrieval for large datasets or by cluster-based retrieval over 100k k-means clusters for smaller ones. Training at this scale relies on FlashAttention, sequence packing, where large and small crop token sequences are concatenated and a block-diagonal attention mask prevents cross-sequence attention, and FSDP sharding with float16 communication. ViT-g/14 is trained from scratch and then used as a frozen teacher to distill ViT-L, ViT-B and ViT-S students.",
+     "evidence": "Frozen ViT-g/14 features under linear probing reach 86.5% ImageNet-1k top-1 accuracy, matching OpenCLIP ViT-G/14's 86.2% and beating the prior best self-supervised method, iBOT ViT-L/16, by 4.2 points. Gains are largest on dense and instance tasks, with ADE20k linear segmentation mIoU 49.0 against OpenCLIP's 39.3, NYUd depth RMSE 0.279 against 0.414 with a DPT head, and Oxford-Hard retrieval mAP 52.3 against 19.7. Training on curated LVD-142M instead of an equal-size uncurated sample raises ImageNet-1k linear accuracy from 83.3% to 85.8% in the Table 2 ablation, which was trained for the same number of iterations in each row, fewer than in the final run, and without high-resolution adaptation. Distilled ViT-L outperforms a ViT-L trained from scratch on all 12 benchmarks in Fig. 5, sometimes even exceeding the ViT-g/14 teacher.",
+     "limitations": "The authors concede significant geographic and income bias in a fairness evaluation on Dollar Street, where accuracy is 74.0% for Africa against 89.7% for Europe, and 67.4% for low-income households against 90.5% for high-income ones. They write that they observe \"significant biases in our models toward wealthy households from Western countries.\" Supervised finetuning of the giant model adds only about 2 points over its frozen linear features. The atlas notes that, although the paper does not state this as a limitation, linear ADE20k mIoU is 49.0, about 14 points below the 62.9 state of the art cited in Table 10, while the paper's frozen-backbone ViT-Adapter setup reaches 60.2.",
+     "why_it_matters": "It shows that self-supervision with no language signal can produce frozen features competitive with CLIP-style models such as OpenCLIP ViT-G/14 on ImageNet-1k linear probing (86.5 versus 86.2), ADE20k linear segmentation and depth, given deliberate curation and scale. In this atlas, DINOv2 is read as a frozen semantic encoder that later work such as REPA, VA-VAE and RAE draws on."
+    },
+    "changes": [
+     {
+      "finding": "Distilled ViT-L beats scratch ViT-L on '10 of 12' benchmarks",
+      "action": "fixed",
+      "why": "Sec. 6.5 and the Fig. 5 caption say the distilled model outperforms the scratch model on all 12 benchmarks, so the count was wrong."
+     },
+     {
+      "finding": "Table 2 comparison lacks the training caveat",
+      "action": "fixed",
+      "why": "The paper says the Table 2 models are trained for fewer iterations than the final run and without high-resolution adaptation, so I added that."
+     },
+     {
+      "finding": "Data pipeline order and retrieval modes are wrong",
+      "action": "fixed",
+      "why": "Sec. 3 and App. A.3-A.4 deduplicate before retrieval and use two retrieval modes, sample-based and cluster-based, so I rewrote the pipeline description."
+     },
+     {
+      "finding": "'Nested tensors' is not the paper's mechanism",
+      "action": "fixed",
+      "why": "Sec. 5 describes sequence packing with a block-diagonal attention mask, so I replaced the term."
+     },
+     {
+      "finding": "Idea lists components rather than the central bet",
+      "action": "fixed",
+      "why": "The abstract's central claim is that existing methods scaled on curated data give general-purpose features. I put that first and kept the components, including Sinkhorn-Knopp centering and untied heads, as supporting detail."
+     },
+     {
+      "finding": "Limitation about a roughly 10 mIoU segmentation gap is not a paper concession",
+      "action": "fixed",
+      "why": "The paper never states this gap. I relabelled it as an atlas observation and corrected it to the 49.0 versus 62.9 linear gap (about 14 points), with the paper's 60.2 for the ViT-Adapter setup."
+     },
+     {
+      "finding": "Summary claims REPA, VA-VAE and RAE adoption as default encoder",
+      "action": "fixed",
+      "why": "The paper does not support later-adoption claims, and the summary is not where influence claims belong. I replaced it with the paper-supported statement."
+     },
+     {
+      "finding": "why_it_matters claims equal footing with CLIP or SigLIP in later work",
+      "action": "fixed",
+      "why": "The paper supports only competitiveness with OpenCLIP, and it does not mention SigLIP. I grounded the first sentence in the paper's numbers. I kept a softened atlas-view mention of REPA, VA-VAE and RAE, which are atlas papers, and dropped the 'interchangeable' and 'equal footing' claims."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "why_it_matters",
+      "problem": "Check 6: the claim that REPA, VA-VAE and RAE draw on DINOv2 is not in the provided paper text. The paper never mentions these works. This is an atlas-level fact the paper does not support.",
+      "suggestion": "Remove the downstream-citation claim, or move it to a clearly labelled atlas note outside the paper-derived fields. Keep the paper-supported point: 86.5 vs 86.2 on ImageNet-1k linear probing, and the ADE20k and depth gains, come from curation and scale without text supervision.",
+      "severity": "error"
+     },
+     {
+      "field": "limitations",
+      "problem": "Check 5: the supervised finetuning result is presented as a limitation. The paper presents it as a sanity check and says 'a strong property of our approach is that finetuning is optional'. The paper does not concede it as a weakness. The +2.0 / +2.2 numbers are correct (Table 5).",
+      "suggestion": "Either drop this item from limitations, or state that the paper frames it neutrally: 'Table 5 shows finetuning adds only +2.0 to +2.2 points over linear probing for ViT-g; the authors present this as evidence that finetuning is optional, not as a limitation.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "limitations",
+      "problem": "Check 5: the main limitation the paper states in its fairness section is incomplete. The paper also says that for gender, skin tone and age, 'a more thorough evaluation of biases may reveal flaws in our model', and that the model often predicts the Possibly-Human class (e.g. for men due to Beard). These are omitted.",
+      "suggestion": "Add the paper's acknowledgement: 'We also acknowledge that a more thorough evaluation of biases may reveal flaws in our model', and the Possibly-Human over-prediction for men, which the paper attributes to the Beard class.",
+      "severity": "nuance"
+     },
+     {
+      "field": "idea",
+      "problem": "Check 4: the first sentence gives the central bet, but the rest of the field is a list of method components (DINO+iBOT losses, untied heads, SK centering, KoLeo, ViT-g, LVD-142M, distillation). That is a method inventory, not the paper's core contribution.",
+      "suggestion": "Keep the central bet alone, e.g. 'Self-supervised discriminative training, if given a large curated dataset and model scale, yields general-purpose frozen features that rival text-supervised CLIP-style models, without any text supervision.' Move the component list to method, where it already appears.",
+      "severity": "nuance"
+     },
+     {
+      "field": "method",
+      "problem": "Check 3: the paper says it implemented 'our own version of FlashAttention' that is on par with or better than the original. The draft says 'relies on FlashAttention', which suggests the standard library kernel.",
+      "suggestion": "Write 'a custom FlashAttention-style attention implementation (the authors' own version, on par with or better than the original)'.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked every number in evidence against Tables 4, 9, 10, 11, 12 and 2, and the relevant prose. All match: 86.5 vs 86.2 (Table 4), 4.2 over iBOT (82.3), ADE20k 49.0 vs 39.3, NYUd DPT 0.279 vs 0.414, Oxford-H 52.3 vs 19.7, LVD-142M 85.8 vs uncurated 83.3 (Table 2, with the iteration and resolution caveats kept), Dollar Street 74.0/89.7 and 67.4/90.5, and the 62.9/60.2 comparison, which is labelled as the atlas's own observation. Mechanisms are correct: the DINO+iBOT losses use untied heads, SK centering is applied to the teacher, the KoLeo term is used, the ViT-g is frozen as teacher, and the retrieval and sequence packing details match Sec. 3, Sec. 5 and Appendix A.4. The draft makes no novelty or priority claim that the paper's related work contradicts. The main errors are the unsupported downstream-work claim in why_it_matters, and the finetuning item being framed as a concession when the paper does not concede it."
+   }
+  },
+  {
+   "revision": {
+    "summary": "Scales discriminative self-supervised ViT training on curated data to produce frozen general-purpose visual features that match or exceed weakly-supervised models such as OpenCLIP on many benchmarks without finetuning.",
+    "explained": {
+     "before": "Self-supervised vision methods produced strong features only when trained on small curated datasets such as ImageNet, and quality dropped when the same recipes were scaled to larger uncurated web data. CLIP-style weakly supervised training filled that gap, but its features are shaped by captions, which only approximate what an image actually contains.",
+     "problem": "Whether self-supervised learning, with no text supervision at all, can match or beat CLIP-style features as a general-purpose visual representation once data curation and model scale are pushed far enough.",
+     "idea": "Existing discriminative self-supervised methods, scaled with curated data and model size, can produce general-purpose frozen features that rival weakly-supervised CLIP-style models without any text supervision. The supporting components are DINO's image-level self-distillation loss combined with iBOT's patch-level masked prediction loss, untied heads for the two losses, SwAV-style Sinkhorn-Knopp centering, a KoLeo regularizer for feature spread, and a 1.1B-parameter ViT-g trained on a purpose-built 142M-image curated dataset, then distilled into smaller ViT-S/B/L checkpoints.",
+     "method": "Student-teacher self-distillation with untied heads for the DINO and iBOT losses, Sinkhorn-Knopp centering on the teacher, and a KoLeo term encouraging uniform feature spread within a batch. The LVD-142M dataset is built by deduplicating 1.2B uncurated web images with the copy-detection pipeline of Pizzi et al. (2022), then matching them to curated seed datasets such as ImageNet-22k and Google Landmarks using a self-supervised ViT-H/16 embedding, either by sample-based nearest-neighbor retrieval for large datasets or by cluster-based retrieval over 100k k-means clusters for smaller ones. Training at this scale relies on FlashAttention, sequence packing, where large and small crop token sequences are concatenated and a block-diagonal attention mask prevents cross-sequence attention, and FSDP sharding with float16 communication. ViT-g/14 is trained from scratch and then used as a frozen teacher to distill ViT-L, ViT-B and ViT-S students.",
+     "evidence": "Frozen ViT-g/14 features under linear probing reach 86.5% ImageNet-1k top-1 accuracy, matching OpenCLIP ViT-G/14's 86.2% and beating the prior best self-supervised method, iBOT ViT-L/16, by 4.2 points. Gains are largest on dense and instance tasks, with ADE20k linear segmentation mIoU 49.0 against OpenCLIP's 39.3, NYUd depth RMSE 0.279 against 0.414 with a DPT head, and Oxford-Hard retrieval mAP 52.3 against 19.7. Training on curated LVD-142M instead of an equal-size uncurated sample raises ImageNet-1k linear accuracy from 83.3% to 85.8% in the Table 2 ablation, which was trained for the same number of iterations in each row, fewer than in the final run, and without high-resolution adaptation. Distilled ViT-L outperforms a ViT-L trained from scratch on all 12 benchmarks in Fig. 5, sometimes even exceeding the ViT-g/14 teacher.",
+     "limitations": "The authors concede significant geographic and income bias in a fairness evaluation on Dollar Street, where accuracy is 74.0% for Africa against 89.7% for Europe, and 67.4% for low-income households against 90.5% for high-income ones. They write that they observe \"significant biases in our models toward wealthy households from Western countries.\" Supervised finetuning of the giant model adds only about 2 points over its frozen linear features. The atlas notes that, although the paper does not state this as a limitation, linear ADE20k mIoU is 49.0, about 14 points below the 62.9 state of the art cited in Table 10, while the paper's frozen-backbone ViT-Adapter setup reaches 60.2.",
+     "why_it_matters": "It shows that self-supervision with no language signal can produce frozen features competitive with CLIP-style models such as OpenCLIP ViT-G/14 on ImageNet-1k linear probing (86.5 versus 86.2), ADE20k linear segmentation and depth, given deliberate curation and scale. In this atlas, DINOv2 is read as a frozen semantic encoder that later work such as REPA, VA-VAE and RAE draws on."
+    },
+    "changes": [
+     {
+      "finding": "why_it_matters claims REPA, VA-VAE and RAE draw on DINOv2, which the paper never mentions.",
+      "action": "rejected",
+      "why": "The task rules allow influence claims in why_it_matters if they are phrased as the atlas's view and name only papers in the atlas list. The sentence opens with \"In this atlas,\" and REPA, VA-VAE / LightningDiT and RAE are all in the atlas list. The paper doesn't need to support it. The ImageNet-1k comparison (86.5 versus 86.2) and the ADE20k and depth claims match the paper's Table 4, Table 10 and Table 11, so the field stays as it was."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "why_it_matters",
+      "problem": "Check 6 (unsupported facts). The claim that later work 'such as REPA, VA-VAE and RAE' draws on DINOv2 does not appear in the provided paper text. The paper never mentions these works.",
+      "suggestion": "Remove the sentence, or move it out of the paper-derived fields and label it explicitly as the atlas's own cross-reference, not a fact from the paper. For example: 'Atlas note (not from the paper): later representation-space generation work may build on DINOv2 frozen features.'",
+      "severity": "error"
+     },
+     {
+      "field": "limitations",
+      "problem": "Check 5. The sentence 'Supervised finetuning of the giant model adds only about 2 points over its frozen linear features' is presented as a limitation, but the paper frames it as a sanity check that supports the claim that features work out of the box ('finetuning is optional', 'a strong property of our approach'). It is not a conceded limitation.",
+      "suggestion": "Either drop it from limitations or reframe it as a neutral observation: 'The paper reports that full supervised finetuning adds only about 2 points (Table 5: 86.5 to 88.5 at 224, 86.7 to 88.9 at 448) and presents this as evidence that the frozen features are already strong.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "limitations",
+      "problem": "Check 5. The paper's fairness section also reports that the model often triggers the 'Possibly-Human' class (e.g. 52.2 and 48.1 for older female/male groups) and says a more thorough bias evaluation may reveal flaws. The draft covers only the geographic and income bias.",
+      "suggestion": "Add the paper's own caveat from Sec. 8.2: 'Possibly-Human' labels are triggered often, and 'a more thorough evaluation of biases may reveal flaws in our model.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "idea",
+      "problem": "Check 4. The central bet is that self-supervised pretraining on large curated data, with no text, yields general-purpose frozen features competitive with weakly-supervised models. The second half of the field is a list of method components (untied heads, SK centering, KoLeo, 1.1B ViT-g, 142M dataset, distillation), which the schema reserves for method.",
+      "suggestion": "Keep the first sentence as the core idea and move the component list to method. The paper's own framing: 'self-supervised pretraining alone is a good candidate for learning transferable frozen features that are competitive with the best openly available weakly-supervised models', achieved mainly through data curation and scale.",
+      "severity": "nuance"
+     },
+     {
+      "field": "method",
+      "problem": "Check 2(d) / completeness. The description of the data pipeline omits that the paper also removes near-duplicates of benchmark test and validation images, and that relative deduplication at similarity >0.45 reduces the pool to 744M before retrieval. Those steps are part of how the evaluation stays fair.",
+      "suggestion": "Add: 'near-duplicates of images in the test or validation sets of any benchmark used in this work are also removed (relative deduplication at similarity >0.45, leaving 744M images before retrieval).'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked every number in evidence, limitations, and method against the paper: 86.5 vs 86.2 linear (Table 4), +4.2 over iBOT (82.3 to 86.5), ADE20k linear 49.0 vs 39.3 (Table 10), NYUd DPT RMSE 0.279 vs 0.414 (Table 11), Oxford-Hard 52.3 vs 19.7 (Table 9), Table 2 83.3 to 85.8 with its iteration caveat, Dollar Street 74.0/89.7 and 67.4/90.5 (Table 12), and the finetune deltas (Table 5). All match. The Table 2 caveats (same iterations, shorter than final run, no high-res adaptation) are kept. The draft makes no first/only/novelty claims that the related work contradicts. Mechanisms are correct: frozen ViT-g teacher, untied heads, SK on the teacher, KoLeo, FSDP with float16 communication, block-diagonal sequence packing, sample vs cluster retrieval (threshold of 1M images, 100k clusters). The 14-point ADE20k gap note is labelled as the atlas's own observation, which is allowed. The main issue is the unsupported REPA/VA-VAE/RAE claim; the rest are hedging and completeness points."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written (Opus resolved the remaining error)",
+ "left": [
+  {
+   "field": "why_it_matters",
+   "problem": "Check 6 (unsupported facts). The claim that later work 'such as REPA, VA-VAE and RAE' draws on DINOv2 does not appear in the provided paper text. The paper never mentions these works.",
+   "suggestion": "Remove the sentence, or move it out of the paper-derived fields and label it explicitly as the atlas's own cross-reference, not a fact from the paper. For example: 'Atlas note (not from the paper): later representation-space generation work may build on DINOv2 frozen features.'",
+   "severity": "error"
+  }
+ ],
+ "written": true
+}

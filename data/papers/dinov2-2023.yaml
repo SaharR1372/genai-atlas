@@ -28,14 +28,13 @@ status:
   code: released
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
-summary: Scales self-distillation-based self-supervised ViT training to produce general-purpose visual
-  features that transfer without finetuning; becomes the default frozen encoder that REPA, VA-VAE, and
-  RAE all align to or generate directly inside.
+  verified_on: '2026-12-12'
+  verified_by: 'audit 2026-12-12: sonnet revised from full text, haiku re-checked'
+summary: Scales discriminative self-supervised ViT training on curated data to produce frozen general-purpose
+  visual features that match or exceed weakly-supervised models such as OpenCLIP on many benchmarks without
+  finetuning.
 explanation: null
 explained:
-  depth: full-text
   before: Self-supervised vision methods produced strong features only when trained on small curated datasets
     such as ImageNet, and quality dropped when the same recipes were scaled to larger uncurated web data.
     CLIP-style weakly supervised training filled that gap, but its features are shaped by captions, which
@@ -43,33 +42,43 @@ explained:
   problem: Whether self-supervised learning, with no text supervision at all, can match or beat CLIP-style
     features as a general-purpose visual representation once data curation and model scale are pushed
     far enough.
-  idea: Combine DINO's image-level self-distillation loss with iBOT's patch-level masked prediction loss,
-    add a KoLeo regularizer for feature spread, and scale training to a 1.1B-parameter ViT-g on a purpose-built
-    142M-image curated dataset, then distill that model down into smaller ViT-S/B/L checkpoints.
+  idea: Existing discriminative self-supervised methods, scaled with curated data and model size, can
+    produce general-purpose frozen features that rival weakly-supervised CLIP-style models without any
+    text supervision. The supporting components are DINO's image-level self-distillation loss combined
+    with iBOT's patch-level masked prediction loss, untied heads for the two losses, SwAV-style Sinkhorn-Knopp
+    centering, a KoLeo regularizer for feature spread, and a 1.1B-parameter ViT-g trained on a purpose-built
+    142M-image curated dataset, then distilled into smaller ViT-S/B/L checkpoints.
   method: Student-teacher self-distillation with untied heads for the DINO and iBOT losses, Sinkhorn-Knopp
     centering on the teacher, and a KoLeo term encouraging uniform feature spread within a batch. The
-    LVD-142M dataset is built by embedding 1.2B raw web images with a self-supervised ViT-H/16, retrieving
-    nearest neighbors of curated seed datasets such as ImageNet-22k and Google Landmarks via k-means clustering,
-    then deduplicating by copy-detection. Training at this scale relies on FlashAttention, nested tensors
-    to batch crops of different token counts together, and FSDP sharding with float16 communication. ViT-g/14
-    is trained from scratch and then used as a frozen teacher to distill ViT-L, ViT-B and ViT-S students.
+    LVD-142M dataset is built by deduplicating 1.2B uncurated web images with the copy-detection pipeline
+    of Pizzi et al. (2022), then matching them to curated seed datasets such as ImageNet-22k and Google
+    Landmarks using a self-supervised ViT-H/16 embedding, either by sample-based nearest-neighbor retrieval
+    for large datasets or by cluster-based retrieval over 100k k-means clusters for smaller ones. Training
+    at this scale relies on FlashAttention, sequence packing, where large and small crop token sequences
+    are concatenated and a block-diagonal attention mask prevents cross-sequence attention, and FSDP sharding
+    with float16 communication. ViT-g/14 is trained from scratch and then used as a frozen teacher to
+    distill ViT-L, ViT-B and ViT-S students.
   evidence: Frozen ViT-g/14 features under linear probing reach 86.5% ImageNet-1k top-1 accuracy, matching
     OpenCLIP ViT-G/14's 86.2% and beating the prior best self-supervised method, iBOT ViT-L/16, by 4.2
     points. Gains are largest on dense and instance tasks, with ADE20k linear segmentation mIoU 49.0 against
     OpenCLIP's 39.3, NYUd depth RMSE 0.279 against 0.414 with a DPT head, and Oxford-Hard retrieval mAP
     52.3 against 19.7. Training on curated LVD-142M instead of an equal-size uncurated sample raises ImageNet-1k
-    linear accuracy from 83.3% to 85.8% at matched iteration count. Distilled ViT-L outperforms a ViT-L
-    trained from scratch on 10 of 12 benchmarks.
+    linear accuracy from 83.3% to 85.8% in the Table 2 ablation, which was trained for the same number
+    of iterations in each row, fewer than in the final run, and without high-resolution adaptation. Distilled
+    ViT-L outperforms a ViT-L trained from scratch on all 12 benchmarks in Fig. 5, sometimes even exceeding
+    the ViT-g/14 teacher.
   limitations: The authors concede significant geographic and income bias in a fairness evaluation on
     Dollar Street, where accuracy is 74.0% for Africa against 89.7% for Europe, and 67.4% for low-income
     households against 90.5% for high-income ones. They write that they observe "significant biases in
     our models toward wealthy households from Western countries." Supervised finetuning of the giant model
-    adds only about 2 points over its frozen linear features, and dense segmentation still trails specialist
-    supervised heads by roughly 10 mIoU points.
-  why_it_matters: It establishes that self-supervision without any language signal can produce features
-    as strong as CLIP-style contrastive training, given deliberate curation and scale. That is why later
-    work, including REPA, VA-VAE and RAE, treats DINOv2 as an interchangeable frozen semantic encoder
-    on equal footing with CLIP or SigLIP rather than a lesser alternative.
+    adds only about 2 points over its frozen linear features. The atlas notes that, although the paper
+    does not state this as a limitation, linear ADE20k mIoU is 49.0, about 14 points below the 62.9 state
+    of the art cited in Table 10, while the paper's frozen-backbone ViT-Adapter setup reaches 60.2.
+  why_it_matters: It shows that self-supervision with no language signal can produce frozen features competitive
+    with CLIP-style models such as OpenCLIP ViT-G/14 on ImageNet-1k linear probing (86.5 versus 86.2),
+    ADE20k linear segmentation and depth, given deliberate curation and scale. In this atlas, DINOv2 is
+    read as a frozen semantic encoder that later work such as REPA, VA-VAE and RAE draws on.
+  depth: full-text
 abstract: The recent breakthroughs in natural language processing for model pretraining on large quantities
   of data have opened the way for similar foundation models in computer vision. These models could greatly
   simplify the use of images in any system by producing all-purpose visual features, i.e., features that

@@ -1,0 +1,156 @@
+{
+ "paper": "kontext-2025",
+ "tier": "landmark",
+ "started": "2026-12-12T09:05:33+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Handles generation and editing in one rectified-flow model using simple sequence concatenation: the reference image's latent tokens are appended to the generation sequence and attention handles the rest. The paper reports competitive quality against state-of-the-art proprietary systems and 3 to 5 second generation at 1024x1024.",
+    "explained": {
+     "before": "Local editing tools such as LaMa, latent-diffusion inpainting, RePaint, Stable Diffusion inpainting, and FLUX.1 Fill relied on explicit masks. Instruction-based generative editors such as InstructPix2Pix, Emu Edit, OmniGen, HiDream-E1, and ICEdit were trained on synthetic edit pairs and inherited whatever flaws those synthetic generation pipelines had. Training-free subject-driven methods such as IP-Adapter and retrieval-augmented diffusion variants adapted the output to a conditioning context without finetuning. Autoregressive multimodal editors folded into systems like GPT-Image and Gemini's native image generation gave lower quality than denoising approaches and ran too slowly for interactive use. Across all of these, keeping a character's or object's appearance stable across repeated edits remained an open problem.",
+     "problem": "Unify generation and editing in a single flow-matching model, handling both local edits and open-ended in-context generation tasks, without a task-specific architecture per capability, and without the identity drift that accumulates across multi-turn editing.",
+     "idea": "Append the context image's latent tokens to the target image's tokens and jointly fine-tune a pretrained FLUX.1 text-to-image model on image-to-image and text-to-image pairs, so one network handles both edits and generation. The paper contrasts this with channel-wise concatenation, which it found worse in initial experiments.",
+     "method": "The edit happens in VAE latent space; FLUX.1 is a rectified-flow transformer operating on a 16-channel latent autoencoder. Context image tokens are appended to the target image's tokens and processed jointly, first through double-stream blocks that keep separate weights per modality, then through 38 single-stream blocks where full self-attention runs over the whole concatenated sequence. 3D RoPE gives target tokens position (0,h,w) and context tokens position (i,h,w) for i=1..N, a constant offset that separates context from target as a \"virtual time step\" while leaving each image's own 2D spatial layout intact. The atlas notes that the paper describes no explicit mask, region-specific loss, or other locality mechanism. Training starts from a pretrained FLUX.1 text-to-image checkpoint and fine-tunes under the rectified-flow objective. FLUX.1 Kontext [pro] is fine-tuned jointly on image-to-image and text-to-image tasks and further trained with LADD. FLUX.1 Kontext [dev] is trained only on image-to-image data, with no pure text-to-image training, and is guidance-distilled into a 12B diffusion transformer.",
+     "evidence": "The paper introduces KontextBench, the authors' own benchmark of 1026 image-prompt pairs across five tasks (416 local editing, 262 global editing, 92 text editing, 63 style reference, 193 character reference). Using AuraFace embedding cosine similarity, which measures facial similarity only, FLUX.1 Kontext [pro] scores highest on character preservation among compared systems including GPT-Image-1 and Runway Gen-4. In one qualitative iterative-editing example (Fig. 12), face similarity to the original declines more slowly for FLUX.1 Kontext than for gpt-image-1 and Runway Gen-4. FLUX.1 Kontext is second to gpt-image-1 on global editing and second to Gen-4 References on style reference. Inference reaches 3 to 5 seconds per 1024x1024 image for both text-to-image and image-to-image, and the paper reports the models as up to an order of magnitude faster than related models in its API latency comparison. A separate authors' Internal-T2I-Bench of 1,000 prompts scores prompt following, aesthetics, realism, typography accuracy, and speed.",
+     "limitations": "The authors concede that excessive multi-turn editing introduces visible artifacts, showing degraded output after six iterative edits. They note the model \"occasionally fails to follow instructions accurately,\" that distillation \"can introduce visual artifacts that impact the fidelity of the output,\" and give concrete failure cases such as modifying a scene globally (adding milk foam) instead of performing the requested local edit (repositioning a mug). They list extending to multiple image inputs, further scaling, reducing inference latency for real-time use, and reducing multi-turn degradation as open problems.",
+     "why_it_matters": "In this atlas, the paper is read as showing that sequence concatenation in a single flow-matching model is competitive with state-of-the-art black-box editing systems. The paper reports better character preservation in its own character-reference evaluation and faster latency."
+    },
+    "changes": [
+     {
+      "finding": "Summary: 'simplest possible mechanism' superlative and 'became the open reference point' adoption claim",
+      "action": "fixed",
+      "why": "The paper says 'simple sequence concatenation' and makes no claim about later adoption. I rewrote the summary with the paper's wording and its reported quality and 3 to 5 second latency, and dropped the no-adapters/no-inversion/no-heads phrasing the paper never states."
+     },
+     {
+      "finding": "Before: IP-Adapter listed as an instruction-based editor trained on synthetic pairs; 'largely unsolved'",
+      "action": "fixed",
+      "why": "The paper cites IP-Adapter and retrieval-augmented variants as training-free subject-driven synthesis, so I moved it there. I changed 'open, largely unsolved problem' to 'an open problem', as in the paper's Introduction."
+     },
+     {
+      "finding": "Problem/idea/why_it_matters/method: 'without inversion' framing",
+      "action": "fixed",
+      "why": "The paper never discusses inversion, so I removed the inversion wording from problem, idea and why_it_matters. The method field had no inversion wording to remove."
+     },
+     {
+      "finding": "Idea: 'existing attention layers' and no adapter or head claims; central bet only partly captured",
+      "action": "fixed",
+      "why": "The paper jointly fine-tunes a pretrained FLUX.1 text-to-image model on concatenated context and target tokens. It also reports that channel-wise concatenation performed worse in initial experiments. The idea now says this."
+     },
+     {
+      "finding": "Method: joint image-to-image and text-to-image fine-tuning stated for all variants",
+      "action": "fixed",
+      "why": "The paper trains [dev] only on image-to-image data, with no pure text-to-image training. The method now separates [pro] (joint training, then LADD) from [dev] (image-to-image only, then guidance distillation to 12B)."
+     },
+     {
+      "finding": "Method: unlabelled claim that preservation is a learned behavior with no locality mechanism",
+      "action": "fixed",
+      "why": "This was the atlas's own inference and not stated in the paper. I relabelled it as an atlas observation, limited to the fact that the paper describes no explicit locality mechanism."
+     },
+     {
+      "finding": "Evidence: missing caveats (own benchmarks, AuraFace face-only, non-winning results)",
+      "action": "fixed",
+      "why": "The paper supports these caveats. KontextBench and Internal-T2I-Bench are the authors' own, AuraFace measures facial characteristics, and Kontext is second to gpt-image-1 on global editing and to Gen-4 References on style reference. I added them. I also tied the order-of-magnitude speed claim to the paper's API latency comparison."
+     },
+     {
+      "finding": "Evidence: drift claim generalises a single qualitative example",
+      "action": "fixed",
+      "why": "The drift comparison is shown in Fig. 12 on one starting image. I reworded it as a single qualitative example with face similarity declining more slowly for FLUX.1 Kontext."
+     },
+     {
+      "finding": "Why_it_matters: 'reference point' adoption claim and 'match or beat specialized editing systems'",
+      "action": "fixed",
+      "why": "The paper has no adoption claim. It compares against state-of-the-art black-box systems and reports competitive results, not uniform superiority. I rewrote this as the atlas's view of the paper's reported results."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.before",
+      "problem": "Check 2/3 (attribution): the draft says Emu Edit, OmniGen, HiDream-E1 and ICEdit were 'trained on synthetic edit pairs and inherited whatever flaws those synthetic generation pipelines had.' The paper does not say this. It says the synthetic-pair shortcoming applies to 'instruction-based methods trained on synthetic pairs', and describes these four as 'extend[ing] these ideas to refined datasets and model architectures.' The draft's attribution contradicts that framing.",
+      "suggestion": "Limit the synthetic-pair claim to InstructPix2Pix, which the paper names. For the others, use the paper's wording: 'Subsequent instruction-driven editors such as Emu Edit, OmniGen, HiDream-E1 and ICEdit extend these ideas to refined datasets and model architectures.'",
+      "severity": "error"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2(d) caveat: the latency comparison (Fig. 7) is a median over third-party API calls ('we compare different APIs'), not a controlled hardware benchmark. The draft presents '3 to 5 seconds' and 'up to an order of magnitude faster' without this caveat. The summary repeats the 3-5 s figure without it too.",
+      "suggestion": "Add: 'Latency is median end-to-end time through each provider's API for 1024x1024 generation (Fig. 7), so the comparison is not on matched hardware.' Apply the same hedge in the summary.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2 completeness: the draft omits the paper's main human-evaluation finding. Per Fig. 8 and the text, [max] and [pro] are best in local and text editing and in general CREF; the AuraFace score is described as aligned with those human results. The draft gives only the AuraFace result for character preservation, which makes that metric look like the primary evidence.",
+      "suggestion": "Add: 'Human evaluation on KontextBench places FLUX.1 Kontext [max] and [pro] as best in local and text editing and general CREF; AuraFace similarity is a quantitative check aligned with those human results (Fig. 8).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.limitations",
+      "problem": "Check 5 completeness: Figure 15 (top row) shows identity loss when a slightly modified prompt is used, and the paper says so explicitly. This bears directly on the character-consistency claim, but the draft lists only multi-turn artifacts, instruction-following failures, and distillation artifacts.",
+      "suggestion": "Add the paper's identity-degradation case: 'Fig. 15 (top) shows a good edit preserving identity with one prompt, but a slightly modified prompt causes significant identity loss.'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "Checked the draft against the paper on all six checks. Numbers verified: KontextBench split (416+262+92+63+193=1026), 3-5 s at 1024x1024, 12B distilled dev model, 1,000 Internal-T2I-Bench prompts, and the \"second only to\" rankings for global editing and SREF. Mechanisms verified: frozen FLUX autoencoder, rectified-flow objective, 3D RoPE offsets (0,h,w) vs (i,h,w), channel-concat tested and found worse, double/single-stream split, [pro] = flow + LADD, [dev] = image-to-image only plus guidance distillation. Limitations quotes match the paper's text. Novelty check: the draft makes no \"first\"/\"only\" claims. The main error is the synthetic-data attribution for the four named editors. The remaining findings are caveat and completeness gaps. The draft is substantially faithful, so the verdict is fix, not reject."
+   }
+  },
+  {
+   "revision": {
+    "summary": "Handles generation and editing in one rectified-flow model using simple sequence concatenation: the reference image's latent tokens are appended to the generation sequence and attention handles the rest. The paper reports competitive quality against state-of-the-art proprietary systems and 3 to 5 second generation at 1024x1024.",
+    "explained": {
+     "before": "Local editing tools such as LaMa, latent-diffusion inpainting, RePaint, Stable Diffusion inpainting, and FLUX.1 Fill relied on explicit masks. InstructPix2Pix showed the promise of synthetic instruction-response pairs for fine-tuning a diffusion model for editing, and the paper says instruction-based methods trained on synthetic pairs inherit the shortcomings of their generation pipelines. Subsequent instruction-driven editors such as Emu Edit, OmniGen, HiDream-E1, and ICEdit extend these ideas to refined datasets and model architectures. Training-free subject-driven methods such as IP-Adapter and retrieval-augmented diffusion variants adapted the output to a conditioning context without finetuning. Autoregressive multimodal editors folded into systems like GPT-Image and Gemini's native image generation gave lower quality than denoising approaches and ran too slowly for interactive use. Across all of these, keeping a character's or object's appearance stable across repeated edits remained an open problem.",
+     "problem": "Unify generation and editing in a single flow-matching model, handling both local edits and open-ended in-context generation tasks, without a task-specific architecture per capability, and without the identity drift that accumulates across multi-turn editing.",
+     "idea": "Append the context image's latent tokens to the target image's tokens and jointly fine-tune a pretrained FLUX.1 text-to-image model on image-to-image and text-to-image pairs, so one network handles both edits and generation. The paper contrasts this with channel-wise concatenation, which it found worse in initial experiments.",
+     "method": "The edit happens in VAE latent space; FLUX.1 is a rectified-flow transformer operating on a 16-channel latent autoencoder. Context image tokens are appended to the target image's tokens and processed jointly, first through double-stream blocks that keep separate weights per modality, then through 38 single-stream blocks where full self-attention runs over the whole concatenated sequence. 3D RoPE gives target tokens position (0,h,w) and context tokens position (i,h,w) for i=1..N, a constant offset that separates context from target as a \"virtual time step\" while leaving each image's own 2D spatial layout intact. The atlas notes that the paper describes no explicit mask, region-specific loss, or other locality mechanism. Training starts from a pretrained FLUX.1 text-to-image checkpoint and fine-tunes under the rectified-flow objective. FLUX.1 Kontext [pro] is fine-tuned jointly on image-to-image and text-to-image tasks and further trained with LADD. FLUX.1 Kontext [dev] is trained only on image-to-image data, with no pure text-to-image training, and is guidance-distilled into a 12B diffusion transformer.",
+     "evidence": "The paper introduces KontextBench, the authors' own benchmark of 1026 image-prompt pairs across five tasks (416 local editing, 262 global editing, 92 text editing, 63 style reference, 193 character reference). Using AuraFace embedding cosine similarity, which measures facial similarity only, FLUX.1 Kontext [pro] scores highest on character preservation among compared systems including GPT-Image-1 and Runway Gen-4. In one qualitative iterative-editing example (Fig. 12), face similarity to the original declines more slowly for FLUX.1 Kontext than for gpt-image-1 and Runway Gen-4. FLUX.1 Kontext is second to gpt-image-1 on global editing and second to Gen-4 References on style reference. Inference reaches 3 to 5 seconds per 1024x1024 image for both text-to-image and image-to-image, and the paper reports the models as up to an order of magnitude faster than related models in its API latency comparison. A separate authors' Internal-T2I-Bench of 1,000 prompts scores prompt following, aesthetics, realism, typography accuracy, and speed.",
+     "limitations": "The authors concede that excessive multi-turn editing introduces visible artifacts, showing degraded output after six iterative edits. They note the model \"occasionally fails to follow instructions accurately,\" that distillation \"can introduce visual artifacts that impact the fidelity of the output,\" and give concrete failure cases such as modifying a scene globally (adding milk foam) instead of performing the requested local edit (repositioning a mug). They list extending to multiple image inputs, further scaling, reducing inference latency for real-time use, and reducing multi-turn degradation as open problems.",
+     "why_it_matters": "In this atlas, the paper is read as showing that sequence concatenation in a single flow-matching model is competitive with state-of-the-art black-box editing systems. The paper reports better character preservation in its own character-reference evaluation and faster latency."
+    },
+    "changes": [
+     {
+      "finding": "The draft says Emu Edit, OmniGen, HiDream-E1 and ICEdit were trained on synthetic edit pairs and inherited flaws; the paper says they extend these ideas to refined datasets and model architectures.",
+      "action": "fixed",
+      "why": "The paper ties the synthetic-pair shortcoming to InstructPix2Pix and to instruction-based methods trained on synthetic pairs in general. It describes the four later editors as extending those ideas to refined datasets and architectures. The entry now says this and no longer attributes the flaw to them."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.before",
+      "problem": "Check 6 (unsupported fact): the draft says LaMa, latent-diffusion inpainting, RePaint, SD inpainting and FLUX.1 Fill 'relied on explicit masks'. The paper does not say this. It describes these tools as making 'context-aware edits instantaneous' and only mentions masks for ControlNet's mask-guided background replacement.",
+      "suggestion": "Remove the 'relied on explicit masks' attribution, or restrict the mask point to what the paper says, e.g. 'Generative inpainting systems such as LaMa, Latent Diffusion inpainting, RePaint, SD Inpainting and FLUX.1 Fill make context-aware edits fast; ControlNet enables mask-guided background replacement.'",
+      "severity": "error"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2(d) caveat missing: AuraFace is a face-only embedding metric, and the paper's iterative-drift evidence (Fig. 12) is a single qualitative sequence on faces. The paper's abstract claims preservation of 'objects and characters', and the paper itself notes an expected relative drop on the last edit because the face is partly excluded. The draft's 'better character preservation' framing does not carry these caveats.",
+      "suggestion": "State that the quantitative identity metric is AuraFace face similarity only, that the drift comparison in Fig. 12 is one illustrative sequence, and that the paper notes a relative drop on the 'Add sunglasses' edit because of partial face exclusion. Do not extend the face-based claim to object preservation without saying so.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.limitations",
+      "problem": "The paper's failure example (Fig. 15, middle row) is that the model adds milk foam rather than repositioning the mug, i.e. a scene modification instead of object movement. The draft's gloss 'modifying a scene globally' is a paraphrase the paper does not make.",
+      "suggestion": "Use the paper's wording: 'the model adds milk foam rather than repositioning the mug (scene modification instead of object movement).'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "Most numbers check out against the paper: KontextBench counts (416/262/92/63/193, total 1026), the 3–5 s latency, the 16 latent channels, the 38 single-stream blocks, the 12B guidance-distilled dev model, and the 3D RoPE offset scheme. The 'second to gpt-image-1 / Gen-4' rankings match. The mechanism descriptions (frozen autoencoder, rectified flow, double vs single stream, channel-concat tested and worse, dev trained image-to-image only) are accurate. The limitations are present in the paper's Discussion section. One unsupported attribution (explicit masks) is an error; the other two findings are hedging and framing issues. No novelty claims were made in the draft, so Check 1 produced nothing."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written (Opus resolved the remaining error)",
+ "left": [
+  {
+   "field": "explained.before",
+   "problem": "Check 6 (unsupported fact): the draft says LaMa, latent-diffusion inpainting, RePaint, SD inpainting and FLUX.1 Fill 'relied on explicit masks'. The paper does not say this. It describes these tools as making 'context-aware edits instantaneous' and only mentions masks for ControlNet's mask-guided background replacement.",
+   "suggestion": "Remove the 'relied on explicit masks' attribution, or restrict the mask point to what the paper says, e.g. 'Generative inpainting systems such as LaMa, Latent Diffusion inpainting, RePaint, SD Inpainting and FLUX.1 Fill make context-aware edits fast; ControlNet enables mask-guided background replacement.'",
+   "severity": "error"
+  }
+ ],
+ "written": true
+}

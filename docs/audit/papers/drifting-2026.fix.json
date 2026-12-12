@@ -1,0 +1,124 @@
+{
+ "paper": "drifting-2026",
+ "tier": "landmark",
+ "started": "2026-12-12T09:02:46+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Learns a generator mapping directly, rather than a score or an instantaneous velocity to be integrated at sampling time. Training evolves the mapping's pushforward distribution along a drifting field until it matches the data distribution, an equilibrium condition. The result is natively one-step at inference — not a distilled multi-step model — and reports 1.54 one-step FID on ImageNet 256 in latent space, 1.61 in pixel space.",
+    "explained": {
+     "before": "Diffusion and flow matching both learn a local quantity — a score or an instantaneous velocity — and then integrate it over many network evaluations at sampling time.",
+     "problem": "That iteration is the cost, since generation involves multiple steps of network evaluations. Existing one-step methods either distill a pretrained multi-step model into a single-step one, or train one-step diffusion or flow models from scratch by approximating the trajectories induced by the SDE or ODE dynamics.",
+     "idea": "Move the iteration from inference into training. Learn the generator mapping directly, and let the training process itself evolve the distribution that mapping induces until it matches the data.",
+     "method": "A drifting field V(x) is defined as an expectation over a kernel-like interaction among three points: the generated sample x, a real sample y+, and a generated sample y-. The vector y+ minus y- is weighted by two normalized kernels, which decomposes into attraction toward data and repulsion from the model's own current output. Training is a fixed-point iteration: the generator is nudged along this field, implemented as a loss that regresses the generator toward its own drifted output under a stop-gradient. The stop-gradient target is shared with consistency and MeanFlow-style methods, but here the displacement comes from a drifting field computed directly between data and generated samples, not from a flow-matching trajectory. Equilibrium is the condition V equals zero, which by anti-symmetry holds when the generated distribution equals the data distribution. Inference applies the generator once.",
+     "evidence": "1.54 FID in latent space (L/2, 1280 epochs, CFG 1.0) and 1.61 in pixel space (L/16, 640 epochs) on ImageNet 256, at one function evaluation, trained from scratch rather than distilled. The 1.54 uses an encoder fine-tuned with ImageNet class labels; without that fine-tuning the paper reports 1.72 FID at the same training length (Table 11).",
+     "limitations": "The authors state that the converse of their equilibrium result does not hold in theory: a near-zero drift does not formally guarantee the distributions match, though they give identifiability arguments in special cases. Empirically they were unable to make the method work on ImageNet without a feature encoder, which they attribute to the variance of the kernel-based drift estimate growing with dimension, so a batch gives an unreliable estimate in raw space. The encoder is frozen, so it cannot adapt to the generator; quality depends on the encoder architecture; and experiments are limited to class-conditional ImageNet.",
+     "why_it_matters": "It is a genuinely different derivation from diffusion, flow matching and the average-velocity family, and it reaches one-step quality without a teacher. In this atlas, the dependence on a feature encoder is read as a data point for the representation argument. The paper itself notes that this may be a drawback for modalities lacking strong pretrained encoders, and that the method works without one in low-dimensional robotics and 2D settings."
+    },
+    "changes": [
+     {
+      "finding": "problem: claim that one-step has meant distillation, inheriting teacher errors, two training runs",
+      "action": "fixed",
+      "why": "The paper describes both distillation and from-scratch one-step training; it does not claim teacher errors or two runs. Narrowed to the paper's description."
+     },
+     {
+      "finding": "evidence: missing caveats (cls ft, CFG 1.0, epochs, 1.72 without cls ft)",
+      "action": "fixed",
+      "why": "Table 4, Table 5, Table 9 and Table 11 support the L/2 1280-epoch, CFG 1.0 setting, the L/16 640-epoch pixel model, and 1.72 FID without classification fine-tuning."
+     },
+     {
+      "finding": "method: stop-gradient as key difference from flow matching",
+      "action": "fixed",
+      "why": "The paper cites stop-gradient from prior work and says consistency/MeanFlow-style methods share it (App. C.2); the difference is the drifting field versus a flow-matching trajectory."
+     },
+     {
+      "finding": "method: kernel taking one real and one generated sample",
+      "action": "fixed",
+      "why": "Eq. 7 and 11 define an interaction among three points x, y+, y-, with two normalized kernels weighting y+ minus y-."
+     },
+     {
+      "finding": "limitations: cause misattributed to kernel design unsuited to raw pixels",
+      "action": "fixed",
+      "why": "App. E.1 attributes it to the variance of the batch-estimated drift growing with dimension."
+     },
+     {
+      "finding": "limitations: incomplete list",
+      "action": "fixed",
+      "why": "App. E.1 and Sec. 6 also concede the frozen encoder, encoder-architecture sensitivity, and the class-conditional ImageNet scope."
+     },
+     {
+      "finding": "why_it_matters: 'could not escape needing a learned representation' presented as fact",
+      "action": "fixed",
+      "why": "It is the atlas's interpretation; now labelled as such, with the paper's own caveat that low-dimensional settings work without an encoder."
+     },
+     {
+      "finding": "orgs: add Harvard University",
+      "action": "rejected",
+      "why": "The entry has no orgs field and the required output has none, so there is nothing to change. The affiliation is correct in the paper but out of scope here."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "evidence",
+      "problem": "Check 2(d): the paper attaches a caveat that the draft omits. Appendix B.2 says standard FID is computed in an ImageNet-trained Inception feature space, so class-aligned training features (the cls-ft encoder behind the 1.54) may interact with the evaluation protocol (citing [40]). The paper reports DINO-FD as a complementary check. The draft mentions the cls-ft encoder but not this evaluation concern.",
+      "suggestion": "Add: 'The paper notes that because FID uses an ImageNet-trained Inception space, class-aligned training features may interact with the metric; it reports DINO-FD as a complementary evaluation (L/2 CFG 1.0: 143.4; CFG 2.0: 96.5).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2(d): the paper states that the best model's CFG 1.0 corresponds to 'no CFG' in flow-based methods (Sec. 5.2, B.7). The draft gives 'CFG 1.0' without this, so the comparison with multi-step CFG baselines is less clear than the paper frames it.",
+      "suggestion": "Add the paper's wording: 'CFG 1.0, which the paper notes corresponds to no CFG in flow-based methods; the CFG formulation trades FID against IS (B.7).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "method",
+      "problem": "Check 3: the method paragraph describes the drifting field in raw space only. The reported ImageNet results compute the drift in a frozen, multi-scale, multi-location feature space with normalization and multiple temperatures (Sec. 3.4, A.5, A.6), and CFG is trained via extra unconditional negatives (Sec. 3.5). The draft leaves out the parts that produce the headline numbers.",
+      "suggestion": "Add that the ImageNet results apply the same loss to features from a frozen, self-supervised (latent-MAE) encoder at multiple scales, with drift and feature normalization, and that CFG is a training-time choice of negatives.",
+      "severity": "nuance"
+     },
+     {
+      "field": "why_it_matters",
+      "problem": "Check 1 framing: 'a genuinely different derivation' is stronger than the paper's own position. The paper says its framework contains MMD (a special unnormalized-kernel case, App. D.2), says DMD-style, GAN and Coulomb-GAN fields can be read as drifting fields (App. C.1, C.5), and notes that the Gaussian-kernel case reduces to a score difference. The draft mentions none of these overlaps.",
+      "suggestion": "Hedge and cite the paper's relations: 'Unlike diffusion/flow and distillation methods, the paper frames training as evolving a pushforward distribution. It also notes that its framework generalizes MMD, DMD-style score differences and GAN-type fields, while its practical kernel is normalized and does not reduce to them.'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked the summary, explained fields, and evidence numbers against Tables 5, 9, 11 and the text. The headline figures are correct and attributed to the right variants: 1.54 (L/2, 1280 epochs, CFG 1.0), 1.61 (L/16 pixel, 640 epochs), and 1.72 without cls-ft (Table 11). The mechanism descriptions (three-point interaction, two normalized kernels, stop-gradient regression, anti-symmetry equilibrium, one-step inference, trained from scratch) match Eqs. 6–11 and Sec. 3. The idea matches the paper's core contribution. The limitations match the paper's converse-of-equilibrium statement and Appendix E.1, including the feature-encoder dependence, the frozen encoder, and the ImageNet-only scope. The why_it_matters remark about low-dimensional settings matches E.1. No unsupported facts (affiliations, release, venue) appear. Findings are nuance-level: missing caveats and framing, with no wrong numbers or mechanisms."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "evidence",
+   "problem": "Check 2(d): the paper attaches a caveat that the draft omits. Appendix B.2 says standard FID is computed in an ImageNet-trained Inception feature space, so class-aligned training features (the cls-ft encoder behind the 1.54) may interact with the evaluation protocol (citing [40]). The paper reports DINO-FD as a complementary check. The draft mentions the cls-ft encoder but not this evaluation concern.",
+   "suggestion": "Add: 'The paper notes that because FID uses an ImageNet-trained Inception space, class-aligned training features may interact with the metric; it reports DINO-FD as a complementary evaluation (L/2 CFG 1.0: 143.4; CFG 2.0: 96.5).'",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "Check 2(d): the paper states that the best model's CFG 1.0 corresponds to 'no CFG' in flow-based methods (Sec. 5.2, B.7). The draft gives 'CFG 1.0' without this, so the comparison with multi-step CFG baselines is less clear than the paper frames it.",
+   "suggestion": "Add the paper's wording: 'CFG 1.0, which the paper notes corresponds to no CFG in flow-based methods; the CFG formulation trades FID against IS (B.7).'",
+   "severity": "nuance"
+  },
+  {
+   "field": "method",
+   "problem": "Check 3: the method paragraph describes the drifting field in raw space only. The reported ImageNet results compute the drift in a frozen, multi-scale, multi-location feature space with normalization and multiple temperatures (Sec. 3.4, A.5, A.6), and CFG is trained via extra unconditional negatives (Sec. 3.5). The draft leaves out the parts that produce the headline numbers.",
+   "suggestion": "Add that the ImageNet results apply the same loss to features from a frozen, self-supervised (latent-MAE) encoder at multiple scales, with drift and feature normalization, and that CFG is a training-time choice of negatives.",
+   "severity": "nuance"
+  },
+  {
+   "field": "why_it_matters",
+   "problem": "Check 1 framing: 'a genuinely different derivation' is stronger than the paper's own position. The paper says its framework contains MMD (a special unnormalized-kernel case, App. D.2), says DMD-style, GAN and Coulomb-GAN fields can be read as drifting fields (App. C.1, C.5), and notes that the Gaussian-kernel case reduces to a score difference. The draft mentions none of these overlaps.",
+   "suggestion": "Hedge and cite the paper's relations: 'Unlike diffusion/flow and distillation methods, the paper frames training as evolving a pushforward distribution. It also notes that its framework generalizes MMD, DMD-style score differences and GAN-type fields, while its practical kernel is normalized and does not reduce to them.'",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

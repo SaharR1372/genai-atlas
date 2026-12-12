@@ -1,0 +1,144 @@
+{
+ "paper": "flamingo-2022",
+ "tier": "landmark",
+ "started": "2026-12-12T09:03:42+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Injects visual information into a frozen language model through gated cross-attention layers interleaved between its existing blocks, with a perceiver resampler compressing images to a fixed token budget first. The tanh gates are initialized to exactly zero, so the model's output matches the pretrained language model at initialization; the gates then grow during training.",
+    "explained": {
+     "before": "Contrastive vision-language models such as CLIP had enabled zero-shot adaptation to novel tasks without fine-tuning. Because they only provide a similarity score between a text and an image, they could only address limited use cases such as classification, where a finite set of outcomes is provided beforehand, and they lacked the ability to generate language. Others had explored visually-conditioned language generation but had not yet shown good performance in low-data regimes. The most widely used paradigm was still pretraining on a large amount of supervised data and then fine-tuning on the task of interest, which often requires many thousands of annotated data points.",
+     "problem": "Visually-conditioned language generation had not yet shown good performance in low-data regimes. The open challenge was a visual language model that could be handed a handful of examples of a new task, interleaved with images, and perform it the way GPT-3 does for text, across both open-ended tasks like captioning and visual question answering and closed-ended tasks like multiple-choice question answering.",
+     "idea": "Bridge a frozen pretrained vision-only model and a frozen pretrained language-only model with new trainable layers, so the large-scale visual and linguistic knowledge each was pretrained with is preserved and only the connecting layers need to be learned from interleaved image-text web data.",
+     "method": "Visual features from a frozen NFNet-F6 vision encoder are compressed by a Perceiver Resampler, a set of learned latent query tokens that cross-attend to the flattened visual features and output a fixed 64 tokens regardless of how many images or video frames were input. Those 64 tokens are then injected into a frozen Chinchilla language model through newly inserted GATED XATTN-DENSE blocks, a cross-attention layer followed by a feed-forward layer, placed before every seventh transformer block in the 80B model. Each new layer's output is multiplied by tanh of a learnable scalar initialized at zero before being added back to the residual stream, so at initialization the added layers are skipped entirely and the model behaves exactly like the untouched frozen language model, which the paper reports improves training stability and final performance. During Flamingo training, the vision encoder (pretrained contrastively) and the language model are frozen, and only the Perceiver Resampler and the GATED XATTN-DENSE layers are trained. In the optional per-task fine-tuning, the language model stays frozen but the vision backbone is also unfrozen and the input resolution is raised to 480x480.",
+     "evidence": "Trained on 43 million interleaved webpages with 185 million images (M3W), 1.8 billion alt-text pairs (ALIGN), 312 million image-text pairs (LTIP), and 27 million short videos (VTP), none of it annotated for machine learning purposes. Three sizes were built, Flamingo-3B (1.4B frozen LM plus 1.2B trainable gated cross-attention in Table 5, 1.4B in the Appendix B.1.1 text), Flamingo-9B (7B frozen LM plus 1.6B in Table 5, 1.8B in the text), and Flamingo-80B (70B frozen LM plus 10B); the paper's two sets of counts disagree. Using only 32 task-specific examples in context, Flamingo-80B surpasses the fine-tuned state of the art on 6 of 16 evaluated benchmarks (the Table 1 caption says seven) despite using around 1000 times less task-specific data, and sets a new few-shot state of the art on the 9 tasks with published few-shot results (Figure 2). Five of the 16 benchmarks (COCO, OKVQA, VQAv2, MSVDQA, VATEX) were used as dev sets for design decisions, so the paper says their estimates may be biased; the other 11 give the unbiased held-out estimate. When fine-tuned with a larger annotation budget, it sets a new state of the art on five additional tasks, VQAv2, VATEX, VizWiz, MSRVTTQA, and HatefulMemes, against the unrestricted state of the art; some of those entries use ensembles or metric optimisation, and the paper also reports a restricted single-model comparison (Table 8).",
+     "limitations": "The paper concedes Flamingo's classification accuracy lags behind contrastive models, which directly optimize text-image retrieval. It concedes Flamingo inherits the weaknesses of the language models it is built on, including occasional hallucinations and ungrounded guesses, and that language models generalise poorly to sequences longer than their training ones, which is why VisDial results are capped at 16 shots. It notes poor sample efficiency during training, sensitivity of in-context learning to the order and format of examples, performance that plateaus rapidly beyond 32 shots, and inference cost that scales poorly with the number of shots. It notes that a text interface is cumbersome for structured outputs such as bounding boxes and dense or continuous predictions. On bias, it reports a preliminary COCO test finding no statistically significant gender or skin-tone CIDEr differences (lowest p=0.25), stresses that this does not prove there are none, and lists gender and racial bias as a general risk of visual systems. It reports no error bars because multiple training runs were not feasible, and the code and data are proprietary.",
+     "why_it_matters": "In this atlas, Flamingo is read as showing that a small trainable bridge between a frozen vision encoder and a frozen language model can give strong few-shot in-context learning at 80B scale, building on earlier frozen-LM work such as Tsimpoukelli et al. that the paper cites. Unlike grafting, which keeps the language model intact and learns a separate stack on top of its output, it interleaves gated cross-attention layers inside the frozen language model, and it ingests arbitrarily interleaved images, videos, and text."
+    },
+    "changes": [
+     {
+      "finding": "explained.before: VisualGPT, CLIP accuracy and 'dominated' claims not in paper",
+      "action": "fixed",
+      "why": "Paper never mentions VisualGPT or the CLIP per-class example claim. Rewrote using the paper's own framing of contrastive models, prior generative VLMs and fine-tuning."
+     },
+     {
+      "finding": "explained.problem and why_it_matters: 'no VLM' and 'established' claims undercut by related work on frozen LMs",
+      "action": "fixed",
+      "why": "Paper cites Tsimpoukelli et al. and other frozen-LM work. Narrowed the problem to the paper's low-data statement and reframed why_it_matters as an atlas view."
+     },
+     {
+      "finding": "explained.method: 'frozen throughout' wrong for fine-tuning stage",
+      "action": "fixed",
+      "why": "Sec. 3.2 and B.2.2 unfreeze the vision backbone at 480x480 for per-task fine-tuning. Split pretraining and fine-tuning. Also removed the unsupported 'defining example' sentence, per the last finding."
+     },
+     {
+      "finding": "explained.evidence: 'all 16 tasks' few-shot SotA contradicts Figure 2",
+      "action": "fixed",
+      "why": "Figure 2 says 9 tasks with published few-shot results. Kept 6 of 16 and noted the Table 1 caption says seven."
+     },
+     {
+      "finding": "explained.evidence: dev-set bias caveat dropped",
+      "action": "fixed",
+      "why": "Section 3 says 5 benchmarks were dev sets and may be biased, with 11 held out. Added."
+     },
+     {
+      "finding": "explained.evidence: 'new overall state of the art on five more benchmarks' wording",
+      "action": "fixed",
+      "why": "Paper says five additional tasks, with unrestricted vs restricted SotA in Table 8. Removed 'overall' and added the caveat."
+     },
+     {
+      "finding": "explained.evidence: inconsistent parameter counts",
+      "action": "fixed",
+      "why": "Table 5 and Appendix B.1.1 text disagree (1.2B vs 1.4B, 1.6B vs 1.8B). Gave both and noted the disagreement."
+     },
+     {
+      "finding": "explained.limitations: bias claim misreports the paper",
+      "action": "fixed",
+      "why": "Table 12 shows no statistically significant differences (lowest p=0.25), described as preliminary. Rewrote accordingly."
+     },
+     {
+      "finding": "explained.limitations: missing stated limitations and zero-shot protocol misplaced",
+      "action": "fixed",
+      "why": "Added long-sequence and VisDial 16-shot cap, plateau beyond 32 shots, inference cost, sample efficiency, interface limits, no error bars, proprietary code. Removed the two-text-example zero-shot protocol, which is a methodological choice rather than a conceded limitation."
+     },
+     {
+      "finding": "summary: gates initialize 'near zero' and 'never disturbed'",
+      "action": "fixed",
+      "why": "Paper says alpha is initialized to 0, so tanh gives exactly zero; gates grow during training (Appendix A.1.2, Figure 6)."
+     },
+     {
+      "finding": "orgs: 'Google DeepMind' vs 'DeepMind'",
+      "action": "rejected",
+      "why": "The entry has no orgs field, so there is nothing to change."
+     },
+     {
+      "finding": "explained.why_it_matters: LLaVA lineage and 'defining example' claims unsupported",
+      "action": "fixed",
+      "why": "Removed the LLaVA-a-year-later and defining-example statements (also from method). Replaced with an atlas-framed view tied to the paper's grafting contrast."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.limitations",
+      "problem": "The 'no error bars' rationale is simplified. The paper's checklist gives two reasons: training variance was not large enough to justify repeated runs, and repeated runs were infeasible for the largest models. The draft gives only the infeasibility reason.",
+      "suggestion": "Say: 'No error bars: the authors report they did not observe large enough variance across training runs to justify repeated runs, and that repeats were not feasible for the largest models within their compute budget (checklist 3c).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.limitations",
+      "problem": "The COCO gender and skin-tone CIDEr analysis is in the Risks section (D.2.2), and the paper calls it 'preliminary' and 'encouraging'. It is not a conceded limitation, so presenting it under 'The paper concedes' is a framing mismatch. The draft also omits the caveats the paper attaches: a single model copy, and a different evaluation protocol from Zhao et al. (per-sample CIDEr t-tests rather than their confidence intervals over 5 models).",
+      "suggestion": "Move the bias result out of the concessions list, or label it as a preliminary risk study. Add the caveats: 'single model copy, and a different protocol from Zhao et al.; a non-significant result does not show no difference'. Keep the lowest p=0.25 figure, which matches Table 12.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.why_it_matters",
+      "problem": "'A small trainable bridge' understates the trainable part of the 80B model. Table 5 and Appendix B.1.1 give about 10B trainable gated xattn-dense parameters, roughly an eighth of the model. Only the Perceiver Resampler (about 200M) is described as small in the paper.",
+      "suggestion": "Replace 'a small trainable bridge' with a concrete figure: for Flamingo-80B, about 10B gated xattn-dense parameters plus a roughly 200M Perceiver Resampler are trained, while the roughly 70B Chinchilla LM and the NFNet-F6 encoder stay frozen (the paper says about 90% of weights are frozen).",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.idea",
+      "problem": "The idea sentence names the architectural bet but leaves out the paper's central goal, few-shot in-context adaptation by prompting with interleaved examples and no gradient updates. It also says the connecting layers are learned 'from interleaved image-text web data', but the training mixture also includes paired ALIGN, LTIP and VTP data.",
+      "suggestion": "State the central bet as: a frozen vision encoder and frozen LM, bridged by a small set of new trainable layers, can be trained on web-scale interleaved and paired image-text data to perform new tasks from a few in-context examples without task-specific tuning. Name the paired datasets alongside M3W.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked every number against the paper's text, tables and appendices (parameter counts, 64 tokens, every-7th placement for 80B, 480x480 fine-tuning resolution, dataset sizes, the 6-vs-7 Table 1 caption discrepancy, the 9 few-shot SOTA tasks, the dev-benchmark bias, and the Table 12 p-value). They all match. The mechanisms (frozen NFNet-F6 and LM, tanh gating initialised at zero, trainable resampler and xattn layers, unfrozen vision encoder in fine-tuning) are correct. No novelty claims are made. The draft includes no unsupported affiliation, release or venue facts. The findings are framing and completeness issues, not factual errors."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "explained.limitations",
+   "problem": "The 'no error bars' rationale is simplified. The paper's checklist gives two reasons: training variance was not large enough to justify repeated runs, and repeated runs were infeasible for the largest models. The draft gives only the infeasibility reason.",
+   "suggestion": "Say: 'No error bars: the authors report they did not observe large enough variance across training runs to justify repeated runs, and that repeats were not feasible for the largest models within their compute budget (checklist 3c).'",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.limitations",
+   "problem": "The COCO gender and skin-tone CIDEr analysis is in the Risks section (D.2.2), and the paper calls it 'preliminary' and 'encouraging'. It is not a conceded limitation, so presenting it under 'The paper concedes' is a framing mismatch. The draft also omits the caveats the paper attaches: a single model copy, and a different evaluation protocol from Zhao et al. (per-sample CIDEr t-tests rather than their confidence intervals over 5 models).",
+   "suggestion": "Move the bias result out of the concessions list, or label it as a preliminary risk study. Add the caveats: 'single model copy, and a different protocol from Zhao et al.; a non-significant result does not show no difference'. Keep the lowest p=0.25 figure, which matches Table 12.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.why_it_matters",
+   "problem": "'A small trainable bridge' understates the trainable part of the 80B model. Table 5 and Appendix B.1.1 give about 10B trainable gated xattn-dense parameters, roughly an eighth of the model. Only the Perceiver Resampler (about 200M) is described as small in the paper.",
+   "suggestion": "Replace 'a small trainable bridge' with a concrete figure: for Flamingo-80B, about 10B gated xattn-dense parameters plus a roughly 200M Perceiver Resampler are trained, while the roughly 70B Chinchilla LM and the NFNet-F6 encoder stay frozen (the paper says about 90% of weights are frozen).",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.idea",
+   "problem": "The idea sentence names the architectural bet but leaves out the paper's central goal, few-shot in-context adaptation by prompting with interleaved examples and no gradient updates. It also says the connecting layers are learned 'from interleaved image-text web data', but the training mixture also includes paired ALIGN, LTIP and VTP data.",
+   "suggestion": "State the central bet as: a frozen vision encoder and frozen LM, bridged by a small set of new trainable layers, can be trained on web-scale interleaved and paired image-text data to perform new tasks from a few in-context examples without task-specific tuning. Name the paired datasets alongside M3W.",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}
