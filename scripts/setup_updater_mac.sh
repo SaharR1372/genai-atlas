@@ -78,7 +78,26 @@ if [ "$CHECK_ONLY" = "--check" ]; then
   echo; echo "$problems item(s) to fix."; exit 0
 fi
 
-mkdir -p "$HOME/Library/LaunchAgents" "$LOG_DIR"
+# launchd jobs may not read ~/Documents (macOS privacy protection: "Operation not permitted"),
+# and the repo usually lives there. So the job runs a launcher in ~/.local/bin that fetches
+# the current living_update.sh from GitHub into the updater's own clone and runs that copy.
+LAUNCHER="$HOME/.local/bin/genai-atlas-update"
+mkdir -p "$HOME/.local/bin" "$HOME/Library/LaunchAgents" "$LOG_DIR"
+cat > "$LAUNCHER" <<'LEOF'
+#!/bin/bash
+# Launcher for the genai-atlas living update (written by scripts/setup_updater_mac.sh).
+# Lives outside ~/Documents, which macOS does not let launchd jobs read.
+set -euo pipefail
+UPDATER_DIR="${UPDATER_DIR:-$HOME/.local/share/genai-atlas-updater}"
+KEY="${DEPLOY_KEY:-$HOME/.ssh/genai_atlas_deploy}"
+export GIT_SSH_COMMAND="ssh -i $KEY -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+[ -d "$UPDATER_DIR/.git" ] || git clone -q git@github.com:SaharR1372/genai-atlas.git "$UPDATER_DIR"
+git -C "$UPDATER_DIR" fetch -q origin main
+script="$(mktemp -t genai-atlas-update)"
+git -C "$UPDATER_DIR" show origin/main:scripts/living_update.sh > "$script"
+exec /bin/bash "$script" "$@"
+LEOF
+chmod +x "$LAUNCHER"
 cat > "$PLIST" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -86,7 +105,7 @@ cat > "$PLIST" <<EOF
 <dict>
   <key>Label</key><string>$LABEL</string>
   <key>ProgramArguments</key>
-  <array><string>/bin/bash</string><string>$REPO/scripts/living_update.sh</string></array>
+  <array><string>$LAUNCHER</string></array>
   <key>EnvironmentVariables</key>
   <dict><key>PYTHON</key><string>${PY:-python3}</string></dict>
   <key>StartCalendarInterval</key>
