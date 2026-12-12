@@ -37,26 +37,27 @@ status:
   code: released
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
-summary: Moves diffusion training from pixel space into the latent space of a pretrained autoencoder,
-  cutting compute by orders of magnitude while keeping quality; introduces the VAE + UNet + cross-attention
-  recipe every 'latent diffusion' system since has started from.
+  verified_on: '2026-12-12'
+  verified_by: 'audit 2026-12-12: sonnet revised from full text, haiku re-checked'
+summary: Trains diffusion models in the fixed latent space of a pretrained autoencoder instead of pixel
+  space, and adds cross-attention conditioning so the same model can take text, layout, or class inputs.
+  The paper reports significantly lower compute than pixel-space diffusion; for ImageNet, Table 18 lists
+  271 V100-days for LDM-4 against 916 for ADM.
 explanation: null
 lines:
 - line-vae-latent
 explained:
-  depth: full-text
-  before: Diffusion models produced state-of-the-art image samples but operated directly on pixels.
-    Training the strongest pixel-space models took 150 to 1000 V100 GPU-days, and producing 50,000
-    samples took roughly 5 days on a single A100, putting them out of reach for most researchers.
-  problem: Most bits in a digital image are imperceptible detail. A diffusion model trained directly
-    on pixels still has to evaluate its network and compute gradients over all of those bits, so compute
+  before: Diffusion models produced state-of-the-art image samples but operated directly on pixels. Per
+    the paper's account of Dhariwal and Nichol's ADM, training the strongest pixel-space models took 150
+    to 1000 V100 GPU-days, and producing 50,000 samples took roughly 5 days on a single A100, putting
+    them out of reach for most researchers.
+  problem: Most bits in a digital image are imperceptible detail. A diffusion model trained directly on
+    pixels still has to evaluate its network and compute gradients over all of those bits, so compute
     is spent on information a viewer never notices.
-  idea: Separate the generative model from the pixel-level compression it does not need. First train
-    an autoencoder that removes imperceptible high-frequency detail while preserving the true image
-    manifold, then run the diffusion process entirely inside that compact latent space, adding cross-attention
-    layers so the same architecture can be conditioned on text, layouts, or other signals.
+  idea: Separate the generative model from the pixel-level compression it does not need. First train an
+    autoencoder that removes imperceptible high-frequency detail while preserving the true image manifold,
+    then run the diffusion process entirely inside that compact latent space, adding cross-attention layers
+    so the same architecture can be conditioned on text, layouts, or other signals.
   method: An encoder E downsamples an image by a factor f=2^m and a decoder D reconstructs it, trained
     with a perceptual loss plus a patch-based adversarial objective and either a mild KL penalty toward
     a standard normal (KL-regularization, close to a VAE) or a vector-quantization layer in the decoder
@@ -65,26 +66,29 @@ explained:
     needs one forward pass through D. Conditioning enters through added cross-attention layers, where
     a domain-specific encoder tau_theta maps input y, such as text or a class label, to an intermediate
     representation that supplies the keys and values, while the UNet's own features supply the queries,
-    so tau_theta and the UNet are trained jointly under one loss. Downsampling factor is an explicit
-    design choice. f=1, pixel space, leaves an FID gap of 38 versus LDM-8 after 2M training steps on
-    the same architecture, f=4 and f=8 give the best balance of compression and fidelity, and f=32 loses
-    too much information.
-  evidence: LDM-4 reaches FID 5.11 on CelebA-HQ, 4.98 on FFHQ, 4.02 on LSUN-Churches (LDM-8) and 2.95
-    on LSUN-Bedrooms, approaching pixel-space ADM's 1.90 on LSUN-Bedrooms at a fraction of the compute.
-    In text-to-image synthesis LDM-4 reaches FID 17.01 with 645M parameters, ahead of VQGAN+T's 28.86
-    and ImageBART's 22.61 despite roughly half ImageBART's parameter count. On Places inpainting at
-    512x512 LDM-4 (big, fine-tuned) reaches FID 9.39 against LaMa's 12.0. Across tasks the paper reports
-    at least a 2.7x training speed-up and at least 1.6x better FID relative to pixel-space diffusion
-    at matched settings.
-  limitations: The authors concede that sequential sampling remains slower than GANs even in latent
-    space. They also concede that using an autoencoder is questionable when high precision is required,
-    since although reconstruction loss is small for their f=4 models, the autoencoder's reconstruction
-    fidelity can become a bottleneck for tasks needing fine-grained pixel accuracy, such as super-resolution.
-  why_it_matters: This is the VAE-plus-UNet-plus-cross-attention recipe that Stable Diffusion shipped,
-    and that essentially every later latent diffusion system, including DiT and SD3 further down this
-    lineage, has started from. Moving the expensive iterative process out of pixel space cut training
-    cost from hundreds of GPU-days to a range within reach of ordinary university and startup compute
-    budgets.
+    so tau_theta and the UNet are trained jointly under one loss. Downsampling factor is an explicit design
+    choice. On class-conditional ImageNet after 2M training steps (Sec. 4.1), f=1, pixel space, leaves
+    an FID gap of 38 versus LDM-8 at matched parameter count and training steps, f=4 and f=8 give the
+    best balance of compression and fidelity, and f=32 loses too much information.
+  evidence: LDM-4 reaches FID 5.11 on CelebA-HQ (500 DDIM steps; 4.98 at 200 steps), 4.98 on FFHQ (200
+    steps), LDM-8 (KL-regularized) 4.02 on LSUN-Churches (200 steps) and LDM-4 2.95 on LSUN-Bedrooms (200
+    steps), close to pixel-space ADM's 1.90 on LSUN-Bedrooms, which the paper says LDM reaches with half
+    the parameters and four times less training resources. On MS-COCO 256x256 text-to-image, LDM-KL-8-G
+    (1.45B parameters, 250 DDIM steps, classifier-free guidance s=1.5) reaches FID 12.63, on par with
+    GLIDE (12.24, 6B parameters) and Make-A-Scene (11.84, 4B parameters), while the unguided LDM-KL-8
+    reaches 23.31, behind GLIDE. On Places inpainting at 512x512 LDM-4 (big, fine-tuned) reaches FID 9.39
+    against LaMa's 12.0 on the hardest 40-50% masked crops, and 1.50 against 2.21 over all samples (Table
+    7). In the inpainting ablation (Table 6, fixed parameter count) latent LDM-4 gives at least a 2.7x
+    speed-up over pixel-space LDM-1 and at least 1.6x better FID.
+  limitations: The authors concede that sequential sampling remains slower than GANs even in latent space.
+    They also concede that using an autoencoder is questionable when high precision is required, since
+    although reconstruction loss is small for their f=4 models, the autoencoder's reconstruction fidelity
+    can become a bottleneck for tasks needing fine-grained pixel accuracy, such as super-resolution.
+  why_it_matters: The paper argues that moving the expensive iterative process out of pixel space reduces
+    compute enough to widen access to diffusion training, for example 271 V100-days for LDM-4 on ImageNet
+    against 916 for ADM (Table 18). In this atlas, its latent-space approach is treated as a starting
+    point for later latent diffusion papers such as DiT and SD3.
+  depth: full-text
 abstract: By decomposing the image formation process into a sequential application of denoising autoencoders,
   diffusion models (DMs) achieve state-of-the-art synthesis results on image data and beyond. Additionally,
   their formulation allows for a guiding mechanism to control the image generation process without retraining.

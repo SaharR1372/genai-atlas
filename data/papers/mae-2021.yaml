@@ -29,14 +29,13 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
-summary: Masks most of an image's patches and trains a ViT to reconstruct the missing pixels; one of the
-  three encoder families (with DINO, CLIP/SigLIP) RAE ablates as candidate frozen representations, and
-  the weakest of the three by RAE's own results.
+  verified_on: '2026-12-12'
+  verified_by: 'audit 2026-12-12: sonnet revised from full text, haiku re-checked'
+summary: Masks most of an image's patches and trains a ViT encoder, which sees only the visible patches,
+  to reconstruct the missing pixels with a light decoder; its linear-probe features are less linearly
+  separable than MoCo v3's, but its partial fine-tuning results are better.
 explanation: null
 explained:
-  depth: full-text
   before: Masked modeling had transformed language pretraining through BERT, but the same idea had not
     produced comparable gains in vision. Convolutional networks, the dominant vision architecture, made
     it awkward to insert mask tokens or positional indicators the way a transformer could.
@@ -45,31 +44,35 @@ explained:
   idea: Images are spatially redundant compared to language, so a missing patch is easy to guess from
     its neighbors unless most of the image is masked. Mask a very high fraction, 75%, of patches, encode
     only the visible ones, and reconstruct raw pixels with a small separate decoder.
-  method: An asymmetric encoder-decoder design. The ViT encoder processes only the visible 25% of patches
-    with no mask tokens at all, and a lightweight decoder, about 9% of the encoder's per-token compute,
-    takes the encoded visible tokens plus learned mask tokens and reconstructs normalized pixel values
-    for the masked patches, under an MSE loss computed only on those masked patches. Because the encoder
-    never sees mask tokens, this cuts compute substantially, giving roughly a 3x or greater wall-clock
-    speedup over encoders that process the full masked sequence.
-  evidence: A vanilla ViT-Huge finetuned at 448x448 after MAE pretraining on ImageNet-1k alone reaches
-    87.8% top-1 accuracy, the best result among methods using only IN1K data; ViT-L reaches 85.9% and
-    ViT-B 83.6%. MAE-pretrained ViT-L beats a ViT-L trained from scratch by 2.4 points, 84.9% against
-    82.5%, and transfers strongly, with COCO object detection gains of 4.0 AP, 53.3 against 49.3, and
-    ADE20k segmentation gains 3.7 mIoU, 53.6 against 49.9, over supervised pretraining. Ablations show
-    75% masking is near optimal for both finetuning and linear probing, and accuracy keeps improving through
-    1600 epochs without saturating.
-  limitations: Linear-probe accuracy, 75.8% for ViT-L, trails contrastive methods such as MoCo v3 at 77.6%,
-    which the authors attribute to the pixel-reconstruction objective producing features that are less
-    linearly separable, though finetuning closes and reverses this gap. The authors concede reconstructions
-    are qualitatively blurry, especially under block-wise masking, that no loss is computed on visible
-    patches so their quality is not directly controlled, and that predictions can reflect dataset biases
-    with negative societal impact.
+  method: 'An asymmetric encoder-decoder design. The ViT encoder processes only the visible 25% of patches
+    with no mask tokens at all, and a lightweight decoder, about 9% of the encoder''s per-token compute,
+    takes the encoded visible tokens plus learned mask tokens and reconstructs pixel values for the masked
+    patches, under an MSE loss computed only on those masked patches. Per-patch normalized pixels are
+    the target for the main 1600-epoch results (Table 3) and improve over unnormalized pixels (85.4 against
+    84.9 fine-tuning accuracy in Table 1d). Because the encoder never sees mask tokens, training compute
+    drops substantially: the paper reports a 3x or greater reduction in pre-training time, with wall-clock
+    speedup of 2.8x for the default ViT-L with an 8-block decoder and 3.5 to 4.1x with a 1-block decoder
+    or ViT-H (Table 2).'
+  evidence: A vanilla ViT-Huge fine-tuned at 448x448 after MAE pretraining on ImageNet-1k alone reaches
+    87.8% top-1 accuracy, the best result among methods using only IN1K data. At 224 resolution, ViT-B
+    reaches 83.6%, ViT-L 85.9% and ViT-H 86.9% (Table 3, 1600 epochs). In the 800-epoch ablation baseline,
+    MAE-pretrained ViT-L reaches 84.9% against 82.5% for a ViT-L trained from scratch with the authors'
+    own implementation, though MAE fine-tuning uses 50 epochs against 200 from scratch. The model transfers
+    strongly, with COCO object detection gains of 4.0 AP, 53.3 against 49.3, and ADE20k segmentation gains
+    3.7 mIoU, 53.6 against 49.9, over supervised pretraining. Ablations show 75% masking is near optimal
+    for both finetuning and linear probing, and linear-probing accuracy had not saturated at 1600 epochs.
+  limitations: The paper reports that MAE representations are less linearly separable than MoCo v3's,
+    with linear-probe accuracy of 75.8% for ViT-L against 77.6%, but stronger when non-linear layers are
+    tuned, since all of MoCo v3's partial fine-tuning results are worse than MAE's. Block-wise masking
+    gives blurrier reconstructions, and the model output on visible patches is qualitatively worse because
+    no loss is computed there; the authors deliberately do not overlay the visible patches. The authors
+    also note that predictions reflect biases in the training data, including ones with negative societal
+    impact, and that the model may generate inexistent content.
   why_it_matters: It gives vision a masked-modeling recipe as simple and scalable as BERT's, and because
     the encoder never processes mask tokens, MAE pretraining is cheap enough to scale to very large ViTs
-    on unlabeled data alone. It is one of the three self-supervised encoder families, with DINO and CLIP/SigLIP,
-    that RAE later reuses frozen as a generative latent, and the weakest of the three there by RAE's own
-    results, since pixel reconstruction yields less semantic structure than self-distillation or language
-    alignment.
+    on unlabeled data alone. In this atlas, MAE is read as one of the self-supervised encoder families
+    that RAE considers as a frozen encoder for a generative latent.
+  depth: full-text
 abstract: 'This paper shows that masked autoencoders (MAE) are scalable self-supervised learners for computer
   vision. Our MAE approach is simple: we mask random patches of the input image and reconstruct the missing
   pixels. It is based on two core designs. First, we develop an asymmetric encoder-decoder architecture,

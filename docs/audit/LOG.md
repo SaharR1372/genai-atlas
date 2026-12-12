@@ -69,3 +69,13 @@
   atlas commentary naming atlas papers (kept, per the adjudication rule). Spot-checked DiT: the
   "every diffusion model used a U-Net" absolute was softened, and `idea` now states the paper's
   claim instead of listing steps. Remaining: 16 landmarks, then core and below.
+- **2026-12-12.** Landmark tier done (35/35 checked and fixed). Opus resolved 7 held papers:
+  TarFlow (claimed 128x128 FID 5.03 was "within range" of baselines at 1.94–3.52; described
+  sampling as one pass per block, when it is sequential over every token) and BAGEL (left out
+  that MoT has ~2x the parameters at equal FLOPs, an unsupported claim about other papers, and a
+  misattributed finding), both fixed. LDM, Rectified Flow, REPA, MAE and unCLIP had only labelled
+  "In this atlas" influence sentences flagged; kept per the rule, which is now written into the
+  re-check instructions so they stop being flagged. Core tier in progress.
+- Health check 2026-12-12: the 09:00 updater run had failed with "Operation not permitted"
+  (macOS blocks launchd from ~/Documents). Fixed with a launcher in ~/.local/bin that runs
+  living_update.sh from the updater's own clone; tested via launchctl kickstart.

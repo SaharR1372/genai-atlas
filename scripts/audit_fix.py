@@ -45,7 +45,10 @@ For this check, also grade each finding's `severity`:
 - `error`: a number that differs from the paper, a mechanism described wrongly (trained vs frozen,
   conditional vs unconditional, the wrong objective), a fact the paper does not support, or a claim
   the paper contradicts.
-- `nuance`: the draft is not wrong but could hedge more, be more complete, or frame something better."""
+- `nuance`: the draft is not wrong but could hedge more, be more complete, or frame something better.
+A sentence in `why_it_matters` that begins "In this atlas" and names later papers is the atlas's
+own cross-reference, allowed by the atlas's rules even though the paper cannot mention later work:
+do not report it, unless it misdescribes this paper."""
 CHECK_SCHEMA = json.loads(json.dumps(judges.JUDGE_SCHEMA))
 _item = CHECK_SCHEMA["properties"]["findings"]["items"]
 _item["required"] = _item["required"] + ["severity"]
