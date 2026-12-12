@@ -1,10 +1,10 @@
 # Audit log
 
 ## Where we are
-- **Phase:** 3 (placement and selection of every paper), starting.
-- **Next step:** placement audit running (`python3 scripts/audit_papers.py --check placement`,
-  resumable: it skips papers that already have `docs/audit/papers/<id>.placement.json`). When all
-  205 are done, Opus adjudicates the findings into `phase3.md` and applies them.
+- **Phase:** 4 (correctness of every explanation against full text), starting.
+- **Next step:** calibrate Haiku vs Sonnet on 10 landmark papers
+  (`audit_papers.py --check correctness --tier landmark --max 10`, then the same ids with
+  `--model sonnet`), compare, then run correctness by tier. Opus adjudicates every finding.
 - **Blocked on:** nothing.
 
 ## Entries (newest last)
@@ -36,3 +36,10 @@
   was substantive (STREAM core → emerging; DiT wrongly in the `rae` section). It can also be
   wrong: for AIMv2 it called "CLIP ~40B" an error, which may be samples seen and not dataset
   size. Every finding gets adjudicated against the paper before anything is applied.
+- **Phase 3 done** (`phase3.md`). Haiku placement on all 205: 57 pass / 141 fix / 7 reject. Opus
+  applied 59 tier changes (tier inflation was real: 0–20-citation 2026 papers at `core`), archived
+  4 (video, distillation without a home, two small arXiv papers), fixed 23 papers' lines and 4
+  arcs. Corrected conceptual errors: BLIP-2 as origin of cross-attention-into-LLM (it is a bridge),
+  Janus-Pro credited with Janus's decoupling idea, MetaQuery as a VLM wiring, Neon as RL. Rejected
+  Haiku where its rule didn't fit (medical lines are grouped by latent space; sections are
+  navigation). Validate OK, 52 tests.
