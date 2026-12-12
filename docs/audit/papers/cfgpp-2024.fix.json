@@ -1,0 +1,146 @@
+{
+ "paper": "cfgpp-2024",
+ "tier": "core",
+ "started": "2026-12-12T19:01:21+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Reframes guidance as an inverse problem and shows standard classifier-free guidance pushes samples off the data manifold at high scales, which is the mechanism behind the familiar oversaturation.",
+    "explained": {
+     "before": "Standard classifier-free guidance uses the same guided (extrapolated) noise estimate both to compute the current denoised estimate and to renoise for the next sampling step. This makes the DDIM trajectory produced under guidance non-invertible, which complicates precise image reconstruction and editing. Separately, the high guidance scales needed for good text alignment and quality routinely cause oversaturation and other artifacts, which had generally been treated as an inherent limitation of diffusion models rather than of the guidance formula itself.",
+     "problem": "Fix classifier-free guidance's off-manifold behavior, its oversaturation at high guidance scales and its lack of invertibility, without giving up the quality gains guidance provides, and show that these problems come from the CFG update rule rather than from diffusion models in general.",
+     "idea": "The paper argues the artifacts come from CFG's off-manifold behavior, caused by extrapolation with a guidance scale above 1 and by the guided renoising step, and not from diffusion models themselves. Inspired by diffusion-based inverse-problem solvers, it reformulates text guidance as an inverse problem defined by a text-conditioned score-matching loss. The fix is to use an interpolated guidance scale lambda in [0,1] to decide the denoised estimate at each step, but to use only the unconditional noise estimate to renoise for the next step, decoupling what the sampler denoises toward from what noise it adds back.",
+     "method": "Algorithm 2 (CFG++) differs from standard CFG (Algorithm 1) mainly in the renoising term. Standard CFG uses the guided noise estimate for both denoising and renoising: x_{t-1} = sqrt(alphabar_{t-1}) * x-hat_c^omega(x_t) + sqrt(1-alphabar_{t-1}) * epsilon-hat_c^omega(x_t). CFG++ instead computes an interpolated (not extrapolated) denoised estimate using epsilon-hat_c^lambda = epsilon-hat_null + lambda*(epsilon-hat_c - epsilon-hat_null) with lambda in [0,1] (versus CFG's omega typically in [5, 30]), but renoises using the pure unconditional noise estimate epsilon-hat_null: x_{t-1} = sqrt(alphabar_{t-1}) * x-hat_c^lambda(x_t) + sqrt(1-alphabar_{t-1}) * epsilon-hat_null(x_t). The guidance scale therefore also changes from omega to lambda. This changes only the sampler applied to an existing text-to-image diffusion model, and the paper states it adds no computational overhead. It is evaluated on SD v1.5 and SDXL, with distilled models (SDXL-turbo, SDXL-lightning) and latent inverse solvers (PSLD), and the authors state it integrates into high-order solvers and extends to distilled models.",
+     "evidence": "On SD v1.5 text-to-image generation, using 10k COCO captions and 50-NFE DDIM, with (omega, lambda) pairs matched by LPIPS distance on the same seed, FID is lower for CFG++ at every tested guidance-scale pair (CFG omega versus CFG++ lambda): 2.0/0.2 gives 13.84 versus 12.75; 5.0/0.4 gives 15.08 versus 14.95; 7.5/0.6 gives 17.71 versus 17.47; 9.0/0.8 gives 20.01 versus 19.34; 12.5/1.0 gives 21.23 versus 20.88. CLIP similarity is equal or slightly higher for CFG++ (0.298 versus 0.303 at 2.0/0.2, then 0.310 versus 0.310, 0.312 versus 0.312, 0.312 versus 0.313, and 0.313 versus 0.313). The FID gains are small, and the paper reports no variance over seeds. On DDIM inversion over 5,000 COCO-2014 validation images, CFG++ gives consistent reconstruction (by PSNR and RMSE) across all tested guidance scales, while standard CFG's reconstruction degrades and fails at higher scales. On text-conditioned inverse problems on 1,000 FFHQ 512x512 images using the PSLD solver (Table 3, PSLD+CFG++ versus PSLD+CFG, as FID, LPIPS, PSNR): super-resolution x8 is 36.58, 0.385, 24.87 versus 41.24, 0.394, 24.91; motion deblurring is 65.67, 0.482, 21.93 versus 91.90, 0.493, 22.29; Gaussian deblurring is 39.85, 0.400, 26.90 versus 41.52, 0.390, 26.94; inpainting is 9.78, 0.052, 30.31 versus 9.36, 0.055, 30.27. CFG++ therefore has better FID on the three restoration tasks but slightly worse FID on inpainting, better LPIPS on super-resolution, motion deblurring and inpainting but worse on Gaussian deblurring, and higher PSNR only on inpainting. The paper's own wording is that it mostly outperforms both PSLD and PSLD with CFG. The CFG++ runs used per-task step sizes eta and gamma and per-task guidance scales (Table 4), while PSLD and PSLD+CFG used the fixed eta=1.0 and gamma=0.1 recommended by Rout et al., so the comparison is not hyperparameter-matched.",
+     "limitations": "The paper has no dedicated limitations section. The introduction says the applications shown are limited, while the authors expect broad impact. The DDIM inversion is only approximately invertible, up to discretization error, and relies on the assumption that the noise estimate at x_t is close to that at x_{t-1}. The inverse-problem gains are mixed across metrics and tasks, as shown in Table 3.",
+     "why_it_matters": "It shows that oversaturation and non-invertibility, often attributed to diffusion models generally, are specifically artifacts of the classifier-free guidance formula, and that decoupling the denoising signal from the renoising signal fixes both with a one-line change to the sampler. That matters directly for any pipeline that needs inversion that is invertible up to discretization error, which the paper reports as improving reconstruction and editing, such as image editing or inverse-problem solving with a guided diffusion model."
+    },
+    "changes": [
+     {
+      "finding": "Summary cites Rectified-CFG++ as later extending to flow models",
+      "action": "fixed",
+      "why": "The paper text says nothing about that work or flow models, and influence claims belong only in why_it_matters, so the sentence is removed."
+     },
+     {
+      "finding": "Inpainting direction reversed: CFG++ has better LPIPS and PSNR, worse only on FID",
+      "action": "fixed",
+      "why": "Table 3 gives CFG++ 0.052 vs 0.055 LPIPS (lower is better) and 30.31 vs 30.27 PSNR; only FID (9.78 vs 9.36) favors CFG. The evidence now says so and drops the 'runs against the trend' framing."
+     },
+     {
+      "finding": "'Beats CFG on three of four tasks' contradicted by Table 3; PSNR omitted",
+      "action": "fixed",
+      "why": "Table 3 shows Gaussian deblurring is worse on LPIPS and PSNR, and PSNR is lower on SR and motion deblurring. All three metrics are now reported per task. The suggested wording 'improves FID on all four tasks' is wrong, because inpainting FID is worse, so I wrote the per-task pattern from the table instead."
+     },
+     {
+      "finding": "Missing caveat that CFG++ used per-task tuned hyperparameters",
+      "action": "fixed",
+      "why": "Appendix C and Table 4 show per-task eta, gamma, lambda and omega for CFG++, versus fixed eta=1.0 and gamma=0.1 for PSLD and PSLD+CFG. I added this as a caveat in evidence."
+     },
+     {
+      "finding": "Table 1 missing matching procedure, setup and small-gain caveats",
+      "action": "fixed",
+      "why": "Section 4 says scales were matched by LPIPS on the same seed, and Table 1 is 50-NFE DDIM on COCO 10k. I added these, noted that no seed variance is reported, and corrected the CLIP range (0.298 vs 0.303 at the lowest scale). I did not copy the suggested FID-gain range of 0.13 to 0.67, because the table gives differences from 0.13 to 1.09."
+     },
+     {
+      "finding": "Limitations rests on the inverted inpainting claim and misstates the paper",
+      "action": "fixed",
+      "why": "Rewritten from paper text only: no limitations section, the introduction's statement that the applications shown are limited, inversion only up to discretization error with the approximation assumption, and mixed Table 3 results."
+     },
+     {
+      "finding": "Method: 'no retraining' is unsupported and the evaluation scope is incomplete",
+      "action": "fixed",
+      "why": "The paper says only 'without any computational overhead'. It also reports SDXL, distilled models and PSLD experiments, so the clause now states that scope."
+     },
+     {
+      "finding": "Method: 'differs in exactly one place' is imprecise",
+      "action": "fixed",
+      "why": "The renoising term is the crucial difference, but lines 3 and 4 also change the guidance scale from omega to lambda in [0,1], so the text now says this."
+     },
+     {
+      "finding": "Idea omits the paper's off-manifold diagnosis",
+      "action": "fixed",
+      "why": "The paper attributes the artifacts to CFG's off-manifold extrapolation and renoising, not to diffusion models. The idea now leads with that diagnosis and the inverse-problem framing."
+     },
+     {
+      "finding": "why_it_matters overstates 'exact inversion'",
+      "action": "fixed",
+      "why": "The paper says CFG++ inversion is invertible up to the discretization error, so exactness is not claimed. The wording now reflects that."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "summary",
+      "problem": "Check 2/Check 1 framing: the summary asserts off-manifold drift is 'the mechanism behind the familiar oversaturation.' The paper ties off-manifold behaviour to the problems it studies and observes 'intense color saturation' under CFG early in sampling (Fig. 1, Sec. 3.2), but it never isolates oversaturation as a measured effect of the off-manifold mechanism.",
+      "suggestion": "Hedge to match the paper: 'the paper attributes CFG's problems (including the early intense color saturation it observes) to off-manifold drift at high scales.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "why_it_matters",
+      "problem": "Check 5 overreach: it says the change 'fixes both' oversaturation and non-invertibility. The paper reports reduced artifacts and smoother trajectories and better DDIM reconstruction, but it does not report an oversaturation metric, and inversion is only 'invertible up to the discretization error.'",
+      "suggestion": "Replace 'fixes both' with 'reduces artifacts and color saturation (qualitatively) and makes DDIM inversion approximately invertible up to discretization error, per the paper's figures and Sec. 4.2.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "limitations",
+      "problem": "Check 5 omission: the paper states that in the low-NFE DPM++ 2M setting (20 NFE) 'we have to slightly extrapolate the value of lambda >= 1.0' to get stronger guidance. This breaks the 'lambda in [0,1] interpolation' property the draft presents as central, and it is absent from the limitations.",
+      "suggestion": "Add: 'In the 20-NFE DPM-Solver++ 2M setting, the paper needed lambda >= 1.0 (slight extrapolation) for stronger guidance, which departs from the interpolation regime.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "limitations",
+      "problem": "Check 5 labelling: the sentence 'The paper has no dedicated limitations section' is correct, but the following items (inverse-problem gains 'as shown in Table 3', the reliance on the epsilon(x_t) ~ epsilon(x_{t-1}) assumption) are the atlas's reading mixed in with the paper's own concessions without a label. The paper's text does state the approximation assumption, and does not concede the mixed Table 3 results.",
+      "suggestion": "Label the Table 3 mixed-results point as the atlas's observation, e.g. 'Atlas reading: Table 3 gains are mixed across metrics (CFG++ is worse on inpainting FID, Gaussian-deblur LPIPS and PSNR on three tasks).' Keep the paper's own assumption statement, which is accurately attributed.",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2(d) completeness: the Table 2 results (SDXL-Lightning FID 59.67 vs 59.21, ImageReward 0.777 vs 0.968; SD v1.5 DPM++ 2M FID 32.72 vs 32.58) are omitted, though they are the paper's accelerated-sampling evidence and the ImageReward gain is the largest effect reported. The SD v1.5 DPM++ 2M CLIP is also slightly lower for CFG++ (0.313 vs 0.312).",
+      "suggestion": "Add Table 2 with its setting (6 NFE for SDXL-Lightning; 20 NFE DPM++ 2M for SD v1.5) and note the small CLIP decrease in the SD v1.5 case.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked every number in the evidence field against Tables 1 and 3 (and the inversion and inverse-problem setup text). All of them match, with the correct baselines and the (omega, lambda) pairing. The step-size and Table 4 hyperparameter caveat is faithfully reported. The mechanism description (Algorithm 2 renoising with the unconditional noise, lambda in [0,1] versus omega in [5,30], no computational overhead) is correct. I found no error-severity problems and no unsupported affiliation, release, or dataset facts. The findings above are hedging, completeness, and labelling issues."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "summary",
+   "problem": "Check 2/Check 1 framing: the summary asserts off-manifold drift is 'the mechanism behind the familiar oversaturation.' The paper ties off-manifold behaviour to the problems it studies and observes 'intense color saturation' under CFG early in sampling (Fig. 1, Sec. 3.2), but it never isolates oversaturation as a measured effect of the off-manifold mechanism.",
+   "suggestion": "Hedge to match the paper: 'the paper attributes CFG's problems (including the early intense color saturation it observes) to off-manifold drift at high scales.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "why_it_matters",
+   "problem": "Check 5 overreach: it says the change 'fixes both' oversaturation and non-invertibility. The paper reports reduced artifacts and smoother trajectories and better DDIM reconstruction, but it does not report an oversaturation metric, and inversion is only 'invertible up to the discretization error.'",
+   "suggestion": "Replace 'fixes both' with 'reduces artifacts and color saturation (qualitatively) and makes DDIM inversion approximately invertible up to discretization error, per the paper's figures and Sec. 4.2.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "limitations",
+   "problem": "Check 5 omission: the paper states that in the low-NFE DPM++ 2M setting (20 NFE) 'we have to slightly extrapolate the value of lambda >= 1.0' to get stronger guidance. This breaks the 'lambda in [0,1] interpolation' property the draft presents as central, and it is absent from the limitations.",
+   "suggestion": "Add: 'In the 20-NFE DPM-Solver++ 2M setting, the paper needed lambda >= 1.0 (slight extrapolation) for stronger guidance, which departs from the interpolation regime.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "limitations",
+   "problem": "Check 5 labelling: the sentence 'The paper has no dedicated limitations section' is correct, but the following items (inverse-problem gains 'as shown in Table 3', the reliance on the epsilon(x_t) ~ epsilon(x_{t-1}) assumption) are the atlas's reading mixed in with the paper's own concessions without a label. The paper's text does state the approximation assumption, and does not concede the mixed Table 3 results.",
+   "suggestion": "Label the Table 3 mixed-results point as the atlas's observation, e.g. 'Atlas reading: Table 3 gains are mixed across metrics (CFG++ is worse on inpainting FID, Gaussian-deblur LPIPS and PSNR on three tasks).' Keep the paper's own assumption statement, which is accurately attributed.",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "Check 2(d) completeness: the Table 2 results (SDXL-Lightning FID 59.67 vs 59.21, ImageReward 0.777 vs 0.968; SD v1.5 DPM++ 2M FID 32.72 vs 32.58) are omitted, though they are the paper's accelerated-sampling evidence and the ImageReward gain is the largest effect reported. The SD v1.5 DPM++ 2M CLIP is also slightly lower for CFG++ (0.313 vs 0.312).",
+   "suggestion": "Add Table 2 with its setting (6 NFE for SDXL-Lightning; 20 NFE DPM++ 2M for SD v1.5) and note the small CLIP decrease in the SD v1.5 case.",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

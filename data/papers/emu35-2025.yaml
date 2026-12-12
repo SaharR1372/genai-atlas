@@ -26,57 +26,75 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
-summary: 'The closest thing to a genuinely single network among open unified models: one autoregressive
-  transformer over interleaved text and vision tokens with one training objective. A discrete-diffusion
-  adaptation module accelerates decoding roughly twentyfold without becoming a separate generative pipeline.'
+  verified_on: '2026-12-12'
+  verified_by: 'audit 2026-12-12: sonnet revised from full text, haiku re-checked'
+summary: A 34.1B-parameter decoder-only transformer pre-trained end-to-end with next-token prediction
+  over interleaved vision-language sequences. A discrete-diffusion adaptation (DiDA) speeds up per-image
+  decoding by about 20x.
 explanation: null
 explained:
-  depth: full-text
   before: Emu3 and Emu2 had already shown next-token prediction could unify understanding and generation
-    in one autoregressive model, but only at short-form, small scale, leaving open whether the recipe could
-    scale to long, temporally coherent multimodal sequences, and whether serial token-by-token decoding
+    in one autoregressive model, but only at short-form, small scale, leaving open whether the recipe
+    could scale to long, temporally coherent multimodal sequences, and whether serial token-by-token decoding
     could ever be fast enough for practical image generation.
   problem: How to pretrain one native multimodal model at trillion-token scale on long video-derived sequences
     so it generates coherent interleaved text and vision over long horizons, while keeping per-image inference
     latency low enough to be usable.
-  idea: Predict every token, text and vision alike, with one next-token objective over one shared vocabulary
-    sourced mostly from internet video frames and transcripts, then separately teach the same model to decode
-    a whole image's tokens in parallel through a discrete-diffusion-style adaptation rather than one token
-    at a time.
-  method: For editing specifically, the edit is produced as discrete vision tokens from a single IBQ visual
-    tokenizer with a 131,072-entry codebook, the same token space used for pure text-to-image generation,
+  idea: 'Train one model end to end to natively predict the next state across vision and language, using
+    a single next-token objective over one shared vocabulary on long-horizon interleaved data drawn mostly
+    from internet video frames and transcripts, scaled to over 10 trillion tokens. The paper''s bet is
+    that this yields a world model with abilities such as world exploration and embodied manipulation.
+    DiDA is a secondary contribution for inference efficiency: it converts token-by-token decoding into
+    bidirectional parallel prediction of a whole image''s tokens.'
+  method: 'For editing specifically, the edit is produced as discrete vision tokens from a single IBQ
+    visual tokenizer with a 131,072-entry codebook, the same token space used for pure text-to-image generation,
     not a VAE latent and not a manipulated attention map. An edit is posed as an X2I instance, an instruction
-    plus a set of zero or more input images, and the model autoregressively predicts the output image's
-    tokens conditioned on the source image tokens and instruction tokens already in its context. The paper
-    does not describe any explicit region-protection mechanism for editing, no mask, no attention injection
-    or replacement, and no locality loss; preservation of unedited regions is left to the model's learned
-    behavior from instruction-following training data rather than to an architectural constraint. More
-    broadly, one transformer, 34.1B parameters and 64 layers, shares one vocabulary of 151,854 text tokens
-    plus the 131,072 vision tokens for both understanding and generation. Pretraining and supervised fine-tuning
-    use a single cross-entropy next-token loss over the interleaved sequence, with vision-token loss down-weighted
-    to 0.5x relative to text; there is no diffusion loss in this stage. Discrete Diffusion Adaptation, DiDA,
-    is a separate later training stage, not part of pretraining, that teaches the model to initialize a
-    full image's tokens at once and refine them through bidirectional attention among noisy tokens while
-    still attending causally to clean tokens and earlier context. It changes how decoding happens at inference,
-    not what is modeled during pretraining, is not editing-specific, and applies to all image generation;
-    the paper reports it gives roughly a 20x per-image speedup. A further reinforcement learning stage using
-    GRPO with combined CLIP-alignment, OCR and layout, and face-identity rewards raised average reward from
-    about 4.5 to over 7.1.
-  evidence: Pretraining totals about 13 trillion tokens, 10T in stage one and 3T in stage two, drawn primarily
-    from 63 million internet videos. Emu3.5 matches or exceeds Gemini 2.5 Flash Image on several benchmarks,
-    LongText-Bench 0.976 English versus Gemini's 0.869, OneIG-EN 0.564 versus 0.550, and on editing, GEdit-Bench
-    7.59 versus 7.10 and OmniContext 8.82 versus 7.84.
-  limitations: The fetched text did not surface a distinct enumerated limitations section, and in particular
-    discloses no editing-specific failure modes or region-preservation limits, consistent with there being
-    no explicit protection mechanism to describe. The paper frames inference latency as the main constraint
-    it set out to fix with DiDA, and it reports only qualitative, not quantitative, results for its world-exploration
-    and embodied-manipulation claims.
-  why_it_matters: Among open unified models, Emu3.5 makes the strongest case for a genuinely single loss
-    and single vocabulary rather than a mixture of separate objectives. Because DiDA is added after pretraining
-    purely to accelerate decoding rather than to change what is modeled, it shows a path to fast parallel
-    image decoding without reintroducing a second generative objective into the core training recipe.
+    plus a set of zero or more input images, and the model autoregressively predicts the output image''s
+    tokens conditioned on the source image tokens and instruction tokens already in its context. The atlas
+    notes that the paper describes no explicit region-protection mechanism for editing, such as a mask,
+    attention injection or replacement, or a locality loss, so preservation of unedited regions appears
+    to rest on learned behavior from instruction-following training data. More broadly, one transformer,
+    34.1B parameters and 64 layers, shares one vocabulary of 151,854 text tokens plus the 131,072 vision
+    tokens for both understanding and generation. Pretraining and supervised fine-tuning use a single
+    cross-entropy next-token loss over the interleaved sequence, with no diffusion loss in these stages.
+    Pretraining weights the visual-token loss at 0.5 relative to text (Table 2). In SFT stage 1 the visual-token
+    weight is 1.0, and in SFT stage 2 it is 0.5. Discrete Diffusion Adaptation, DiDA, is a separate later
+    adaptation stage, not part of pretraining, run on a few billion tokens of SFT and self-distillation
+    data. It extends discrete diffusion to visual tokens: each image is duplicated with a noisy copy,
+    and the attention masks are modified so that noisy tokens attend causally to preceding clean tokens
+    and bidirectionally to the other noisy tokens within the same image, while clean image and text tokens
+    keep the original causal pattern. The whole image''s token sequence is initialized at once and refined
+    through discrete denoising steps. It therefore changes both how the model is trained on visual tokens
+    and how it decodes at inference. It leaves text generation unchanged and, in the paper''s words, accelerates
+    autoregressive image generation; it is evaluated on text-to-image (GenEval, DPG-Bench) and editing
+    (GEdit-Bench-EN), and the paper reports it gives roughly a 20x per-image speedup. A unified mixed-task
+    GRPO stage (global batch 640, rollout 8) uses CLIP-based, VLM-based and aesthetic rewards, plus OCR
+    and layout fidelity for text rendering and face detection and identification for X2I identity, each
+    normalized to [1, 10]. Average reward over this mixed-task run rose from about 4.5 to over 7.1. A
+    separate X2I and T2I RL stage follows.'
+  evidence: 'Pretraining totals about 13 trillion tokens, 10T in stage one and 3T in stage two, drawn
+    primarily from 63 million internet videos. Emu3.5 matches or exceeds Gemini 2.5 Flash Image on several
+    benchmarks, using the Gemini numbers as listed in the paper''s own comparison tables: LongText-Bench
+    0.976 English versus Gemini''s 0.869, OneIG-EN 0.564 versus 0.550, and on editing, GEdit-Bench 7.59
+    versus 7.10 (scored by GPT-4o) and OmniContext 8.82 versus 7.84 (scored by GPT-4.1). ImgEdit scores
+    are also generated by GPT-4.1. For DiDA, Table 16 reports DPG-Bench 87.46 versus 88.26 for the AR
+    variant, GEdit-Bench-EN G_O 7.56 versus 7.59, and GenEval 0.86 for both, which the paper calls comparable
+    performance. Text-to-image inference time falls from 512 s to 22 s in the naive setting and from 120
+    s to 10 s with FlagScale, reported as up to about 20x.'
+  limitations: The paper's conclusion lists as limitations that the tokenizer still requires 1024 tokens
+    to encode a 512 x 512 image, and that new abilities such as visual narratives and visual guidance
+    are still under-evaluated. It also notes that the X2I model still shows deficiencies on ICE-Bench
+    Tasks 2, 3 and 31. The paper frames inference latency as the main constraint it set out to fix with
+    DiDA. World exploration and embodied manipulation are evaluated with ChatGPT-judged pairwise win rates
+    against Gemini 2.5 Flash Image (Table 14, with 331 samples for manipulation), not with task-success
+    metrics, and the paper reports no physical-plausibility or task-completion measurements beyond that
+    judge. The atlas notes that the paper discloses no editing-specific failure modes or region-preservation
+    limits.
+  why_it_matters: In this atlas, Emu3.5 is read as an example of a single next-token objective over one
+    shared text and vision vocabulary. Because DiDA is added after pretraining as a lightweight adaptation
+    of an already trained autoregressive model, it shows a path to fast parallel image decoding without
+    changing the pretraining recipe.
+  depth: full-text
 abstract: We introduce Emu3.5, a large-scale multimodal world model that natively predicts the next state
   across vision and language. Emu3.5 is pre-trained end-to-end with a unified next-token prediction objective
   on a corpus of vision-language interleaved data containing over 10 trillion tokens, primarily derived

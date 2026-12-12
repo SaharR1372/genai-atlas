@@ -1,0 +1,171 @@
+{
+ "paper": "guidance-interval-2024",
+ "tier": "core",
+ "started": "2026-12-12T19:11:06+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Shows guidance is actively harmful early in sampling and unnecessary late, so applying it only in a middle interval improves both sample and distribution quality. The paper recommends exposing the guidance interval as a sampler hyperparameter in all guided diffusion models.",
+    "explained": {
+     "before": "Standard practice was to apply a single, constant guidance weight across every noise level of the sampling chain, from the earliest, highest-noise steps to the final, lowest-noise steps, treating guidance strength as one global scalar hyperparameter.",
+     "problem": "Determine whether guidance is equally useful at every noise level during sampling, and if not, find a way to apply it only where it helps.",
+     "idea": "Guidance is actively harmful at high noise levels early in sampling, largely unnecessary at low noise levels late in sampling, and only beneficial in a middle range. Restricting the guidance weight to a specific interval of noise levels, and leaving it off elsewhere, therefore improves both sample quality and inference speed compared to applying it everywhere.",
+     "method": "The constant classifier-free guidance weight is replaced by a piecewise-constant function of the noise level sigma: the weight equals a chosen gamma inside an interval (sigma_lo, sigma_hi] and equals 1 (no guidance) outside it. This modifies the guidance term inside the probability-flow ODE. The interval boundaries are snapped to exact sampler step boundaries so that the resulting trajectory stays smooth enough for the Runge-Kutta solver being used. For EDM2 and DiT, gamma, sigma_lo, and sigma_hi were found by a full grid search over the weight and both interval limits. For SD-XL the parameters were chosen by visual inspection. The paper also gives a cheaper practical search: find the upper limit first with the lower limit at zero, then the lower limit, optionally with bisection and a 5k-sample FID for a first pass.",
+     "evidence": "On ImageNet-512, EDM2-S improves from FID 2.23 with standard guidance to FID 1.68 with the interval (gamma=2.1, sigma in (0.28, 2.90]). EDM2-XXL improves from FID 1.81 to a then-record FID 1.40 (gamma=2.0, sigma in (0.19, 1.61], 32-step Heun sampler), and its FD-DINOv2 score improves from 33.09 to 29.16 with a different interval (gamma=2.9, sigma in (0.60, 5.00]). DiT-XL/2 on ImageNet-512 improves from FID 3.04 to 2.40 (gamma=2.5, sigma in (0.34, 1.02], 250-step iDDPM sampler). The improvement holds at other step counts for EDM2-S: at 16 steps FID goes from 2.49 to 1.84, and at 64 steps from 2.27 to 1.70. On Stable Diffusion XL, restricting guidance to roughly half of 32 sampling steps (gamma=16, sigma in (0.28, 5.42]) gives over a 20% speed-up from needing fewer unconditional model evaluations. For SD-XL, the interval and weight were chosen by visual inspection, not by a quantitative metric, and the paper reports no SD-XL FID or FD-DINOv2 results.",
+     "limitations": "The optimal interval is not universal: it differs across models and datasets, and even differs within the same model depending on which metric (FID versus FD-DINOv2) is being optimized. The paper states that choosing the SD-XL guidance interval is necessarily subjective, since it was chosen by visual inspection. The authors tried smooth weighting functions instead of a hard on/off interval and found they did not improve on the simple binary inclusion rule. A per-step importance analysis consistently underestimated the downside of guidance at any single step, implying that harmful effects accumulate across steps in a way that is not visible locally. The authors also flag their supporting one-dimensional toy example as grossly simplified. They leave open whether the optimal interval can be derived automatically from the ODE, and what role the non-idealities of the trained denoiser play.",
+     "why_it_matters": "The paper's related work notes that Muse and Masked DiT v2 already found noise-level-dependent guidance weights helpful, but that these works did not quantify the effect on distribution metrics. This paper does so, and shows that a hard on/off interval with an unchanged weight works well, while the smooth weighting functions it tried did not improve on it. In this atlas, that makes it a clear reference for treating the guidance interval as its own hyperparameter. The gain is better distribution quality together with lower sampling cost, which is a bit lower for EDM2 and over 20% lower for SD-XL, simply from turning guidance off where it was not helping."
+    },
+    "changes": [
+     {
+      "finding": "why_it_matters: 'direct conceptual ancestor of later work' is unsupported, and the 'reframes the weight into a function' framing ignores Muse, Masked DiT v2 and Sadat et al.; 'free lunch' needs tempering",
+      "action": "fixed",
+      "why": "The paper makes no claim about later work and says earlier works already varied guidance with noise level. I removed the ancestor claim and described the contribution as quantifying the effect and using a hard interval with an unchanged weight. I stated the cost savings as the paper does. I did not say it beat dynamic CFG, because the paper only reports Sadat et al.'s conclusion and did not test it."
+     },
+     {
+      "finding": "summary: unsupported 'direct conceptual ancestor' sentence",
+      "action": "fixed",
+      "why": "The paper does not make this claim. I replaced the sentence with the paper's own recommendation to expose the guidance interval as a hyperparameter."
+     },
+     {
+      "finding": "method: parameters are said to be chosen by grid search per model and dataset, but SD-XL was chosen by visual inspection",
+      "action": "fixed",
+      "why": "The paper reports a full grid search for EDM2 and DiT, and says the SD-XL parameters were chosen by visual inspection. I added both, plus the paper's sequential search procedure."
+     },
+     {
+      "finding": "evidence: the SD-XL result lacks the caveat that it was chosen by visual inspection and has no quantitative metric",
+      "action": "fixed",
+      "why": "The paper says the SD-XL parameters were chosen by visual inspection and gives no SD-XL FID or FD-DINOv2. The 20% figure is a speed claim. I added the caveat."
+     },
+     {
+      "finding": "limitations: omits the subjectivity of the SD-XL interval and the open questions from the conclusions",
+      "action": "fixed",
+      "why": "The paper says the SD-XL choice is necessarily subjective, and its conclusion leaves open automatic derivation of the interval from the ODE and the role of trained-denoiser non-idealities. I added these and kept the existing points."
+     },
+     {
+      "finding": "orgs: list should be Aalto University and NVIDIA",
+      "action": "rejected",
+      "why": "The paper does list both affiliations, but this entry has no orgs field and the required output has no such field. Nothing in the returned fields needs changing."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "why_it_matters",
+      "problem": "Check 1/2: The draft says the paper's related work notes Muse and Masked DiT v2 found noise-level-dependent guidance helpful but 'these works did not quantify the effect on distribution metrics.' The paper says 'these works do not quantify the effect on distribution metrics with the exception of Sadat et al.' (CADS / dynamic CFG), which did quantify it. The draft drops that exception, so it overstates the novelty of quantifying distribution metrics.",
+      "severity": "error",
+      "suggestion": "Paper: 'these works do not quantify the effect on distribution metrics with the exception of Sadat et al. [36], whose dynamic CFG limits a linearly varying guidance weight to an interval of noise levels... they conclude that dynamic CFG leads to rather poor results.' Rewrite as: 'Unlike Muse and Masked DiT v2, which observed the benefit without quantifying distribution metrics, and unlike Sadat et al.'s dynamic CFG (which was quantified and found poor), this paper quantifies FID and FD-DINOv2 for a hard on/off interval with unchanged weight.'"
+     },
+     {
+      "field": "limitations",
+      "problem": "Check 5: Several items are ablation findings, not limitations the paper concedes. The draft also adds 'in a way that is not visible locally', which goes beyond the paper's wording ('suggesting that they build up cumulatively over multiple consecutive steps').",
+      "severity": "nuance",
+      "suggestion": "Move the smooth-weight and per-step results to the method/ablation fields, or label them as ablations. Quote the paper's wording: per-step tests 'consistently underestimated the downsides of guidance, suggesting that they build up cumulatively over multiple consecutive steps.'"
+     },
+     {
+      "field": "limitations",
+      "problem": "Check 5: Omits limitations the paper states. It says ImageNet 'can hardly be considered a meaningful benchmark for gauging perceptual image quality,' and that its toy-example hypothesis that similar effects occur in full-scale models is untested ('we hypothesize that broadly similar effects occur').",
+      "severity": "nuance",
+      "suggestion": "Add: 'The paper notes ImageNet can hardly be considered a meaningful benchmark for perceptual quality at this scale, and it only hypothesizes that the 1D toy-example effects carry over to full-scale models.'"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2(d): The caveat is missing that the guidance parameters were chosen by a full grid search against the same FID/FD-DINOv2 metrics that are then reported, so the reported gains are tuned on the evaluation metric. The draft says only that a grid search was done.",
+      "severity": "nuance",
+      "suggestion": "Add: 'Parameters were selected by grid search directly on the reported FID / FD-DINOv2 values, so the gains are optimized on the evaluation metric; the paper does not report a held-out selection.'"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2(d): For the 16- and 64-step EDM2-S results, the paper states the optimal interval was kept unchanged, not re-tuned for each step count. The draft's 'the improvement holds at other step counts' omits this setting.",
+      "severity": "nuance",
+      "suggestion": "Add: 'At 16 and 64 steps the interval was kept at the 32-step optimum (the paper reports the optimal interval is unchanged when halving or doubling steps), FID 2.49 to 1.84 and 2.27 to 1.70.'"
+     }
+    ],
+    "notes": "Most numbers check out against Table 1 and the text: EDM2-S 2.23→1.68 (w=2.1, (0.28,2.90]); EDM2-XXL 1.81→1.40 (w=2.0, (0.19,1.61]) and FD-DINOv2 33.09→29.16 (w=2.9, (0.60,5.00]); DiT 3.04→2.40 (w=2.5, (0.34,1.02]); 16/64-step FIDs; SD-XL (0.28,5.42], w=16, over 20% speedup; the \"no SD-XL FID/FD-DINOv2\" statement. Mechanisms (piecewise weight per Eq. 6, step-boundary snapping, SD-XL chosen by visual inspection) and the idea field are faithful. No unsupported affiliations, release claims, or venue facts were found. The main problem is the omitted Sadat et al. exception in why_it_matters."
+   }
+  },
+  {
+   "revision": {
+    "summary": "Shows guidance is actively harmful early in sampling and unnecessary late, so applying it only in a middle interval improves both sample and distribution quality. The paper recommends exposing the guidance interval as a sampler hyperparameter in all guided diffusion models.",
+    "explained": {
+     "before": "Standard practice was to apply a single, constant guidance weight across every noise level of the sampling chain, from the earliest, highest-noise steps to the final, lowest-noise steps, treating guidance strength as one global scalar hyperparameter.",
+     "problem": "Determine whether guidance is equally useful at every noise level during sampling, and if not, find a way to apply it only where it helps.",
+     "idea": "Guidance is actively harmful at high noise levels early in sampling, largely unnecessary at low noise levels late in sampling, and only beneficial in a middle range. Restricting the guidance weight to a specific interval of noise levels, and leaving it off elsewhere, therefore improves both sample quality and inference speed compared to applying it everywhere.",
+     "method": "The constant classifier-free guidance weight is replaced by a piecewise-constant function of the noise level sigma: the weight equals a chosen gamma inside an interval (sigma_lo, sigma_hi] and equals 1 (no guidance) outside it. This modifies the guidance term inside the probability-flow ODE. The interval boundaries are snapped to exact sampler step boundaries so that the resulting trajectory stays smooth enough for the Runge-Kutta solver being used. For EDM2 and DiT, gamma, sigma_lo, and sigma_hi were found by a full grid search over the weight and both interval limits. For SD-XL the parameters were chosen by visual inspection. The paper also gives a cheaper practical search: find the upper limit first with the lower limit at zero, then the lower limit, optionally with bisection and a 5k-sample FID for a first pass.",
+     "evidence": "On ImageNet-512, EDM2-S improves from FID 2.23 with standard guidance to FID 1.68 with the interval (gamma=2.1, sigma in (0.28, 2.90]). EDM2-XXL improves from FID 1.81 to a then-record FID 1.40 (gamma=2.0, sigma in (0.19, 1.61], 32-step Heun sampler), and its FD-DINOv2 score improves from 33.09 to 29.16 with a different interval (gamma=2.9, sigma in (0.60, 5.00]). DiT-XL/2 on ImageNet-512 improves from FID 3.04 to 2.40 (gamma=2.5, sigma in (0.34, 1.02], 250-step iDDPM sampler). The improvement holds at other step counts for EDM2-S: at 16 steps FID goes from 2.49 to 1.84, and at 64 steps from 2.27 to 1.70. On Stable Diffusion XL, restricting guidance to roughly half of 32 sampling steps (gamma=16, sigma in (0.28, 5.42]) gives over a 20% speed-up from needing fewer unconditional model evaluations. For SD-XL, the interval and weight were chosen by visual inspection, not by a quantitative metric, and the paper reports no SD-XL FID or FD-DINOv2 results.",
+     "limitations": "The optimal interval is not universal: it differs across models and datasets, and even differs within the same model depending on which metric (FID versus FD-DINOv2) is being optimized. The paper states that choosing the SD-XL guidance interval is necessarily subjective, since it was chosen by visual inspection. The authors tried smooth weighting functions instead of a hard on/off interval and found they did not improve on the simple binary inclusion rule. A per-step importance analysis consistently underestimated the downside of guidance at any single step, implying that harmful effects accumulate across steps in a way that is not visible locally. The authors also flag their supporting one-dimensional toy example as grossly simplified. They leave open whether the optimal interval can be derived automatically from the ODE, and what role the non-idealities of the trained denoiser play.",
+     "why_it_matters": "The paper's related work notes that Muse and Masked DiT v2 already found noise-level-dependent guidance weights helpful, but that these works do not quantify the effect on distribution metrics, with the exception of Sadat et al., whose dynamic CFG limits a linearly varying weight to an interval of noise levels and, in their conclusion, gave rather poor results. This paper quantifies FID and FD-DINOv2 for a hard on/off interval with an unchanged weight, and shows it works well, while the smooth weighting functions it tried did not improve on it. In this atlas, that makes it a clear reference for treating the guidance interval as its own hyperparameter. The gain is better distribution quality together with lower sampling cost, which is a bit lower for EDM2 and over 20% lower for SD-XL, simply from turning guidance off where it was not helping."
+    },
+    "changes": [
+     {
+      "finding": "why_it_matters says Muse and Masked DiT v2 did not quantify distribution metrics, omitting the paper's exception for Sadat et al.'s dynamic CFG, which was quantified and found poor.",
+      "action": "fixed",
+      "why": "The paper says these works do not quantify the effect on distribution metrics with the exception of Sadat et al., who concluded dynamic CFG gives rather poor results. I added the exception and stated that this paper quantifies a hard on/off interval with unchanged weight."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "evidence",
+      "problem": "Check 2(d): the reported FID and FD-DINOv2 values are the best results from a grid search over w, sigma_lo and sigma_hi, with the search scored on the same metrics being reported. The paper states this ('we performed a full grid search... to find the optimal parameters for each case'). The draft gives the numbers as plain results and does not carry this best-of-grid caveat. The DiT-XL/2 numbers are also described as grid-searched, but the paper only describes the search for the EDM2 cases.",
+      "suggestion": "Add that the EDM2 interval and weight were selected by a full grid search on the reported metrics, so the numbers are best-of-search. Say that the DiT interval was selected by sweeping over the sampling steps and was not described as a full grid search in the paper, or drop the DiT grid-search claim from the method field.",
+      "severity": "nuance"
+     },
+     {
+      "field": "before",
+      "problem": "Check 1: the 'before' field presents a constant weight at every noise level as the whole prior state of practice. The paper's related work says Muse and Masked DiT v2 already found noise-level-dependent guidance weights helpful, Sadat et al. limited a varying weight to an interval, and Mahajan et al. limited prompt inversion to specific noise levels. The draft mentions these only in why_it_matters.",
+      "suggestion": "Qualify 'before' with the paper's own account: guidance was conventionally constant across steps, and prior work (Muse, Masked DiT v2, Sadat et al.'s dynamic CFG) had already varied it by noise level, but without quantifying distribution metrics for a hard on/off interval.",
+      "severity": "nuance"
+     },
+     {
+      "field": "method",
+      "problem": "Check 3: the draft says the snapped boundaries keep the trajectory smooth 'for the Runge-Kutta solver being used'. The paper's smoothness argument is for Runge-Kutta methods in general, and DiT is sampled with the iDDPM discretization, which the paper does not describe as a Runge-Kutta scheme. The draft's framing is slightly narrower than the paper.",
+      "suggestion": "Say the paper requires transitions to fall on step boundaries so w stays constant within each step, which matches the Runge-Kutta smoothness assumption. Keep the iDDPM discretization separate from that claim.",
+      "severity": "nuance"
+     },
+     {
+      "field": "limitations",
+      "problem": "Check 5: the draft says the optimal interval 'is not universal' and varies, but omits the paper's own statement that the optimal interval is not overly sensitive to other sampling parameters. For EDM2-S, halving or doubling the steps leaves the optimal interval unchanged. The limitations list is therefore one-sided relative to the paper's text.",
+      "suggestion": "Add the paper's robustness finding alongside the sensitivity caveats: 'the optimal interval is not overly sensitive to the number of steps (for EDM2-S, halving or doubling leaves it unchanged), but it does differ across models, datasets and FID vs FD-DINOv2.'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked every number in evidence against Table 1 and the text: EDM2-S 2.23→1.68 (w=2.1, (0.28,2.90]); EDM2-XXL 1.81→1.40 (w=2.0, (0.19,1.61]) and FD-DINOv2 33.09→29.16 (w=2.9, (0.60,5.00]); DiT-XL/2 3.04→2.40 (w=2.5, (0.34,1.02], 250-step iDDPM); EDM2-S at 16 and 64 steps 2.49→1.84 and 2.27→1.70; SD-XL 32 steps, (0.28,5.42], w=16, over 20% speed-up, chosen by visual inspection. All match. The mechanism (fixed w inside the interval, 1 outside, boundaries snapped to step boundaries) and the limitations attributed to the paper also match. No first/only novelty claims appear in the draft. I found no number errors, mechanism errors, or unsupported facts. The findings are framing and completeness issues only."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "evidence",
+   "problem": "Check 2(d): the reported FID and FD-DINOv2 values are the best results from a grid search over w, sigma_lo and sigma_hi, with the search scored on the same metrics being reported. The paper states this ('we performed a full grid search... to find the optimal parameters for each case'). The draft gives the numbers as plain results and does not carry this best-of-grid caveat. The DiT-XL/2 numbers are also described as grid-searched, but the paper only describes the search for the EDM2 cases.",
+   "suggestion": "Add that the EDM2 interval and weight were selected by a full grid search on the reported metrics, so the numbers are best-of-search. Say that the DiT interval was selected by sweeping over the sampling steps and was not described as a full grid search in the paper, or drop the DiT grid-search claim from the method field.",
+   "severity": "nuance"
+  },
+  {
+   "field": "before",
+   "problem": "Check 1: the 'before' field presents a constant weight at every noise level as the whole prior state of practice. The paper's related work says Muse and Masked DiT v2 already found noise-level-dependent guidance weights helpful, Sadat et al. limited a varying weight to an interval, and Mahajan et al. limited prompt inversion to specific noise levels. The draft mentions these only in why_it_matters.",
+   "suggestion": "Qualify 'before' with the paper's own account: guidance was conventionally constant across steps, and prior work (Muse, Masked DiT v2, Sadat et al.'s dynamic CFG) had already varied it by noise level, but without quantifying distribution metrics for a hard on/off interval.",
+   "severity": "nuance"
+  },
+  {
+   "field": "method",
+   "problem": "Check 3: the draft says the snapped boundaries keep the trajectory smooth 'for the Runge-Kutta solver being used'. The paper's smoothness argument is for Runge-Kutta methods in general, and DiT is sampled with the iDDPM discretization, which the paper does not describe as a Runge-Kutta scheme. The draft's framing is slightly narrower than the paper.",
+   "suggestion": "Say the paper requires transitions to fall on step boundaries so w stays constant within each step, which matches the Runge-Kutta smoothness assumption. Keep the iDDPM discretization separate from that claim.",
+   "severity": "nuance"
+  },
+  {
+   "field": "limitations",
+   "problem": "Check 5: the draft says the optimal interval 'is not universal' and varies, but omits the paper's own statement that the optimal interval is not overly sensitive to other sampling parameters. For EDM2-S, halving or doubling the steps leaves the optimal interval unchanged. The limitations list is therefore one-sided relative to the paper's text.",
+   "suggestion": "Add the paper's robustness finding alongside the sensitivity caveats: 'the optimal interval is not overly sensitive to the number of steps (for EDM2-S, halving or doubling leaves it unchanged), but it does differ across models, datasets and FID vs FD-DINOv2.'",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

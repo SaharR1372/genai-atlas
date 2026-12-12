@@ -84,3 +84,9 @@
   back on every run. Fixed in 2c7721b (queue drops published arXiv ids; data/monitor replaced
   wholesale). The review chain itself was substantive: judges 8/22/3 findings, GPT round 1 found
   3 real errors (reversed loss weights, an invented "single run"), round 2 held on one sentence.
+- **2026-12-12 evening.** Core tier: 16 of 66 fixed before the next usage limit (resets 15:50 PT).
+  Opus resolved 4 held: DINOv3 called the Gram teacher "frozen" (it is refreshed every 10k
+  iterations); Emu3.5 said DiDA "applies to all image generation" (scoped to what was evaluated);
+  Fluid said the paper "does not measure" how the discrete/continuous gap scales (Fig. 6 does), and
+  its evidence field had leaked checklist wording ("On the two atlas checks: (A)..."), rewritten;
+  Diff-SCM's later-paper cross-reference was kept and marked as later work.

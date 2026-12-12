@@ -1,0 +1,217 @@
+{
+ "paper": "dinov3-2025",
+ "tier": "core",
+ "started": "2026-12-12T19:03:43+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Scales DINO-style self-supervised training to 7B parameters and adds Gram anchoring to mitigate the degradation of dense feature maps that appears during long training, an issue the paper describes as unresolved in prior work; the model is evaluated as a frozen encoder.",
+    "explained": {
+     "before": "DINOv2 showed that a self-distillation recipe could produce frozen features rivaling weakly-supervised models on dense tasks, but pushing that recipe further ran into a known, unsolved failure. Dense patch-level feature quality degraded over long training schedules even as global, class-level performance kept improving, and cosine learning-rate schedules tied to a fixed training horizon made it hard to tune hyperparameters for ever-larger runs.",
+     "problem": "Scale a DINO-style self-distillation recipe to a 7-billion-parameter model trained on over a billion curated images without the dense feature maps collapsing partway through the schedule, since global and local representation quality had been diverging in that regime.",
+     "idea": "The Gram matrix of patch features, i.e. all pairwise dot products between patch tokens, from an earlier, still-healthy checkpoint can serve as a target that keeps anchoring patch-level structure while training continues and global representation keeps improving. Rather than let the student's patch-pair similarities drift freely for the rest of training, periodically pin them back toward those of a frozen earlier \"Gram teacher.\"",
+     "method": "DINOv3 trains a ViT-7B (6.7B parameters, 40 blocks, patch size 16) with self-distillation, a DINO clustering loss plus an iBOT masked-patch-prediction loss plus a Koleo regularizer, using Sinkhorn-Knopp centering, on 1.689 billion curated web images (LVD-1689M) for 1M iterations at a constant learning rate. After 1M iterations a refinement phase adds Gram anchoring, the squared Frobenius distance between the student's patch-pair Gram matrix and that of an earlier Gram teacher checkpoint updated every 10k iterations, using higher-resolution features as the anchor. RoPE with jittering gives resolution robustness, and 4 register tokens are used, following Darcet et al. (2024), who add register tokens (App. A.1). The 7B model is then distilled post-hoc into smaller students from 21M to 0.8B parameters, and separately given text alignment following LiT: the DINOv3 backbone is frozen, two new transformer layers are added on top of it, and a text encoder is trained from scratch with a contrastive objective, with the mean-pooled patch embeddings concatenated with the CLS token before matching to text. The entire core pretraining is self-supervised on images alone; text alignment is a purely post-hoc addition on a frozen backbone, not part of the representation-learning objective itself. The paper contains no discussion of using DINOv3 features as a training target for diffusion or other generative models, or of the encoder feeding a generative decoder; it evaluates the model exclusively as a frozen feature extractor for discriminative and dense-prediction tasks.",
+     "evidence": "On frozen dense linear probes (Table 3): ADE20k mIoU 55.9 against DINOv2's 49.5 and SigLIP2's 42.7, Cityscapes mIoU 81.1 against DINOv2's 75.6, NYUv2 depth RMSE 0.309 against DINOv2's 0.372. ImageNet-1k linear probe val accuracy is 88.4% for DINOv3 7B against 87.3% for DINOv2-g (Table 7). Unsupervised object discovery with TokenCut on VOC07 reaches 66.1 CorLoc against DINOv2-g's 55.6 (Fig. 14); the similarity threshold was tuned per backbone. With a fully frozen backbone and a roughly 100M-parameter Plain-DETR adapter, COCO mAP is 65.6 single-scale and 66.1 with test-time augmentation, compared with 65.4 (65.9 with TTA) for fine-tuned EVA-02 with Co-DETR, 65.3 (66.0) for PEspatial with DETA, and 65.1 (65.3) for InternImage-G (Table 10).",
+     "limitations": "The paper does not present a dedicated limitations section. It does concede several points. In Sec. 4.3, a Gram teacher taken from 100k or 200k iterations gives similar results, while a teacher from 1M iterations is detrimental because its patch-level consistency is inferior, so the choice of anchor checkpoint matters. In App. B.4, on OCR-heavy classification datasets the gap with weakly-supervised models remains large, which the paper attributes to the lack of image-text data. In App. B.5, the fairness analysis shows a 23% performance drop in the low-income bucket compared with the highest-income bucket. In App. A.2, a small subset of feature dimensions reaches very large magnitudes, and features from earlier layers can be ill-conditioned, so they may need extra normalization.",
+     "why_it_matters": "Confirms that self-distillation scales past DINOv2 given a targeted mitigation for one specific failure mode, dense feature collapse, with the best frozen dense-prediction results among the backbones the paper compares on ADE20k, Cityscapes, NYUv2, NAVI and DAVIS (Tables 3–5). That makes DINOv3 exactly the kind of frozen encoder RAE-style generative decoders would want to consume, but this paper never tests or even discusses that use; any such connection belongs to later papers, not this one."
+    },
+    "changes": [
+     {
+      "finding": "Summary claims the encoder SVG generates directly inside; not in the paper.",
+      "action": "fixed",
+      "why": "The paper evaluates DINOv3 only as a frozen feature extractor for discriminative and dense tasks, so the generation clause was removed and replaced with a frozen-encoder statement."
+     },
+     {
+      "finding": "Summary says Gram anchoring 'fixes' the dense-feature degradation, overstating the paper.",
+      "action": "fixed",
+      "why": "The paper says Gram anchoring mitigates the degradation and calls the problem unresolved in prior work, so the summary now says 'mitigate' and notes that."
+     },
+     {
+      "finding": "Method says only a text encoder is trained in text alignment, omitting two trained vision-side layers.",
+      "action": "fixed",
+      "why": "Sec. 5.3 adds two transformer layers on top of the frozen backbone and trains the text encoder from scratch, with mean-pooled patches concatenated to the CLS token. The method now says so."
+     },
+     {
+      "finding": "ImageNet-1k linear numbers 88.2 and 88.1 do not match the paper.",
+      "action": "fixed",
+      "why": "Table 7 gives 88.4 for DINOv3 7B and 87.3 for DINOv2-g. The 88.1 figure does not appear in the paper."
+     },
+     {
+      "finding": "Object discovery numbers 61.1 and 55.3 are wrong and the per-backbone threshold tuning caveat is missing.",
+      "action": "fixed",
+      "why": "Fig. 14 gives 66.1 for DINOv3 7B and 55.6 for DINOv2-g on VOC07. 61.1 is DINO S/16. The threshold sweep per backbone is now stated."
+     },
+     {
+      "finding": "Detection described as linear decoder with light fine-tuning, plus an unsupported AM-RADIO 64.3 baseline; 66.1 is the TTA figure.",
+      "action": "fixed",
+      "why": "Sec. 6.3.1 and Table 10 use a frozen backbone with a roughly 100M-parameter Plain-DETR adapter. 65.6 is single-scale and 66.1 uses TTA. Baselines are replaced with the paper's, quoted from Table 10 (InternImage-G is 65.1 single-scale, not 65.3–65.4 as the suggestion said)."
+     },
+     {
+      "finding": "Limitations omits the paper's concessions and misplaces and misstates the Gram teacher ablation.",
+      "action": "fixed",
+      "why": "Added the OCR-heavy gap (App. B.4), the income-bucket drop (App. B.5) and the feature-dimension outlier caution (App. A.2). The Gram teacher point is restated as in Sec. 4.3: 100k or 200k is similar and 1M is detrimental. The outlier item is phrased cautiously, since the paper calls its conclusions first ones."
+     },
+     {
+      "finding": "Method refers to 'registers-2023 in this atlas', an atlas-internal label.",
+      "action": "fixed",
+      "why": "Replaced with the paper's citation, Darcet et al. (2024), and the 4 registers from App. A.1."
+     },
+     {
+      "finding": "why_it_matters claims strongest dense features in the atlas's own comparison tables, which is unverifiable.",
+      "action": "fixed",
+      "why": "Limited the claim to the paper's own comparisons (Tables 3–5) and dropped the atlas-table reference. The RAE-style sentence was left as it was, since it is already framed as untested by this paper. 'Fix' became 'mitigation' to match the paper."
+     },
+     {
+      "finding": "orgs field lists only Meta AI; paper lists Meta AI Research, WRI, Inria.",
+      "action": "rejected",
+      "why": "The entry has no orgs field and the output schema has none, so there is nothing to edit. The affiliations are not part of the summary or explained fields."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "method",
+      "problem": "Check 3 (data mixture). The draft says the 7B model was trained on 1.689 billion curated web images (LVD-1689M). The paper's pretraining mixes LVD-1689M with a retrieval-curated part and raw public datasets (ImageNet-1k, ImageNet-22k, Mapillary). Homogeneous ImageNet-1k batches make up 10% of training. The LVD-1689M-only description is incomplete and misstates the training data.",
+      "suggestion": "Say that the 7B model is pretrained on a mixture of LVD-1689M (clustering-curated web images), a retrieval-curated web subset, and public datasets (ImageNet-1k, ImageNet-22k, Mapillary), with ImageNet-1k homogeneous batches making up 10% of training (Sec. 3.1).",
+      "severity": "error"
+     },
+     {
+      "field": "method",
+      "problem": "Check 3 (which stage and which model). The draft says the 7B model is distilled and 'separately given text alignment'. Sec. 5.3 and Sec. 7.3 show that the LiT-style text alignment is applied to the distilled ViT-L model, not to the 7B teacher.",
+      "suggestion": "Say that a text encoder is aligned to the distilled DINOv3 ViT-L (frozen backbone, two added transformer layers, mean-pooled patch embeddings concatenated with CLS before matching to text), following dino.txt (Sec. 5.3, 7.3).",
+      "severity": "error"
+     },
+     {
+      "field": "method",
+      "problem": "Check 1/Check 5 (claim about absence). The draft says 'the paper contains no discussion of using DINOv3 features ... for diffusion or other generative models ... or of the encoder feeding a generative decoder'. The related work says 'A broad range of modern vision applications consume dense features of pre-trained transformers, including ... generative models (Yu et al., 2025; Yao et al., 2025)'. The paper does not test this use, but it does discuss generative models consuming dense features.",
+      "suggestion": "Narrow the claim: the paper does not evaluate DINOv3 as a target or encoder for generative models; it only mentions generative models as consumers of dense ViT features in related work (citing Yu et al. 2025 and Yao et al. 2025).",
+      "severity": "error"
+     },
+     {
+      "field": "method / summary",
+      "problem": "Check 3 (frozen vs fine-tuned). The draft says the model is 'evaluated exclusively as a frozen feature extractor' and 'evaluated as a frozen encoder'. Sec. 6.3.4 (VGGT) says 'We run the same training pipeline as VGGT, including finetuning of the image backbone.' The frozen-only claim is false for that experiment.",
+      "suggestion": "Say that the main evaluations keep DINOv3 frozen (Sec. 6, 'unless otherwise specified'), with the exception of the VGGT 3D experiment (Sec. 6.3.4), which fine-tunes the backbone.",
+      "severity": "error"
+     },
+     {
+      "field": "why_it_matters",
+      "problem": "Check 6 (unsupported facts). 'RAE-style generative decoders' is an external reference that does not appear in the paper text. The paper does not mention RAE. The sentence also makes an editorial claim about what the paper's features would be used for.",
+      "suggestion": "Remove the RAE reference, or cite it as the atlas's own context, clearly labelled as outside the paper. Keep the paper-grounded point: DINOv3 is a frozen dense encoder whose features the paper evaluates for discriminative and dense tasks.",
+      "severity": "error"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2d (caveats). The COCO comparison omits the paper's caveats: the InternImage-G detector was not released, so the paper could not reproduce its results or compute COCO-O (Table 10 caption). The DINOv3 detector is also pretrained on Objects365 before COCO, and the paper notes this is common practice.",
+      "suggestion": "Add that the InternImage-G numbers are the paper's reported numbers because the model is unreleased, and that the DINOv3 detector is first pretrained on Objects365 (2.5M images) before COCO fine-tuning, as is common practice.",
+      "severity": "nuance"
+     },
+     {
+      "field": "limitations",
+      "problem": "Check 5 (completeness). The draft omits limitations the paper states in the text. Weakly-supervised models (SigLIP 2, PE) are better on the hard OOD tasks ImageNet-A and ObjectNet. On ImageNet validation, DINOv3 is 0.7–0.9 points behind SigLIPv2 and PE. The paper also says segmentation with a frozen ViT still relies on heavy decoders (ViT-Adapter with Mask2Former).",
+      "suggestion": "Add: 'The paper notes that SigLIP 2 and PE remain better on hard OOD classification (ImageNet-A, ObjectNet) and on ImageNet validation by 0.7–0.9 points; and that segmentation still relies on heavy decoders such as ViT-Adapter with Mask2Former, which the authors hope future work will remove (Sec. 6.3.2).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "before",
+      "problem": "Check 2/1 (framing). 'DINOv2 ... produce frozen features rivaling weakly-supervised models on dense tasks' goes beyond the paper. The paper says DINOv2 'matched or surpassed open-source CLIP variants on a range of tasks' and matched CLIP-like weakly-supervised models. It does not say this for dense tasks.",
+      "suggestion": "Use the paper's wording: 'DINOv2 matched or surpassed open-source CLIP variants on a range of tasks' (Sec. 2).",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "Most numbers check out against the paper: Table 3 ADE20k, Cityscapes, NYU; Table 7 ImageNet; Fig. 14 VOC07 CorLoc; Table 10 COCO and COCO-O; B.5 fairness 23%; 4.3 Gram teacher results; A.2 outliers. The main problems are in method (data mixture and which model gets text alignment), the overstated 'exclusively frozen' and 'no discussion' claims, and an unsupported RAE reference in why_it_matters. The evidence and limitations fields are largely accurate and need only completeness hedges."
+   }
+  },
+  {
+   "revision": {
+    "summary": "Scales DINO-style self-supervised training to 7B parameters and adds Gram anchoring to mitigate the degradation of dense feature maps that appears during long training, an issue the paper describes as unresolved in prior work; the model is evaluated mostly as a frozen encoder, with the VGGT 3D experiment as the exception because it fine-tunes the backbone.",
+    "explained": {
+     "before": "DINOv2 showed that a self-distillation recipe could produce frozen features rivaling weakly-supervised models on dense tasks, but pushing that recipe further ran into a known, unsolved failure. Dense patch-level feature quality degraded over long training schedules even as global, class-level performance kept improving, and cosine learning-rate schedules tied to a fixed training horizon made it hard to tune hyperparameters for ever-larger runs.",
+     "problem": "Scale a DINO-style self-distillation recipe to a 7-billion-parameter model trained on over a billion curated images without the dense feature maps collapsing partway through the schedule, since global and local representation quality had been diverging in that regime.",
+     "idea": "The Gram matrix of patch features, i.e. all pairwise dot products between patch tokens, from an earlier, still-healthy checkpoint can serve as a target that keeps anchoring patch-level structure while training continues and global representation keeps improving. Rather than let the student's patch-pair similarities drift freely for the rest of training, periodically pin them back toward those of a frozen earlier \"Gram teacher.\"",
+     "method": "DINOv3 trains a ViT-7B (6.7B parameters, 40 blocks, patch size 16) with self-distillation, a DINO clustering loss plus an iBOT masked-patch-prediction loss plus a Koleo regularizer, using Sinkhorn-Knopp centering, on a mixture of LVD-1689M (1.689 billion web images curated by clustering), a retrieval-curated web subset, and public datasets (ImageNet-1k, ImageNet-22k, Mapillary), with homogeneous ImageNet-1k batches making up 10% of training (Sec. 3.1), for 1M iterations at a constant learning rate. After 1M iterations a refinement phase adds Gram anchoring, the squared Frobenius distance between the student's patch-pair Gram matrix and that of an earlier Gram teacher checkpoint updated every 10k iterations, using higher-resolution features as the anchor. RoPE with jittering gives resolution robustness, and 4 register tokens are used, following Darcet et al. (2024), who add register tokens (App. A.1). The 7B model is then distilled post-hoc into smaller students from 21M to 0.8B parameters. Separately, a text encoder is aligned to the distilled DINOv3 ViT-L, following LiT and dino.txt (Sec. 5.3, 7.3): the backbone is frozen, two new transformer layers are added on top of it, and a text encoder is trained from scratch with a contrastive objective, with the mean-pooled patch embeddings concatenated with the CLS token before matching to text. The entire core pretraining is self-supervised on images alone; text alignment is a purely post-hoc addition on a frozen backbone, not part of the representation-learning objective itself. The paper does not evaluate DINOv3 as a training target or encoder for generative models; it mentions generative models only in related work, as consumers of dense ViT features (Yu et al., 2025; Yao et al., 2025). Its own evaluations cover discriminative and dense-prediction tasks, with the backbone kept frozen except in the VGGT 3D experiment (Sec. 6.3.4), which fine-tunes it.",
+     "evidence": "On frozen dense linear probes (Table 3): ADE20k mIoU 55.9 against DINOv2's 49.5 and SigLIP2's 42.7, Cityscapes mIoU 81.1 against DINOv2's 75.6, NYUv2 depth RMSE 0.309 against DINOv2's 0.372. ImageNet-1k linear probe val accuracy is 88.4% for DINOv3 7B against 87.3% for DINOv2-g (Table 7). Unsupervised object discovery with TokenCut on VOC07 reaches 66.1 CorLoc against DINOv2-g's 55.6 (Fig. 14); the similarity threshold was tuned per backbone. With a fully frozen backbone and a roughly 100M-parameter Plain-DETR adapter, COCO mAP is 65.6 single-scale and 66.1 with test-time augmentation, compared with 65.4 (65.9 with TTA) for fine-tuned EVA-02 with Co-DETR, 65.3 (66.0) for PEspatial with DETA, and 65.1 (65.3) for InternImage-G (Table 10).",
+     "limitations": "The paper does not present a dedicated limitations section. It does concede several points. In Sec. 4.3, a Gram teacher taken from 100k or 200k iterations gives similar results, while a teacher from 1M iterations is detrimental because its patch-level consistency is inferior, so the choice of anchor checkpoint matters. In App. B.4, on OCR-heavy classification datasets the gap with weakly-supervised models remains large, which the paper attributes to the lack of image-text data. In App. B.5, the fairness analysis shows a 23% performance drop in the low-income bucket compared with the highest-income bucket. In App. A.2, a small subset of feature dimensions reaches very large magnitudes, and features from earlier layers can be ill-conditioned, so they may need extra normalization.",
+     "why_it_matters": "Confirms that self-distillation scales past DINOv2 given a targeted mitigation for one specific failure mode, dense feature collapse, with the best frozen dense-prediction results among the backbones the paper compares on ADE20k, Cityscapes, NYUv2, NAVI and DAVIS (Tables 3–5). In this atlas, DINOv3 is viewed as the kind of frozen dense encoder that representation-autoencoder work such as RAE (2025) could consume, but this paper does not test that use; any such connection belongs to the later papers, not this one."
+    },
+    "changes": [
+     {
+      "finding": "Data mixture misstated as LVD-1689M only",
+      "action": "fixed",
+      "why": "Sec. 3.1 builds three parts (clustering-curated LVD-1689M, retrieval-curated subset, public datasets ImageNet-1k/22k/Mapillary), with homogeneous ImageNet-1k batches at 10% of training. Method now says so."
+     },
+     {
+      "finding": "Text alignment attributed to the 7B model",
+      "action": "fixed",
+      "why": "Sec. 5.3 and 7.3 apply the LiT-style, dino.txt text alignment to the distilled ViT-L. Method now says the text encoder is aligned to ViT-L."
+     },
+     {
+      "finding": "Claim that the paper has no discussion of generative models",
+      "action": "fixed",
+      "why": "Related work cites generative models (Yu et al., 2025; Yao et al., 2025) as consumers of dense ViT features. The claim is narrowed to the paper not evaluating that use, and the matching sentence in why_it_matters is adjusted."
+     },
+     {
+      "finding": "Evaluated exclusively as a frozen encoder",
+      "action": "fixed",
+      "why": "Sec. 6.3.4 fine-tunes the image backbone in the VGGT pipeline. The method and summary now carve out that exception."
+     },
+     {
+      "finding": "RAE reference in why_it_matters is not from the paper",
+      "action": "fixed",
+      "why": "RAE is in the atlas paper list, so naming it is allowed, but only as the atlas's view in why_it_matters. It is now phrased as 'In this atlas...' and labelled as outside the paper. The 'never discusses' wording was dropped to match the related-work mention."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "idea",
+      "problem": "Mechanism error. The draft calls the Gram anchor a \"frozen earlier 'Gram teacher'\". The paper says the Gram teacher is an early iterate of the teacher that is refreshed every 10k iterations (\"we update the Gram teacher every 10k iterations\", App. C: \"for a maximum of three updates\"). The draft's own method field says the same thing, so the two fields contradict each other.",
+      "suggestion": "Replace \"a frozen earlier Gram teacher\" with something like: \"an earlier teacher checkpoint that serves as the Gram teacher, refreshed from the EMA teacher every 10k iterations (at most three updates in the refinement phase).\"",
+      "severity": "error"
+     },
+     {
+      "field": "explained.evidence (ImageNet-1k linear probe)",
+      "problem": "Selective reporting. Table 7 has DINOv3 at 88.4 val, which is 0.7–0.9 points behind SigLIPv2 (89.1) and PE (89.3). The paper states this gap explicitly. The draft reports only the DINOv2 comparison.",
+      "suggestion": "Add the paper's caveat: \"On ImageNet val, DINOv3 7B (88.4) is 0.7–0.9 points behind SigLIPv2 and PE, which are weakly supervised; it is ahead of DINOv2-g (87.3).\"",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence (COCO detection, Table 10)",
+      "problem": "Missing caveat. The paper says InternImage-G has not been released, so its numbers could not be reproduced and COCO-O could not be computed. The draft presents the 65.1 figure as a direct comparison without this. The DINOv3 figures also use a 2048 test resolution and Objects365 pretraining, which the draft does not mention.",
+      "suggestion": "Add that the InternImage-G number is as reported and not reproduced by the authors, and that the DINOv3 detector is pretrained on Objects365 and runs at 2048 resolution.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.limitations",
+      "problem": "The paper has no limitations section, and the draft says so correctly. However, it omits concessions the paper makes in its text. Sec. 6.3.2 says the frozen backbone still needs heavy ViT-Adapter + Mask2Former decoders, and the authors hope future work will avoid them. Sec. 6.1.6 says DINOv3 lags the dedicated video model V-JEPA 2 on SSv2 motion-heavy classification.",
+      "suggestion": "Add the segmentation-decoder concession (Sec. 6.3.2) and the SSv2 gap to V-JEPA 2 (Sec. 6.1.6), both as quoted or closely paraphrased from the paper.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.why_it_matters",
+      "problem": "RAE (2025) is not mentioned anywhere in the provided paper text. The sentence is framed as the atlas's own view, so it is not a paper claim, but the link to another atlas entry is not supported by this paper. The paper only cites generative consumers of dense features (Yu et al., 2025; Yao et al., 2025).",
+      "suggestion": "Keep the atlas-view framing explicit, and do not attribute it to the paper. Optionally say: \"The paper cites generative-model consumers of dense ViT features (Yu et al., 2025; Yao et al., 2025) but does not evaluate any.\"",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked the draft against the paper text. The main numbers are correct: Table 3 (ADE20k 55.9, Cityscapes 81.1, NYUv2 0.309), Table 7 (88.4 vs 87.3), Fig. 14 (66.1 vs 55.6), and Table 10 (65.6/66.1 vs EVA-02 65.4/65.9, PEspatial 65.3/66.0, InternImage-G 65.1/65.3). The architecture facts (ViT-7B, 40 blocks, patch 16, 6.7B), the 1M-iteration Gram start, the 10% ImageNet batches, the LiT-style frozen backbone with two added layers, and the 23% fairness drop are all correct. The one error is the \"frozen\" Gram teacher, which contradicts the paper's periodic refresh. The rest are nuances about caveats and framing. I did not find any novelty claims that the paper's related work contradicts."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written (Opus resolved the remaining error)",
+ "left": [
+  {
+   "field": "idea",
+   "problem": "Mechanism error. The draft calls the Gram anchor a \"frozen earlier 'Gram teacher'\". The paper says the Gram teacher is an early iterate of the teacher that is refreshed every 10k iterations (\"we update the Gram teacher every 10k iterations\", App. C: \"for a maximum of three updates\"). The draft's own method field says the same thing, so the two fields contradict each other.",
+   "suggestion": "Replace \"a frozen earlier Gram teacher\" with something like: \"an earlier teacher checkpoint that serves as the Gram teacher, refreshed from the EMA teacher every 10k iterations (at most three updates in the refinement phase).\"",
+   "severity": "error"
+  }
+ ],
+ "written": true
+}
