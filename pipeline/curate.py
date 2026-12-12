@@ -281,11 +281,27 @@ def requeue(paper: str) -> str:
     return stem
 
 
+def known_arxiv() -> set[str]:
+    """arXiv ids already in the atlas, published or archived."""
+    ids = set()
+    for d in (config.DATA / "papers", config.DATA / "archive" / "papers"):
+        for f in d.glob("*.yaml"):
+            a = (yaml.safe_load(f.read_text()) or {}).get("arxiv")
+            if a:
+                ids.add(str(a))
+    return ids
+
+
 def queue(include_held: bool = False) -> list[tuple[float, object, dict]]:
     items = []
+    known = known_arxiv()
     for f in config.CANDIDATES.glob("*.yaml"):
         doc = yaml.safe_load(f.read_text()) or {}
         rev = doc.get("_review") or {}
+        if str(doc.get("arxiv")) in known and not rev.get("replaces"):
+            # already published: a stale copy of the queue brought it back (2026-12-12)
+            f.unlink()
+            continue
         if (rev.get("curation") or {}).get("status") == "held" and not include_held:
             continue
         items.append((float(rev.get("score", 0)), f, doc))

@@ -241,3 +241,22 @@ def test_requeued_candidate_has_paper_shape(queue_dir):
     stem = curate.requeue("welm-image-2026")
     c = yaml.safe_load((config.CANDIDATES / f"{stem}.yaml").read_text())
     assert c["status"]["verified"] is False and "explained" not in c and c["type"] == "paper"
+
+
+def test_already_published_candidate_is_dropped_from_queue(queue_dir, monkeypatch):
+    path, _ = queue_dir
+    stale = config.CANDIDATES / "stale.yaml"
+    stale.write_text(yaml.safe_dump({"id": "stale", "title": "Old", "arxiv": "2699.88888",
+                                     "_review": {"score": 99}}))
+    monkeypatch.setattr(curate, "known_arxiv", lambda: {"2699.88888"})
+    items = curate.queue()
+    assert [t[1] for t in items] == [path] and not stale.exists()
+
+
+def test_requeued_candidate_stays_in_queue_although_published(queue_dir, monkeypatch):
+    path, _ = queue_dir
+    rq = config.CANDIDATES / "recurate-x.yaml"
+    rq.write_text(yaml.safe_dump({"id": "recurate-x", "title": "X", "arxiv": "2699.88888",
+                                  "_review": {"score": 0, "replaces": "x-2026"}}))
+    monkeypatch.setattr(curate, "known_arxiv", lambda: {"2699.88888"})
+    assert rq in [t[1] for t in curate.queue()]

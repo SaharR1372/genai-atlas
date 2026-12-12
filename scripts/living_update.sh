@@ -89,7 +89,11 @@ git clean -qfd
 git remote set-url origin "$REPO_URL"
 git fetch -q origin
 if git rev-parse -q --verify "origin/$QUEUE_BRANCH" >/dev/null; then
-  git checkout "origin/$QUEUE_BRANCH" -- data/monitor/ 2>/dev/null || true
+  # Replace data/monitor wholesale: `git checkout <tree> -- dir` adds and updates files but never
+  # deletes them, so a candidate published (and removed) on the queue branch came back from main's
+  # copy and was curated again (2026-12-12).
+  rm -rf data/monitor
+  git checkout "origin/$QUEUE_BRANCH" -- data/monitor/ 2>/dev/null || git checkout -q HEAD -- data/monitor/
 fi
 
 # Daily trigger: discovery on a 3-day cadence (MIN_HOURS since the last discovery).
