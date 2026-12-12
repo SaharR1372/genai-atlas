@@ -29,51 +29,64 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
+  verified_on: '2026-12-12'
+  verified_by: 'audit 2026-12-12: sonnet revised from full text, haiku re-checked'
 summary: Adapts Stable Diffusion to chest X-rays by fine-tuning the U-Net and text encoder while freezing
-  Stable Diffusion's natural-image VAE, and shows the synthetic images improve downstream classifiers
-  by up to five points. The frozen natural-image latent is a pragmatic transfer-learning choice; the paper
-  does not test whether that VAE discards clinically relevant detail.
+  Stable Diffusion's natural-image VAE. Adding synthetic images raised downstream classifier AUROC by
+  0.04 in the small setting (1.1k real plus 1.1k synthetic, against a 1.1k-real baseline of 0.73). In
+  the large setting, 30k real plus 30k synthetic reached 0.84, versus 0.82 for 30k real alone (about +0.02
+  from synthetic data) and 0.73 for the 1.1k-real baseline. The frozen natural-image latent is a pragmatic
+  transfer-learning choice. The atlas notes that the paper does not test whether that VAE discards clinically
+  relevant detail.
 explanation: null
 explained:
-  depth: full-text
   before: Stable Diffusion had been pretrained on billions of natural image-text pairs from LAION, and
     prior chest X-ray synthesis was mostly GAN-based, class-conditional, and limited to a handful of pathologies
-    rather than open text conditioning. Early attempts to apply Stable Diffusion directly to chest X-rays
-    performed poorly, with one few-shot study losing 9.7 points of AUROC relative to a real-data baseline.
+    rather than open text conditioning. In the paper's account, a few-shot study fine-tuning Stable Diffusion
+    had a classifier trained on real radiographs detect the inserted pathology with 95% accuracy, while
+    a separate class-conditional latent diffusion study reported a mean AUROC of 72% (-9.7%) on synthetic
+    images for a classifier pretrained on real data, and gave no quantitative or qualitative metrics for
+    the generation itself.
   problem: The paper addresses the large distributional shift between natural images and chest radiographs,
     and between natural language and the narrow, domain-specific vocabulary of radiology reports, which
     stops a natural-image-pretrained model from generating clinically faithful, text-controllable X-rays.
   idea: Fine-tune Stable Diffusion's denoising U-Net and CLIP text encoder on chest X-rays and radiology
     report text from MIMIC-CXR, while keeping Stable Diffusion's VAE frozen, so the model inherits natural-image
     visual priors but learns radiology-specific content and vocabulary.
-  method: Generation happens in Stable Diffusion's natural-image VAE latent space, borrowed unchanged from
-    the natural-image pretrained model rather than trained on chest X-rays. The paper's only stated reason
-    is a citation to the authors' own earlier work, stating that the VAE component is suitable for CXR
-    generation without modification, so it was kept frozen. No analysis of reconstruction fidelity or loss
-    of fine anatomical detail, such as tubes, lines, or small nodules, is given in this paper, and no ablation
-    compares a retrained VAE against the frozen one. The U-Net and CLIP text encoder were fine-tuned on
-    377,110 MIMIC-CXR images and their radiology report impressions, with learning-rate and step-count
-    sweeps up to 60,000 steps.
+  method: Generation happens in Stable Diffusion's natural-image VAE latent space, borrowed unchanged
+    from the natural-image pretrained model rather than trained on chest X-rays. The paper's only stated
+    reason is the sentence 'Previous work indicated that the VAE component is suitable for CXR generation
+    without modifications [3]', so the VAE was kept frozen. The atlas notes that the paper gives no reconstruction-fidelity
+    analysis of its own, for example of tubes, lines, or small nodules, and no ablation comparing a retrained
+    VAE against the frozen one. The U-Net and CLIP text encoder were fine-tuned on MIMIC-CXR, which holds
+    377,110 images in total. Training used 38,009 PA-view images or 175,622 images across all views, after
+    filtering to impression sections of at least 7 characters and at most 77 CLIP tokens and capping the
+    number of 'No finding' reports, with the p19 subgroup held out. Learning-rate and step-count sweeps
+    went up to 60,000 steps.
   evidence: The paper reports FID-style distribution metrics, downstream classifier improvement, and a
     genuine reader study, which puts it ahead of purely distributional evaluation. FID computed with a
-    CXR-specific classifier drops from 47.7 for unmodified Stable Diffusion to 3.6 for the best fine-tuned
-    model. Augmenting real training data with synthetic images improves a downstream classifier's AUROC
-    by about 5 points when trained jointly on 30,000 real and 30,000 synthetic images, and by about 3 points
-    when trained purely on a larger synthetic set, both measured against a real-only baseline. Two radiologists
-    with 7 and 9 years of experience rated 104 real-versus-synthetic image pairs for realism on a negative-2-to-2
-    scale and gave average scores of 1.67 and 1.81, indicating synthetic images were rated close to real,
-    though the paper notes radiologists could still often distinguish them through device-artifact cues.
+    CXR-pretrained DenseNet-121 (XRV) drops from 47.7 for unmodified Stable Diffusion to 3.6 for the best
+    fine-tuned model (learning rate 5e-5, 60k steps). In Table 5, a DenseNet-121 classifier trained from
+    scratch and evaluated on a 5k sample of the p19 test set scored AUROC 0.73 with 1.1k real images.
+    Adding 1.1k synthetic images gave 0.77 (+0.04 over that baseline). In the large setting, 30k real
+    images alone gave 0.82 (+0.09) and 30k real plus 30k synthetic gave 0.84 (+0.11 over the baseline),
+    so the matched gain from adding synthetic data is about 0.02. Training on 30k synthetic images alone
+    gave 0.80 (+0.07 over the baseline). The abstract's '5%' and '3%' figures do not match Table 5, and
+    the atlas notes that the table gives one AUROC per setting with no seeds or intervals. Two radiologists
+    with 7 and 9 years of experience rated 104 blinded real-versus-synthetic pairs on a scale from -2
+    (synthetic more realistic) to 2 (true more realistic) and averaged 1.67 and 1.81, so real images were
+    rated clearly more realistic. The paper reports that in most cases they could confidently tell which
+    image was synthetic, mainly through unrealistic electrodes and other device components.
   limitations: The paper concedes its synthetic images have a limited grayscale range that precludes realistic
     windowing and should not be regarded as a replacement for actual chest X-ray studies. It trains on
-    a single institution's data, uses only the shorter impression section of reports rather than full findings,
-    overfits when fine-tuned on datasets of only a few hundred images, and shows catastrophic forgetting
-    of general-domain text-encoder knowledge during medical fine-tuning that the paper does not mitigate.
+    a single institution's data, uses only the shorter impression section of reports rather than full
+    findings, overfits when fine-tuned on datasets of only a few hundred images, and shows catastrophic
+    forgetting of general-domain text-encoder knowledge during medical fine-tuning that the paper does
+    not mitigate.
   why_it_matters: It shows a natural-image foundation model can be adapted cheaply to a clinical domain
-    and still improve a downstream classifier by a measurable margin, while leaving the frozen natural-image
-    VAE's fitness for clinically relevant detail as an open, unexamined assumption that the rest of this
-    transfer-VAE line inherits.
+    and still improve a downstream classifier by a measurable margin. The atlas notes that the frozen
+    natural-image VAE's fitness for clinically relevant detail is left unexamined in this paper.
+  depth: full-text
 abstract: Multimodal models trained on large natural image-text pair datasets have exhibited astounding
   abilities in generating high-quality images. Medical imaging data is fundamentally different to natural
   images, and the language used to succinctly capture relevant details in medical data uses a different,

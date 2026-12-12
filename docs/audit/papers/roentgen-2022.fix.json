@@ -1,0 +1,212 @@
+{
+ "paper": "roentgen-2022",
+ "tier": "landmark",
+ "started": "2026-12-12T13:48:32+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Adapts Stable Diffusion to chest X-rays by fine-tuning the U-Net and text encoder while freezing Stable Diffusion's natural-image VAE. Adding synthetic images raised downstream classifier AUROC by 0.04 in the small setting (1.1k real plus 1.1k synthetic) and by 0.11 in the large setting (30k real plus 30k synthetic), both against a 1.1k-real baseline of 0.73. The frozen natural-image latent is a pragmatic transfer-learning choice. The atlas notes that the paper does not test whether that VAE discards clinically relevant detail.",
+    "explained": {
+     "before": "Stable Diffusion had been pretrained on billions of natural image-text pairs from LAION, and prior chest X-ray synthesis was mostly GAN-based, class-conditional, and limited to a handful of pathologies rather than open text conditioning. In the paper's account, a few-shot study fine-tuning Stable Diffusion had a classifier trained on real radiographs detect the inserted pathology with 95% accuracy, while a separate class-conditional latent diffusion study reported a mean AUROC of 72% (-9.7%) on synthetic images for a classifier pretrained on real data, and gave no quantitative or qualitative metrics for the generation itself.",
+     "problem": "The paper addresses the large distributional shift between natural images and chest radiographs, and between natural language and the narrow, domain-specific vocabulary of radiology reports, which stops a natural-image-pretrained model from generating clinically faithful, text-controllable X-rays.",
+     "idea": "Fine-tune Stable Diffusion's denoising U-Net and CLIP text encoder on chest X-rays and radiology report text from MIMIC-CXR, while keeping Stable Diffusion's VAE frozen, so the model inherits natural-image visual priors but learns radiology-specific content and vocabulary.",
+     "method": "Generation happens in Stable Diffusion's natural-image VAE latent space, borrowed unchanged from the natural-image pretrained model rather than trained on chest X-rays. The paper's only stated reason is the sentence 'Previous work indicated that the VAE component is suitable for CXR generation without modifications [3]', so the VAE was kept frozen. The atlas notes that the paper gives no reconstruction-fidelity analysis of its own, for example of tubes, lines, or small nodules, and no ablation comparing a retrained VAE against the frozen one. The U-Net and CLIP text encoder were fine-tuned on MIMIC-CXR, which holds 377,110 images in total. Training used 38,009 PA-view images or 175,622 images across all views, after filtering to impression sections of at least 7 characters and at most 77 CLIP tokens and capping the number of 'No finding' reports, with the p19 subgroup held out. Learning-rate and step-count sweeps went up to 60,000 steps.",
+     "evidence": "The paper reports FID-style distribution metrics, downstream classifier improvement, and a genuine reader study, which puts it ahead of purely distributional evaluation. FID computed with a CXR-pretrained DenseNet-121 (XRV) drops from 47.7 for unmodified Stable Diffusion to 3.6 for the best fine-tuned model (learning rate 5e-5, 60k steps). In Table 5, a DenseNet-121 classifier trained from scratch and evaluated on a 5k sample of the p19 test set scored AUROC 0.73 with 1.1k real images. Adding 1.1k synthetic images gave 0.77 (+0.04), and 30k real plus 30k synthetic gave 0.84 (+0.11). Training on 30k synthetic images alone gave 0.80 (+0.07), all against the 0.73 baseline. The abstract's '5%' and '3%' figures do not match Table 5, and the atlas notes that the table gives one AUROC per setting with no seeds or intervals. Two radiologists with 7 and 9 years of experience rated 104 blinded real-versus-synthetic pairs on a scale from -2 (synthetic more realistic) to 2 (true more realistic) and averaged 1.67 and 1.81, so real images were rated clearly more realistic. The paper reports that in most cases they could confidently tell which image was synthetic, mainly through unrealistic electrodes and other device components.",
+     "limitations": "The paper concedes its synthetic images have a limited grayscale range that precludes realistic windowing and should not be regarded as a replacement for actual chest X-ray studies. It trains on a single institution's data, uses only the shorter impression section of reports rather than full findings, overfits when fine-tuned on datasets of only a few hundred images, and shows catastrophic forgetting of general-domain text-encoder knowledge during medical fine-tuning that the paper does not mitigate.",
+     "why_it_matters": "It shows a natural-image foundation model can be adapted cheaply to a clinical domain and still improve a downstream classifier by a measurable margin. The atlas notes that the frozen natural-image VAE's fitness for clinically relevant detail is left unexamined in this paper."
+    },
+    "changes": [
+     {
+      "finding": "explained.evidence (and summary): wrong configurations for the +5 and +3 AUROC figures",
+      "action": "fixed",
+      "why": "Table 5 gives +0.04 for 1.1k R/S (0.77 vs 0.73), +0.11 for 30k R/S (0.84) and +0.07 for 30k S (0.80). The abstract's 5% and 3% do not match the table. Evidence and summary now report the table values with the 0.73 baseline, the classifier setup and the p19 test sample, and note the mismatch. The atlas-labelled note that no seeds or intervals are given is added."
+     },
+     {
+      "finding": "explained.evidence: reader-study scores read as synthetic close to real",
+      "action": "fixed",
+      "why": "On the paper's scale, positive means the true image is more realistic. The scores of 1.67 and 1.81 and the statement that radiologists could confidently identify the synthetic image mean real images were clearly rated more realistic. Rewritten with the scale and the device-artifact cues."
+     },
+     {
+      "finding": "explained.method: 377,110 images given as the training set",
+      "action": "fixed",
+      "why": "377,110 is the full MIMIC-CXR size. Training used 38,009 PA images or 175,622 all-view images after filtering (impressions of at least 7 characters and at most 77 CLIP tokens, capped 'No finding' reports), with p19 held out."
+     },
+     {
+      "finding": "explained.before: -9.7 AUROC attributed to a few-shot study",
+      "action": "fixed",
+      "why": "The paper attributes the 72% (-9.7%) mean AUROC to the separate class-conditional latent diffusion study [30]. The few-shot work [3] reported 95% detection accuracy. The two are now described separately, and the unsupported claim that early attempts performed poorly is removed."
+     },
+     {
+      "finding": "explained.method: 'the authors' own earlier work'",
+      "action": "fixed",
+      "why": "The paper says only 'Previous work indicated that the VAE component is suitable for CXR generation without modifications [3]'. The authorship claim is removed and the sentence is quoted."
+     },
+     {
+      "finding": "explained.method / why_it_matters: unlabelled atlas observations and a claim reaching beyond this paper",
+      "action": "fixed",
+      "why": "The missing reconstruction analysis and ablation are now labelled 'The atlas notes'. The claim that the rest of a transfer-VAE line inherits the assumption is dropped, since influence claims must be phrased as the atlas's view and name only listed papers."
+     },
+     {
+      "finding": "orgs: affiliations list incomplete",
+      "action": "rejected",
+      "why": "The entry has no orgs field, and the required output has only summary, the seven explained fields and changes, so there is nothing to edit. The paper's affiliations (Stanford AIMI, Stanford University, UC Davis, Stability AI) are not recorded in any field here."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "summary",
+      "problem": "Check 2(c) fails. The draft attributes the full +0.11 AUROC gain to adding synthetic images in the large setting. Table 5 also lists 30k real-only at 0.82 (+0.09 over the 0.73 baseline). The matched comparison, 30k real plus 30k synthetic (0.84) against 30k real alone (0.82), gives about +0.02 from the synthetic data. The draft's framing overstates the synthetic contribution.",
+      "suggestion": "Report the matched comparison: 'In the large setting, 30k real plus 30k synthetic reached AUROC 0.84, versus 0.82 for 30k real alone (+0.02 from synthetic data) and 0.73 for the 1.1k-real baseline.' Apply the same correction to the 'evidence' field.",
+      "severity": "error"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2(d) fails for the FID result. The paper says the CLIP-based FID for the best model (3.6 XRV) was 'not coherent' (higher than the 1k-step model) and attributes this to CLIP being a poor metric for this domain. The draft presents the 3.6 figure without that caveat.",
+      "suggestion": "Add: 'FID-CLIP for this model was higher than for the 1k-step model; the paper attributes this to CLIP being a poor metric for CXR, so only the XRV and InceptionV3 FIDs are used to rank it.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "The reader study is only partly reported. The second experiment (107 synthetic-versus-prompt pairs, mean alignment 0.41 and 0.29, scale -2 to 2) is omitted. The paper says that although the model broadly fulfils the prompt, 'in most cases not all contents of the impression section translated correctly.' The draft's 'genuine reader study' framing is therefore incomplete.",
+      "suggestion": "Add the second reader experiment: 'Prompt alignment averaged 0.41 and 0.29 (scale -2 to 2); the paper notes that in most cases not all impression content translated into the image.' Also report the standard deviations if the atlas wants full fidelity.",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "The claim that the abstract's '5%' and '3%' figures 'do not match Table 5' is stated too firmly. The paper gives no mapping between them. The +0.04 small-setting gain is about 5% relative to 0.73, and +0.02 from 5.5k synthetic is about 3% relative, so the figures may be relative changes the paper never states.",
+      "suggestion": "Replace with: 'The abstract's 5% and 3% are not explicitly mapped to Table 5. They may correspond to relative gains (+0.04 and about +0.02 over 0.73), but the paper does not say so.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "method",
+      "problem": "The statement that the paper gives 'no reconstruction-fidelity analysis' is slightly too strong. The reader study does report that electrodes and other device components often showed unrealistic discontinuities or streaks, which is a fidelity observation about fine structures. The atlas's note should acknowledge this.",
+      "suggestion": "Qualify: 'The paper gives no quantitative reconstruction analysis of the VAE. Its only fine-detail observation is that electrodes and devices often looked unrealistic in the reader study.'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "Checked against the paper text. Most numbers are correct: 47.7 and 3.6 FID, Table 5 AUROCs 0.73, 0.77, 0.84, 0.80, reader means 1.67 and 1.81, 377,110 images, 38,009 and 175,622 training images, the 7-character and 77-token filters, and the frozen VAE with its stated reason. The limitations match Section 9. There are no novelty claims in the draft, so Check 1 yields nothing. The main problem is the causal attribution of the large-setting gain (0.11), which ignores the real-only 30k row (0.82). Under the paper's own table, the synthetic effect at matched real data is +0.02. The remaining items are completeness and caveat nuances."
+   }
+  },
+  {
+   "revision": {
+    "summary": "Adapts Stable Diffusion to chest X-rays by fine-tuning the U-Net and text encoder while freezing Stable Diffusion's natural-image VAE. Adding synthetic images raised downstream classifier AUROC by 0.04 in the small setting (1.1k real plus 1.1k synthetic, against a 1.1k-real baseline of 0.73). In the large setting, 30k real plus 30k synthetic reached 0.84, versus 0.82 for 30k real alone (about +0.02 from synthetic data) and 0.73 for the 1.1k-real baseline. The frozen natural-image latent is a pragmatic transfer-learning choice. The atlas notes that the paper does not test whether that VAE discards clinically relevant detail.",
+    "explained": {
+     "before": "Stable Diffusion had been pretrained on billions of natural image-text pairs from LAION, and prior chest X-ray synthesis was mostly GAN-based, class-conditional, and limited to a handful of pathologies rather than open text conditioning. In the paper's account, a few-shot study fine-tuning Stable Diffusion had a classifier trained on real radiographs detect the inserted pathology with 95% accuracy, while a separate class-conditional latent diffusion study reported a mean AUROC of 72% (-9.7%) on synthetic images for a classifier pretrained on real data, and gave no quantitative or qualitative metrics for the generation itself.",
+     "problem": "The paper addresses the large distributional shift between natural images and chest radiographs, and between natural language and the narrow, domain-specific vocabulary of radiology reports, which stops a natural-image-pretrained model from generating clinically faithful, text-controllable X-rays.",
+     "idea": "Fine-tune Stable Diffusion's denoising U-Net and CLIP text encoder on chest X-rays and radiology report text from MIMIC-CXR, while keeping Stable Diffusion's VAE frozen, so the model inherits natural-image visual priors but learns radiology-specific content and vocabulary.",
+     "method": "Generation happens in Stable Diffusion's natural-image VAE latent space, borrowed unchanged from the natural-image pretrained model rather than trained on chest X-rays. The paper's only stated reason is the sentence 'Previous work indicated that the VAE component is suitable for CXR generation without modifications [3]', so the VAE was kept frozen. The atlas notes that the paper gives no reconstruction-fidelity analysis of its own, for example of tubes, lines, or small nodules, and no ablation comparing a retrained VAE against the frozen one. The U-Net and CLIP text encoder were fine-tuned on MIMIC-CXR, which holds 377,110 images in total. Training used 38,009 PA-view images or 175,622 images across all views, after filtering to impression sections of at least 7 characters and at most 77 CLIP tokens and capping the number of 'No finding' reports, with the p19 subgroup held out. Learning-rate and step-count sweeps went up to 60,000 steps.",
+     "evidence": "The paper reports FID-style distribution metrics, downstream classifier improvement, and a genuine reader study, which puts it ahead of purely distributional evaluation. FID computed with a CXR-pretrained DenseNet-121 (XRV) drops from 47.7 for unmodified Stable Diffusion to 3.6 for the best fine-tuned model (learning rate 5e-5, 60k steps). In Table 5, a DenseNet-121 classifier trained from scratch and evaluated on a 5k sample of the p19 test set scored AUROC 0.73 with 1.1k real images. Adding 1.1k synthetic images gave 0.77 (+0.04 over that baseline). In the large setting, 30k real images alone gave 0.82 (+0.09) and 30k real plus 30k synthetic gave 0.84 (+0.11 over the baseline), so the matched gain from adding synthetic data is about 0.02. Training on 30k synthetic images alone gave 0.80 (+0.07 over the baseline). The abstract's '5%' and '3%' figures do not match Table 5, and the atlas notes that the table gives one AUROC per setting with no seeds or intervals. Two radiologists with 7 and 9 years of experience rated 104 blinded real-versus-synthetic pairs on a scale from -2 (synthetic more realistic) to 2 (true more realistic) and averaged 1.67 and 1.81, so real images were rated clearly more realistic. The paper reports that in most cases they could confidently tell which image was synthetic, mainly through unrealistic electrodes and other device components.",
+     "limitations": "The paper concedes its synthetic images have a limited grayscale range that precludes realistic windowing and should not be regarded as a replacement for actual chest X-ray studies. It trains on a single institution's data, uses only the shorter impression section of reports rather than full findings, overfits when fine-tuned on datasets of only a few hundred images, and shows catastrophic forgetting of general-domain text-encoder knowledge during medical fine-tuning that the paper does not mitigate.",
+     "why_it_matters": "It shows a natural-image foundation model can be adapted cheaply to a clinical domain and still improve a downstream classifier by a measurable margin. The atlas notes that the frozen natural-image VAE's fitness for clinically relevant detail is left unexamined in this paper."
+    },
+    "changes": [
+     {
+      "finding": "Summary and evidence attributed the full +0.11 AUROC in the large setting to synthetic images, though Table 5 lists 30k real alone at 0.82 (+0.09).",
+      "action": "fixed",
+      "why": "Table 5 confirms 30k R = 0.82 and 30k R/S = 0.84, so the matched gain from synthetic data is about 0.02. I rewrote the summary and evidence to give the matched comparison and kept the 0.73 baseline and the 30k-synthetic-only figure of 0.80."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "why_it_matters",
+      "problem": "Calls the adaptation 'cheap'. The paper reports training on 64 A100 GPUs across two compute instances, with 1k steps taking about 20 minutes, 12.5k steps about 5 hours, and 60k steps about one day. Nothing in the paper frames the adaptation as cheap. It says only that LDMs can run on moderate hardware for inference.",
+      "suggestion": "Drop 'cheaply'. Use the paper's framing: 'a natural-image foundation model can be adapted to a clinical domain and still improve a downstream classifier by a measurable margin (+0.04 to +0.11 AUROC in Table 5, single runs).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "method",
+      "problem": "States that the paper gives no reconstruction-fidelity analysis, which is accurate as far as it goes. It omits that the reader study reports the paper's own fidelity observation: radiologists found that electrodes and other device components 'almost always contained unrealistic features (e.g. discontinuations or streaks)'. That is directly relevant to whether the frozen VAE and generator preserve fine detail.",
+      "suggestion": "Add: 'The reader study notes that electrodes and device components were the most common unrealistic features (discontinuations or streaks), which made real and synthetic images easy to tell apart.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Reports only the first radiologist experiment (real vs synthetic realism) and describes the reader study as the paper's evidence. It omits the second experiment, which is the paper's text-conditioning check: 107 synthetic-image/prompt pairs with ratings 0.41 ± 1.41 and 0.29 ± 1.36, and the paper's caveat that 'not all contents of the impression section translated correctly to the imaging domain'. The draft's own 'idea' and 'why_it_matters' depend on prompt control.",
+      "suggestion": "Add the second reader result with its SDs and the paper's caveat that most but not all prompt content was rendered, in addition to the realism ratings.",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Reports the reader ratings as means without the paper's spread (1.67 ± 0.63 and 1.81 ± 0.46). The paper gives these as average ratings with standard deviations, and the draft's 'clearly more realistic' conclusion depends on that spread.",
+      "suggestion": "Quote as 'average ratings of 1.67 ± 0.63 and 1.81 ± 0.46 (scale -2 to 2)'.",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Uses FID as supporting evidence without the paper's caveats. The paper says the CLIP-based FID was incoherent with manual review, that MS-SSIM is limited as a diversity measure, and that the multi-view model's FID is 'partially invalid' because the p19 set contains only PA images. The 47.7 to 3.6 drop is a single-run XRV number and the paper treats FID as one of several imperfect signals.",
+      "suggestion": "Add: 'The paper notes CLIP-FID gave incoherent results and that FID is partially invalid for the multi-view model, since the evaluation set is PA-only. Results are single runs without seeds or intervals.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "before",
+      "problem": "Attributes SD's pretraining to LAION specifically. The paper says LDMs 'have typically been trained on large, multi-modal datasets like LAION-5B' and describes SD as pretrained on 'billions of natural image-text pairs'. It does not name LAION as SD's training set.",
+      "suggestion": "Replace 'billions of natural image-text pairs from LAION' with 'billions of natural image-text pairs' (paper's wording), or cite LAION-5B as the example dataset the paper gives for such models.",
+      "severity": "nuance"
+     },
+     {
+      "field": "method",
+      "problem": "Describes only the default configuration: U-Net and CLIP text encoder fine-tuned jointly. The paper also reports variants in which the U-Net is randomly initialized, and in which a frozen domain-specific text encoder (RadBERT or SapBERT) replaces CLIP. Its text-encoder comparison and conclusion ('replacing the frozen CLIP text encoder ... improves performance when training the U-Net from scratch') rely on these variants.",
+      "suggestion": "Add: 'The default fine-tunes the pretrained U-Net and CLIP encoder jointly. The paper also trains a randomly initialized U-Net with a frozen RadBERT or SapBERT encoder, which it reports as improving on the frozen-CLIP variant.'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked every number in the draft against Tables 1, 2, 5 and the reader-study text. All match: 377,110 images, 38,009 and 175,622 training images, FID 47.7 to 3.6, AUROC 0.73/0.77/0.82/0.84/0.80, and reader means 1.67 and 1.81. The arithmetic for the synthetic-data gain (about +0.02 at 30k) is correct. The limitations list is accurate. The 'before' paragraph matches the paper's wording for the Chambon few-shot study (95%) and the class-conditional LDM study (AUROC 72%, -9.7%, no generation metrics). No novelty claims ('first', 'only', etc.) appear in the draft. The mechanism descriptions (frozen VAE, fine-tuned U-Net and text encoder, MSE noise prediction) are correct. The draft has no outright factual errors. The findings are omissions and framing, so the verdict is fix, not reject."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "why_it_matters",
+   "problem": "Calls the adaptation 'cheap'. The paper reports training on 64 A100 GPUs across two compute instances, with 1k steps taking about 20 minutes, 12.5k steps about 5 hours, and 60k steps about one day. Nothing in the paper frames the adaptation as cheap. It says only that LDMs can run on moderate hardware for inference.",
+   "suggestion": "Drop 'cheaply'. Use the paper's framing: 'a natural-image foundation model can be adapted to a clinical domain and still improve a downstream classifier by a measurable margin (+0.04 to +0.11 AUROC in Table 5, single runs).'",
+   "severity": "nuance"
+  },
+  {
+   "field": "method",
+   "problem": "States that the paper gives no reconstruction-fidelity analysis, which is accurate as far as it goes. It omits that the reader study reports the paper's own fidelity observation: radiologists found that electrodes and other device components 'almost always contained unrealistic features (e.g. discontinuations or streaks)'. That is directly relevant to whether the frozen VAE and generator preserve fine detail.",
+   "suggestion": "Add: 'The reader study notes that electrodes and device components were the most common unrealistic features (discontinuations or streaks), which made real and synthetic images easy to tell apart.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "Reports only the first radiologist experiment (real vs synthetic realism) and describes the reader study as the paper's evidence. It omits the second experiment, which is the paper's text-conditioning check: 107 synthetic-image/prompt pairs with ratings 0.41 ± 1.41 and 0.29 ± 1.36, and the paper's caveat that 'not all contents of the impression section translated correctly to the imaging domain'. The draft's own 'idea' and 'why_it_matters' depend on prompt control.",
+   "suggestion": "Add the second reader result with its SDs and the paper's caveat that most but not all prompt content was rendered, in addition to the realism ratings.",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "Reports the reader ratings as means without the paper's spread (1.67 ± 0.63 and 1.81 ± 0.46). The paper gives these as average ratings with standard deviations, and the draft's 'clearly more realistic' conclusion depends on that spread.",
+   "suggestion": "Quote as 'average ratings of 1.67 ± 0.63 and 1.81 ± 0.46 (scale -2 to 2)'.",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "Uses FID as supporting evidence without the paper's caveats. The paper says the CLIP-based FID was incoherent with manual review, that MS-SSIM is limited as a diversity measure, and that the multi-view model's FID is 'partially invalid' because the p19 set contains only PA images. The 47.7 to 3.6 drop is a single-run XRV number and the paper treats FID as one of several imperfect signals.",
+   "suggestion": "Add: 'The paper notes CLIP-FID gave incoherent results and that FID is partially invalid for the multi-view model, since the evaluation set is PA-only. Results are single runs without seeds or intervals.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "before",
+   "problem": "Attributes SD's pretraining to LAION specifically. The paper says LDMs 'have typically been trained on large, multi-modal datasets like LAION-5B' and describes SD as pretrained on 'billions of natural image-text pairs'. It does not name LAION as SD's training set.",
+   "suggestion": "Replace 'billions of natural image-text pairs from LAION' with 'billions of natural image-text pairs' (paper's wording), or cite LAION-5B as the example dataset the paper gives for such models.",
+   "severity": "nuance"
+  },
+  {
+   "field": "method",
+   "problem": "Describes only the default configuration: U-Net and CLIP text encoder fine-tuned jointly. The paper also reports variants in which the U-Net is randomly initialized, and in which a frozen domain-specific text encoder (RadBERT or SapBERT) replaces CLIP. Its text-encoder comparison and conclusion ('replacing the frozen CLIP text encoder ... improves performance when training the U-Net from scratch') rely on these variants.",
+   "suggestion": "Add: 'The default fine-tunes the pretrained U-Net and CLIP encoder jointly. The paper also trains a randomly initialized U-Net with a frozen RadBERT or SapBERT encoder, which it reports as improving on the frozen-CLIP variant.'",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

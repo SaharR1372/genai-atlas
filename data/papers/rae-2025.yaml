@@ -40,46 +40,56 @@ status:
   code: released
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
+  verified_on: '2026-12-12'
+  verified_by: 'audit 2026-12-12: sonnet revised from full text, haiku re-checked'
 summary: 'Replaces the VAE with a Representation Autoencoder: a frozen pretrained encoder (DINO, SigLIP,
   or MAE) plus a lightweight trained ViT decoder. The resulting latent is high-dimensional (width must
   be >= token dimension) and semantically rich rather than reconstruction-only; needs a dimension-dependent
-  noise schedule shift and noise-augmented decoding to train stably, and a DiT^DH diffusion head to decode
-  well. Strong reconstruction *and* generation simultaneously, closing the dilemma VA-VAE/REPA-E only
-  partially closed.'
+  noise schedule shift and noise-augmented decoding to train stably, and a shallow-but-wide DDT-style
+  denoising head (DiT^DH) to scale width without quadratic FLOPs. Strong reconstruction *and* generation
+  simultaneously, without the extra training stages and auxiliary alignment losses of REPA-style methods.'
 explanation: null
 lines:
 - line-representation-latent
 explained:
-  depth: full-text
-  before: Every diffusion transformer since latent diffusion inherited Stable Diffusion's autoencoder
-    more or less unchanged, while research attention went to the denoiser.
+  before: Most diffusion transformers continue to rely on the original VAE encoder from Stable Diffusion,
+    and the autoencoder defining the latent space remains largely unchanged even as diffusion backbones
+    have progressed.
   problem: That autoencoder compresses a 256-pixel image to a 32 by 32 grid of 4 channels using a reconstruction-only
     objective on a legacy convolutional design. The result captures local appearance but carries little
     global semantic structure, and costs roughly six times more encoding FLOPs than the alternative.
   idea: Stop training an encoder. Take a pretrained representation model, freeze it, treat its features
     as the generative latent, and train only a decoder back to pixels.
-  method: DINOv2-B, SigLIP2-B or MAE-B serve as the frozen encoder; a ViT-XL decoder is trained with L1,
-    LPIPS and adversarial losses. Unlike a VAE this preserves token count (around 256) while keeping high
-    per-token dimensionality (768 channels). Three obstacles had to be cleared. First, a transformer whose
-    width is below the token dimension cannot fit the data, which the paper proves as a loss lower bound,
-    so width must meet or exceed 768. Second, noise schedules inherited from pixel and VAE inputs ignore
-    token dimensionality; a dimension-dependent shift takes gFID from 23.08 to 4.81. Third, the decoder
-    is trained on a discrete set of clean latents but must decode noisy diffusion output, so training
-    it with added Gaussian noise takes gFID from 4.81 to 4.28. To meet the width requirement without quadratic
-    cost, DiT^DH pairs a standard backbone with a shallow two-layer head of width 2048.
-  evidence: gFID 1.51 without guidance and 1.13 with autoguidance at 800 epochs, against DiT-XL's 9.62
-    and 2.27 at 1400 epochs. At 80 epochs it already reaches 2.16 unguided. Reconstruction FID is 0.49
-    against SD-VAE's 0.62.
-  limitations: Two findings bound the claim. Raw pixels at matched dimensionality reach only FID 51.09,
-    so the gain comes from semantic structure and not from dimensionality alone. And DiT^DH gives no benefit
-    on low-dimensional VAE latents, scoring 11.70 against a standard DiT's 7.13, so the architecture is
-    specific to this regime rather than generally better.
+  method: 'DINOv2-B, SigLIP2-B or MAE-B serve as the frozen encoder; a ViT-XL decoder is trained with
+    L1, LPIPS and adversarial losses. Unlike a VAE this preserves token count (around 256) while keeping
+    high per-token dimensionality (768 channels). Three obstacles had to be cleared. First, a transformer
+    whose width is below the token dimension struggles to fit the data: Theorem 1 gives a loss lower bound
+    for DiT-style models whose width is below the token dimension, and single-image overfitting experiments
+    (Figure 3, Table 3) show convergence only once width reaches the token dimension, so width must meet
+    or exceed 768. Second, noise schedules inherited from pixel and VAE inputs ignore token dimensionality;
+    a dimension-dependent shift takes gFID from 23.08 to 4.81. Third, the decoder is trained on a discrete
+    set of clean latents but must decode noisy diffusion output, so training it with added Gaussian noise
+    takes gFID from 4.81 to 4.28. To meet the width requirement without quadratic cost, DiT^DH pairs a
+    standard backbone with a shallow two-layer head of width 2048.'
+  evidence: 'DiT^DH-XL on DINOv2-B reaches gFID 1.51 without guidance and 1.13 with AutoGuidance at 800
+    epochs on ImageNet 256 by 256, against DiT''s 9.62 and 2.27 at 1400 epochs as reported in Table 8.
+    The comparison is not like for like: the RAE results use AutoGuidance and class-balanced sampling,
+    which the paper says gives around 0.1 lower FID than uniform random label sampling, while the DiT
+    numbers are the originally reported ones. With random sampling the paper''s own model scores 1.60
+    and 1.28 (Table 14). At 80 epochs it already reaches 2.16 unguided. Reconstruction FID is 0.49 for
+    DINOv2-B with a ViT-XL decoder, against SD-VAE''s 0.62.'
+  limitations: The paper's own ablations bound the claim. Raw pixels at matched token dimensionality (768)
+    reach unguided FID 51.09 with DiT-XL and 30.56 with DiT^DH-XL after 80 epochs, both far worse than
+    RAE, which the paper reads as high dimensionality alone not being sufficient. And on SD-VAE latents
+    DiT^DH-XL scores 11.70 against a standard DiT-XL's 7.13, which the paper reads as the head giving
+    little benefit in low-dimensional latent spaces. The atlas notes that the paper does not present these
+    as a dedicated limitations section, and that the architecture therefore looks specific to this regime
+    rather than generally better.
   why_it_matters: It reverses the relationship between reconstruction and generation. In the VAE picture
     the latent exists to be decodable and generation consumes it; here the latent exists because it is
     meaningful, and decodability becomes the decoder's problem. The specificity of the fixes is itself
     the evidence that high-dimensional semantic latents are a different regime, not a drop-in swap.
+  depth: full-text
 abstract: 'Latent generative modeling, where a pretrained autoencoder maps pixels into a latent space
   for the diffusion process, has become the standard strategy for Diffusion Transformers (DiT); however,
   the autoencoder component has barely evolved. Most DiTs continue to rely on the original VAE encoder,

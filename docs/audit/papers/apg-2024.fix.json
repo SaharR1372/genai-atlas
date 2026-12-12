@@ -1,0 +1,131 @@
+{
+ "paper": "apg-2024",
+ "tier": "core",
+ "started": "2026-12-12T14:05:33+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Decomposes the guidance update into components parallel and orthogonal to the current prediction. The parallel part mainly causes oversaturation, while the orthogonal part mainly enhances image quality. Down-weighting the parallel part keeps CFG's quality gains without the saturation.",
+    "explained": {
+     "before": "Classifier-free guidance needs a high guidance scale to get strong prompt alignment and perceptual quality, but high scales cause oversaturation and other unrealistic artifacts. It was not established which part of the CFG update was actually responsible for the artifacts versus which part was responsible for the quality gains.",
+     "problem": "Separate the part of the classifier-free guidance update that causes oversaturation from the part that improves quality, so that higher guidance scales can be used without the artifacts.",
+     "idea": "Decompose the CFG update direction, the difference between the conditional and unconditional prediction, into a component parallel to the current conditional prediction and a component orthogonal to it. The orthogonal component is what drives the quality improvement, while the parallel component primarily adds saturation. Down-weighting only the parallel part keeps the quality benefit of guidance and removes the saturation artifacts. Condition alignment is preserved (Appendix C.7).",
+     "method": "Let Delta D_t = D_theta(z,t,y) - D_theta(z,t,y_null) be the CFG update on the denoised prediction. Its parallel component is Delta D_t^par = (<Delta D_t, D_theta> / <D_theta, D_theta>) * D_theta, and the orthogonal component is Delta D_t^perp = Delta D_t - Delta D_t^par. The modified update is Delta D_t(eta) = Delta D_t^perp + eta * Delta D_t^par with eta <= 1 suppressing the saturation-causing part. Two further components are added: a rescaling step that clamps the update to a sphere of radius r via a factor min(1, r / ||Delta D_t||), and a reverse-momentum term Delta-bar D_t <- Delta D_t + beta * Delta-bar D_t with negative beta that pushes successive updates away from prior directions, motivated by a stated connection between CFG and gradient ascent. Projection is most effective when applied to the denoised prediction D_theta; projecting onto the noise prediction epsilon gives outputs nearly identical to CFG (Figure 15). Nothing is trained; APG is purely a modification to the sampler and the authors state it adds practically no extra compute over standard CFG (both still require two denoiser evaluations per step).",
+     "evidence": "On ImageNet class-conditional generation (Table 1), CFG versus APG at matched guidance weight w: EDM2-S at w=4 gives FID 10.42 to 6.49, recall 0.48 to 0.62, saturation 0.46 to 0.33, precision roughly unchanged at 0.85; EDM2-XXL at w=2 gives FID 8.65 to 4.94, recall 0.57 to 0.67, saturation 0.37 to 0.31, precision 0.84 to 0.83; DiT-XL/2 at w=4 gives FID 19.14 to 9.34, recall 0.35 to 0.56, saturation 0.37 to 0.30, precision 0.92 to 0.89; Stable Diffusion 2.1 at w=10 gives FID 27.53 to 22.21, recall 0.41 to 0.49, saturation 0.36 to 0.27, precision 0.65 to 0.67; Stable Diffusion XL at w=15 gives FID 26.29 to 25.35, recall 0.49 to 0.50, saturation 0.28 to 0.18, precision 0.62 to 0.64. An ablation on EDM2 at w=4 shows each component contributes: removing the projection gives FID 6.63, removing rescaling gives FID 7.93, removing momentum gives FID 6.85, versus 6.49 for full APG. The method is also reported to improve quality on distilled models (SDXL-Lightning at 8 steps, PixArt-delta, SDXL-Flash). For Stable Diffusion 3, APG produces more consistent text spelling than CFG in qualitative comparisons (Figure 13); no metric is reported. Caveats: Table 1 is a single comparison per model with no reported variance. APG uses per-model rescaling radius r and momentum beta (Table 10). Saturation and contrast are authors-defined metrics. The SDXL FID improvement is small (26.29 to 25.35). FID is computed on 10k generated images for class-conditional ImageNet and on the MS-COCO 2017 evaluation subset for text-to-image models, and the paper notes FID is sensitive to implementation details.",
+     "limitations": "The authors state explicitly that challenges remain in bringing APG's sampling cost down toward that of unguided sampling, meaning APG still requires two denoiser evaluations per step just like standard CFG and does not remove that overhead. Per the paper, performance depends on the rescaling radius r and momentum beta, which are set per model (Appendix C.8, Table 10); excessive rescaling degrades image quality.",
+     "why_it_matters": "It supplies a mechanistic explanation, not just an empirical patch, for why high-scale CFG oversaturates, and a drop-in sampler modification that improves FID, recall, and a dedicated saturation metric simultaneously rather than trading one against another, while staying compatible with existing samplers and already-distilled models."
+    },
+    "changes": [
+     {
+      "finding": "Summary said the orthogonal part carries prompt adherence",
+      "action": "fixed",
+      "why": "The paper attributes only image quality to the orthogonal component; summary reworded accordingly."
+     },
+     {
+      "finding": "Idea said the orthogonal component drives quality and alignment",
+      "action": "fixed",
+      "why": "Paper says quality only; alignment preservation (Appendix C.7) is noted separately, not as an orthogonal-part effect."
+     },
+     {
+      "finding": "Text-spelling claim attributed to MS-COCO 2017 with SDXL and SD3",
+      "action": "fixed",
+      "why": "The spelling result is SD3 only and qualitative (Figure 13); MS-COCO is the FID evaluation set. Removed the 'no numbers captured' remark."
+     },
+     {
+      "finding": "Evidence lacked caveats (FID setup, own metrics, per-model hyperparameters, small SDXL gain, no variance)",
+      "action": "fixed",
+      "why": "Added a caveat sentence supported by the paper's metrics section, Appendix D and Table 10."
+     },
+     {
+      "finding": "Method said projection must be applied to denoised predictions",
+      "action": "fixed",
+      "why": "Paper says it performs best on denoised predictions and noise-prediction projection is nearly identical to CFG; 'must' overstated."
+     },
+     {
+      "finding": "Limitations contained an unlabelled gloss and omitted hyperparameter dependence",
+      "action": "fixed",
+      "why": "Removed the atlas's own gloss about the saturation trade-off and added the paper's statements on r and beta from Appendix C.8."
+     },
+     {
+      "finding": "Before contained the unlabelled 'single blunt trade-off knob' framing",
+      "action": "fixed",
+      "why": "Not stated in the paper; clause removed."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "evidence",
+      "problem": "Check 2 (numbers): I checked every Table 1, ablation, and Table 2/9 value (EDM2-S, EDM2-XXL, DiT-XL/2, SD2.1, SDXL; ablation 6.63/7.93/6.85 vs 6.49). All match the paper in value, model variant, and baseline. The distilled-model claim (SDXL-Lightning, PixArt-delta, SDXL-Flash) has no numbers in the paper; the support is qualitative only (Figures 11, 19). The draft says the method 'is also reported to improve quality' without saying this is visual evidence only.",
+      "suggestion": "Say that the distilled-model improvement is shown only qualitatively (Figure 11, Figure 19, Appendix C.3), with no FID or other metric reported.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.why_it_matters",
+      "problem": "Check 1/framing: 'a mechanistic explanation, not just an empirical patch' overstates the paper. The paper's explanation is an intuition (the parallel component acts like a 'gain' on the image-like prediction, Eq. 5) plus a toy Gaussian example, and it says 'we argue that a similar phenomenon occurs' for images. It is not a verified mechanism.",
+      "suggestion": "Hedge the claim, e.g. 'offers an intuitive account, supported by a toy Gaussian example, of why the parallel component of the CFG update causes oversaturation'.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.limitations",
+      "problem": "Check 5: The first limitation matches the paper's conclusion (sampling cost still approaches two network evaluations per step). The second point, that performance depends on per-model r and beta, is not a limitation the paper states. The paper gives per-model values (Table 10) and says midrange r works better (C.8). Presenting it as 'Per the paper, performance depends on...' blends the paper's own tuning guidance with a limitation it never concedes.",
+      "suggestion": "Mark this as the atlas's observation, or cite the paper's wording: 'Appendix C.8 notes that excessive rescaling degrades image quality, and midrange r works better; hyperparameters are set per model (Table 10).' The paper concedes only the sampling-cost limitation.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.idea",
+      "problem": "Check 2(d) caveat: 'Condition alignment is preserved (Appendix C.7)' rests on one ImageNet classification accuracy (0.97 CFG vs 0.96 APG, a small drop) and one CLIP score (0.31 vs 0.31) for SD. The paper itself says 'comparable', not preserved.",
+      "suggestion": "Use the paper's wording and the numbers: 'Condition alignment is comparable (ImageNet accuracy 0.97 vs 0.96; CLIP score 0.31 vs 0.31; Appendix C.7).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.method",
+      "problem": "Check 3 (mechanism detail): The method says rescaling clamps ΔD_t and then describes momentum separately. Algorithm 1 applies the steps in a different order: momentum is accumulated on the raw difference, the running average is then norm-clamped, and only then is the result projected. The draft's description therefore does not match the implementation order. It also omits that the default η in Algorithm 1 is 1.0, while all main results use η=0 (Table 10).",
+      "suggestion": "Describe the order as in Algorithm 1: momentum buffer update on the difference, then norm-based rescaling of the averaged update, then projection onto D_θ with η applied to the parallel part. State that the main experiments use η=0.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I found no errors. Every number in the evidence field matches Table 1, Table 2, Table 9, and Appendix C.7 in value, variant, baseline, and setting. The projection formula, the rescaling and momentum definitions, the denoised-prediction finding (Figure 15), the two-evaluations-per-step cost, the main limitation, and the core idea all match the paper. The findings are all nuance-level hedging and framing issues. The draft could be tightened on the distilled-model evidence, the strength of the \"mechanistic\" claim, attributing the second limitation, the \"preserved\" alignment wording, and the order of the implementation steps. Nothing is unsupported by the provided text."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "evidence",
+   "problem": "Check 2 (numbers): I checked every Table 1, ablation, and Table 2/9 value (EDM2-S, EDM2-XXL, DiT-XL/2, SD2.1, SDXL; ablation 6.63/7.93/6.85 vs 6.49). All match the paper in value, model variant, and baseline. The distilled-model claim (SDXL-Lightning, PixArt-delta, SDXL-Flash) has no numbers in the paper; the support is qualitative only (Figures 11, 19). The draft says the method 'is also reported to improve quality' without saying this is visual evidence only.",
+   "suggestion": "Say that the distilled-model improvement is shown only qualitatively (Figure 11, Figure 19, Appendix C.3), with no FID or other metric reported.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.why_it_matters",
+   "problem": "Check 1/framing: 'a mechanistic explanation, not just an empirical patch' overstates the paper. The paper's explanation is an intuition (the parallel component acts like a 'gain' on the image-like prediction, Eq. 5) plus a toy Gaussian example, and it says 'we argue that a similar phenomenon occurs' for images. It is not a verified mechanism.",
+   "suggestion": "Hedge the claim, e.g. 'offers an intuitive account, supported by a toy Gaussian example, of why the parallel component of the CFG update causes oversaturation'.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.limitations",
+   "problem": "Check 5: The first limitation matches the paper's conclusion (sampling cost still approaches two network evaluations per step). The second point, that performance depends on per-model r and beta, is not a limitation the paper states. The paper gives per-model values (Table 10) and says midrange r works better (C.8). Presenting it as 'Per the paper, performance depends on...' blends the paper's own tuning guidance with a limitation it never concedes.",
+   "suggestion": "Mark this as the atlas's observation, or cite the paper's wording: 'Appendix C.8 notes that excessive rescaling degrades image quality, and midrange r works better; hyperparameters are set per model (Table 10).' The paper concedes only the sampling-cost limitation.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.idea",
+   "problem": "Check 2(d) caveat: 'Condition alignment is preserved (Appendix C.7)' rests on one ImageNet classification accuracy (0.97 CFG vs 0.96 APG, a small drop) and one CLIP score (0.31 vs 0.31) for SD. The paper itself says 'comparable', not preserved.",
+   "suggestion": "Use the paper's wording and the numbers: 'Condition alignment is comparable (ImageNet accuracy 0.97 vs 0.96; CLIP score 0.31 vs 0.31; Appendix C.7).'",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.method",
+   "problem": "Check 3 (mechanism detail): The method says rescaling clamps ΔD_t and then describes momentum separately. Algorithm 1 applies the steps in a different order: momentum is accumulated on the raw difference, the running average is then norm-clamped, and only then is the result projected. The draft's description therefore does not match the implementation order. It also omits that the default η in Algorithm 1 is 1.0, while all main results use η=0 (Table 10).",
+   "suggestion": "Describe the order as in Algorithm 1: momentum buffer update on the difference, then norm-based rescaling of the averaged update, then projection onto D_θ with η applied to the parallel part. State that the main experiments use η=0.",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

@@ -25,20 +25,19 @@ axes:
 lines:
 - line-one-step-objectives
 explained:
-  depth: full-text
   before: Flow matching and diffusion models generate high-quality images but need many sampling steps,
     since the network only learns an instantaneous velocity field that must be integrated numerically.
-    Prior attempts at one-step sampling, including consistency models, relied on extra consistency constraints
-    imposed on the network's behavior and needed a carefully designed discretization curriculum, pre-training,
-    or distillation from a multi-step teacher.
-  problem: One-step generation lacked a principled training target. Existing few-step methods were built
-    from heuristic consistency constraints rather than a mathematical identity, and every strong one-step
-    model available depended on a pretrained multi-step teacher or a curriculum rather than training from
-    scratch.
+    Prior attempts at one-step sampling include distilling a pretrained many-step model into a few-step
+    one. Consistency models are standalone and do not require distillation, but they impose consistency
+    constraints on the network's behavior and need a carefully designed discretization curriculum.
+  problem: One-step generation lacked a principled training target. Consistency models rely on constraints
+    imposed on the network's behavior rather than on properties of the underlying ground-truth field,
+    so training can be unstable and needs a discretization curriculum. Distillation-based few-step methods
+    depend on a pretrained many-step teacher.
   idea: Define average velocity as the displacement between two timesteps divided by the interval, in
     contrast to the instantaneous velocity flow matching learns. A self-contained identity relates average
-    velocity to instantaneous velocity without requiring the integral to be computed, giving a direct regression
-    target that supports one-step sampling.
+    velocity to instantaneous velocity without requiring the integral to be computed, giving a direct
+    regression target that supports one-step sampling.
   method: MeanFlow operates in the VAE latent space used by standard latent diffusion transformers, a
     32 by 32 by 4 latent for ImageNet 256x256, encoded by a pretrained tokenizer; CIFAR-10 experiments
     work directly in pixel space. A DiT-style network u_theta(z_t, r, t) is trained to predict the average
@@ -46,28 +45,33 @@ explained:
     flow matching predicts. The training target follows the MeanFlow Identity, u(z_t,r,t) = v(z_t,t) minus
     (t minus r) times the total derivative of u along the trajectory, where v is the ordinary instantaneous
     conditional velocity and the derivative term is computed with a Jacobian-vector product in a single
-    backward pass with a stop-gradient on the target, adding only 16% wall-clock overhead over plain flow
-    matching. At sampling, one evaluation u_theta(noise, 0, 1) maps noise directly to data in a single
+    backward pass with a stop-gradient on the target. The paper measures about 16% wall-clock training
+    overhead over plain flow matching on the B/4 ablation model in JAX on TPU v4-8 (0.045 versus 0.052
+    sec/iter). At sampling, one evaluation u_theta(noise, 0, 1) maps noise directly to data in a single
     step, with more steps optional. Classifier-free guidance is folded into the ground-truth field the
     network is trained to match rather than applied at sampling time, so the model outputs an already-guided
     average velocity and pays no extra evaluations for guidance at inference. Training is entirely from
     scratch with no pretraining, distillation, or curriculum.
   evidence: On ImageNet 256x256 with guidance folded into the training target as described and 240 epochs
-    of training, MeanFlow-XL/2 (676M params) reaches FID 3.43 at 1 NFE, versus 10.60 for the prior best
-    one-step method, Shortcut-XL/2, and 34.24 for iCT-XL/2 under the same 1-NFE budget. A longer 1000-epoch
-    run, MeanFlow-XL/2+, reaches FID 2.20 at 2 NFE, close to SiT-XL/2's FID 2.06 at 250 NFE, a multi-step
-    baseline evaluated with its own standard sampler. Smaller MeanFlow variants at 1 NFE score FID 6.17
-    (MeanFlow-B/2, 131M), 5.01 (MeanFlow-M/2, 308M) and 3.84 (MeanFlow-L/2, 459M). On unconditional CIFAR-10,
-    MeanFlow reaches FID 2.92 at 1 NFE, comparable to prior one-step methods iCT at 2.83 and IMM at 3.20.
-  limitations: The authors concede that even the longer-trained MeanFlow-XL/2+ at 2 NFE still slightly
-    trails the 250-NFE multi-step SiT-XL/2 baseline, describing the result as largely, not fully, closing
-    the gap. They note the JVP computation still adds measurable training overhead, they build on a DiT
-    backbone rather than proposing a new architecture, and experiments are limited to class-conditional
-    ImageNet and CIFAR-10.
+    of training, MeanFlow-XL/2 (676M params) reaches FID 3.43 at 1 NFE, versus 10.60 for Shortcut-XL/2,
+    the prior best 1-NFE method, and 34.24 for iCT-XL/2 under the same 1-NFE budget. IMM reports 7.77
+    one-step, but with 2-NFE guidance (1 x 2 NFE). A longer 1000-epoch run, MeanFlow-XL/2+, reaches FID
+    2.20 at 2 NFE, close to SiT-XL/2 at 250 x 2 NFE with CFG, whose FID is 2.06 in Tab. 2 (the text states
+    2.15). Smaller MeanFlow variants at 1 NFE score FID 6.17 (MeanFlow-B/2, 131M), 5.01 (MeanFlow-M/2,
+    308M in Tab. 2, while Tab. 4 lists 497.8M) and 3.84 (MeanFlow-L/2, 459M). On unconditional CIFAR-10,
+    MeanFlow reaches FID 2.92 at 1 NFE, versus prior one-step methods iCT at 2.83 and IMM at 3.20. All
+    baselines use the EDM preconditioner while MeanFlow uses none, and the paper describes the result
+    as competitive.
+  limitations: The 2-NFE MeanFlow-XL/2+ (2.20) is slightly above SiT-XL/2 (2.06 in Tab. 2, 250 x 2 NFE),
+    and the paper says its method largely closes the gap between one-step and many-step models. The paper
+    leaves orthogonal improvements such as REPA for future work. The atlas notes that the model builds
+    on a DiT backbone rather than proposing a new architecture, and that experiments are limited to class-conditional
+    ImageNet 256 and unconditional CIFAR-10.
   why_it_matters: Replacing heuristic consistency constraints with an identity that falls directly out
     of the definition of average velocity gives one-step generative modeling a principled target trainable
-    from scratch. Narrowing the 1-NFE to multi-step gap this far removes distillation from a pretrained
-    teacher as a precondition for competitive one-step models.
+    from scratch. In this atlas, the paper is read as showing competitive 1-NFE results on ImageNet 256
+    and CIFAR-10 trained from scratch, without distillation or a curriculum.
+  depth: full-text
 links:
   code: null
   weights: null
@@ -77,12 +81,12 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
+  verified_on: '2026-12-12'
+  verified_by: 'audit 2026-12-12: sonnet revised from full text, haiku re-checked'
 summary: Replaces flow matching's instantaneous velocity target with an *average* velocity over a finite
   interval, giving a self-contained identity that supports one-step sampling trained from scratch with
-  no distillation and no pretrained teacher. Reaches 3.43 FID at 1 NFE on ImageNet 256, and anchors the
-  whole natively-few-step family that follows.
+  no distillation and no pretrained teacher. Reaches 3.43 FID at 1 NFE on ImageNet 256, which the paper
+  says substantially narrows the gap between one-step and multi-step diffusion/flow models.
 explanation: null
 abstract: 'We propose a principled and effective framework for one-step generative modeling. We introduce
   the notion of average velocity to characterize flow fields, in contrast to instantaneous velocity modeled

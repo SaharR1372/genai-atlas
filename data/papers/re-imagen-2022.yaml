@@ -28,13 +28,13 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
+  verified_on: '2026-12-12'
+  verified_by: 'audit 2026-12-12: sonnet revised from full text, haiku re-checked'
 summary: Retrieves image-text pairs from an external knowledge base so the model can render rare and long-tail
   entities it has not memorised, and introduces a benchmark for exactly that failure. The paper frames
   this as an entity-memorisation problem rather than as a general theory that generation failures are
-  knowledge failures; the atlas files it as the origin of the retrieval bet, which is an extrapolation
-  of its motivation rather than its own stated thesis.
+  knowledge failures. The atlas files it as one of several concurrent retrieval-augmented diffusion models
+  (with RDM, KNN-Diffusion and Memory-Driven T2I), not as the origin of the retrieval idea.
 explanation: null
 abstract: Research on text-to-image generation has witnessed significant progress in generating diverse
   and photo-realistic images, driven by diffusion and auto-regressive models trained on large-scale image-text
@@ -56,11 +56,12 @@ abstract: Research on text-to-image generation has witnessed significant progres
   improve the fidelity of generated images, especially on less frequent entities.
 explained:
   before: Text-to-image diffusion and autoregressive models trained on large-scale image-text data (this
-    paper compares against Imagen and DALL-E 2) could generate high-quality images of common entities,
-    but the paper's own analysis found output quality was 'surprisingly sensitive to the frequency of
-    the entities' in training data, so uncommon entities such as a specific dog breed or a regional food
-    were rendered poorly or unfaithfully because the model had not seen enough examples to memorize their
-    appearance.
+    paper compares against Imagen and DALL-E 2) could generate high-quality images of common entities.
+    The authors' qualitative observation was that their outputs are 'surprisingly sensitive to the frequency
+    of the entities (or objects) in the text prompts', so for less frequent entities such as a specific
+    dog breed or a regional food the models either hallucinate non-existent entities or output related
+    frequent entities, because they are restricted to memorizing the visual appearance of entities in
+    their parameters.
   problem: How to generate faithful images of entities that are rare or effectively unseen in the training
     distribution, without requiring the model to have memorized their visual appearance from web-scale
     pretraining alone.
@@ -70,27 +71,36 @@ explained:
   method: Re-Imagen fine-tunes Imagen's cascaded diffusion model (a 2.5B base model plus 750M and 400M
     super-resolution stages). A KNN-ImageText training set is built by retrieving each training pair's
     top-2 nearest neighbors via BM25 text similarity over a 50M-pair corpus, producing (image, text, retrieval)
-    triples. Retrieved image-text pairs are encoded with a shared DStack encoder and fused into the denoising
-    network via a cross-attention module that lets the diffusion model attend to neighbor features. Text
-    and neighbor conditioning are each randomly dropped 10% of the time during training to support classifier-free
-    guidance, and the paper introduces an interleaved sampling strategy that alternates, via a randomly
-    sampled ratio, between a text-emphasizing and a neighbor-emphasizing noise prediction to balance prompt
-    fidelity against retrieved-reference fidelity.
-  evidence: 'COCO 30K FID: 5.25 in-domain, 6.88 zero-shot (retrieving from LAION) versus Imagen''s 7.27
-    zero-shot baseline. WikiImages FID: 5.88 in-domain, 5.80 out-of-domain, versus Imagen''s 6.44. On
-    the paper''s own EntityDrawBench benchmark, human-evaluated faithfulness averages 0.80 for Re-Imagen
-    versus 0.58 for DALL-E 2 and 0.28 for Imagen, roughly a 30% improvement over the best baseline, with
-    the largest gains concentrated on less-frequent entities.'
+    triples. At inference, the input prompt is used as the query to retrieve top-k pairs from an external
+    database (an in-domain set or the LAION-400M out-of-domain set), using BM25 or CLIP similarity. Retrieved
+    image-text pairs are encoded with a shared DStack encoder and fused into the denoising network via
+    a cross-attention module that lets the diffusion model attend to neighbor features. Text and neighbor
+    conditioning are each randomly dropped 10% of the time during training to support classifier-free
+    guidance, and the paper introduces an interleaved sampling strategy that, at each guidance step, draws
+    a uniform random number R and uses the text-enhanced noise prediction if R is below a predefined ratio
+    η, and otherwise the neighbor-enhanced prediction, to balance prompt fidelity against retrieved-reference
+    fidelity.
+  evidence: 'Re-Imagen (3.6B, BM25, k=2), zero-shot with LAION retrieval: COCO FID-30K 6.88 versus Imagen''s
+    7.27, and WikiImages FID 5.80 versus Imagen''s 6.44 (Table 1, ZS FID columns). With access to the
+    in-domain training set, which is not comparable to the zero-shot Imagen numbers, COCO FID is 5.25
+    and WikiImages FID is 5.88. On the authors'' own EntityDrawBench (250 entity-centric prompts, best
+    of four samples per prompt, human raters giving binary faithfulness and photorealism ratings), faithfulness
+    in the Dogs column of Table 2 is 0.80 for Re-Imagen versus 0.60 for DALL-E 2 and 0.28 for Imagen.
+    On EntityDrawBench, Re-Imagen is given the curated source image-text pair for each entity as its retrieval,
+    not neighbors retrieved from a database, so this comparison measures faithfulness given the paired
+    reference; the other models are fed only the prompt. The paper states that it beats the existing best
+    models by at least 30% and improves faithfulness over Imagen by around 40%, and that the improvements
+    come mostly from low-frequency entities.'
   limitations: The paper concedes that low-quality retrieved images degrade generation quality, that highly
-    compositional prompts involving multiple entities remain difficult, that the super-resolution stages
-    fail to preserve low-level detail from retrieved entities and introduce visual distortion, and that
-    the model inherits hallucination and bias issues from the underlying web-scale training data.
-  why_it_matters: It demonstrates, with a working system and a purpose-built benchmark, that at least
-    one class of generation failure (rare-entity fidelity) is better addressed by giving the model external
-    reference material than by scaling the model or its training data. The atlas frames this as the origin
-    of the more general bet that some generation failures are knowledge failures fixable by retrieval;
-    the paper's own framing is narrower than that generalization, centered specifically on entity frequency
-    and memorization rather than a stated general theory of knowledge failures, so the broader framing
-    is a reasonable extrapolation from this paper's motivation rather than a claim the paper itself makes
-    explicitly.
+    compositional prompts involving multiple entities remain difficult, and that the super-resolution
+    stages fail to preserve low-level detail from retrieved entities and introduce visual distortion.
+    Its Ethics Statement notes that Re-Imagen faces the same social-bias challenges as Imagen and Parti
+    because it uses Web-scale datasets.
+  why_it_matters: The paper shows that adding retrieved image-text pairs improves faithfulness on less
+    frequent entities compared with Imagen, DALL-E 2 and Stable Diffusion on EntityDrawBench. In this
+    atlas, it is read as one of several concurrent retrieval-augmented diffusion models (alongside RDM,
+    KNN-Diffusion and Memory-Driven T2I), applied here to entity faithfulness. The paper's own framing
+    is centered on entity frequency and memorization rather than a stated general theory of knowledge
+    failures, so any broader reading of retrieval as a fix for knowledge failures is an extrapolation
+    from this paper's motivation, not a claim the paper makes.
   depth: full-text

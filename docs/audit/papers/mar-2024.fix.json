@@ -1,0 +1,126 @@
+{
+ "paper": "mar-2024",
+ "tier": "landmark",
+ "started": "2026-12-12T13:43:28+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Shows vector quantization is not required for autoregressive image generation: predict continuous per-token vectors and score them with a small conditional diffusion loss instead of a softmax over a discrete codebook, removing vector quantization so the tokenizer no longer adds quantization error, while keeping AR's flexible generation order. Generation quality remains bounded by the continuous tokenizer's reconstruction quality (rFID 1.43 for KL-16).",
+    "explained": {
+     "before": "Autoregressive image generators followed language modeling by quantizing images into discrete tokens with a VQ tokenizer, scored with categorical cross-entropy over a finite vocabulary. That discrete tokenizer was hard to train and reconstructed images worse than a continuous VAE, with the VQ-16 tokenizer reaching reconstruction FID 5.87 against 1.43 for the continuous KL-16 tokenizer.",
+     "problem": "Discreteness was treated as necessary for autoregressive modeling because categorical cross-entropy needs a finite vocabulary, but autoregression only requires modeling how tokens depend on each other in some order, not that each token's own value be categorical.",
+     "idea": "Replace the discrete vocabulary and cross-entropy loss with a small diffusion process that models each token's continuous distribution conditioned on the transformer's output vector. This Diffusion Loss lets autoregressive and masked-autoregressive transformers operate directly on continuous-valued tokens.",
+     "method": "Images are encoded into continuous per-token latents by an off-the-shelf KL-16 VAE, giving a 16 by 16 grid of tokens for a 256px image with no vector quantization anywhere. A causal AR or bidirectional MAR transformer consumes these tokens and outputs a per-position conditioning vector z; a separate small denoising MLP, three residual blocks of width 1024 by default, takes z and predicts the noise added to that token's clean latent under a standard epsilon-prediction diffusion loss, trained on a 1000-step noise schedule with the timestep sampled four times per image. At inference each token is drawn by running 100 reverse diffusion steps through this MLP conditioned on z. The MAR variant predicts random subsets of masked tokens per step, generating an image in about 64 steps instead of one token at a time, which the authors describe as a general form of autoregression, next set-of-tokens prediction.",
+     "evidence": "On ImageNet 256x256 at 800 epochs with classifier-free guidance, MAR-B (208M params) reaches FID 2.31, MAR-L (479M) reaches FID 1.78, and MAR-H (943M) reaches FID 1.55, with Inception Score up to 303.7 (Table 3). Without guidance the same three models score FID 3.48, 2.60, and 2.35. At 512x512, MAR-L reaches FID 1.73 with CFG and 2.74 without, using the MAR-L configuration of Table 3 (the paper does not state the epoch count for this run). In the 400-epoch ablations (MAR-L, Table 1), cross-entropy on the discrete VQ-16 tokenizer gives FID 8.79 without guidance, while Diffusion Loss on the continuous KL-16 tokenizer gives 3.50; the paper attributes this gain both to KL-16's smaller compression loss and to diffusion modeling distributions more effectively than categorical ones. With the same VQ-16 tokenizer, Diffusion Loss gives 7.82 against 8.79 (Table 2), a smaller gain. The paper reports a speed/accuracy trade-off curve (Figure 7) on one A100 at batch size 256, where MAR-L is more accurate and faster than DiT-XL/2; the paper states MAR generates at under 0.3 seconds per image with FID under 2.0.",
+     "limitations": "The authors concede generation quality is bounded by the off-the-shelf tokenizer, which they leave unmodified, and state that pre-training better tokenizers is beyond the paper's scope. Generated images show noticeable artifacts, which they note is common for methods trained only on ImageNet. MAR forfeits the key-value caching that speeds causal AR inference because it uses bidirectional attention, compensating by predicting multiple tokens per step instead. Evaluation is limited to ImageNet given compute constraints, and the authors say further validation is needed for other domains. Separately, Appendix D.3 reports that an MAR model trained with L2 loss gets an FID above 100; the paper notes L2 prediction is deterministic per location for a given order, so it cannot produce diverse samples.",
+     "why_it_matters": "The paper decouples two problems that latent diffusion conflates by using autoregression to model how tokens depend on each other and a small diffusion head to model each token's own distribution. Removing the VQ tokenizer as a bottleneck opens continuous-valued autoregression as a path competitive with, and faster than, full latent diffusion at matched benchmark quality."
+    },
+    "changes": [
+     {
+      "finding": "Table 3 results wrongly stated as 400 epochs",
+      "action": "fixed",
+      "why": "The paper trains the Table 3 models for 800 epochs; 400 epochs is the ablation setting, so the system-level results now say 800 and 400 is kept for Tables 1 and 2."
+     },
+     {
+      "finding": "Claim that the cross-entropy vs Diffusion Loss swap isolates the gain from the tokenizer",
+      "action": "fixed",
+      "why": "Table 1 compares VQ-16 with cross-entropy to KL-16 with Diffusion Loss, and the paper credits both factors. The entry now states this and gives the same-tokenizer comparison (7.82 vs 8.79)."
+     },
+     {
+      "finding": "'Better speed-quality trade-off than DiT-XL at matched quality' overreaches",
+      "action": "fixed",
+      "why": "The paper shows a trade-off curve (one A100, batch 256) and says its method is more accurate and faster. It does not compare at matched quality, so that phrase is dropped and the hardware caveat added."
+     },
+     {
+      "finding": "512x512 run labelled 400 epochs",
+      "action": "fixed",
+      "why": "The paper only says other settings follow the MAR-L configuration of Table 3, which is 800 epochs. The epoch count is not stated, so the entry says so."
+     },
+     {
+      "finding": "L2-loss result presented as a conceded limitation with an unsupported explanation",
+      "action": "fixed",
+      "why": "It is a result from Appendix D.3, not a concession. It is now labelled as such and the explanation is limited to what the paper says (deterministic per location for a given order)."
+     },
+     {
+      "finding": "Summary overclaims 'removing quantization error entirely'",
+      "action": "fixed",
+      "why": "KL-16 still has reconstruction error (rFID 1.43) and the paper says quality is bounded by the tokenizer, so the summary now says so."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "method",
+      "problem": "Check 3 (mechanism). The draft calls the tokenizer an 'off-the-shelf KL-16 VAE'. Section 4.2 says the paper uses the public LDM tokenizers, but Table 2's last row and the text say the authors trained their own KL-16 on ImageNet (rFID 1.22) and 'use this tokenizer in the following explorations'. So the default tokenizer for the ablations is the author-trained one, not the public one. Table 1 uses the public KL-16.",
+      "suggestion": "Say which tokenizer is used where: the public LDM KL-16 for the Table 1 comparison, and the authors' own ImageNet-trained KL-16 (rFID 1.22) as the default for the later ablations.",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2d (caveats). The Table 1 comparison of Diffusion Loss (constant LR after warmup) against cross-entropy (cosine LR) uses different training schedules. Appendix B says the schedules differ because cosine 'works better' for cross-entropy. The draft presents the 8.79 vs 3.50 gap without this caveat.",
+      "suggestion": "Add: 'The cross-entropy baseline uses a cosine LR schedule and Diffusion Loss uses a constant schedule after warmup, following each variant's better-performing recipe (Appendix B).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2d (caveats). The 512x512 MAR-L result is reported without the paper's note that MAR's CFG scale is set to 4.0 and that the larger MAR-H was not trained at 512 (Table 5 caption, Appendix D.2). The draft also says the epoch count is not stated, while the paper says the settings follow the Table 3 MAR-L configuration, which uses 800 epochs for the Table 3 runs. The draft should be more careful about which epoch count applies.",
+      "suggestion": "Add the CFG-scale-4.0 caveat and the note that MAR-H was not trained at 512. Replace 'the paper does not state the epoch count' with 'the paper says the settings follow the Table 3 MAR-L configuration and does not separately state the epoch count'.",
+      "severity": "nuance"
+     },
+     {
+      "field": "limitations",
+      "problem": "Check 5 (limitations). The MAR loss of KV caching is a design tradeoff the paper states in Section 3.4, not an admitted limitation. The draft lists it among the limitations without marking it as the atlas's observation. Also, the L2 baseline in Appendix D.3 is a comparison result, not a limitation of the method. The draft's claim that the L2 MAR model 'cannot produce diverse samples' is also broader than the paper, which says only that the L2 raster AR model cannot produce diverse samples and that MAR's only randomness is the order.",
+      "suggestion": "Mark the KV-cache point as a tradeoff from Section 3.4, not a stated limitation. Reword the L2 point to: 'Appendix D.3 reports that an MAR model trained with L2 loss gets FID above 100. The paper notes that the raster AR L2 model cannot generate diverse samples, and that for MAR the only source of randomness is the order.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "why_it_matters",
+      "problem": "Check 2c (baseline). 'Faster than full latent diffusion at matched benchmark quality' is only partly supported. The paper compares MAR with DiT on the speed/accuracy trade-off curve (Figure 7) and says the method is 'more accurate and faster', but the matched-quality claim is not stated as a single comparison. The DiT comparison uses a DiT-XL with different diffusion-step settings.",
+      "suggestion": "Say: 'On the speed/accuracy trade-off in Figure 7, MAR is more accurate and faster than DiT-XL/2 at the same batch size on one A100.'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked the draft's numbers against Tables 1–3 and 5 and the Figure 7 text, and they match: the FID and IS values, the parameter counts, the rFID 5.87 and 1.43 values, the 7.82 and 8.79 values with VQ-16, the 3.50 vs 8.79 comparison, the 64 and 100 step counts, the 4 timestep samples per image, and the 16x16 token grid. The mechanisms (frozen tokenizer, continuous tokens, per-token diffusion head, bidirectional MAR attention) are correct. The novelty framing is narrow and does not claim priority. I found no number errors and no unsupported facts. The findings are all about caveats, tokenizer provenance, and the framing of limitations."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "method",
+   "problem": "Check 3 (mechanism). The draft calls the tokenizer an 'off-the-shelf KL-16 VAE'. Section 4.2 says the paper uses the public LDM tokenizers, but Table 2's last row and the text say the authors trained their own KL-16 on ImageNet (rFID 1.22) and 'use this tokenizer in the following explorations'. So the default tokenizer for the ablations is the author-trained one, not the public one. Table 1 uses the public KL-16.",
+   "suggestion": "Say which tokenizer is used where: the public LDM KL-16 for the Table 1 comparison, and the authors' own ImageNet-trained KL-16 (rFID 1.22) as the default for the later ablations.",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "Check 2d (caveats). The Table 1 comparison of Diffusion Loss (constant LR after warmup) against cross-entropy (cosine LR) uses different training schedules. Appendix B says the schedules differ because cosine 'works better' for cross-entropy. The draft presents the 8.79 vs 3.50 gap without this caveat.",
+   "suggestion": "Add: 'The cross-entropy baseline uses a cosine LR schedule and Diffusion Loss uses a constant schedule after warmup, following each variant's better-performing recipe (Appendix B).'",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "Check 2d (caveats). The 512x512 MAR-L result is reported without the paper's note that MAR's CFG scale is set to 4.0 and that the larger MAR-H was not trained at 512 (Table 5 caption, Appendix D.2). The draft also says the epoch count is not stated, while the paper says the settings follow the Table 3 MAR-L configuration, which uses 800 epochs for the Table 3 runs. The draft should be more careful about which epoch count applies.",
+   "suggestion": "Add the CFG-scale-4.0 caveat and the note that MAR-H was not trained at 512. Replace 'the paper does not state the epoch count' with 'the paper says the settings follow the Table 3 MAR-L configuration and does not separately state the epoch count'.",
+   "severity": "nuance"
+  },
+  {
+   "field": "limitations",
+   "problem": "Check 5 (limitations). The MAR loss of KV caching is a design tradeoff the paper states in Section 3.4, not an admitted limitation. The draft lists it among the limitations without marking it as the atlas's observation. Also, the L2 baseline in Appendix D.3 is a comparison result, not a limitation of the method. The draft's claim that the L2 MAR model 'cannot produce diverse samples' is also broader than the paper, which says only that the L2 raster AR model cannot produce diverse samples and that MAR's only randomness is the order.",
+   "suggestion": "Mark the KV-cache point as a tradeoff from Section 3.4, not a stated limitation. Reword the L2 point to: 'Appendix D.3 reports that an MAR model trained with L2 loss gets FID above 100. The paper notes that the raster AR L2 model cannot generate diverse samples, and that for MAR the only source of randomness is the order.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "why_it_matters",
+   "problem": "Check 2c (baseline). 'Faster than full latent diffusion at matched benchmark quality' is only partly supported. The paper compares MAR with DiT on the speed/accuracy trade-off curve (Figure 7) and says the method is 'more accurate and faster', but the matched-quality claim is not stated as a single comparison. The DiT comparison uses a DiT-XL with different diffusion-step settings.",
+   "suggestion": "Say: 'On the speed/accuracy trade-off in Figure 7, MAR is more accurate and faster than DiT-XL/2 at the same batch size on one A100.'",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

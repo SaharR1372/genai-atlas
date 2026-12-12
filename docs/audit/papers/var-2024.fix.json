@@ -1,0 +1,143 @@
+{
+ "paper": "var-2024",
+ "tier": "landmark",
+ "started": "2026-12-12T13:52:43+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Redefines autoregressive image generation as coarse-to-fine next-*scale* prediction instead of raster-order next-token prediction; to the authors' knowledge, the first GPT-style AR image model to beat diffusion transformers on ImageNet FID, while also showing GPT-style scaling laws. arXiv 2024 (v2, June 2024).",
+    "explained": {
+     "before": "Autoregressive image generators flattened a VQ tokenizer's 2D grid of discrete tokens into a 1D sequence with a raster scan, spiral, or z-curve order, then predicted tokens left to right with causal attention as language models do. Generating an n by n grid this way costs O(n^2) autoregressive steps and O(n^6) total computation, and diffusion transformers such as DiT-XL/2 had overtaken these raster-order AR models on ImageNet, reaching FID 2.27 where the vanilla VQGAN raster-order AR baseline scored 18.65.",
+     "problem": "Raster-order next-token prediction is mismatched to images. A VQVAE's token grid carries bidirectional spatial correlations that a strictly left-to-right causal order cannot respect, and flattening destroys the 2D locality between neighboring tokens, both of which the authors argue hold autoregressive image generation back from matching diffusion transformers.",
+     "idea": "Redefine autoregression over images as coarse-to-fine next-scale prediction instead of next-token prediction. Generate an entire low-resolution token map first, then predict each next, higher-resolution token map conditioned on every coarser map already generated, mirroring how a human first perceives global structure before local detail.",
+     "method": "Space is discrete tokens. A multi-scale VQVAE encodes an image into K token maps r_1 through r_K at increasing resolutions, sharing one codebook of size 4096, using a residual-style design in which each map is refined by extra convolution layers to recover information lost during upscaling. A GPT-2-style decoder-only transformer with adaptive layer norm predicts, at each of the K autoregressive steps, every token in that entire scale's map in parallel, conditioned on all previously generated coarser scales via a block-wise causal attention mask that lets a scale attend only to itself and everything coarser than it. The objective is standard cross-entropy over the shared codebook's 4096-way vocabulary at every token, factorizing the joint distribution over all K maps as a chain rule product of per-scale conditionals; nothing about the objective is diffusion-based. At inference, key-value caching removes the need for the attention mask, and generation proceeds scale by scale.",
+     "evidence": "On ImageNet 256x256 (Tab. 1), VAR-d30 (2.0B params) reaches FID 1.92 and Inception Score 323.1, and VAR-d30-re, the variant that uses rejection sampling, reaches FID 1.73 and IS 350.2, against DiT-XL/2's FID 2.27 (675M params) and L-DiT-3B's FID 2.10 (3.0B params). In the ablation (Tab. 3), the 2.0B VAR-d30 with top-k 600 and classifier-free guidance 2.0 also reaches FID 1.73, with no rejection-sampling label. VAR models are trained for 200 to 350 epochs depending on model size, and the paper contrasts this against DiT-XL/2's far longer 1400-epoch training budget. VAR-d30 generates an image roughly 45 times faster than DiT-XL/2 by the paper's relative-speed comparison. Across 12 model sizes from 18.5M to 2.0B parameters, test loss and token error rate both follow power laws in parameter count and in training compute, with Pearson correlation coefficients near -0.998 versus model size (Fig. 5) and near -0.99 versus optimal training compute (Fig. 6), the compute relations holding across six orders of magnitude, mirroring the scaling laws reported for language models.",
+     "limitations": "The authors concede text-to-image generation is not covered and is left as an ongoing, high-priority direction for future work. They state the multi-scale VQVAE tokenizer's own architecture and training are kept unchanged from the baseline VQGAN design, and describe improving the tokenizer itself as an orthogonal direction they did not pursue. Video generation is also explicitly not implemented, though the authors suggest a 3D extension of next-scale prediction as future work. The 512x512 result (VAR-d36-s) uses a single shared AdaLN across blocks due to resource limitation. The atlas notes that the zero-shot inpainting, outpainting and class-conditional editing results (Fig. 8) are shown only qualitatively, with no quantitative metrics reported for them.",
+     "why_it_matters": "Reformulating autoregression as next-scale rather than next-token prediction let a GPT-style image model surpass diffusion transformers on ImageNet FID, to the authors' knowledge for the first time, while training on fewer epochs and running an order of magnitude faster at inference. The clean power-law scaling and zero-shot task transfer argue that image autoregression, not only language modeling, can inherit the scaling behavior that made large language models predictable to train."
+    },
+    "changes": [
+     {
+      "finding": "Summary claims 'NeurIPS 2024 best paper'",
+      "action": "fixed",
+      "why": "The paper text contains no venue or award; replaced with the arXiv v2, June 2024 version the paper shows."
+     },
+     {
+      "finding": "Pearson -0.998 wrongly attached to compute scaling",
+      "action": "fixed",
+      "why": "Fig. 5 (model size) gives near -0.998; Fig. 6 (C_min) gives near -0.99. Both now stated, with the six-orders range kept for compute."
+     },
+     {
+      "finding": "'prior AR baselines scored around 18.65' is misleading",
+      "action": "fixed",
+      "why": "18.65 is only the vanilla VQGAN baseline in Tab. 1; other AR models score lower, so the baseline is now named."
+     },
+     {
+      "finding": "VAR-d30-re described as CFG 2.0 plus rejection sampling",
+      "action": "fixed",
+      "why": "Tab. 1 only says -re means rejection sampling; CFG 2.0 and top-k 600 appear in the Tab. 3 ablation with FID 1.73 and no rejection label. The two are now separated."
+     },
+     {
+      "finding": "First-time claim lacks the paper's hedge in summary and why_it_matters",
+      "action": "fixed",
+      "why": "Sec. 5.1 says 'To our knowledge'; hedge restored in both places."
+     },
+     {
+      "finding": "Qualitative-only zero-shot results are an unlabelled atlas observation",
+      "action": "fixed",
+      "why": "The paper does not concede this; now labelled 'The atlas notes that'."
+     },
+     {
+      "finding": "512x512 shared-AdaLN caveat missing from limitations",
+      "action": "fixed",
+      "why": "Tab. 2 footnote and Sec. 4 state a single shared AdaLN was used due to resource limitation for VAR-d36-s."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "method",
+      "problem": "The first sentence, 'Space is discrete tokens.', is garbled and does not describe the mechanism. The paper's tokenizer maps the image feature map to discrete token maps via a quantizer with a shared codebook (Sec. 3.2, Sec. 4).",
+      "suggestion": "Replace with something like: 'An image is encoded into discrete token maps by a multi-scale VQVAE (VQGAN-style architecture with a modified multi-scale quantization layer) that uses one shared codebook of 4096 entries.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "The sentence 'the 2.0B VAR-d30 with top-k 600 and classifier-free guidance 2.0 also reaches FID 1.73, with no rejection-sampling label' implies Tab. 3 is not rejection-sampled. The paper does not say this. Its 1.73 matches the rejection-sampled VAR-d30-re row in Tab. 1, while the non-rejection VAR-d30 in Tab. 1 is 1.92. Whether Tab. 3 uses rejection sampling is not stated.",
+      "suggestion": "Say only that Tab. 3 row 6 (2.0B VAR-d30, top-k 600, CFG 2.0, attention normalization) reports FID 1.73, and that the paper does not state whether rejection sampling is applied there. Keep the Tab. 1 comparison: non-rejection VAR-d30 gets 1.92 and -re gets 1.73.",
+      "severity": "nuance"
+     },
+     {
+      "field": "summary / why_it_matters / evidence",
+      "problem": "The headline FID 1.73 and IS 350.2 come from VAR-d30-re, which uses rejection sampling (Tab. 1). The summary and why_it_matters present the result without this caveat. The evidence field mentions it, but the non-rejection VAR-d30 result (FID 1.92, IS 323.1) is the one without it, and the draft does not frame the win over DiT-XL/2 (2.27) and L-DiT-3B (2.10) against that baseline.",
+      "suggestion": "Add that the 1.73 headline uses rejection sampling (-re). Without it, VAR-d30 reaches FID 1.92 and still beats DiT-XL/2 (2.27) and L-DiT-3B (2.10), as stated in Tab. 1.",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Caveats the paper attaches to the baseline comparisons are missing. (a) The DiT and L-DiT numbers are taken from other sources (the L-DiT figures are cited to the Large-DiT repository and the GPU-time figures to other papers). (b) Among VQVAE-based AR models, only VQGAN and VAR use the same OpenImages tokenizer training data, while ViT-VQGAN and RQTransformer train on ImageNet (Sec. 5.1). (c) The paper's ImageNet validation-set reference FID is 1.78.",
+      "suggestion": "Add a short caveat: the DiT/L-DiT and several AR baselines are quoted from other papers or sources, the tokenizer training data differs for ViT-VQGAN and RQTransformer, and the real-data validation reference FID is 1.78.",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "'Compute relations holding across six orders of magnitude' applies only to the average-loss and average-error fits (Eqs. 14 and 16). The paper's last-scale fits (Eqs. 13 and 15) are not stated to hold over that range.",
+      "suggestion": "Say: 'the average-loss and average-error compute fits (Eqs. 14, 16) hold across six orders of magnitude of C_min.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "limitations",
+      "problem": "The paper says the VQVAE architecture and training are kept unchanged from the VQGAN baseline (Sec. 8). The draft instead says 'the multi-scale VQVAE tokenizer's own architecture' is unchanged, but the paper introduces a new multi-scale quantization layer and extra convolutions (Sec. 3.2, Sec. 4). The draft's wording blurs these two things.",
+      "suggestion": "Say: 'The VQVAE backbone and its training follow the VQGAN baseline unchanged. The only tokenizer change is the multi-scale quantization layer the paper introduces.'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked the Table 1 numbers (VAR-d30 1.92/323.1, VAR-d30-re 1.73/350.2, DiT-XL/2 2.27/675M, L-DiT-3B 2.10, 45x time), the 1400 vs 200-350 epoch contrast, the Pearson values (-0.998 and -0.99), the 12-model range, the codebook size of 4096, the block-wise causal mask, and the cross-entropy objective. All match the paper. The novelty wording (\"to the authors' knowledge\") matches the paper's hedged claim. The limitations are supported, and the 512 single-AdaLN note is in the paper. The findings above are caveat and framing issues plus one garbled sentence; I found no outright numeric or mechanism errors."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "method",
+   "problem": "The first sentence, 'Space is discrete tokens.', is garbled and does not describe the mechanism. The paper's tokenizer maps the image feature map to discrete token maps via a quantizer with a shared codebook (Sec. 3.2, Sec. 4).",
+   "suggestion": "Replace with something like: 'An image is encoded into discrete token maps by a multi-scale VQVAE (VQGAN-style architecture with a modified multi-scale quantization layer) that uses one shared codebook of 4096 entries.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "The sentence 'the 2.0B VAR-d30 with top-k 600 and classifier-free guidance 2.0 also reaches FID 1.73, with no rejection-sampling label' implies Tab. 3 is not rejection-sampled. The paper does not say this. Its 1.73 matches the rejection-sampled VAR-d30-re row in Tab. 1, while the non-rejection VAR-d30 in Tab. 1 is 1.92. Whether Tab. 3 uses rejection sampling is not stated.",
+   "suggestion": "Say only that Tab. 3 row 6 (2.0B VAR-d30, top-k 600, CFG 2.0, attention normalization) reports FID 1.73, and that the paper does not state whether rejection sampling is applied there. Keep the Tab. 1 comparison: non-rejection VAR-d30 gets 1.92 and -re gets 1.73.",
+   "severity": "nuance"
+  },
+  {
+   "field": "summary / why_it_matters / evidence",
+   "problem": "The headline FID 1.73 and IS 350.2 come from VAR-d30-re, which uses rejection sampling (Tab. 1). The summary and why_it_matters present the result without this caveat. The evidence field mentions it, but the non-rejection VAR-d30 result (FID 1.92, IS 323.1) is the one without it, and the draft does not frame the win over DiT-XL/2 (2.27) and L-DiT-3B (2.10) against that baseline.",
+   "suggestion": "Add that the 1.73 headline uses rejection sampling (-re). Without it, VAR-d30 reaches FID 1.92 and still beats DiT-XL/2 (2.27) and L-DiT-3B (2.10), as stated in Tab. 1.",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "Caveats the paper attaches to the baseline comparisons are missing. (a) The DiT and L-DiT numbers are taken from other sources (the L-DiT figures are cited to the Large-DiT repository and the GPU-time figures to other papers). (b) Among VQVAE-based AR models, only VQGAN and VAR use the same OpenImages tokenizer training data, while ViT-VQGAN and RQTransformer train on ImageNet (Sec. 5.1). (c) The paper's ImageNet validation-set reference FID is 1.78.",
+   "suggestion": "Add a short caveat: the DiT/L-DiT and several AR baselines are quoted from other papers or sources, the tokenizer training data differs for ViT-VQGAN and RQTransformer, and the real-data validation reference FID is 1.78.",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "'Compute relations holding across six orders of magnitude' applies only to the average-loss and average-error fits (Eqs. 14 and 16). The paper's last-scale fits (Eqs. 13 and 15) are not stated to hold over that range.",
+   "suggestion": "Say: 'the average-loss and average-error compute fits (Eqs. 14, 16) hold across six orders of magnitude of C_min.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "limitations",
+   "problem": "The paper says the VQVAE architecture and training are kept unchanged from the VQGAN baseline (Sec. 8). The draft instead says 'the multi-scale VQVAE tokenizer's own architecture' is unchanged, but the paper introduces a new multi-scale quantization layer and extra convolutions (Sec. 3.2, Sec. 4). The draft's wording blurs these two things.",
+   "suggestion": "Say: 'The VQVAE backbone and its training follow the VQGAN baseline unchanged. The only tokenizer change is the multi-scale quantization layer the paper introduces.'",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

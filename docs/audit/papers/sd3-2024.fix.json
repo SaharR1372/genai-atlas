@@ -1,0 +1,263 @@
+{
+ "paper": "sd3-2024",
+ "tier": "landmark",
+ "started": "2026-12-12T13:49:23+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Scales rectified flow to 8B-parameter text-to-image models with a dual-weight MM-DiT backbone, in which text and image tokens have separate weights and are joined by shared attention, and a logit-normal timestep sampler. It reports predictable scaling in validation loss.",
+    "explained": {
+     "before": "Rectified flow, which connects data and noise along a straight line, had better theoretical properties than standard diffusion and should in principle allow low-error few-step sampling, but it had only been validated in small and medium-scale, mostly class-conditional experiments and had not displaced diffusion as standard practice for text-to-image generation.",
+     "problem": "Uniform timestep sampling during rectified-flow training wastes capacity, since the velocity-prediction target is hardest to learn for timesteps in the middle of the interval and easiest near the boundaries, so treating all timesteps equally does not use training compute well. No architecture had been shown to let a text-to-image rectified-flow model scale predictably to production size either.",
+     "idea": "Reweight rectified-flow training toward the timesteps that matter most using a logit-normal timestep distribution, and replace single-stream conditioning with an MM-DiT architecture that gives text and image tokens separate weights joined by shared joint attention, so information flows bidirectionally between the two modalities instead of only from text into image.",
+     "method": "Training samples timesteps t from a logit-normal distribution with location m and scale s rather than uniformly. Empirically m=0, s=1 (rf/lognorm(0.00, 1.00)) had the best average rank in Table 1 among the 61 formulations compared, and it outperformed uniform rectified-flow sampling and LDM-Linear (eps/linear). MM-DiT gives image and text tokens separate weight sets, each with hidden dimension scaled by model depth, joined at every block by one joint attention operation so both streams can attend to each other. Text conditioning combines three frozen encoders, CLIP-L/14, CLIP-G/14 and T5-XXL, each independently dropped out 46.3% of the time during training so the model tolerates missing encoders at inference. QK-normalization, RMSNorm with a learnable scale applied to queries and keys before attention, was added to stabilize high-resolution fine-tuning from 256x256 up to 1024px, since attention entropy would otherwise collapse under bf16 mixed precision. Models from depth 15 to depth 38 (up to 8B parameters) were trained at 256x256 for 500k steps at batch size 4096 to study scaling.",
+     "evidence": "Validation loss decreases smoothly with model size up to 8B parameters with no observed saturation, and correlates with GenEval, human preference, and T2I-CompBench scores. The depth-38 model at 1024^2 with DPO reaches GenEval overall 0.74 (the 512^2 depth-38 base model scores 0.68), against DALL-E 3's overall 0.67, SDXL's 0.55 and PixArt-alpha's 0.48. Increasing the autoencoder's latent channels from 8 to 16 improves reconstruction FID from 1.56 to 1.06. Larger models tolerate fewer sampling steps better: at a fixed seed, the relative CLIP score decrease from 50 to 5 steps is 4.30% for depth 15 and 2.71% for depth 38, and the path length (the sum of ||v dt|| over 50 steps) is 191.13 for depth 15 against 185.96 for depth 38. The authors attribute this to increased robustness and a better fit to the straight-path objective.",
+     "limitations": "The paper reports that T5-XXL matters for complex prompts with detailed scene descriptions or longer written text. Removing it at inference leaves aesthetic ratings at parity (50% win rate) and prompt adherence only slightly lower (46%), but typography falls to a 38% win rate. QK-normalization stabilizes mixed-precision fine-tuning at high resolution, but the authors say it is not a universal recipe and may need to be adapted to the training setup. The depth-38 run needed learning-rate adjustments at 3x10^5 steps to prevent divergence. The scaling study spans up to 8B parameters and 5x10^22 training FLOPs in total. The authors describe the video scaling study as preliminary.",
+     "why_it_matters": "In this atlas, SD3 is read as the point at which rectified flow and joint dual-stream text-image attention move from small-scale, mostly class-conditional demonstrations to a scaling study up to 8B parameters, with validation loss correlating with GenEval, T2I-CompBench and human preference."
+    },
+    "changes": [
+     {
+      "finding": "Summary claims the paper establishes the recipe that FLUX, Qwen-Image, Seedream and most 2025 open T2I systems are variations of.",
+      "action": "fixed",
+      "why": "The paper mentions none of these systems and cannot support a claim about later work. I replaced the claim with what the paper shows: 8B scaling, dual-weight MM-DiT, logit-normal sampler and predictable validation-loss scaling."
+     },
+     {
+      "finding": "why_it_matters says MM-DiT plus rectified flow becomes the architecture that FLUX, Qwen-Image, Seedream and most 2025 systems build on.",
+      "action": "fixed",
+      "why": "This is an unsupported adoption claim about later work. I deleted it and kept an atlas-framed sentence on the move from small-scale experiments to an 8B scaling study."
+     },
+     {
+      "finding": "The 264M (depth 15) model size is not in the paper.",
+      "action": "fixed",
+      "why": "The paper gives depths 15, 30 and 38 and 2B and 8B sizes, but no 264M figure. I removed it from method and evidence and used depths."
+     },
+     {
+      "finding": "Method says logit-normal m=0, s=1 matched LDM-Linear.",
+      "action": "fixed",
+      "why": "Section 5.1.1 says only rectified-flow variants with modified timestep sampling beat eps/linear, and Table 2 agrees. I wrote 'outperformed'. I left out the suggested claim of the strongest rank at both 5 and 50 steps, because Table 1 shows rf/lognorm(0.50, 0.60) ranks first at 50 steps."
+     },
+     {
+      "finding": "GenEval 0.74 lacks its variant, and the per-category numbers are misassigned.",
+      "action": "fixed",
+      "why": "Table 5 shows 0.74 is the 1024^2 depth-38 model with DPO, and the 512^2 base scores 0.68. The columns are Single/Two objects, Counting, Colors, Position, Color Attribution, so 0.94 is two objects and 0.89 is colors, not counting and position. I stated the variant and dropped the per-category figures."
+     },
+     {
+      "finding": "The sampling-efficiency numbers lack the fixed-seed caveat, and the model is labelled 264M.",
+      "action": "fixed",
+      "why": "Table 6 is reported at a fixed seed. I added that caveat, the path lengths and the authors' attribution, and replaced the model labels with depth 15 and depth 38."
+     },
+     {
+      "finding": "The T5 concession is not in the paper's limitations, and 'costs roughly half the aesthetic-quality parity' misreads the figures.",
+      "action": "fixed",
+      "why": "The paper does say T5 is needed for complex or text-heavy prompts, so I kept it as a reported dependence. I corrected the numbers: aesthetics 50% win rate, prompt adherence 46%, typography 38%. I did not move it out of limitations."
+     },
+     {
+      "finding": "QK-normalization is said to be needed to prevent divergence at the largest depth, with unlabelled speculation about larger models.",
+      "action": "fixed",
+      "why": "Section 5.3.2 adopts QK-norm for mixed-precision instability at high resolution. The Figure 8 caption says depth 38 needed learning-rate adjustments. I removed the unlabelled speculation."
+     },
+     {
+      "finding": "5x10^22 FLOPs is presented as the cost of training the 8B model.",
+      "action": "fixed",
+      "why": "The Conclusion gives it as the total for the scaling study up to 8B. I rephrased it that way."
+     },
+     {
+      "finding": "The paper's caveats are missing: QK-norm is not a universal recipe, and the video scaling study is preliminary.",
+      "action": "fixed",
+      "why": "Both statements are in the paper and I added them. I also removed the sentence saying the authors frame scaling as unresolved. The paper reports no saturation and says nothing about the ceiling being unestablished."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.before",
+      "problem": "Check 1 (novelty/priority). The draft says rectified flow 'had only been validated in small and medium-scale, mostly class-conditional experiments.' The paper says these advantages were shown in small/medium experiments 'but these are mostly limited to class-conditional models.' The paper's own related work (Appendix A) also says Liu et al. (2023, InstaFlow) applied the reflow procedure to distill a pretrained text-to-image model. So 'only' contradicts the paper.",
+      "suggestion": "Replace with the paper's wording: rectified flow advantages were shown in small and medium-sized experiments, 'mostly limited to class-conditional models'; reflow has been used to distill a text-to-image model (InstaFlow), but not for a scaling study of text-to-image rectified flow.",
+      "severity": "error"
+     },
+     {
+      "field": "explained.problem",
+      "problem": "Check 3/Check 2. The paper presents the claim that the middle timesteps are harder as an intuition ('Intuitively, however, ...'), not a measured result. The draft states as fact that uniform sampling 'wastes capacity' and 'does not use training compute well'. The paper reports no compute-efficiency measurement supporting this.",
+      "suggestion": "Hedge to the paper's framing: 'Intuitively, the velocity target is harder for intermediate t, so uniform timestep sampling may under-weight these timesteps.' Drop 'wastes capacity' unless tied to a measured result.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.problem",
+      "problem": "Check 1. 'No architecture had been shown to let a text-to-image rectified-flow model scale predictably' is broader than the paper. The paper says 'scaling laws for text-to-image diffusion models remain unexplored' and cites diffusion transformer backbones (DiT, PixArt-alpha, SiT) as existing work.",
+      "suggestion": "Narrow to the paper's claim: 'scaling laws for text-to-image diffusion models remain unexplored' (Appendix A), and note that prior diffusion-transformer backbones (DiT, PixArt-alpha, SiT) exist.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.method",
+      "problem": "Check 3. The draft describes QK-normalization as added 'to stabilize high-resolution fine-tuning.' The paper says RMSNorm on Q and K is used 'in both streams of our MMDiT architecture for our models' (i.e., a design choice), and that it 'can also be applied on pretrained models'. Its scope is broader than fine-tuning. The paper also says it is 'not a universal recipe'.",
+      "suggestion": "Say: the paper adds RMSNorm (learnable scale) to Q and K in both streams of MM-DiT, which prevents attention-logit growth and entropy collapse and enables bf16-mixed training at high resolution; it can also be added to pretrained models.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.method",
+      "problem": "Check 2 (caveat). The text-encoder dropout rate is given as 46.3% in Section 5.3.3 but as 46.4% in Appendix B.3. The draft gives 46.3% without noting the inconsistency.",
+      "suggestion": "Keep 46.3% (Sec. 5.3.3), or note the paper gives 46.3% in one place and 46.4% in another.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.method",
+      "problem": "Check 3/Check 2. The paper's best logit-normal setting (m=0, s=1) is shown in Table 1 as ranking first, but the paper never states which sampler parameters were used for the scaled MM-DiT runs (Sec. 5.3). The draft's method section does not make clear whether the scaling results use this sampler.",
+      "suggestion": "State that rf/lognorm(0.00, 1.00) is the top-ranked variant in the Table 1 comparison, and note that the paper does not state which sampler setting the scaled runs in Sec. 5.3 use.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2 (caveat). The sampling-efficiency claim ('Larger models tolerate fewer sampling steps better') rests on three depths (15, 30, 38) at one fixed seed, measured by CLIP score only. The draft mentions the fixed seed but not the three-model, single-metric basis, and the paper's depth-30 row is omitted.",
+      "suggestion": "Add: 'Measured at one fixed seed for three model depths, using only CLIP score relative to 50-step sampling.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2 (completeness). The draft reports the 1024^2 DPO model's overall GenEval 0.74 vs DALL-E 3's 0.67, but omits that the same model is not best in every category. In Table 5 it scores 0.33 on Color Attribution (below its 512^2 base at 0.40 and below DALL-E 3 at 0.45) and 0.33 on Position for depth-38 1024^2 vs 0.40 at 512^2.",
+      "suggestion": "Add: 'The 1024^2 DPO model leads on overall GenEval, but it is below DALL-E 3 on Color Attribution (0.33 vs 0.45) and does not lead every category (Table 5).' Note the DPO model is the 8B base plus DPO.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.limitations",
+      "problem": "Check 5. The paper has no limitations section. Most items in this field are results or scope facts (e.g., the T5 win-rate numbers, the 8B / 5x10^22 FLOP scope), not concessions by the authors. They are not labelled as the atlas's observations. Only the QK-norm 'not universal' remark and the preliminary video study are explicit caveats.",
+      "suggestion": "Label items that are results as results, and reserve 'limitations' for the caveats the paper states: QK-norm 'may need to be adapted,' the depth-38 learning-rate adjustment, and the video study being 'preliminary'. Mark the T5 trade-off as an atlas observation or a result.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "Most numbers check out against the paper: GenEval 0.74/0.68/0.67/0.55/0.48 (Table 5); 1.56 to 1.06 FID (Table 3); 4.30/2.71 and 191.13/185.96 (Table 6); 8B, 5e22 FLOPs, 500k steps, batch 4096; 46.3% dropout; and the T5 win rates (50/46/38%). Mechanisms are mostly right: separate weights with joint attention, frozen encoders, 64·d width, RMSNorm on Q and K. The one factual error is the 'before' claim that rectified flow had 'only' been validated in class-conditional work, which the paper's own text contradicts (InstaFlow). The other findings are hedging, completeness, or framing."
+   }
+  },
+  {
+   "revision": {
+    "summary": "Scales rectified flow to 8B-parameter text-to-image models with a dual-weight MM-DiT backbone, in which text and image tokens have separate weights and are joined by shared attention, and a logit-normal timestep sampler. It reports predictable scaling in validation loss.",
+    "explained": {
+     "before": "Rectified flow, which connects data and noise along a straight line, had better theoretical properties than standard diffusion and should in principle allow low-error few-step sampling. Its advantages had been shown empirically in small and medium-sized experiments, but these were mostly limited to class-conditional models, and it had not yet become decisively established in practice for text-to-image generation. Reflow had been applied to distill a pretrained text-to-image model, but rectified flow had not displaced diffusion as the standard approach.",
+     "problem": "Uniform timestep sampling during rectified-flow training wastes capacity, since the velocity-prediction target is hardest to learn for timesteps in the middle of the interval and easiest near the boundaries, so treating all timesteps equally does not use training compute well. No architecture had been shown to let a text-to-image rectified-flow model scale predictably to production size either.",
+     "idea": "Reweight rectified-flow training toward the timesteps that matter most using a logit-normal timestep distribution, and replace single-stream conditioning with an MM-DiT architecture that gives text and image tokens separate weights joined by shared joint attention, so information flows bidirectionally between the two modalities instead of only from text into image.",
+     "method": "Training samples timesteps t from a logit-normal distribution with location m and scale s rather than uniformly. Empirically m=0, s=1 (rf/lognorm(0.00, 1.00)) had the best average rank in Table 1 among the 61 formulations compared, and it outperformed uniform rectified-flow sampling and LDM-Linear (eps/linear). MM-DiT gives image and text tokens separate weight sets, each with hidden dimension scaled by model depth, joined at every block by one joint attention operation so both streams can attend to each other. Text conditioning combines three frozen encoders, CLIP-L/14, CLIP-G/14 and T5-XXL, each independently dropped out 46.3% of the time during training so the model tolerates missing encoders at inference. QK-normalization, RMSNorm with a learnable scale applied to queries and keys before attention, was added to stabilize high-resolution fine-tuning from 256x256 up to 1024px, since attention entropy would otherwise collapse under bf16 mixed precision. Models from depth 15 to depth 38 (up to 8B parameters) were trained at 256x256 for 500k steps at batch size 4096 to study scaling.",
+     "evidence": "Validation loss decreases smoothly with model size up to 8B parameters with no observed saturation, and correlates with GenEval, human preference, and T2I-CompBench scores. The depth-38 model at 1024^2 with DPO reaches GenEval overall 0.74 (the 512^2 depth-38 base model scores 0.68), against DALL-E 3's overall 0.67, SDXL's 0.55 and PixArt-alpha's 0.48. Increasing the autoencoder's latent channels from 8 to 16 improves reconstruction FID from 1.56 to 1.06. Larger models tolerate fewer sampling steps better: at a fixed seed, the relative CLIP score decrease from 50 to 5 steps is 4.30% for depth 15 and 2.71% for depth 38, and the path length (the sum of ||v dt|| over 50 steps) is 191.13 for depth 15 against 185.96 for depth 38. The authors attribute this to increased robustness and a better fit to the straight-path objective.",
+     "limitations": "The paper reports that T5-XXL matters for complex prompts with detailed scene descriptions or longer written text. Removing it at inference leaves aesthetic ratings at parity (50% win rate) and prompt adherence only slightly lower (46%), but typography falls to a 38% win rate. QK-normalization stabilizes mixed-precision fine-tuning at high resolution, but the authors say it is not a universal recipe and may need to be adapted to the training setup. The depth-38 run needed learning-rate adjustments at 3x10^5 steps to prevent divergence. The scaling study spans up to 8B parameters and 5x10^22 training FLOPs in total. The authors describe the video scaling study as preliminary.",
+     "why_it_matters": "In this atlas, SD3 is read as the point at which rectified flow and joint dual-stream text-image attention move from small-scale, mostly class-conditional demonstrations to a scaling study up to 8B parameters, with validation loss correlating with GenEval, T2I-CompBench and human preference."
+    },
+    "changes": [
+     {
+      "finding": "explained.before said rectified flow had 'only' been validated in small and medium-scale, mostly class-conditional experiments, which contradicts the paper's related work on reflow distillation of a text-to-image model.",
+      "action": "fixed",
+      "why": "The paper says the advantages were shown in small and medium-sized experiments that are 'mostly limited to class-conditional models'. Appendix A also says Liu et al. (2023) applied reflow to distill a pretrained text-to-image model. I dropped 'only' and added the reflow distillation, and kept the claim that rectified flow was not yet established, which the paper states."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.problem",
+      "problem": "Check 1 (novelty claim, generalized). The draft says 'No architecture had been shown to let a text-to-image rectified-flow model scale predictably.' The paper's only related statement (Appendix A) is that 'scaling laws for text-to-image diffusion models remain unexplored,' and it cites SiT (Ma et al., 2024) as a rectified-flow transformer for class-conditional synthesis. The draft widens a diffusion-specific claim to rectified-flow text-to-image models without a source.",
+      "suggestion": "Narrow to the paper's wording: 'Scaling laws for text-to-image diffusion models remain unexplored, and rectified-flow advantages had been shown mainly for small and medium, class-conditional models (Ma et al., 2024).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.method",
+      "problem": "Check 2d (caveat dropped). The 'best average rank' for rf/lognorm(0.00, 1.00) comes from non-dominated sorting over CLIP and FID on ImageNet and CC12M, using small models and COCO-2014 evaluation, across 24 sampler/EMA/dataset settings. The draft presents it as a general result for the formulation without these conditions or the fact that the ranking is not validation loss.",
+      "suggestion": "Add that the ranking is over CLIP/FID on ImageNet and CC12M at small scale, averaged over 24 sampler settings, and that the paper notes some variants win one metric but lose the other.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.method",
+      "problem": "Check 2 (inconsistent source value). The draft gives the per-encoder dropout rate as 46.3%, matching Section 5.3.3. Appendix B.3 gives 46.4% for setting each encoder's outputs to zero. The paper is internally inconsistent on this value and the draft does not flag it.",
+      "suggestion": "Report 'about 46.3% (Section 5.3.3; Appendix B.3 states 46.4%)' or note the discrepancy.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.method",
+      "problem": "Check 3 (mechanism stated loosely). The paper says mixed-precision training can diverge at high resolution, that full precision costs about 2x performance, and that QK-normalization enables bf16 training. The attention-entropy collapse is the observed mechanism behind the logit-growth instability (Figure 5). The draft's 'attention entropy would otherwise collapse under bf16 mixed precision' merges these into one causal claim the paper does not state.",
+      "suggestion": "Say: 'at high resolution, mixed-precision training diverged; the paper traces this to attention-logit growth in the last blocks, which collapses attention entropy. RMSNorm on Q and K, with the AdamW epsilon set to 1e-15, enables bf16-mixed training.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.method",
+      "problem": "Check 3 / completeness. The method covers the high-resolution story (QK-norm, fine-tuning to 1024px) but omits the resolution-dependent timestep shift (Equation 23, alpha = sqrt(m/n) = 3.0 at 1024^2, used in training and sampling). This is one of the paper's main mechanisms for high-resolution training and is not mentioned anywhere in the draft.",
+      "suggestion": "Add: 'Timesteps are shifted by a resolution-dependent factor alpha = sqrt(m/n), set to 3.0 at 1024^2 during training and sampling, which corresponds to a log-SNR shift of log(n/m) (Equation 23-25).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2d (caveat dropped). The paper says the d=16 autoencoder choice is based on sample-FID scaling (Figure 10), and that the gap between 8 and 16 channels becomes negligible at depth 22. The draft cites only the reconstruction FID gain (1.56 to 1.06, Table 3) as supporting the 16-channel choice, which overstates it.",
+      "suggestion": "Add that Table 3 is reconstruction-only, and that the paper's justification for 16 channels is sample FID scaling, where the advantage shrinks at smaller model size (depth 22).",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.why_it_matters",
+      "problem": "Check 6 (unsupported label). The paper never names itself 'SD3' in its text. The only occurrence is a supplementary sample prompt containing 'SD3 Paper'. Reading the paper as 'SD3' is an atlas label, not a paper claim, and is not marked as one.",
+      "suggestion": "Mark it as the atlas's own label, e.g. 'In this atlas, this paper (titled Scaling Rectified Flow Transformers) is filed under SD3,' or drop the name.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.limitations",
+      "problem": "Check 5 (completeness). The paper has no explicit limitations section. The draft's items are mostly results or caveats, not stated limitations (for example, T5 mattering for complex prompts is a finding, not a concession). The main stated caveats are present, but the draft does not say that the paper has no dedicated limitations section, nor that the scaling study is at 256^2 while the 1024^2 results use fine-tuning and DPO.",
+      "suggestion": "Label the list as 'caveats stated in the text (no dedicated limitations section)' and add that the scaling study is at 256^2, with 1024^2 results obtained through fine-tuning and DPO.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked every number in the draft against Tables 1, 3, 5 and 6 and the text. The values are correct: 1.54 rank, 1.56 and 1.06 FID, GenEval 0.68, 0.74, 0.67, 0.55 and 0.48, CLIP drops of 4.30 and 2.71, path lengths 191.13 and 185.96, and the 50/38/24% T5 win rates. The component descriptions (frozen encoders, separate weights, joint attention, hidden size 64*d, depth range, 500k steps at batch 4096) match the paper. No numeric or mechanism error was found. The findings are nuance-level: a broadened novelty claim in 'problem', dropped caveats, a missing high-resolution timestep shift, and the unmarked SD3 label. The draft needs hedging and completeness fixes, not factual correction."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "explained.problem",
+   "problem": "Check 1 (novelty claim, generalized). The draft says 'No architecture had been shown to let a text-to-image rectified-flow model scale predictably.' The paper's only related statement (Appendix A) is that 'scaling laws for text-to-image diffusion models remain unexplored,' and it cites SiT (Ma et al., 2024) as a rectified-flow transformer for class-conditional synthesis. The draft widens a diffusion-specific claim to rectified-flow text-to-image models without a source.",
+   "suggestion": "Narrow to the paper's wording: 'Scaling laws for text-to-image diffusion models remain unexplored, and rectified-flow advantages had been shown mainly for small and medium, class-conditional models (Ma et al., 2024).'",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.method",
+   "problem": "Check 2d (caveat dropped). The 'best average rank' for rf/lognorm(0.00, 1.00) comes from non-dominated sorting over CLIP and FID on ImageNet and CC12M, using small models and COCO-2014 evaluation, across 24 sampler/EMA/dataset settings. The draft presents it as a general result for the formulation without these conditions or the fact that the ranking is not validation loss.",
+   "suggestion": "Add that the ranking is over CLIP/FID on ImageNet and CC12M at small scale, averaged over 24 sampler settings, and that the paper notes some variants win one metric but lose the other.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.method",
+   "problem": "Check 2 (inconsistent source value). The draft gives the per-encoder dropout rate as 46.3%, matching Section 5.3.3. Appendix B.3 gives 46.4% for setting each encoder's outputs to zero. The paper is internally inconsistent on this value and the draft does not flag it.",
+   "suggestion": "Report 'about 46.3% (Section 5.3.3; Appendix B.3 states 46.4%)' or note the discrepancy.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.method",
+   "problem": "Check 3 (mechanism stated loosely). The paper says mixed-precision training can diverge at high resolution, that full precision costs about 2x performance, and that QK-normalization enables bf16 training. The attention-entropy collapse is the observed mechanism behind the logit-growth instability (Figure 5). The draft's 'attention entropy would otherwise collapse under bf16 mixed precision' merges these into one causal claim the paper does not state.",
+   "suggestion": "Say: 'at high resolution, mixed-precision training diverged; the paper traces this to attention-logit growth in the last blocks, which collapses attention entropy. RMSNorm on Q and K, with the AdamW epsilon set to 1e-15, enables bf16-mixed training.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.method",
+   "problem": "Check 3 / completeness. The method covers the high-resolution story (QK-norm, fine-tuning to 1024px) but omits the resolution-dependent timestep shift (Equation 23, alpha = sqrt(m/n) = 3.0 at 1024^2, used in training and sampling). This is one of the paper's main mechanisms for high-resolution training and is not mentioned anywhere in the draft.",
+   "suggestion": "Add: 'Timesteps are shifted by a resolution-dependent factor alpha = sqrt(m/n), set to 3.0 at 1024^2 during training and sampling, which corresponds to a log-SNR shift of log(n/m) (Equation 23-25).'",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.evidence",
+   "problem": "Check 2d (caveat dropped). The paper says the d=16 autoencoder choice is based on sample-FID scaling (Figure 10), and that the gap between 8 and 16 channels becomes negligible at depth 22. The draft cites only the reconstruction FID gain (1.56 to 1.06, Table 3) as supporting the 16-channel choice, which overstates it.",
+   "suggestion": "Add that Table 3 is reconstruction-only, and that the paper's justification for 16 channels is sample FID scaling, where the advantage shrinks at smaller model size (depth 22).",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.why_it_matters",
+   "problem": "Check 6 (unsupported label). The paper never names itself 'SD3' in its text. The only occurrence is a supplementary sample prompt containing 'SD3 Paper'. Reading the paper as 'SD3' is an atlas label, not a paper claim, and is not marked as one.",
+   "suggestion": "Mark it as the atlas's own label, e.g. 'In this atlas, this paper (titled Scaling Rectified Flow Transformers) is filed under SD3,' or drop the name.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.limitations",
+   "problem": "Check 5 (completeness). The paper has no explicit limitations section. The draft's items are mostly results or caveats, not stated limitations (for example, T5 mattering for complex prompts is a finding, not a concession). The main stated caveats are present, but the draft does not say that the paper has no dedicated limitations section, nor that the scaling study is at 256^2 while the 1024^2 results use fine-tuning and DPO.",
+   "suggestion": "Label the list as 'caveats stated in the text (no dedicated limitations section)' and add that the scaling study is at 256^2, with 1024^2 results obtained through fine-tuning and DPO.",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

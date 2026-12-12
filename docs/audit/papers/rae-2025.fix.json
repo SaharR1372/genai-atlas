@@ -1,0 +1,138 @@
+{
+ "paper": "rae-2025",
+ "tier": "landmark",
+ "started": "2026-12-12T13:44:36+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Replaces the VAE with a Representation Autoencoder: a frozen pretrained encoder (DINO, SigLIP, or MAE) plus a lightweight trained ViT decoder. The resulting latent is high-dimensional (width must be >= token dimension) and semantically rich rather than reconstruction-only; needs a dimension-dependent noise schedule shift and noise-augmented decoding to train stably, and a shallow-but-wide DDT-style denoising head (DiT^DH) to scale width without quadratic FLOPs. Strong reconstruction *and* generation simultaneously, without the extra training stages and auxiliary alignment losses of REPA-style methods.",
+    "explained": {
+     "before": "Most diffusion transformers continue to rely on the original VAE encoder from Stable Diffusion, and the autoencoder defining the latent space remains largely unchanged even as diffusion backbones have progressed.",
+     "problem": "That autoencoder compresses a 256-pixel image to a 32 by 32 grid of 4 channels using a reconstruction-only objective on a legacy convolutional design. The result captures local appearance but carries little global semantic structure, and costs roughly six times more encoding FLOPs than the alternative.",
+     "idea": "Stop training an encoder. Take a pretrained representation model, freeze it, treat its features as the generative latent, and train only a decoder back to pixels.",
+     "method": "DINOv2-B, SigLIP2-B or MAE-B serve as the frozen encoder; a ViT-XL decoder is trained with L1, LPIPS and adversarial losses. Unlike a VAE this preserves token count (around 256) while keeping high per-token dimensionality (768 channels). Three obstacles had to be cleared. First, a transformer whose width is below the token dimension struggles to fit the data: Theorem 1 gives a loss lower bound for DiT-style models whose width is below the token dimension, and single-image overfitting experiments (Figure 3, Table 3) show convergence only once width reaches the token dimension, so width must meet or exceed 768. Second, noise schedules inherited from pixel and VAE inputs ignore token dimensionality; a dimension-dependent shift takes gFID from 23.08 to 4.81. Third, the decoder is trained on a discrete set of clean latents but must decode noisy diffusion output, so training it with added Gaussian noise takes gFID from 4.81 to 4.28. To meet the width requirement without quadratic cost, DiT^DH pairs a standard backbone with a shallow two-layer head of width 2048.",
+     "evidence": "DiT^DH-XL on DINOv2-B reaches gFID 1.51 without guidance and 1.13 with AutoGuidance at 800 epochs on ImageNet 256 by 256, against DiT's 9.62 and 2.27 at 1400 epochs as reported in Table 8. The comparison is not like for like: the RAE results use AutoGuidance and class-balanced sampling, which the paper says gives around 0.1 lower FID than uniform random label sampling, while the DiT numbers are the originally reported ones. With random sampling the paper's own model scores 1.60 and 1.28 (Table 14). At 80 epochs it already reaches 2.16 unguided. Reconstruction FID is 0.49 for DINOv2-B with a ViT-XL decoder, against SD-VAE's 0.62.",
+     "limitations": "The paper's own ablations bound the claim. Raw pixels at matched token dimensionality (768) reach unguided FID 51.09 with DiT-XL and 30.56 with DiT^DH-XL after 80 epochs, both far worse than RAE, which the paper reads as high dimensionality alone not being sufficient. And on SD-VAE latents DiT^DH-XL scores 11.70 against a standard DiT-XL's 7.13, which the paper reads as the head giving little benefit in low-dimensional latent spaces. The atlas notes that the paper does not present these as a dedicated limitations section, and that the architecture therefore looks specific to this regime rather than generally better.",
+     "why_it_matters": "It reverses the relationship between reconstruction and generation. In the VAE picture the latent exists to be decodable and generation consumes it; here the latent exists because it is meaningful, and decodability becomes the decoder's problem. The specificity of the fixes is itself the evidence that high-dimensional semantic latents are a different regime, not a drop-in swap."
+    },
+    "changes": [
+     {
+      "finding": "explained.before: 'Every diffusion transformer since latent diffusion inherited' the SD autoencoder is a universal claim the paper does not make.",
+      "action": "fixed",
+      "why": "The paper says 'Most DiTs continue to rely on the original VAE encoder' and that the autoencoder 'remains largely unchanged' despite progress in diffusion backbones. I replaced the universal claim with that wording and dropped the unsupported 'research attention' phrase."
+     },
+     {
+      "finding": "summary: DiT^DH described as a diffusion head 'to decode well'.",
+      "action": "fixed",
+      "why": "DiT^DH is a shallow, wide DDT-style head that predicts the velocity in the diffusion model. It adds width without quadratic FLOPs and does nothing for decoding. The summary now says that."
+     },
+     {
+      "finding": "summary: 'closing the dilemma VA-VAE/REPA-E only partially closed' is the atlas's own framing.",
+      "action": "fixed",
+      "why": "The paper never says VA-VAE or REPA-E partially closed a reconstruction/generation dilemma. It only says REPA-style alignment adds extra training stages, auxiliary losses and tuning complexity. I replaced the comparison with that contrast to RAE, which uses no auxiliary alignment loss."
+     },
+     {
+      "finding": "explained.method: the paper 'proves' that a too-narrow transformer 'cannot fit the data' as a loss lower bound.",
+      "action": "fixed",
+      "why": "Theorem 1 only bounds the loss for the function family with width d below token dimension n. The failure to fit is shown empirically in the single-image overfitting experiments (Figure 3, Table 3). The text now separates the bound from the experiments."
+     },
+     {
+      "finding": "explained.evidence: baseline numbers compared directly despite different guidance and sampling protocols.",
+      "action": "fixed",
+      "why": "The RAE numbers use AutoGuidance and class-balanced sampling, which the paper says lowers FID by around 0.1 (Appendix E, Table 14: 1.60 and 1.28 with random sampling). The DiT baselines are the numbers originally reported in Table 8. I added both caveats and the model variant. I did not add that the DiT guidance was CFG, because the paper does not say so, or that re-run baselines came out higher. The paper's Table 14 shows balanced sampling lowers FID, so that claim would be inconsistent with the paper."
+     },
+     {
+      "finding": "explained.limitations: only the DiT-XL pixel result (51.09) was cited, and the limitations were the atlas's own inferences, unlabelled.",
+      "action": "fixed",
+      "why": "Table 11 also reports DiT^DH-XL on pixels at 30.56, so both are now given with the setting (unguided, 80 epochs, token dimension 768). Sections 6.2 and 6.3 do state both results, so I credited the paper's reading of them. The conclusion that the architecture is regime-specific is now labelled as the atlas's observation."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2(d): the 1.13 AutoGuidance result omits the guidance tuning. The paper says that for the best 1.13 result it sweeps the guidance scale (1.42) and uses a 14-epoch DiT^DH-S guidance checkpoint. The draft also says 'the RAE results use AutoGuidance and class-balanced sampling' without noting that the 1.51 unguided result uses neither. The DiT 2.27 figure is a guided number from a different guidance method, and the draft does not say that.",
+      "suggestion": "Say that the 1.13 result uses AutoGuidance with a guidance scale swept on the result (1.42) and a separately trained 14-epoch DiT^DH-S guider. Note that 1.51 is unguided and that only the guided numbers use AutoGuidance. Note that DiT's 2.27 is a guided number whose guidance method the paper does not specify in Table 8.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "Check 6: the draft says the DiT baseline numbers are 'the originally reported ones'. The paper does not say this. Its Table 8 caption says several baselines were re-run, and Section 5.1 names SiT, REPA and REPA-E ('such as'), not DiT. The claim is probably right but is not stated in the text.",
+      "suggestion": "Say only what the paper states: the RAE numbers use class-balanced sampling, the paper re-evaluated some baselines (named as SiT, REPA, REPA-E), and the DiT numbers are as they appear in Table 8.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.idea",
+      "problem": "Check 4: the idea is written as a construction step ('stop training an encoder... freeze it... train only a decoder'). The paper's central bet, from its introduction, is that both assumptions (semantic encoders cannot reconstruct; diffusion fails in high-dimensional latents) are wrong, and that high-dimensional semantic latents can be made to work for diffusion. The draft mentions this only in why_it_matters.",
+      "suggestion": "Lead with the central bet: frozen pretrained representation encoders can serve as autoencoders with a trained decoder, and diffusion transformers can train stably and efficiently in their high-dimensional latents, without auxiliary alignment losses. Keep the construction detail as the mechanism.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.method",
+      "problem": "Check 2(d) and the theory caveats: the draft presents Theorem 1 as a loss lower bound for DiT-style models below the token dimension. The theorem is for a specific bottlenecked function family (linear input and output projections, width d < n). The paper's illustration is an idealized single-point distribution, where lambda_i = 1. The draft does not note the idealized setting.",
+      "suggestion": "Say that Theorem 1 gives a lower bound for a bottlenecked family of models (linear projections of width d below the token dimension), that the paper illustrates it in a toy single-image setting, and that the width result is supported empirically by Figure 3 and Table 3.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.why_it_matters",
+      "problem": "Check 6 / framing: 'It reverses the relationship between reconstruction and generation' is the atlas's interpretation, not a paper claim. The paper says RAE 'reframes autoencoding from a compression mechanism into a representation foundation'. The draft's wording reads as the paper's own position.",
+      "suggestion": "Mark it as the atlas's reading, or use the paper's wording: the paper reframes autoencoding from compression into a representation foundation, so the latent is kept because it is semantically meaningful.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.method",
+      "problem": "Minor precision: the paper gives the token count for 256x256 inputs as exactly 256 (patch size 1 on the 16x16 DINOv2-B grid, p_e=14 with interpolation to 224 and p_d=16). The draft's 'around 256' is hedged for no reason and does not say how the token count is obtained.",
+      "suggestion": "State the exact count: 256 tokens at 256x256 (16x16 grid), with 768 channels for DINOv2-B.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked every number in the draft against the paper's tables and text: 6x and 3x GFLOPs (Fig. 2); 23.08 to 4.81 (Tables 2 and 4); 4.81 to 4.28 (Table 5); 9.62/2.27 (DiT, Table 8); 1.51, 1.13 and 2.16 (Table 8); 1.60/1.28 random sampling (Table 14); rFID 0.49 vs 0.62 (Table 1); pixel 51.09/30.56 (Table 11); VAE 7.13/11.70 (Table 10). All match. I found no mechanism errors (frozen encoder, decoder trained with L1/LPIPS/GAN, flow matching, the width and token-dimension claim, and the DDT head as a 2-layer, 2048-wide head are all correct). The draft's limitations section relies on the paper's own ablations, and it labels the 'no dedicated limitations section' point as the atlas's observation, which is acceptable. No novelty or priority claims appear in the draft. The remaining issues are caveats and framing, so the verdict is fix, not reject."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "explained.evidence",
+   "problem": "Check 2(d): the 1.13 AutoGuidance result omits the guidance tuning. The paper says that for the best 1.13 result it sweeps the guidance scale (1.42) and uses a 14-epoch DiT^DH-S guidance checkpoint. The draft also says 'the RAE results use AutoGuidance and class-balanced sampling' without noting that the 1.51 unguided result uses neither. The DiT 2.27 figure is a guided number from a different guidance method, and the draft does not say that.",
+   "suggestion": "Say that the 1.13 result uses AutoGuidance with a guidance scale swept on the result (1.42) and a separately trained 14-epoch DiT^DH-S guider. Note that 1.51 is unguided and that only the guided numbers use AutoGuidance. Note that DiT's 2.27 is a guided number whose guidance method the paper does not specify in Table 8.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.evidence",
+   "problem": "Check 6: the draft says the DiT baseline numbers are 'the originally reported ones'. The paper does not say this. Its Table 8 caption says several baselines were re-run, and Section 5.1 names SiT, REPA and REPA-E ('such as'), not DiT. The claim is probably right but is not stated in the text.",
+   "suggestion": "Say only what the paper states: the RAE numbers use class-balanced sampling, the paper re-evaluated some baselines (named as SiT, REPA, REPA-E), and the DiT numbers are as they appear in Table 8.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.idea",
+   "problem": "Check 4: the idea is written as a construction step ('stop training an encoder... freeze it... train only a decoder'). The paper's central bet, from its introduction, is that both assumptions (semantic encoders cannot reconstruct; diffusion fails in high-dimensional latents) are wrong, and that high-dimensional semantic latents can be made to work for diffusion. The draft mentions this only in why_it_matters.",
+   "suggestion": "Lead with the central bet: frozen pretrained representation encoders can serve as autoencoders with a trained decoder, and diffusion transformers can train stably and efficiently in their high-dimensional latents, without auxiliary alignment losses. Keep the construction detail as the mechanism.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.method",
+   "problem": "Check 2(d) and the theory caveats: the draft presents Theorem 1 as a loss lower bound for DiT-style models below the token dimension. The theorem is for a specific bottlenecked function family (linear input and output projections, width d < n). The paper's illustration is an idealized single-point distribution, where lambda_i = 1. The draft does not note the idealized setting.",
+   "suggestion": "Say that Theorem 1 gives a lower bound for a bottlenecked family of models (linear projections of width d below the token dimension), that the paper illustrates it in a toy single-image setting, and that the width result is supported empirically by Figure 3 and Table 3.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.why_it_matters",
+   "problem": "Check 6 / framing: 'It reverses the relationship between reconstruction and generation' is the atlas's interpretation, not a paper claim. The paper says RAE 'reframes autoencoding from a compression mechanism into a representation foundation'. The draft's wording reads as the paper's own position.",
+   "suggestion": "Mark it as the atlas's reading, or use the paper's wording: the paper reframes autoencoding from compression into a representation foundation, so the latent is kept because it is semantically meaningful.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.method",
+   "problem": "Minor precision: the paper gives the token count for 256x256 inputs as exactly 256 (patch size 1 on the 16x16 DINOv2-B grid, p_e=14 with interpolation to 224 and p_d=16). The draft's 'around 256' is hedged for no reason and does not say how the token count is obtained.",
+   "suggestion": "State the exact count: 256 tokens at 256x256 (16x16 grid), with 768 channels for DINOv2-B.",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}
