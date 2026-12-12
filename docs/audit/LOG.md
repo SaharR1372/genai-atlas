@@ -1,9 +1,9 @@
 # Audit log
 
 ## Where we are
-- **Phase:** 2 (structure review), starting.
-- **Next step:** read every section, axis, line, concept and transition; write
-  `docs/audit/phase2-structure.md` with findings and decisions.
+- **Phase:** 3 (placement and selection of every paper), starting.
+- **Next step:** build `scripts/audit_papers.py` (Haiku runs the placement checklist on each
+  existing paper; findings only) and run it in batches; then Opus adjudicates.
 - **Blocked on:** nothing.
 
 ## Entries (newest last)
@@ -23,3 +23,10 @@
   citations, tier core), and 4 archive candidates under the owner's rule. Caveat: 2 medical
   journal papers (FRD, MedIA) show as not-strong only because the S2 abbreviation wasn't
   matched; judge medical with the field's yardstick.
+- **Phase 2 done** (`phase2-structure.md`). Applied: unified-models bet rewritten (contradicted
+  by MetaQuery/BLIP3-o) and Chameleon/Transfusion/Emu3 added to its arc; AIMv2 role improvement →
+  challenge (its abstract says it beats contrastive models); discrete-tokens → representation
+  axis; cross-attention-vlm → architecture axis; new `evaluation` axis for line-evaluation; site
+  architecture question widened. Validate OK, 52 tests, site builds. Biggest gap found: no
+  foundations (DDPM, score SDE, DDIM, EDM, ADM U-Net, consistency/distillation, DreamBooth,
+  VQGAN/MaskGIT/Parti, SDXL, DALL-E 3, DINO v1...). Planned as a stage after Phase 4.
