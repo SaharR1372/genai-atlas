@@ -79,3 +79,8 @@
 - Health check 2026-12-12: the 09:00 updater run had failed with "Operation not permitted"
   (macOS blocks launchd from ~/Documents). Fixed with a launcher in ~/.local/bin that runs
   living_update.sh from the updater's own clone; tested via launchctl kickstart.
+- Health check 2026-12-12 (afternoon): the launcher fix works (run finished "ok" via launchd), but
+  the run re-curated WeLM-Image, already published, because a stale candidate copy on main came
+  back on every run. Fixed in 2c7721b (queue drops published arXiv ids; data/monitor replaced
+  wholesale). The review chain itself was substantive: judges 8/22/3 findings, GPT round 1 found
+  3 real errors (reversed loss weights, an invented "single run"), round 2 held on one sentence.
