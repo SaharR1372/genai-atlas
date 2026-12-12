@@ -2,9 +2,10 @@
 
 ## Where we are
 - **Phase:** 4 (correctness of every explanation against full text), starting.
-- **Next step:** calibrate Haiku vs Sonnet on 10 landmark papers
-  (`audit_papers.py --check correctness --tier landmark --max 10`, then the same ids with
-  `--model sonnet`), compare, then run correctness by tier. Opus adjudicates every finding.
+- **Next step:** build `scripts/audit_fix.py` (Sonnet revises an entry from full text + findings,
+  Haiku re-checks, write only if it passes), trial on the 14 calibrated landmarks, then run
+  correctness + fix by tier: landmark → core → strong-followup → emerging. Opus reviews
+  landmark/core diffs.
 - **Blocked on:** nothing.
 
 ## Entries (newest last)
@@ -43,3 +44,13 @@
   Janus-Pro credited with Janus's decoupling idea, MetaQuery as a VLM wiring, Neon as RL. Rejected
   Haiku where its rule didn't fit (medical lines are grouped by latent space; sections are
   navigation). Validate OK, 52 tests.
+- **Phase 4 calibration (2026-12-12).** Correctness checklist on 14 landmark papers with both
+  Haiku and Sonnet. They found essentially the same errors, concept errors included, so Haiku
+  runs the rest. Every one of the 14 entries had real errors. Worst: flow matching has wrong FIDs
+  (5.25 vs paper 5.02; 14.00 vs 14.45; 21.52 vs 20.9), NFE counts and a "540,000-iteration
+  baseline" not in the paper, and calls unconditional models class-conditional. CFG says guidance
+  "reproduces an implicit classifier gradient" (the paper says it is not in general such a
+  gradient) and "no setting improves both" (its Table 1 shows one). BLIP-2 compares in-domain
+  against overall NoCaps. Hit the 5-hour usage limit once mid-run; resumed after reset.
+  Adjudication rule: "why it matters" influence claims (e.g. DiT → SD3) are kept when a later
+  atlas paper supports them, labelled as the atlas's view.
