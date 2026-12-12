@@ -24,6 +24,19 @@ class CLIError(RuntimeError):
     pass
 
 
+class UsageLimit(CLIError):
+    """The subscription's usage limit is reached: not the paper's fault, so stop and retry later."""
+
+
+_LIMIT_MARKERS = ("hit your", "usage limit", "out of usage", "rate limit", "rate_limit",
+                  "429", "too many requests", "quota")
+
+
+def _fail(msg: str) -> CLIError:
+    low = msg.lower()
+    return UsageLimit(msg) if any(m in low for m in _LIMIT_MARKERS) else CLIError(msg)
+
+
 def _env(drop: str) -> dict:
     env = dict(os.environ)
     env.pop(drop, None)
@@ -53,9 +66,9 @@ def claude_json(system: str, stdin_text: str, prompt: str, schema: dict) -> dict
     try:
         out = json.loads(r.stdout)
     except json.JSONDecodeError:
-        raise CLIError(f"claude exited {r.returncode}: {(r.stderr or r.stdout)[-500:]}")
+        raise _fail(f"claude exited {r.returncode}: {(r.stderr or r.stdout)[-500:]}")
     if out.get("is_error") or out.get("structured_output") is None:
-        raise CLIError(f"claude failed ({out.get('subtype')}): {str(out.get('result'))[-500:]}")
+        raise _fail(f"claude failed ({out.get('subtype')}): {str(out.get('result'))[-500:]}")
     return out["structured_output"]
 
 
@@ -78,6 +91,6 @@ def codex_json(instructions: str, stdin_text: str, schema: dict) -> dict:
             tail = (r.stderr or r.stdout)[-600:]
             if "sign in again" in tail or "401" in tail:
                 raise CLIError("codex is signed out; run `codex login` on this machine")
-            raise CLIError(f"codex exited {r.returncode}: {tail}")
+            raise _fail(f"codex exited {r.returncode}: {tail}")
         with open(out_path) as fh:
             return json.load(fh)

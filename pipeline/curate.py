@@ -53,6 +53,7 @@ from datetime import date, datetime, timezone
 import yaml
 
 from . import config, judges, review_gpt, sources
+from .llm_cli import UsageLimit
 
 CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL") or "sonnet"
 REVIEW_ROUNDS = 2
@@ -202,10 +203,10 @@ def attempted_today() -> int:
     return int(b.get("attempted", 0)) if b.get("date") == date.today().isoformat() else 0
 
 
-def record_attempt() -> None:
+def record_attempt(delta: int = 1) -> None:
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     _budget_path().write_text(json.dumps(
-        {"date": date.today().isoformat(), "attempted": attempted_today() + 1}) + "\n")
+        {"date": date.today().isoformat(), "attempted": max(0, attempted_today() + delta)}) + "\n")
 
 
 # --------------------------------------------------------------------------- writing
@@ -263,9 +264,13 @@ def requeue(paper: str) -> str:
     """Put a published paper back in the queue to be curated again; returns the candidate stem."""
     d = yaml.safe_load((config.DATA / "papers" / f"{paper}.yaml").read_text())
     stem = f"recurate-{paper}"
-    cand = {"id": stem, "title": d["title"], "arxiv": str(d["arxiv"]), "date": str(d.get("date") or ""),
-            "authors": d.get("authors") or [], "summary": d.get("abstract") or "",
-            "_review": {"score": 0, "replaces": paper}}
+    # Same shape as a discovered candidate (it must pass the paper schema), unverified, with
+    # the abstract as `summary` and the old explanation removed: the models start from the paper.
+    cand = {k: v for k, v in d.items() if k not in ("explained", "explanation", "abstract")}
+    cand.update(id=stem, summary=d.get("abstract") or d.get("summary") or "",
+                status={**(d.get("status") or {}), "verified": False, "verified_on": None,
+                        "verified_by": None},
+                _review={"score": 0, "replaces": paper})
     config.CANDIDATES.mkdir(parents=True, exist_ok=True)
     (config.CANDIDATES / f"{stem}.yaml").write_text(
         yaml.safe_dump(cand, sort_keys=False, allow_unicode=True, width=100))
@@ -411,6 +416,14 @@ def main() -> int:
             record_attempt()
         try:
             log = curate_one(path, doc, lines, schema, system, args.dry_run)
+        except UsageLimit as e:
+            # The plan's limit, not the paper: give the attempt back, leave the candidate
+            # untouched, and stop; the next run retries it.
+            if not args.dry_run:
+                record_attempt(-1)
+            print(f"   stopped: usage limit reached; this paper and the rest wait for the next run.\n"
+                  f"   {str(e)[:200]}")
+            break
         except Exception as e:  # noqa: BLE001 - one bad paper must not stop the run
             # Retry once on a later run (most errors are transient: rate limits, a flaky
             # fetch); after a second failure, hold it so it cannot burn money every run.

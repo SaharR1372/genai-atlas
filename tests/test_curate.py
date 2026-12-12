@@ -213,3 +213,31 @@ def test_requeue_keeps_old_entry_when_new_one_fails(queue_dir, published, monkey
     monkeypatch.setattr(curate, "validates", lambda: (False, "boom"))
     log = run(path, yaml.safe_load(path.read_text()))
     assert log["outcome"] == "held" and f.read_text() == before
+
+
+def test_usage_limit_stops_without_penalty(queue_dir, monkeypatch, capsys):
+    path, cand = queue_dir
+    from pipeline.llm_cli import UsageLimit, _fail
+    assert isinstance(_fail("You've hit your 5-hour limit"), UsageLimit)
+    assert not isinstance(_fail("schema mismatch"), UsageLimit)
+    calls = []
+
+    def limited(*a):
+        calls.append(1)
+        raise UsageLimit("You've hit your 5-hour limit")
+    monkeypatch.setattr(curate, "curate_one", limited)
+    (config.CANDIDATES / "extra.yaml").write_text(yaml.safe_dump(
+        {"title": "Extra", "arxiv": "2699.00001", "_review": {"score": 1.0}}))
+    import shutil
+    monkeypatch.setattr(shutil, "which", lambda name: "/bin/" + name)
+    monkeypatch.setattr(sys, "argv", ["curate"])
+    curate.main()
+    assert len(calls) == 1 and curate.attempted_today() == 0
+    assert "curation" not in (yaml.safe_load(path.read_text())["_review"])
+    assert "usage limit" in capsys.readouterr().out
+
+
+def test_requeued_candidate_has_paper_shape(queue_dir):
+    stem = curate.requeue("welm-image-2026")
+    c = yaml.safe_load((config.CANDIDATES / f"{stem}.yaml").read_text())
+    assert c["status"]["verified"] is False and "explained" not in c and c["type"] == "paper"
