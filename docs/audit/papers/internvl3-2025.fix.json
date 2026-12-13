@@ -1,0 +1,153 @@
+{
+ "paper": "internvl3-2025",
+ "tier": "core",
+ "started": "2026-12-12T23:55:03+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Breaks with the usual recipe of adapting a finished text language model, and instead pretrains on multimodal and text data jointly from the start, with variable visual position encoding.",
+    "explained": {
+     "before": "The conventional post-hoc pipeline, which the paper contrasts with its own approach, finishes text-only language pretraining first and only afterward retrofits vision capability onto the result. For example, InternVL2-8B was trained with an MLP warmup stage for multimodal alignment before instruction tuning (Section 3.14). Bridging the resulting modality gap typically needs auxiliary domain-specific data and intricate parameter-freezing or multi-stage fine-tuning schedules.",
+     "problem": "Post-hoc adaptation cannot simultaneously optimize linguistic and multimodal competence without either compromising one of them or requiring elaborate multi-stage procedures with selective parameter freezing, which the paper frames as a resource-intensive and inefficient training paradigm.",
+     "idea": "Instead of training a text-only language model first and adapting it afterward, expose the model jointly to text-only corpora and diverse multimodal data from the very first pretraining stage, so linguistic and multimodal competence are acquired together rather than sequentially.",
+     "method": "The vision side uses InternViT, in a 300M or 6B variant, with a pixel unshuffle operation that reduces the visual token count to one quarter, so a 448 by 448 tile is represented by 256 tokens. A randomly initialized two-layer MLP projector then maps these compressed visual features into the language model's input space, placing InternVL3 in the encoder-projector fusion family rather than cross-attention. The LLM backbone is drawn from the Qwen2.5 series across sizes from 0.5B to 72B, or InternLM3-8B, initialized from their base, non-instruction-tuned checkpoints. The ViT and LLM are initialized from pretrained weights to reduce compute, not trained from scratch. Unlike conventional pipelines that freeze or partially fine-tune parts of the model, native multimodal pretraining then updates all parameters jointly, vision encoder and language model together, with nothing kept frozen during this stage. The autoregressive loss is computed only on text tokens (Eq. 6), so visual tokens serve as conditioning context and are not predicted. Variable Visual Position Encoding increments position ids for text tokens by 1 as usual but increments visual tokens by a smaller factor delta, randomly sampled per image during training from a set including 1, 1/2, 1/4, down to 1/256, which lets the model handle much longer multimodal contexts while preserving positional distinctions inside each image. Except for the Table 12 ablation, all reported results use delta=1, which reduces to the InternVL2.5 encoding; the Table 12 gains (for example overall 75.9 at delta=1/4 against 75.2 without V2PE) come from the authors' ablation on the pretrained InternVL3-8B model. Post-training applies supervised fine-tuning on data expanded from 16.3M to 21.7M samples plus mixed preference optimization, a weighted sum (weights w_p, w_q, w_g) of a DPO-style preference loss, a BCO-style quality loss, and a language modeling generation loss. Test-time scaling uses best-of-N sampling scored by a separate VisualPRM-8B critic model that averages a quality score across each reasoning step.",
+     "evidence": "InternVL3-78B reaches 72.2 on MMMU, a new state of the art among open-source MLLMs at the time, ahead of InternVL3-38B's 70.1 and InternVL3-14B's 67.1. On MathVista it reaches 79.0 against Claude-3.7-Sonnet's 66.8 and GPT-4o-20241120's 60.0 (Table 2). On ChartQA it reaches 89.7, close to Claude-3.5-Sonnet's 90.8 and ahead of GPT-4o-20240513's 85.7 (Table 3). OCRBench reaches 906, the highest reported among open-source models in the paper's comparison. Test-time scaling with VisualPRM best-of-8 lifts InternVL3-1B's MMMU score from 43.4 to 55.4.",
+     "limitations": "The paper concedes visual grounding performance plateaus at larger scales, with InternVL3-78B's RefCOCO average of 91.4 actually below InternVL2.5-78B's 92.3, and it speculates that this may be because the training data expansion did not include additional grounding-specific data, which could have restricted localization. It concedes minor declines on some hallucination benchmarks such as MMHal despite overall progress, and states that achieving more consistent improvement across benchmarks remains an open direction. It concedes a noticeable gap to Qwen2.5-VL on some benchmarks such as MuirBench, and that Gemini 2.5 Pro retains an edge on select tasks such as HallusionBench.",
+     "why_it_matters": "In this atlas, native multimodal pretraining is read as a training-paradigm counter-proposal, which keeps the ViT-MLP-LLM architecture, to the encoder-projector-onto-frozen-LLM recipe that LLaVA and the Qwen-VL line use, arguing joint training from the start avoids the alignment cost of retrofitting vision onto an already-finished language model. The atlas notes that the paper contains no statement that InternVL3 is used as a text encoder or instruction parser inside an image generation pipeline."
+    },
+    "changes": [
+     {
+      "finding": "Limitations wrongly said the paper concedes InternVL3-78B underperforms Gemini 1.5 Pro on VSI-Bench (48.4 vs 45.4).",
+      "action": "fixed",
+      "why": "Table 10 and Section 3.12 show 78B (48.4) is above Gemini-1.5 Pro (45.4). I deleted the sentence and used paper-supported concessions instead: the MuirBench gap to Qwen2.5-VL and Gemini 2.5 Pro's edge on select tasks such as HallusionBench."
+     },
+     {
+      "finding": "Evidence cited Claude 3.5 Sonnet's 66.8 and an unlabeled GPT-4o 60.0 on MathVista.",
+      "action": "fixed",
+      "why": "In Table 2, 66.8 is Claude-3.7-Sonnet and 60.0 is GPT-4o-20241120. I corrected both labels and added the table. I also labeled the ChartQA comparison models, with GPT-4o-20240513 from Table 3."
+     },
+     {
+      "finding": "Before attributed the conventional recipe to InternVL 1.5/2.0 and LLaVA-style models generally.",
+      "action": "fixed",
+      "why": "The paper only describes a generic post-hoc pipeline and says InternVL2-8B used an MLP warmup before instruction tuning (Section 3.14). I limited the claim to that."
+     },
+     {
+      "finding": "Method implied native pretraining replaces LLM pretraining and omitted initialization and the text-only loss.",
+      "action": "fixed",
+      "why": "Section 2.1 says ViT and LLM are initialized from pretrained weights. Eq. 6 restricts the loss to text tokens. I added both, and reworded the freezing contrast to the conventional pipelines the paper describes."
+     },
+     {
+      "finding": "Method presented V2PE as the default with no caveat that results use delta=1.",
+      "action": "fixed",
+      "why": "The paper says all results except Table 12 use delta=1. I added the caveat and the Table 12 numbers, which are 75.9 at delta=1/4 and 75.2 without V2PE."
+     },
+     {
+      "finding": "Method said the MPO objective 'sums' three losses.",
+      "action": "fixed",
+      "why": "Eq. 9 is a weighted sum with weights w_p, w_q, w_g."
+     },
+     {
+      "finding": "why_it_matters called the work an 'architectural counter-proposal' and referenced Qwen2.5-VL elsewhere in the atlas.",
+      "action": "fixed",
+      "why": "The paper keeps the ViT-MLP-LLM architecture and changes the training paradigm. I reworded it as the atlas's view and turned the generation-pipeline remark into a labelled atlas note, without the cross-entry comparison."
+     },
+     {
+      "finding": "Limitations said the paper 'attributes' the grounding plateau to missing grounding data.",
+      "action": "fixed",
+      "why": "The paper only says 'We speculate that this is because...'. I restored the hedge."
+     },
+     {
+      "finding": "The orgs field lists only Shanghai AI Laboratory and omits other affiliations.",
+      "action": "rejected",
+      "why": "The entry has no orgs field, so there is nothing to change. The field is outside the seven explained fields and the summary I was asked to return."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "idea",
+      "problem": "The idea says the model is exposed to text and multimodal data 'from the very first pretraining stage' so competence is 'acquired together rather than sequentially'. The method section and Section 2.1 say the ViT and LLM are initialized from pretrained weights (Qwen2.5 or InternLM3 base models, text-only pretrained), and that training from scratch was possible but not chosen. The idea reads as if the LLM starts untrained, which the paper does not say.",
+      "suggestion": "Reword to: the text-only-pretrained LLM and ViT are initialized from pretrained weights, then all parameters are updated jointly in a single pre-training stage on a mix of text-only and multimodal data, instead of a separate multimodal adaptation stage afterward.",
+      "severity": "nuance"
+     },
+     {
+      "field": "method",
+      "problem": "The method omits the paper's stated pure-language data share and sampling ratio. The paper says a 1:3 language-to-multimodal ratio gave the best overall result, with about 200B tokens (50B language, 150B multimodal), and that the ratio was chosen with a two-stage search. This is central to the 'joint from the start' mechanism, and the paper's own language-capability explanation cites about 25% pure-language data.",
+      "suggestion": "Add: 'Pre-training mixes text-only and multimodal data at a 1:3 language-to-multimodal ratio (about 50B and 150B tokens), chosen by a two-stage sampling search.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "method",
+      "problem": "The phrase 'placing InternVL3 in the encoder-projector fusion family rather than cross-attention' is the atlas's own taxonomy, not the paper's. The paper only says it follows the 'ViT-MLP-LLM' paradigm and does not discuss cross-attention. The method field is supposed to describe the paper's mechanism.",
+      "suggestion": "Move the taxonomy to why_it_matters, or attribute it: 'The paper follows the ViT-MLP-LLM paradigm (a two-layer randomly initialized MLP projects ViT features into the LLM).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "why_it_matters",
+      "problem": "The claim that LLaVA and the Qwen-VL line use a 'frozen LLM' recipe is not stated in this paper. The paper cites [73, 7, 5, 18] only generally for intricate parameter-freezing or multi-stage schedules, and does not say which model used which recipe.",
+      "suggestion": "Hedge to match the paper: 'the post-hoc recipes the paper criticizes, which often freeze or partially fine-tune parts of the model and rely on multi-stage schedules (citing LLaVA-style work and Qwen-VL among others).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "The Best-of-8 MMMU result (43.4 to 55.4 for InternVL3-1B) is given without its setup. The paper says the 'w/ VisualPRM-Bo8' rows use best-of-8 sampling with an external VisualPRM-8B critic, which adds inference compute and a separate model. It is not a base-model score.",
+      "suggestion": "Add: 'Under best-of-8 sampling with an external VisualPRM-8B critic (extra inference compute), InternVL3-1B's MMMU rises from 43.4 to 55.4 (Table 2).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "limitations",
+      "problem": "The draft labels the 91.4 vs 92.3 comparison as a 'RefCOCO average'. In Table 6 the figure is the 'Overall' column, averaged over RefCOCO, RefCOCO+ and RefCOCOg across all splits.",
+      "suggestion": "Replace 'RefCOCO average' with 'overall average across RefCOCO, RefCOCO+ and RefCOCOg (Table 6)'.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked the numbers against Tables 2, 3, 6 and 12 and the limitations text. All draft figures match the paper: MMMU 72.2/70.1/67.1, MathVista 79.0 vs 66.8/60.0, ChartQA 89.7 vs 90.8/85.7, OCRBench 906, the MMMU best-of-8 gain 43.4 to 55.4, Table 12 overall 75.9 (δ=1/4) vs 75.2, and the 91.4 vs 92.3 grounding gap. The limitations match the paper's own concessions (grounding plateau, MMHal, MuirBench gap, Gemini 2.5 Pro on HallusionBench). The mechanism descriptions (frozen vs joint training, text-only loss in Eq. 6, δ sampling, MPO loss composition, VisualPRM critic) are accurate. I found no novelty claims, so Check 1 is not applicable. No errors found; all findings are framing or completeness issues."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "idea",
+   "problem": "The idea says the model is exposed to text and multimodal data 'from the very first pretraining stage' so competence is 'acquired together rather than sequentially'. The method section and Section 2.1 say the ViT and LLM are initialized from pretrained weights (Qwen2.5 or InternLM3 base models, text-only pretrained), and that training from scratch was possible but not chosen. The idea reads as if the LLM starts untrained, which the paper does not say.",
+   "suggestion": "Reword to: the text-only-pretrained LLM and ViT are initialized from pretrained weights, then all parameters are updated jointly in a single pre-training stage on a mix of text-only and multimodal data, instead of a separate multimodal adaptation stage afterward.",
+   "severity": "nuance"
+  },
+  {
+   "field": "method",
+   "problem": "The method omits the paper's stated pure-language data share and sampling ratio. The paper says a 1:3 language-to-multimodal ratio gave the best overall result, with about 200B tokens (50B language, 150B multimodal), and that the ratio was chosen with a two-stage search. This is central to the 'joint from the start' mechanism, and the paper's own language-capability explanation cites about 25% pure-language data.",
+   "suggestion": "Add: 'Pre-training mixes text-only and multimodal data at a 1:3 language-to-multimodal ratio (about 50B and 150B tokens), chosen by a two-stage sampling search.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "method",
+   "problem": "The phrase 'placing InternVL3 in the encoder-projector fusion family rather than cross-attention' is the atlas's own taxonomy, not the paper's. The paper only says it follows the 'ViT-MLP-LLM' paradigm and does not discuss cross-attention. The method field is supposed to describe the paper's mechanism.",
+   "suggestion": "Move the taxonomy to why_it_matters, or attribute it: 'The paper follows the ViT-MLP-LLM paradigm (a two-layer randomly initialized MLP projects ViT features into the LLM).'",
+   "severity": "nuance"
+  },
+  {
+   "field": "why_it_matters",
+   "problem": "The claim that LLaVA and the Qwen-VL line use a 'frozen LLM' recipe is not stated in this paper. The paper cites [73, 7, 5, 18] only generally for intricate parameter-freezing or multi-stage schedules, and does not say which model used which recipe.",
+   "suggestion": "Hedge to match the paper: 'the post-hoc recipes the paper criticizes, which often freeze or partially fine-tune parts of the model and rely on multi-stage schedules (citing LLaVA-style work and Qwen-VL among others).'",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "The Best-of-8 MMMU result (43.4 to 55.4 for InternVL3-1B) is given without its setup. The paper says the 'w/ VisualPRM-Bo8' rows use best-of-8 sampling with an external VisualPRM-8B critic, which adds inference compute and a separate model. It is not a base-model score.",
+   "suggestion": "Add: 'Under best-of-8 sampling with an external VisualPRM-8B critic (extra inference compute), InternVL3-1B's MMMU rises from 43.4 to 55.4 (Table 2).'",
+   "severity": "nuance"
+  },
+  {
+   "field": "limitations",
+   "problem": "The draft labels the 91.4 vs 92.3 comparison as a 'RefCOCO average'. In Table 6 the figure is the 'Overall' column, averaged over RefCOCO, RefCOCO+ and RefCOCOg across all splits.",
+   "suggestion": "Replace 'RefCOCO average' with 'overall average across RefCOCO, RefCOCO+ and RefCOCOg (Table 6)'.",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

@@ -90,3 +90,9 @@
   Fluid said the paper "does not measure" how the discrete/continuous gap scales (Fig. 6 does), and
   its evidence field had leaked checklist wording ("On the two atlas checks: (A)..."), rewritten;
   Diff-SCM's later-paper cross-reference was kept and marked as later work.
+- **2026-12-12 night.** Core tier: 30 of 66 fixed so far (limit again; resets 20:50 PT). Opus
+  resolved 7 held: Janus Stage I also trains the image head; IMM's convergence result holds only
+  under the paper's idealized assumptions; MagicBrush misattributed "narrow domain" to EditBench;
+  PixelFlow's 8x8 kickoff is tokens, not pixels; PixNerd overstated "no loss of detail"; ImgEdit
+  pinned general pipeline criticisms on named datasets; Plug-and-Play stated an example negative
+  prompt as the setting used.

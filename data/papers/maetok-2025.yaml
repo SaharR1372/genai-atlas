@@ -33,23 +33,26 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
+  verified_on: '2026-12-12'
+  verified_by: 'audit 2026-12-12: sonnet revised from full text, haiku re-checked'
 summary: 'Argues the key variable for generation quality is latent *geometry*, not whether the autoencoder
   is variational: a masked-modeling-trained, purely discriminative latent with fewer Gaussian-mixture
-  modes is both easier to generate in and reconstructs well, hitting SOTA ImageNet FID with only 128 tokens
-  and far less compute than prior tokenizers.'
+  modes is both easier to generate in and reconstructs well, reaching a new SOTA gFID of 1.69 at 512x512
+  and comparable-to-best gFID at 256x256 with only 128 tokens. The savings are in diffusion-generator
+  cost: with 128 instead of 1024 latent tokens at 512x512, the paper reports SiT-XL at 48.5 GFLOPs and
+  3.12 images/s versus 373.3 GFLOPs and 0.1 images/s on one A100.'
 explanation: null
 lines:
 - line-aligned-vae-latent
 explained:
-  depth: full-text
-  before: REPA, VA-VAE and REPA-E had all shown that aligning a latent to a frozen self-supervised encoder
-    helps diffusion training, but each still trained the tokenizer as a variational autoencoder, treating
-    the KL constraint as a given part of the design and leaving the deeper question of what actually makes
-    a latent easy to generate in unexamined.
-  problem: The paper asks what property of a latent space actually determines generation quality, and whether
-    the variational, KL-regularized form of the autoencoder is even necessary for that property to hold.
+  before: The paper describes VAEs as tokenizers whose KL constraint gives a smooth latent but struggles
+    to reach high pixel-level fidelity, and plain autoencoders as reconstructing better but possibly yielding
+    latent spaces too entangled for generation. It notes that aligning latents with pre-trained models,
+    as in the representation-aligned VAE VA-VAE, can often improve generation further, and that the VA-VAE
+    still carries a KL constraint. What makes a latent space good for diffusion remained under-explored.
+  problem: The paper asks what property of a latent space actually determines generation quality, and
+    whether the variational, KL-regularized form of the autoencoder is even necessary for that property
+    to hold.
   idea: What matters for diffusion training is the latent distribution's structure, specifically how many
     Gaussian Mixture modes it takes to fit it and how discriminative its features are, not whether the
     encoder was trained with a variational constraint. A purely discriminative, non-variational autoencoder
@@ -58,36 +61,41 @@ explained:
   method: MAETok is a ViT-Base encoder-decoder, 176M parameters, mapping images to 128 learnable latent
     tokens of 32 dimensions each, with no KL loss and no variational bottleneck. During encoding, 40 to
     60 percent of image patch tokens are randomly masked and replaced with learnable mask tokens. Alongside
-    ordinary pixel reconstruction (L1, perceptual and adversarial losses), three shallow three-layer auxiliary
-    decoders predict HOG features, frozen DINOv2-Large features and frozen SigCLIP-Large features at the
-    masked positions, so semantic alignment is baked directly into the masked-modeling pretraining rather
-    than added at the diffusion side. After 500K iterations of this mask-modeling stage, the encoder is
-    frozen and only the pixel decoder is fine-tuned for 50K further iterations while the mask ratio decays
-    to zero. The whole tokenizer is trained by ordinary feedforward reconstruction; no autoregressive or
+    ordinary pixel reconstruction (pixel-wise MSE, perceptual and adversarial losses), three shallow three-layer
+    auxiliary decoders predict HOG features, DINOv2-Large features and SigCLIP-Large features at the masked
+    positions, so semantic alignment is baked directly into the masked-modeling pretraining rather than
+    added at the diffusion side. After 500K iterations of this mask-modeling stage, the encoder is frozen
+    and only the pixel decoder is fine-tuned for 50K further iterations while the mask ratio decays to
+    zero. The whole tokenizer is trained by ordinary feedforward reconstruction; no autoregressive or
     diffusion decoding is used anywhere in tokenizer training.
-  evidence: MAETok reaches reconstruction FID 0.48 at 256x256 with 128 tokens, beating SoftVQ's 0.61 at
-    twice the token count. Paired with SiT-XL, it reaches gFID 2.31 without guidance and 1.67 with guidance
-    at 256x256, and gFID 1.69 with guidance at 512x512, the paper's headline SOTA number. The authors report
-    this comes with 76x faster tokenizer-plus-generator training and 31x higher inference throughput relative
-    to a REPA-style baseline, with per-image compute dropping from 373.3 to 48.5 GFLOPs. The controlled
-    ablation is direct. With mask modeling and the auxiliary decoders, a plain non-variational autoencoder
-    reaches gFID 5.78, against 24.47 for the same autoencoder without mask modeling, and against a VAE variant
-    that only reaches 18.17 with mask modeling, showing the KL constraint actively works against the effect
-    rather than being neutral to it. Removing the semantic auxiliary targets and keeping only pixel reconstruction
-    leaves gFID at 17.18, showing the DINOv2 and SigCLIP alignment, not masking alone, drives most of the
-    gain.
-  limitations: The authors concede that without guidance, their generation numbers still trail some larger
-    autoregressive baselines, and attribute the smaller gain from classifier-free guidance to the latent
-    already being semantically discriminative, which they only partly explore with newer guidance techniques
-    such as autoguidance. High mask ratios of 40 to 60 percent degrade raw reconstruction fidelity on their
-    own, a tradeoff the decoder fine-tuning stage compensates for rather than eliminates. The theoretical
-    account of why fewer Gaussian Mixture modes help, a sample-complexity bound scaling with the fourth
-    power of mode count, is offered as a proxy explanation rather than a full theory of generation quality.
-  why_it_matters: It reframes the whole representation-alignment line. REPA, VA-VAE and REPA-E each read
-    as ways of pushing a variational latent toward a semantic, low-mode structure using an external encoder's
-    signal; MAETok shows the variational form was never the necessary ingredient; the structure is, and
-    it can be trained directly with masked modeling and feedforward reconstruction, with no diffusion or
-    autoregressive decoding required in the tokenizer at all.
+  evidence: MAETok reaches reconstruction FID 0.48 at 256x256 with 128 tokens, versus SoftVQ's 0.61 with
+    64 tokens (Table 4); the paper notes MAETok uses half the tokens of TexTok. Paired with SiT-XL, it
+    reaches gFID 2.31 without guidance and 1.67 with guidance at 256x256, and gFID 1.69 with guidance
+    at 512x512, the paper's headline SOTA number. The paper reports 76x faster training to perform similarly
+    to REPA, and 31x higher inference throughput for 512x512 generation, where going from 1024 tokens
+    to 128 raises SiT-XL from 0.1 to 3.12 images per second on a single A100 and lowers GFLOPs from 373.3
+    to 48.5. The controlled ablation (Table 1a, SiT-L without guidance, tokenizer trained 250K steps and
+    SiT-L 400K steps) is direct. With mask modeling and the auxiliary decoders, a plain non-variational
+    autoencoder reaches gFID 5.78, against 24.47 for the same autoencoder without mask modeling, while
+    the VAE only moves from 22.17 to 18.17 with mask modeling; the paper suggests the KL constraint may
+    hinder latent space learning. Using only pixel reconstruction as the target leaves gFID at 17.18 (Table
+    1b), against 6.24 with DINOv2 and 11.31 with CLIP targets, suggesting the semantic targets, not masking
+    alone, drive most of the gain.
+  limitations: The paper notes that a higher mask ratio (40 to 60 percent) often degrades immediate pixel-level
+    quality, which the decoder fine-tuning stage is used to recover. It hypothesizes that diffusion models
+    on MAETok show a smaller gap with classifier-free guidance because the unconditional class also learns
+    semantics, which makes the linear CFG scheme less effective and the guidance scale hard to tune; newer
+    guidance techniques such as autoguidance are only partly explored and other CFG techniques are left
+    for future work. Theorem 2.1, the sample-complexity bound scaling with the fourth power of mode count,
+    is stated as informal and is said to help explain why latents with more modes give worse gFID under
+    finite training data. The atlas notes that with guidance at 256x256, MAETok's 1.67 does not beat REPA
+    (1.42) or TexTok (1.46) in Table 2.
+  why_it_matters: In this atlas, it reframes the representation-alignment line. REPA and VA-VAE show that
+    semantic signals from external encoders help diffusion; MAETok argues that the variational form of
+    the tokenizer is not necessary and that latent structure (fewer GMM modes, more discriminative features)
+    matters more, with semantic targets applied during masked-modeling pretraining and feedforward reconstruction,
+    with no diffusion or autoregressive decoding required in the tokenizer at all.
+  depth: full-text
 abstract: Recent advances in latent diffusion models have demonstrated their effectiveness for high-resolution
   image synthesis. However, the properties of the latent space from tokenizer for better learning and
   generation of diffusion models remain under-explored. Theoretically and empirically, we find that improved

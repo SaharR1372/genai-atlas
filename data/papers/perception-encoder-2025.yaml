@@ -24,62 +24,71 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
-summary: Finds that the most useful embeddings in a contrastively trained vision model sit in intermediate
-  layers rather than at the output, and builds a recipe around extracting them. Relevant to representation-space
-  generation because it questions which layer a frozen encoder should even be read from.
+  verified_on: '2026-12-12'
+  verified_by: 'audit 2026-12-12: sonnet revised from full text, haiku re-checked'
+summary: Finds that the best layer for frozen features in a contrastively trained vision model varies
+  by task and is often intermediate rather than the output, and builds alignment tuning to move those
+  features to the output. Relevant to representation-space generation because it questions which layer
+  a frozen encoder should even be read from.
 explanation: null
 explained:
+  before: Vision encoders typically needed task-specific pretraining objectives, contrastive learning
+    for classification and retrieval, captioning-style objectives for language-facing tasks, and self-supervised
+    methods such as DINO or MAE for dense spatial tasks. A single generalist recipe was not believed to
+    serve all of these needs at once.
+  problem: Show whether one carefully scaled contrastive vision-language pretraining recipe can match
+    specialized encoders across classification, video, multimodal-LLM, and dense spatial tasks, and work
+    out how to access the useful representations, since the best embeddings from such a model turn out
+    to sit in intermediate layers rather than at the network's output.
+  idea: The central bet is that global vision-language contrastive learning alone, with a carefully tuned
+    training recipe and a synthetic video-captioning data engine, yields general features that sit in
+    intermediate layers of the network. Two alignment tuning procedures, language alignment and spatial
+    alignment, then bring these features to the output for downstream language and dense-prediction use
+    respectively.
+  method: 'The core Perception Encoder is trained with contrastive language-image pretraining, the same
+    supervision family as CLIP and SigLIP, on 5.4 billion image-text pairs sourced via MetaCLIP, up to
+    86 billion samples seen, at three scales (B at 0.09B, L at 0.32B, and G at 1.88B vision parameters),
+    with progressive resolution scaling from 98 to 448 pixels, a global batch size of 131K, the LAMB optimizer,
+    2D RoPE, and attention pooling. Core pretraining also includes a MaskFeat-style regularization loss
+    that aligns masked tokens to their unmasked counterparts by cosine similarity. A separate video data
+    engine produces 22 million synthetically captioned videos, built with the Perception Language Model
+    and Llama 3.3 70B summarization, used to further contrastively finetune the model on video-text pairs.
+    Two alignment stages then finetune the PE core encoder itself so that its intermediate-layer features
+    reach the output. Language alignment connects PE core to a pretrained Llama 3.2 3B decoder through
+    a projector: the projector is first warmed up with everything else frozen, then all parameters, including
+    the encoder, are finetuned on 70M samples with LayerScale and DropPath regularizing the encoder. The
+    projector reads layer 47 and the last 3 layers are discarded, giving a 1.7B-parameter encoder, which
+    is evaluated with Llama 3.1 8B and Qwen2.5 7B decoders. Spatial alignment finetunes the student encoder
+    against frozen teachers, the frozen PE core layer 41 features and SAM 2.1 mask logits used as spatial
+    correspondence targets, adding LayerScale and no other parameters, to build a PEspatial variant for
+    dense prediction. The paper contains no discussion of using PE features to train or condition an image
+    generation or diffusion model; every downstream task evaluated is discriminative or a multimodal-LLM
+    task, and generative use of this encoder is not proposed or tested here.'
+  evidence: PEcore-G reaches 85.4% zero-shot ImageNet-1k accuracy and 86.6% average zero-shot ImageNet
+    robustness, and the paper describes it as the first vision encoder to outperform the best models trained
+    on proprietary JFT-3B and WebLI on general zero-shot classification (§2.5, Tab. 5). With video finetuning,
+    PEcore-G reaches 76.9% zero-shot Kinetics-400 accuracy against InternVideo2's 73.1%, using 22M synthetic
+    videos versus InternVideo2's 102M, with 8 frames averaged (Tab. 6). PLM-8B, which pairs PElang-G with
+    a Llama 3.1 8B decoder and 36 tiles, reaches 94.6 DocVQA (test) and 80.9 InfoVQA (test) accuracy (Tab.
+    12). PEspatial-G reaches 66.0 box mAP on COCO val2017, described as state of the art, in a system-level
+    comparison with Objects365 as extra detection data, a DETA-style decoder and test-time augmentation
+    (Tab. 15, 25), and 49.3 mIoU on ADE20k by linear probing at its best layer (48.9 at the last layer,
+    Tab. 13). Frozen linear probing on ImageNet reaches 89.5% for PEcore-G against DINOv2-g's 86.5% (Tab.
+    8).
+  limitations: The paper states in its introduction that the useful embeddings exist at different layers
+    for different tasks, a dichotomy that requires separate alignment procedures rather than one universal
+    readout layer. The atlas notes that the video encoder uses simple averaging of 8 frame embeddings
+    rather than temporal modeling; this is not a limitation the paper concedes, since it calls the approach
+    surprisingly effective, cites prior work finding average pooling beats attention-based compression,
+    and reports PEcore-G outperforming native video models with full temporal attention on classification.
+  why_it_matters: If contrastive pretraining alone, properly scaled and read from the right layer, matches
+    specialist self-distillation and masked-reconstruction objectives across classification, dense prediction,
+    and multimodal QA, that weakens the case for needing separate encoders for separate downstream needs.
+    For this atlas it also sharpens the layer-selection question for any paper that takes a frozen encoder's
+    features as a generative training target or latent, since PE shows the best layer is not the output
+    layer for many tasks. The atlas notes that the paper tests only discriminative and multimodal-LLM
+    tasks, so this layer finding is not shown for generation.
   depth: full-text
-  before: Vision encoders typically needed task-specific pretraining objectives, contrastive
-    learning for classification and retrieval, captioning-style objectives for language-facing
-    tasks, and self-supervised methods such as DINO or MAE for dense spatial tasks. A single
-    generalist recipe was not believed to serve all of these needs at once.
-  problem: Show whether one carefully scaled contrastive vision-language pretraining recipe can
-    match specialized encoders across classification, video, multimodal-LLM, and dense spatial
-    tasks, and work out how to access the useful representations, since the best embeddings from such
-    a model turn out to sit in intermediate layers rather than at the network's output.
-  idea: Scale up contrastive image-text pretraining with a careful training recipe and a synthetic
-    video-captioning data engine, then add two lightweight alignment procedures, language alignment
-    and spatial alignment, that tap and surface the strong intermediate-layer features for downstream
-    language and dense-prediction use respectively.
-  method: The core Perception Encoder is trained with contrastive language-image pretraining, the
-    same supervision family as CLIP and SigLIP, on 5.4 billion image-text pairs sourced via MetaCLIP,
-    up to 86 billion samples seen, at three scales (B at 0.09B, L at 0.32B, and G at 1.88B vision
-    parameters), with progressive resolution scaling from 98 to 448 pixels, a 64k batch size, the
-    LAMB optimizer, 2D RoPE, and attention pooling. A separate video data engine produces 22 million
-    synthetically captioned videos, built with the Perception Language Model and Llama 3.3 70B
-    summarization, used to further contrastively finetune the model on video-text pairs. Two
-    frozen-backbone alignment stages then extract intermediate-layer features rather than training a
-    new encoder from scratch. Language alignment adapts frozen PE features into an 8B LLM's input
-    space for multimodal question answering, and spatial alignment self-distills frozen intermediate
-    features using SAM2-based spatial correspondence targets to build a PEspatial variant for dense
-    prediction. The core PE encoder stays frozen during both alignment stages; only lightweight
-    adapters or the consuming model are trained. No masked reconstruction or self-distillation loss
-    is used in the core pretraining. The paper contains no discussion of using PE features to train
-    or condition an image generation or diffusion model; every downstream task evaluated is
-    discriminative or a multimodal-LLM task, and generative use of this encoder is not proposed or
-    tested here.
-  evidence: PEcore-G reaches 85.4% zero-shot ImageNet-1k accuracy and 86.6% average zero-shot
-    ImageNet robustness, which the paper describes as the first open model to exceed prior
-    proprietary JFT-3B and WebLI baselines on this metric. With video finetuning, PEcore-G reaches
-    76.9% zero-shot Kinetics-400 accuracy against InternVideo2's 73.1%. PElang-G paired with an 8B
-    LLM reaches 94.6% DocVQA exact match and 80.9% InfographicVQA. PEspatial-G reaches 66.0 box mAP on
-    COCO detection with a simpler decoder, described as state of the art, and 60.3% mIoU on ADE20k
-    segmentation. Frozen linear probing on ImageNet reaches 89.5% for PEcore-G against DINOv2-g's
-    86.5%.
-  limitations: The paper concedes that the useful embeddings exist at different layers for different
-    tasks, a dichotomy that requires separate alignment procedures rather than one universal readout
-    layer. It also concedes that its video encoder relies on simple frame averaging rather than
-    temporal modeling, calling this "surprisingly effective" but not claiming it is optimal.
-  why_it_matters: If contrastive pretraining alone, properly scaled and read from the right layer,
-    matches specialist self-distillation and masked-reconstruction objectives across classification,
-    dense prediction, and multimodal QA, that weakens the case for needing separate encoders for
-    separate downstream needs. For this atlas it also sharpens the layer-selection question for any
-    paper that takes a frozen encoder's features as a generative training target or latent, since PE
-    shows the best layer is not the output layer, a finding this paper applies only to discriminative
-    tasks.
 abstract: 'We introduce Perception Encoder (PE), a state-of-the-art vision encoder for image and video
   understanding trained via simple vision-language learning. Traditionally, vision encoders have relied
   on a variety of pretraining objectives, each tailored to specific downstream tasks such as classification,

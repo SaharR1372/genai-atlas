@@ -1,0 +1,157 @@
+{
+ "paper": "metaquery-2025",
+ "tier": "core",
+ "started": "2026-12-13T00:00:59+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Bridges a frozen, understanding-only multimodal LLM to a diffusion image decoder with a small set of learnable query tokens, so the MLLM's weights (and its reasoning/understanding ability) never have to change to gain generation. Pre-trains on 25M paired image-caption data with a standard diffusion loss; an optional instruction-tuning stage uses 2.4M image pairs with generated instructions.",
+    "explained": {
+     "before": "Most published unified models, such as Show-o, Janus, Transfusion and Chameleon, fine-tune a multimodal LLM to also generate images, which required careful architecture design, data and loss balancing across modalities, and multi-stage training recipes. Frozen-LLM approaches existed but the paper calls them limited: LMFusion trains separate generation modules for every LLM backbone, and GILL uses a combined contrastive and regression loss and is restricted to contextual image generation.",
+     "problem": "Fine-tuning an MLLM to add generation risks degrading the understanding ability it already has, because optimizing one capability can compromise the other when both are trained into the same weights.",
+     "idea": "Insert a fixed set of learnable query tokens between a frozen MLLM and a diffusion image decoder. The queries are fed through the frozen MLLM so its output at those positions carries the model's understanding and reasoning about the prompt, and a small trained connector maps that output into the diffusion decoder's conditioning space, so the MLLM's weights never have to change to gain generation.",
+     "method": "MetaQueries are randomly initialized learnable embeddings matched to the MLLM's hidden dimension, fed into the frozen MLLM under causal masking alongside the prompt. The MLLM's output at the query positions becomes a conditioning sequence, passed through a trainable 24-layer bidirectional-attention transformer connector that projects it into the diffusion decoder's conditioning space in place of the decoder's usual text conditioning. Base experiments use 64 query tokens; the main models scale this to 256, and 512 gives a further small gain. MLLM backbones tested range from LLaVA-OneVision-0.5B up to Qwen2.5-VL 7B; diffusion decoders are Stable Diffusion v1.5 and Sana-1.6B. Only the queries, the connector and the diffusion decoder are trained, with a standard diffusion denoising loss on paired image-caption data; the MLLM itself is frozen throughout. Pretraining uses 25 million image-caption pairs for 8 epochs. Subject-driven generation comes from instruction tuning the Base model on 2.4 million naturally occurring image pairs for 3 epochs, while image editing was obtained by fine-tuning the pre-trained Base model for only 1,000 steps on publicly available editing data.",
+     "evidence": "With Stable Diffusion v1.5 as the decoder, MetaQuery-XL (Qwen2.5-VL 7B backbone) reaches COCO FID 8.69 (Table 4), state of the art among SD v1.5-based unified models, ahead of MetaMorph's 11.8 and Emu's 11.66. With Sana as the decoder it reaches MJHQ-30K FID 6.02, GenEval 0.80 (with rewritten prompts, marked † in Table 4) and DPG-Bench 82.05. On the WISE knowledge-and-reasoning generation benchmark MetaQuery-XL scores 0.55 overall against Janus-Pro-7B's 0.35. Understanding is preserved at MME-Perception 1685.2, MMBench 83.5, MMMU 58.6 and MM-Vet 66.6 with the 7B backbone. On DreamBench subject-driven generation, without any per-subject fine-tuning, MetaQuery-B-Instruct (Base, LLaVA-OneVision 0.5B) reaches DINO 0.737 and CLIP-I 0.852 (Table 5), ahead of Kosmos-G's 0.694 DINO score; the CLIP-I margin is small, against Kosmos-G's 0.847.",
+     "limitations": "The authors suggest the Janus-Pro gap on GenEval and DPG-Bench may be due to different failure modes of diffusion and autoregressive models (Sec. 5.1). They also concede that freezing the MLLM costs a small amount of prompt alignment, 0.56 versus 0.58 GenEval compared with full fine-tuning, though visual quality is comparable. They hypothesize that the remaining gap to leading proprietary systems may primarily involve further data scaling (Conclusion).",
+     "why_it_matters": "In this atlas, MetaQuery is read as showing that a frozen MLLM's reasoning and world knowledge can be transferred to image generation through a lightweight learned interface alone, without updating the MLLM's weights. The paper notes that this keeps the MLLM's parameters intact and reports understanding scores for the 7B backbone, such as MMBench 83.5, making the query-bridge a cheap way to add generation to a frozen understanding model."
+    },
+    "changes": [
+     {
+      "finding": "Method: 1,000 steps attributed to both editing and subject-driven generation",
+      "action": "fixed",
+      "why": "Paper gives 1,000 steps only for editing (Sec. 5.3); subject-driven generation comes from 3-epoch instruction tuning on the 2.4M pairs."
+     },
+     {
+      "finding": "Evidence: GenEval 0.80 lacks rewritten-prompt caveat",
+      "action": "fixed",
+      "why": "Table 4 marks 0.80 with † (rewritten prompts). I did not add the suggested claim that main-comparison numbers are without rewriting, since Sec. 3.2 covers only the design studies."
+     },
+     {
+      "finding": "Evidence: self-contradictory decoder for COCO FID",
+      "action": "fixed",
+      "why": "Table 4 uses SD v1.5 only for COCO FID and Sana for MJHQ, GenEval and DPG-Bench, so the decoders are now stated separately."
+     },
+     {
+      "finding": "Evidence: DreamBench numbers not tied to the right variant",
+      "action": "fixed",
+      "why": "Table 5 reports them for MetaQuery-B-Instruct (Base 0.5B). I also noted the small CLIP-I margin over Kosmos-G (0.852 vs 0.847)."
+     },
+     {
+      "finding": "Why it matters: 'provably preserving' and Emu2 training contrast",
+      "action": "fixed",
+      "why": "The paper proves nothing and does not describe Emu2's training. I removed both and tied the claim to the intact parameters and the reported understanding scores."
+     },
+     {
+      "finding": "Limitations: overstated attribution and added 'rather than architectural limitation'",
+      "action": "fixed",
+      "why": "The paper only says the gap 'may be due to' failure modes and hypothesizes data scaling may primarily close the gap to proprietary systems. I dropped the added phrases."
+     },
+     {
+      "finding": "Before: overgeneralized to all prior unified models",
+      "action": "fixed",
+      "why": "The related work also describes frozen-LLM models (LMFusion, GILL), so the sentence now covers the fine-tuning approaches and mentions these with the paper's critiques."
+     },
+     {
+      "finding": "Summary: omits instruction-tuning stage data",
+      "action": "fixed",
+      "why": "The instruction-tuning stage uses 2.4M image pairs with generated instructions, so the summary now separates pre-training from this optional stage."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "limitations",
+      "problem": "Check 2/3 failure: the draft says freezing the MLLM costs 0.56 vs 0.58 GenEval 'compared with full fine-tuning'. In Table 2, the 0.58 row is 'MLLM tuning' (LLM trained, DiT frozen). The paper's 'E2E tuning' (LLM and DiT both trained) scores 0.61, the same as frozen MLLM with trained DiT (0.61). So the mislabelled baseline overstates the gap. The draft also says visual quality is 'comparable', but Table 2 shows the frozen row has the better FID (7.43 vs 7.75), which the paper describes as 'slightly improved visual quality'.",
+      "suggestion": "Reword to: 'The paper concedes that, with the DiT frozen, freezing the MLLM gives slightly lower prompt alignment than tuning the MLLM (GenEval 0.56 vs 0.58), while its visual quality is slightly better (MJHQ FID 7.43 vs 7.75). With the DiT also trained, the GenEval scores match (0.61 for both E2E tuning and frozen MLLM).'",
+      "severity": "error"
+     },
+     {
+      "field": "limitations",
+      "problem": "Check 5 nuance: the paper's Section 5.1 explanation of the Janus-Pro gap is an attribution, not a stated limitation. The draft also repeats 'gap on GenEval and DPG-Bench', but in Table 4 Janus-Pro-7B and MetaQuery-XL both score 0.80 on GenEval (MetaQuery's 0.80 uses rewritten prompts). The numeric gap is on DPG-Bench only (84.19 vs 82.05).",
+      "suggestion": "Say that the paper attributes the gap to Janus-Pro's auto-regressive failure modes and that the gap is numerically visible on DPG-Bench (84.19 vs 82.05). Note that GenEval ties at 0.80, with MetaQuery's score using rewritten prompts.",
+      "severity": "nuance"
+     },
+     {
+      "field": "method",
+      "problem": "Check 3 nuance: 'Base experiments use 64 query tokens' conflates the ablation default with the Base model. Section 3.2 uses N=64 and Sana-0.6B for ablations, while Section 4 says 'N=256 for all models' (including Base). The '512 gives a further small gain' result is only an ablation in Table 1 and was not used in the main models.",
+      "suggestion": "Write: 'Ablations use 64 query tokens with a frozen Sana-0.6B decoder; all main models (Base, Large, X-Large) use 256. Table 1 shows 512 tokens further improves the 64-token ablation setup.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "method",
+      "problem": "Check 3 nuance: 'Only the queries, the connector and the diffusion decoder are trained' matches Section 4, but the ablation default (Section 3.2, Table 2 'Frozen MLLM ✗ ✗') keeps the diffusion decoder frozen. Training the decoder is an added step, and Table 2 shows it changes the results (GenEval 0.56 to 0.61).",
+      "suggestion": "Add that the diffusion decoder is frozen in the ablation default and trained in the main pretraining recipe (Section 4); training it gives GenEval 0.61 vs 0.56 in Table 2.",
+      "severity": "nuance"
+     },
+     {
+      "field": "idea",
+      "problem": "Check 6 nuance: calling the connector 'small' understates it. Table 3 lists the 24-layer Enc-Proj connector at 316M parameters, which is large relative to the 0.5B Base MLLM and the 84M 6-layer variant.",
+      "suggestion": "Replace 'a small trained connector' with 'a trained 24-layer transformer connector (~316M parameters in the Enc-Proj design, Table 3)'.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked every number in evidence against Tables 1, 2, 4, 5 and 6. All values are exact and attached to the right variant and baseline: COCO FID 8.69 vs MetaMorph 11.8 and Emu 11.66; MJHQ 6.02; GenEval 0.80 with the rewritten-prompt dagger kept; DPG 82.05; WISE 0.55 vs Janus-Pro-7B 0.35; MME-P 1685.2, MMB 83.5, MMMU 58.6, MM-Vet 66.6; DreamBench DINO 0.737, CLIP-I 0.852 vs Kosmos-G 0.694 and 0.847. Novelty claims: none, and no unsupported affiliation, release or venue facts. The before/problem fields accurately describe LMFusion, GILL and the fine-tuning unified models. The main error is the limitations paragraph's mislabelled 'full fine-tuning' baseline. The rest are nuances."
+   }
+  },
+  {
+   "revision": {
+    "summary": "Bridges a frozen, understanding-only multimodal LLM to a diffusion image decoder with a small set of learnable query tokens, so the MLLM's weights (and its reasoning/understanding ability) never have to change to gain generation. Pre-trains on 25M paired image-caption data with a standard diffusion loss; an optional instruction-tuning stage uses 2.4M image pairs with generated instructions.",
+    "explained": {
+     "before": "Most published unified models, such as Show-o, Janus, Transfusion and Chameleon, fine-tune a multimodal LLM to also generate images, which required careful architecture design, data and loss balancing across modalities, and multi-stage training recipes. Frozen-LLM approaches existed but the paper calls them limited: LMFusion trains separate generation modules for every LLM backbone, and GILL uses a combined contrastive and regression loss and is restricted to contextual image generation.",
+     "problem": "Fine-tuning an MLLM to add generation risks degrading the understanding ability it already has, because optimizing one capability can compromise the other when both are trained into the same weights.",
+     "idea": "Insert a fixed set of learnable query tokens between a frozen MLLM and a diffusion image decoder. The queries are fed through the frozen MLLM so its output at those positions carries the model's understanding and reasoning about the prompt, and a small trained connector maps that output into the diffusion decoder's conditioning space, so the MLLM's weights never have to change to gain generation.",
+     "method": "MetaQueries are randomly initialized learnable embeddings matched to the MLLM's hidden dimension, fed into the frozen MLLM under causal masking alongside the prompt. The MLLM's output at the query positions becomes a conditioning sequence, passed through a trainable 24-layer bidirectional-attention transformer connector that projects it into the diffusion decoder's conditioning space in place of the decoder's usual text conditioning. Base experiments use 64 query tokens; the main models scale this to 256, and 512 gives a further small gain. MLLM backbones tested range from LLaVA-OneVision-0.5B up to Qwen2.5-VL 7B; diffusion decoders are Stable Diffusion v1.5 and Sana-1.6B. Only the queries, the connector and the diffusion decoder are trained, with a standard diffusion denoising loss on paired image-caption data; the MLLM itself is frozen throughout. Pretraining uses 25 million image-caption pairs for 8 epochs. Subject-driven generation comes from instruction tuning the Base model on 2.4 million naturally occurring image pairs for 3 epochs, while image editing was obtained by fine-tuning the pre-trained Base model for only 1,000 steps on publicly available editing data.",
+     "evidence": "With Stable Diffusion v1.5 as the decoder, MetaQuery-XL (Qwen2.5-VL 7B backbone) reaches COCO FID 8.69 (Table 4), state of the art among SD v1.5-based unified models, ahead of MetaMorph's 11.8 and Emu's 11.66. With Sana as the decoder it reaches MJHQ-30K FID 6.02, GenEval 0.80 (with rewritten prompts, marked † in Table 4) and DPG-Bench 82.05. On the WISE knowledge-and-reasoning generation benchmark MetaQuery-XL scores 0.55 overall against Janus-Pro-7B's 0.35. Understanding is preserved at MME-Perception 1685.2, MMBench 83.5, MMMU 58.6 and MM-Vet 66.6 with the 7B backbone. On DreamBench subject-driven generation, without any per-subject fine-tuning, MetaQuery-B-Instruct (Base, LLaVA-OneVision 0.5B) reaches DINO 0.737 and CLIP-I 0.852 (Table 5), ahead of Kosmos-G's 0.694 DINO score; the CLIP-I margin is small, against Kosmos-G's 0.847.",
+     "limitations": "The authors suggest the Janus-Pro gap on GenEval and DPG-Bench may be due to different failure modes of diffusion and autoregressive models (Sec. 5.1). They also concede that, with the DiT frozen, freezing the MLLM gives slightly lower prompt alignment than tuning the MLLM (GenEval 0.56 vs 0.58), while its visual quality is slightly better (MJHQ FID 7.43 vs 7.75); with the DiT also trained, the GenEval scores match (0.61 for both E2E tuning and frozen MLLM) (Table 2, Base setup). They hypothesize that the remaining gap to leading proprietary systems may primarily involve further data scaling (Conclusion).",
+     "why_it_matters": "In this atlas, MetaQuery is read as showing that a frozen MLLM's reasoning and world knowledge can be transferred to image generation through a lightweight learned interface alone, without updating the MLLM's weights. The paper notes that this keeps the MLLM's parameters intact and reports understanding scores for the 7B backbone, such as MMBench 83.5, making the query-bridge a cheap way to add generation to a frozen understanding model."
+    },
+    "changes": [
+     {
+      "finding": "Limitations mislabelled the 0.58 GenEval baseline as full fine-tuning and called visual quality merely comparable.",
+      "action": "fixed",
+      "why": "Table 2 shows 0.58 belongs to MLLM tuning with the DiT frozen. E2E tuning and frozen MLLM with a trained DiT both score 0.61. The frozen row has the better FID (7.43 vs 7.75), which the paper calls slightly improved visual quality. The sentence now states these comparisons with the setup."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "limitations",
+      "problem": "Check 5: the paper has no limitations section. The first item (the Janus-Pro gap explained by different failure modes) is the authors' explanation in Sec. 5.1, not a concession. It is hedged in the paper ('we suggest that this gap may be due to'), but the draft presents it under 'the authors suggest' in a limitations field without saying the paper does not label it as a limitation.",
+      "suggestion": "Label the item as the authors' explanation for the gap rather than a limitation, e.g. 'The paper does not include a limitations section. In Sec. 5.1 the authors say the gap to Janus-Pro on GenEval/DPG-Bench 'may be due to' the different failure modes of diffusion and autoregressive models, which they say are hard to quantify with those metrics.' Then keep the Table 2 items and the conclusion's data-scaling hypothesis.",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2(d): 'Understanding is preserved at ... with the 7B backbone' states preservation as a measured result. The paper's Table 4 reports only MetaQuery-XL's understanding scores. It does not report the base Qwen2.5-VL 7B scores, so 'preserved' is an inference from the frozen-weights design, which the paper asserts but does not measure in this table.",
+      "suggestion": "Reword to what the table shows, e.g. 'With the frozen Qwen2.5-VL 7B backbone, MetaQuery-XL reports MME-P 1685.2, MMBench 83.5, MMMU 58.6 and MM-Vet 66.6 (Table 4); the paper attributes preserved understanding to keeping the MLLM frozen, and Table 4 has no base-model row for direct comparison.'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked every number in the evidence, method and limitations fields against Tables 1-10 and the text. All match: COCO FID 8.69 / MetaMorph 11.8 / Emu 11.66; MJHQ 6.02, GenEval 0.80 (rewritten prompts, † caveat kept), DPG 82.05; WISE 0.55 vs 0.35; MME-P 1685.2, MMB 83.5, MMMU 58.6, MM-Vet 66.6; DreamBench 0.737/0.852 vs Kosmos-G 0.694/0.847; Table 2 numbers 0.56 vs 0.58, 7.43 vs 7.75, and 0.61 for both. Mechanisms are correct: queries are randomly initialised, use causal masking, feed a frozen MLLM, and go through a 24-layer bidirectional Enc-Proj connector. Only queries, connector and diffusion decoder are trained, with 25M pairs for 8 epochs, 2.4M instruction pairs for 3 epochs, and 1,000 editing steps. I found no novelty claims in the draft, no unsupported affiliations or release facts, and no contradiction of the core idea. The findings are nuance-level only."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "limitations",
+   "problem": "Check 5: the paper has no limitations section. The first item (the Janus-Pro gap explained by different failure modes) is the authors' explanation in Sec. 5.1, not a concession. It is hedged in the paper ('we suggest that this gap may be due to'), but the draft presents it under 'the authors suggest' in a limitations field without saying the paper does not label it as a limitation.",
+   "suggestion": "Label the item as the authors' explanation for the gap rather than a limitation, e.g. 'The paper does not include a limitations section. In Sec. 5.1 the authors say the gap to Janus-Pro on GenEval/DPG-Bench 'may be due to' the different failure modes of diffusion and autoregressive models, which they say are hard to quantify with those metrics.' Then keep the Table 2 items and the conclusion's data-scaling hypothesis.",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "Check 2(d): 'Understanding is preserved at ... with the 7B backbone' states preservation as a measured result. The paper's Table 4 reports only MetaQuery-XL's understanding scores. It does not report the base Qwen2.5-VL 7B scores, so 'preserved' is an inference from the frozen-weights design, which the paper asserts but does not measure in this table.",
+   "suggestion": "Reword to what the table shows, e.g. 'With the frozen Qwen2.5-VL 7B backbone, MetaQuery-XL reports MME-P 1685.2, MMBench 83.5, MMMU 58.6 and MM-Vet 66.6 (Table 4); the paper attributes preserved understanding to keeping the MLLM frozen, and Table 4 has no base-model row for direct comparison.'",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

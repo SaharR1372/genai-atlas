@@ -25,12 +25,12 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
+  verified_on: '2026-12-12'
+  verified_by: 'audit 2026-12-12: sonnet revised from full text, haiku re-checked'
 summary: 'Splits the model in two: a patch-level DiT for global semantics and a pixel-level DiT that refines
   texture, end to end in raw pixels and extended to 1024px text-to-image. ImageNet 256 gFID 1.61 at 797M
-  parameters. Its own limitations section names the field''s shared open problem: pixel data and noise
-  distributions are more complex than latent ones and no mature training recipe exists.'
+  parameters. The conclusion attributes the remaining pixel-vs-latent quality gap to the greater complexity
+  of pixel data and noise distributions and to the lack of a mature training recipe.'
 explanation: null
 abstract: 'Latent-space modeling has been the standard for Diffusion Transformers (DiTs). However, it
   relies on a two-stage pipeline where the pretrained autoencoder introduces lossy reconstruction, leading
@@ -44,24 +44,29 @@ abstract: 'Latent-space modeling has been the standard for Diffusion Transformer
   10242resolution in pixel space. It achieves 0.74 on GenEval and 83.5 on DPG-bench, approaching the best
   latent diffusion models. Code: https://github.com/NVlabs/PixelDiT'
 explained:
-  before: 'By the time of this paper, PixNerd and other pixel-space diffusion transformers had shown that
-    a VAE could be removed, but they still faced a granularity dilemma: coarse patches keep attention
-    affordable but blur per-pixel detail, while fine patches preserve detail but push the token sequence
-    into quadratic-cost territory. Latent diffusion models sidestepped this by compressing first, but
-    at the cost of lossy reconstruction, a train/generate objective mismatch that shows up as texture
-    smoothing or color shift, and extra decoding latency at sampling time.'
+  before: 'Earlier pixel-space diffusion models (for example ADM, Simple Diffusion and PixNerd) worked
+    without an autoencoder but faced a granularity trade-off, as the paper describes it: aggressive patchification
+    keeps attention affordable but weakens per-pixel token modeling, while near-pixel granularity preserves
+    detail but forces global attention over very long token sequences with quadratic complexity. Latent
+    diffusion models sidestepped this by compressing first, but at the cost of lossy reconstruction, a
+    mismatch between the autoencoder''s reconstruction objective and the generative objective that shows
+    up as texture smoothing or color shifts, and extra decoding latency at sampling time.'
   problem: How to model both global semantics and per-pixel texture in a single end-to-end pixel-space
     transformer without paying the quadratic attention cost of running full per-pixel attention over a
     long sequence.
-  idea: 'Split the transformer into two attention pathways that talk to each other: a patch-level DiT
-    that does standard attention over coarse 16x16 patch tokens to get global semantics cheaply, and a
-    pixel-level DiT that works on the full per-pixel tokens but compresses them down to patch-token length
-    before attention (Pixel Token Compaction) and modulates every individual pixel with its own AdaLN
-    parameters derived from the corresponding semantic token (pixel-wise AdaLN) instead of broadcasting
-    one AdaLN vector over a whole patch.'
+  idea: 'The paper''s central bet is that efficient per-pixel token modeling, not the autoencoder or raw
+    pixel count, is the key to practical pixel-space diffusion. PixelDiT tests this by splitting the transformer
+    into two pathways that talk to each other: a patch-level DiT that does standard attention over coarse
+    16x16 patch tokens to get global semantics cheaply, and a pixel-level DiT that works on the full per-pixel
+    tokens but compresses them down to patch-token length before attention (Pixel Token Compaction) and
+    modulates every individual pixel with its own AdaLN parameters derived from the corresponding semantic
+    token (pixel-wise AdaLN) instead of broadcasting one AdaLN vector over a whole patch.'
   method: Both DiTs are trained jointly end-to-end with a rectified-flow velocity-matching loss, plus
-    a representation-alignment loss (weight 0.5) against a frozen DINOv2 encoder applied at patch-level
-    layer 8; nothing else is frozen and there is no VAE. The patch-level DiT uses 16x16 patches at hidden
+    a representation-alignment loss against a frozen DINOv2 encoder, and there is no VAE. For class-conditional
+    ImageNet, the alignment weight is 0.5 and is applied at patch-level layer 8. For text-to-image, alignment
+    is applied at layer 6 with weight 0.5 during 512 pretraining and is disabled (weight 0.0) during 1024
+    fine-tuning. Only the DINOv2 alignment encoder and, for text-to-image, the Gemma-2 text encoder are
+    frozen; the diffusion DiT is trained end-to-end. The patch-level DiT uses 16x16 patches at hidden
     width 768-1536 depending on model size; the pixel-level DiT operates on individual pixels reshaped
     as length-256 sequences per patch, at a much narrower per-pixel hidden width (16), with learned compaction/expansion
     projections around its attention layers to keep sequence length bounded. The largest ImageNet model,
@@ -72,22 +77,28 @@ explained:
     80-epoch checkpoint gets FID 2.36 at CFG 3.25 with a wider interval [0.10, 1.00]. For text-to-image,
     PixelDiT-T2I at 512x512 gets GenEval 0.78 and DPG-Bench 83.7; at 1024x1024 (after 100K iterations
     of fine-tuning on top of 400K iterations of 512-resolution pretraining) it gets GenEval 0.74 and DPG-Bench
-    83.5, using 25 steps (FlowDPMSolver) and CFG 4.5 -- ahead of PixArt-Sigma (GenEval 0.54, DPG 80.5)
-    and roughly matching DALL-E 3, but trailing FLUX-dev on GenEval (0.67). An ablation shows a vanilla
-    patch-only DiT/16 baseline reaches only gFID 9.84 at 80 epochs, and that without Pixel Token Compaction
-    the dual-level architecture runs out of memory; compaction alone brings this to 3.50, and adding pixel-wise
-    AdaLN brings it to 2.36.
-  limitations: 'The paper''s own appendix states that pixel-space diffusion ''incurs higher computational
-    costs than latent approaches due to the raw data dimensionality'' and that their work only ''narrows''
-    rather than closes this efficiency gap: they report 311 GFLOPs per forward pass versus roughly 240
-    GFLOPs for a comparable latent DiT. They also note that scaling to higher resolutions still requires
-    re-tuning noise-schedule shift values, learning rate, and gradient clipping between 512 and 1024 resolution,
-    i.e. there is no single recipe that transfers across resolutions. This is the passage the atlas cites
-    as the field''s shared open admission: pixel data and noise distributions are more complex than latent
-    ones and no mature, resolution-independent training recipe yet exists.'
-  why_it_matters: It offers a concrete mechanism -- token compaction plus pixel-wise conditioning -- for
-    decoupling the cost of global attention from the resolution of per-pixel prediction, which is the
-    specific bottleneck that forced earlier pixel models into large, detail-losing patches. If this generalizes,
-    the field gets a reusable recipe for adding per-pixel fidelity to any patch-based pixel transformer
-    rather than a one-off architecture.
+    83.5, using 25 steps (FlowDPMSolver) and CFG 4.5. In Table 4 at 1024x1024, its GenEval of 0.74 is
+    above FLUX-schnell (0.71), FLUX-dev (0.67), DALL-E 3 (0.67) and PixArt-Sigma (0.54); on DPG-Bench
+    its 83.5 matches DALL-E 3 (83.5), is above PixArt-Sigma (80.5), and is below FLUX-dev (84.0) and FLUX-schnell
+    (84.8). An ablation shows a vanilla patch-only DiT/16 baseline reaches only gFID 9.84 at 80 epochs,
+    and that without Pixel Token Compaction the dual-level architecture runs out of memory; compaction
+    alone brings this to 3.50, and adding pixel-wise AdaLN brings it to 2.36.
+  limitations: 'The paper''s own limitations section (Appendix I) says the 1.3B-parameter text-to-image
+    model, due to limited model capacity and insufficient high-quality training data, sometimes struggles
+    with objects that are geometrically and texturally complex, such as human hands and intricate architectural
+    scenes. It also says that training pixel-space diffusion models with velocity prediction is prone
+    to loss spikes, particularly for deeper architectures and long training runs, and that fully eliminating
+    them without sacrificing training efficiency remains an open challenge. The conclusion says the remaining
+    quality gap to latent diffusion models likely stems from two main challenges: the greater complexity
+    of pixel-space data and noise distributions than latent-space ones, and the lack of a mature training
+    recipe. On compute, Appendix E reports PixelDiT-XL at 311 GFLOPs per forward pass, which the paper
+    describes as close to latent models and substantially less than most prior pixel-space models; Table
+    15 lists DiT-XL/2 at 238 GFLOPs. The atlas notes that the paper''s text-to-image training settings
+    differ between 512 and 1024 (shift 3.0 vs 4.0, learning rate 1e-4 vs 2e-5, gradient clipping 0.5 vs
+    0.1), which the paper does not discuss as a limitation.'
+  why_it_matters: It offers a concrete mechanism, token compaction plus pixel-wise conditioning, for decoupling
+    the cost of global attention from the resolution of per-pixel prediction, which is the specific bottleneck
+    the paper says forced earlier pixel models into large, detail-losing patches. If the dual-level design
+    and compaction generalize beyond PixelDiT, they could offer a route to per-pixel fidelity in pixel-space
+    DiTs; the paper evaluates only its own architecture.
   depth: full-text

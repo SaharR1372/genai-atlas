@@ -32,40 +32,56 @@ status:
   code: released
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
-summary: Argues pixel-space diffusion was never unstable because of pixels — it was unstable because of
-  epsilon-prediction. Switching to x-prediction on large patches lets a plain ViT ('Just image Transformers')
-  match tokenizer-based DiT/PixArt-alpha at 256-1024px with no VAE, no pretraining, and no auxiliary losses
-  at all.
+  verified_on: '2026-12-12'
+  verified_by: 'audit 2026-12-12: sonnet revised from full text, haiku re-checked'
+summary: 'Argues that ViT-style diffusion degrades catastrophically as per-token dimensionality grows,
+  for pixels or latents alike, because the network is asked to predict high-dimensional noised quantities
+  (epsilon or v) rather than clean data. Switching to x-prediction on large patches lets a plain ViT (''Just
+  image Transformers'') be competitive with latent DiT with no tokenizer, no pretraining and no extra
+  loss: JiT-L/16 reaches FID 2.36 at 256 (600 epochs) against DiT-XL/2 at 2.27, and JiT-G/32 reaches 1.78
+  at 512 against DiT-XL/2 at 3.04. JiT-B/64 reaches 4.82 at 1024, where the paper reports no comparable
+  baseline.'
 explanation: null
 lines:
 - line-pixel-space
 explained:
-  depth: full-text
-  before: Pixel-space diffusion was widely believed to fail at high resolution, and the field's answer
-    was to compress into a latent first. Attempts to fix pixel space reached for dense convolutions and
-    architectural workarounds.
-  problem: The authors argue that diagnosis was simply wrong. The instability was never about pixels;
-    it was about what the network was asked to predict.
+  before: Latent diffusion is the default choice, but the paper says a pre-trained latent space hides
+    the difficulty of predicting noise rather than solving it, and ties the model to a pre-trained tokenizer.
+    Pixel-space methods avoided the information bottleneck with dense convolutions, smaller patches, more
+    channels or long skip connections, and ViT-style diffusion models were reported to degrade rapidly
+    as per-token dimensionality grows, whether in pixels or latents. The paper suggests these designs
+    may stem from the demand to predict high-dimensional noised quantities.
+  problem: The paper does not claim x-prediction is new; it traces it back at least to the original DDPM,
+    which found epsilon-prediction substantially better. Its point is that the choice of prediction target
+    was overlooked for high-dimensional patches. There, epsilon- and v-prediction fail catastrophically,
+    so the problem is what the network is asked to predict, not pixels as such.
   idea: Natural images lie on a low-dimensional manifold, but a noised quantity is spread across the full
     high-dimensional space. Predicting clean data only requires representing the manifold; predicting
     noise requires representing everything. A limited-capacity network can do the first and fails at the
     second.
   method: Just image Transformers is a plain Vision Transformer on raw non-overlapping patches, 16 by
-    16 or 32 by 32 pixels, giving tokens of 768 or 3072 dimensions, with standard blocks and adaLN-Zero
-    conditioning. It predicts the clean patch directly rather than noise or velocity. No tokenizer, no
-    pretraining, no auxiliary losses.
-  evidence: 'The decisive result is the contrast, not the absolute number: at 200 epochs on ImageNet 256,
-    x-prediction reaches FID 4.37 while epsilon- and v-prediction both exceed 96, a catastrophic failure
-    under an otherwise identical setup. Scaling to 600 epochs gives 2.36 at Large, 1.86 at Huge and 1.82
-    at Giant.'
-  limitations: The authors position the work as foundational rather than state of the art. They deliberately
-    forgo gains available from self-supervised pretraining or auxiliary losses, introduce no new architectural
-    components, evaluate only on ImageNet, and do not discuss wall-clock or memory cost in depth.
-  why_it_matters: If a plain transformer on raw pixels is competitive once the prediction target is fixed,
-    then the entire argument about which latent is best was optimizing something that may be optional.
-    This is the sharpest live challenge to the premise every latent-based line shares.
+    16 or 32 by 32 pixels, giving tokens of 768 or 3072 dimensions, with adaLN-Zero class and time conditioning.
+    The network output is the clean patch, trained with a v-loss (the x-prediction output is converted
+    to velocity, Eq. 6), with a logit-normal time sampler (mu of -0.8) and noise scaled by image size
+    over 256 at higher resolutions. The final models use a low-rank bottleneck linear patch embedding
+    (128-d for B and L, 256-d for H and G), SwiGLU, RMSNorm, RoPE, qk-norm and 32 in-context class tokens.
+    No tokenizer, no pretraining, no auxiliary losses.
+  evidence: 'The same-setting contrast is Table 2(a): JiT-B/16 on ImageNet 256, 200 epochs, with CFG,
+    v-loss, FID 8.62 for x-prediction against 372.38 for epsilon-prediction and 96.53 for v-prediction.
+    The 4.37 figure for JiT-B/16 is a different setting, with bottleneck embedding and in-context class
+    tokens, evaluated with CFG interval (Tables 4 and 5). At 600 epochs the paper reports 2.36 at Large
+    and 1.86 at Huge, and 1.82 at Giant. The Giant model overfit, so dropout was used for H and G and
+    training was stopped early at about 320 epochs for JiT-G/16 and JiT-G/32. CFG scale and EMA decay
+    were tuned per model on 8K samples before evaluating 50K.'
+  limitations: 'Large models overfit: JiT-G needs dropout and early stopping at about 320 epochs. The
+    paper leaves gains from self-supervised pretraining or extra losses to future work, and a classification
+    loss helps in its exploration (Appendix B.3). Generating at 512 by upsampling a 256 model gives a
+    noticeably worse FID of 2.45 against 1.78 for the 512 model (Appendix B.4). The atlas notes that the
+    evaluation is on ImageNet only.'
+  why_it_matters: In this atlas, the paper is read as arguing that the dimensionality of the prediction
+    target, not pixels per se, drives the failure, and that a self-contained pixel-space ViT is competitive
+    with latent DiT at 256 and 512 without a tokenizer or pretraining.
+  depth: full-text
 abstract: 'Today''s denoising diffusion models do not "denoise" in the classical sense, i.e., they do
   not directly predict clean images. Rather, the neural networks predict noise or a noised quantity. In
   this paper, we suggest that predicting clean data and predicting noised quantities are fundamentally

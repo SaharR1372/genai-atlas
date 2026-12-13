@@ -32,64 +32,75 @@ status:
   code: released
   weights: released
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
-summary: 'Predates FLUX.1 Kontext by about seven months and generalizes the same core move beyond editing:
-  reuse the DiT''s own VAE encoder and transformer blocks for the condition image, concatenate condition
-  and generation tokens into one sequence, and add a dynamic position-encoding scheme so the same mechanism
-  handles both spatially-aligned control (edges, depth) and non-aligned control (subject-driven generation)
-  — for about 0.1% additional parameters versus a trained adapter.'
+  verified_on: '2026-12-12'
+  verified_by: 'audit 2026-12-12: sonnet revised from full text, haiku re-checked'
+summary: Reuses the DiT's own VAE encoder and transformer blocks for the condition image, concatenates
+  condition and generation tokens into one sequence, and adds a dynamic position-encoding scheme so the
+  same mechanism handles both spatially-aligned control (canny, depth, mask-based inpainting, colorization,
+  deblur) and non-aligned control (subject-driven generation). It uses about 0.1% additional trainable
+  parameters (14.5M), or about 0.4% (48.7M) when the original VAE encoder is included.
 explanation: null
 explained:
+  before: Conditioning a diffusion model on an image (an edge map, a depth map, a reference subject) was
+    done with UNet-era adapters bolted onto the backbone. ControlNet adds roughly 361M parameters, 42%
+    of Stable Diffusion 1.5's 860M; T2I-Adapter adds roughly 77M, 9%; IP-Adapter for FLUX.1 adds roughly
+    918M, 7.6% of its 12B parameters, a count that includes its CLIP image encoder (Table 1). Each adapter
+    is built for either spatially-aligned control (edges, depth) or non-aligned control (subject reference)
+    but not both, and the paper reports that these UNet-era approaches yield suboptimal results on DiT
+    models.
+  problem: Give a DiT a single minimal mechanism that handles both spatially-aligned and non-aligned image
+    conditioning, without a task-specific adapter architecture.
+  idea: 'Image conditioning needs no dedicated adapter: reuse the DiT''s own VAE encoder and transformer
+    blocks (training only LoRA), and let the condition tokens join the same attention sequence as the
+    text and noisy-image tokens. A dynamic position-encoding shift, not a new module, tells the model
+    whether the condition is spatially aligned with the target or not.'
+  method: 'Space: this operates inside the VAE latent space of FLUX.1, the 12B-parameter latent rectified-flow
+    transformer that is the paper''s base model; the paper uses FLUX.1-dev for spatially aligned tasks
+    and FLUX.1-schnell for subject-driven generation, because schnell gave better visual quality. The
+    condition image is encoded with the VAE encoder reused from the base model, producing tokens C_I that
+    live in the same latent space as the noisy generation tokens X and are concatenated with text tokens
+    C_T into one sequence Z = [X; C_T; C_I], which then passes through ordinary full multi-modal attention
+    (softmax(Q_Z K_Z^T / sqrt(d)) V_Z) so every token type can attend to every other. Only lightweight
+    LoRA is trained: rank 4 by default, roughly 14.5M newly trained parameters, about 0.1% of FLUX.1''s
+    12B, applied to the DiT blocks, including normalization layers and attention projections, which the
+    ablation finds critical (W_Q and W_K matter most, W_V less), with the LoRA scale set to 0 on non-condition
+    tokens. The paper does not restate the training loss; FLUX.1 is described as a latent rectified flow
+    transformer. For spatially-aligned tasks (canny, depth, mask-based inpainting, colorization, deblur)
+    the condition tokens are given the same RoPE position indices as their corresponding tokens in the
+    target image, enforcing spatial correspondence; for non-aligned tasks (subject-driven generation)
+    the condition tokens are shifted to a disjoint index range with no spatial overlap, which the paper
+    reports converges faster. Protection: there is no mask, attention injection, or locality loss anywhere
+    in the design. The only knob governing how strongly the condition constrains the output is a single
+    global condition-strength factor, applied uniformly through the attention bias; nothing in the mechanism
+    protects specific regions the model was not asked to change, so fidelity to the untouched parts of
+    the composition is an emergent property of the position-encoding correspondence on aligned tasks,
+    not an explicit guarantee.'
+  evidence: 'On COCO 2017 validation at 512x512 against FLUX ControlNet Pro (Table 2): canny F1-score
+    0.50 versus 0.21 (the paper''s text calls 0.38 a depth F1, which conflicts with its own table, where
+    depth reports MSE), canny CLIP Image 0.785 versus 0.537 (CLIP Text 0.305 versus 0.192), depth MSE
+    537 versus 2958, colorization MSE 73 versus 994 (about 93% reduction, per the paper''s text) with
+    colorization FID 10.37 versus 30.38. Not every metric favors the method: depth FID for Ours is 31.04,
+    worse than the SD1.5 ControlNet (23.03) and Flux Tools (24.56), and Table 2 gives deblur FID 18.89
+    for Ours versus 16.27 for ControlNet Pro, while the prose reports 11.49 versus 30.38, which does not
+    match the table. On a DreamBooth-derived subject-driven benchmark of 750 text-condition pairs (30
+    subjects x 25 prompts), averaged over 5 seeds and judged by GPT-4o, against IP-Adapter for FLUX: identity
+    preservation 50.6% versus 11.8%, modification accuracy 75.8% versus 57.7%, material quality 84.3%
+    versus 65.8%, and color fidelity 55.0% versus 30.8%; best-of-5-seeds numbers are reported separately.
+    A 375-response user study is reported as corroborating these results. The parameter cost is about
+    0.1% (14.5M), or about 0.4% (48.7M) when the original VAE encoder is included, versus IP-Adapter''s
+    7.6% (918M, including its CLIP image encoder) and FLUX.1 ControlNet''s 27.5% (3.3B).'
+  limitations: 'The paper concedes that the unified sequence approach increases the total number of tokens
+    processed through the network, which may limit computational efficiency during inference. The atlas
+    notes that the mechanism also implies some constraints that the paper does not state as limitations:
+    the condition-strength factor is a single global scalar with no spatial granularity, the position-encoding
+    scheme differs by task type, and all results are on FLUX-family DiTs, so generalization to other transformer
+    backbones is untested in the paper.'
+  why_it_matters: 'In this atlas, it is read as showing that conditioning does not require a bespoke adapter
+    architecture: reusing the backbone''s own encoder and attention, plus a position-encoding shift, is
+    enough to match or beat the FLUX.1 ControlNet and IP-Adapter baselines on most reported metrics for
+    the tested tasks, across both aligned and non-aligned conditioning, with a fraction of their parameter
+    cost.'
   depth: full-text
-  before: Conditioning a diffusion model on an image (an edge map, a depth map, a reference subject)
-    was done with UNet-era adapters bolted onto the backbone. ControlNet adds roughly 361M parameters,
-    42% of Stable Diffusion 1.5's 860M; T2I-Adapter adds roughly 77M, 9%; IP-Adapter for FLUX.1 adds
-    roughly 918M, 7.6% of its 12B parameters. Each adapter is built for either spatially-aligned control
-    (edges, depth) or non-aligned control (subject reference) but not both, and none of these UNet-specific
-    designs transfers cleanly to a DiT backbone.
-  problem: Give a DiT a single minimal mechanism that handles both spatially-aligned and non-aligned
-    image conditioning, without a task-specific adapter architecture.
-  idea: Encode the condition image with the DiT's own VAE encoder, concatenate its tokens with the
-    text and noisy-image tokens into one sequence, and let ordinary multi-modal attention do the
-    conditioning work. A position-encoding shift, not a new module, is what tells the model whether
-    the condition is spatially aligned with the target or not.
-  method: 'Space: this operates entirely inside FLUX.1-dev''s own VAE latent space, the 12B-parameter
-    rectified-flow DiT that is the paper''s base model throughout. The condition image is encoded with
-    the same frozen VAE the backbone already uses, producing tokens C_I that live in the identical latent
-    space as the noisy generation tokens X and are concatenated with text tokens C_T into one sequence
-    Z = [X; C_T; C_I], which then passes through ordinary full multi-modal attention (softmax(Q_Z K_Z^T
-    / sqrt(d)) V_Z) so every token type can attend to every other. FLUX.1-dev''s pretrained transformer
-    weights are frozen throughout, and its own rectified-flow velocity-prediction training objective is
-    left completely unchanged; adaptation is done with LoRA at rank 4, roughly 14.5M newly trained parameters,
-    about 0.1% of FLUX.1''s 12B, injected only into the existing attention layers as the conditioning
-    pathway, with the LoRA scale set to 0 on non-condition tokens. For spatially-aligned tasks (canny, depth, deblur, colorization) the condition tokens are
-    given the same RoPE position indices as their corresponding tokens in the target image, enforcing
-    spatial correspondence; for non-aligned tasks (subject-driven generation) the condition tokens
-    are shifted to a disjoint index range with no spatial overlap, which the paper reports converges
-    faster. Protection: there is no mask, attention injection, or locality loss anywhere in the design.
-    The only knob governing how strongly the condition constrains the output is a single global condition-strength
-    factor, applied uniformly through the attention bias; nothing in the mechanism protects specific
-    regions the model was not asked to change, so fidelity to the untouched parts of the composition
-    is an emergent property of the position-encoding correspondence on aligned tasks, not an explicit
-    guarantee.'
-  evidence: 'On COCO 2017 validation at 512x512 against FLUX ControlNet: canny F1-score 0.38 versus
-    0.21, canny CLIP-Score 0.76 versus 0.53, depth MSE 903 versus 2958, colorization MSE 24 versus
-    351, deblurring FID 11.49 versus 30.38. On a DreamBooth-derived subject-driven benchmark against
-    IP-Adapter for FLUX, GPT-4o-judged identity preservation is 50.6% versus 11.8%, modification accuracy
-    75.8% versus 57.7%, material quality 84.3% versus 65.8%, and color fidelity 55.0% versus 30.8%,
-    corroborated by a 375-response user study. All of this comes from roughly 0.1% additional parameters
-    versus IP-Adapter''s 7.6% and ControlNet''s much larger share.'
-  limitations: 'The paper does not carry an explicit limitations section. The mechanism itself exposes
-    some implied constraints read directly from the method: the condition-strength factor is a single
-    global scalar with no spatial granularity, the choice of position-encoding scheme differs by task
-    type and was tuned empirically rather than derived, and all results are on FLUX-family DiTs, so
-    generalization to other transformer backbones is untested in the paper.'
-  why_it_matters: It shows that conditioning does not require a bespoke adapter architecture at all;
-    reusing the backbone's own encoder and attention, plus a position-encoding trick, is enough to match
-    or beat specialized UNet-era adapters across both aligned and non-aligned conditioning tasks with
-    a fraction of their parameter cost. This is the same minimal concatenate-and-attend move that FLUX.1
-    Kontext would popularize for editing roughly seven months later.
 abstract: 'We present OminiControl, a novel approach that rethinks how image conditions are integrated
   into Diffusion Transformer (DiT) architectures. Current image conditioning methods either introduce
   substantial parameter overhead or handle only specific control tasks effectively, limiting their practical

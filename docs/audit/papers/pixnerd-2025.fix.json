@@ -1,0 +1,178 @@
+{
+ "paper": "pixnerd-2025",
+ "tier": "core",
+ "started": "2026-12-13T00:05:50+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Replaces the final linear projection of a diffusion transformer with a per-patch neural field, giving single-scale, single-stage pixel diffusion with no VAE and no cascade. It reaches FID 2.15 on ImageNet 256 at 100 Euler steps (2.29 at 50 Euler steps, 2.16 at 50 Adams-2 steps) and FID 2.84 on ImageNet 512 at 100 Euler steps (3.41 at 50). Its complaint is the two-stage pipeline's accumulated error and decoding artifacts. It uses velocity (rectified-flow) prediction and does not compare other prediction targets.",
+    "explained": {
+     "before": "Diffusion transformers reached their best fidelity in a VAE-compressed latent space, but that two-stage pipeline trained the VAE and the diffusion model separately. The VAE's reconstruction error and decoding artifacts propagated into every generated image and could not be corrected by the diffusion model, and the VAE itself needed adversarial and perceptual losses to train, adding a whole second pipeline before any diffusion training could start. Pixel-space alternatives existed but paid for dropping the VAE with cascaded multi-stage pipelines and much larger token counts.",
+     "problem": "How to train a single-stage, end-to-end diffusion transformer directly on pixels, at a computational cost comparable to a latent model, without a VAE and without a cascade of resolution stages.",
+     "idea": "Replace the final linear projection of a diffusion transformer with a per-patch neural field: instead of directly regressing a fixed-resolution patch of pixels, the transformer predicts the weights of a small per-patch MLP, and that MLP is queried at continuous pixel coordinates (via a DCT-basis positional encoding) to produce the velocity at each pixel. This lets one transformer token decode a large patch of pixels through a lightweight, continuous decoder instead of a large flat linear head, so patches can be big (16x16) without sacrificing per-pixel detail.",
+     "method": "The backbone is a standard diffusion transformer (SwiGLU, RMSNorm, RoPE2d) operating on 16x16 pixel patches, trained with a flow-matching/velocity-prediction objective. For class-to-image training, the paper's general training details add a representation-alignment loss (weight 0.5) that aligns intermediate features from the 8th layer with features extracted by DINOv2-Base; whether DINOv2 is frozen is not stated, and the text-to-image training details do not mention this loss. There is no VAE anywhere in the pipeline. The transformer's output for each patch is not raw pixels but the parameters {W1, W2} of a 2-layer, 64-channel per-patch MLP (with row-wise weight normalization; the default neural-field normalization also normalizes the output features, and the ablation in Fig. 6a shows it beats normalizing only FC1 or FC1/FC2); this MLP is evaluated at each pixel's coordinate (DCT-basis encoding beats sine/cosine in ablations) together with the noisy pixel value to produce that pixel's velocity. Text-to-image variants (PixNerd-XXL/16) use a frozen Qwen3-1.7B text encoder, with several transformer layers jointly trained on its frozen features (similar to Fluid). Training runs in stages: 256x256 pretraining (200K steps), 512x512 pretraining (80K steps), and a 512x512 SFT stage on the BLIP-3o dataset.",
+     "evidence": "On ImageNet 256x256, PixNerd-XL/16 (700M params, 160 epochs) reaches FID 2.15 with sFID 4.55 and IS 297 using 100 Euler sampling steps, CFG scale 3.5 with guidance interval [0.1, 1.0]; the same model with only 50 Euler steps gets FID 2.29, and a 50-step Adams-2 solver gets FID 2.16 -- so the headline 2.15 needs 100 steps, not 50. On ImageNet 512x512 (fine-tuned from the 256 model, CFG 3.5), 100 Euler steps give FID 2.84 versus 3.41 at 50 steps. The paper is inconsistent about the 512 guidance interval: the Table 3 caption says [0.1,1], while the Section 4.4 text says [0.3,1.0]. The 512 fine-tuning step count is not specified (the text has placeholder text). For text-to-image, PixNerd-XXL/16 trained on about 45M images reaches GenEval overall 0.73 and DPG overall 80.9 (Table 5 and abstract; the DPG section text says 0.82, which the paper does not reconcile), using the default 25-step Adams-2 solver. The CFG used for the GenEval and DPG runs is not stated; CFG 4.0 is given only for the Fig. 2 visualizations. The paper describes these text-to-image results as competitive rather than best, under a much-limited data scale.",
+     "limitations": "The paper concedes that PixNerd 'shows unclear details in some cases' and 'still has gaps with its latent counterparts', with occasional blurry or unnatural artifacts in specific scenarios (they cite a steampunk-lab example), and suggests post-training processing could mitigate this. The atlas notes that the paper does not state the following as limitations: no patch-size ablation is reported (16x16 is fixed by the large-patch design choice, not swept), and the prediction target is not ablated, since velocity/flow-matching is used throughout without comparison to epsilon- or x-prediction.",
+     "why_it_matters": "The paper argues that a single-stage, VAE-free pixel diffusion transformer can reach computation cost comparable to its latent counterpart by moving per-pixel decoding into a lightweight neural field instead of a large output layer, framing this as a return to pixel space with an efficient, end-to-end solution. In this atlas, it is read as decoupling patch size (and thus sequence length) from per-pixel fidelity, which reopens single-stage pixel diffusion as a computationally viable option without a cascade of resolution stages."
+    },
+    "changes": [
+     {
+      "finding": "Summary makes JiT comparisons and dating claims ('four months before JiT', 'same destination by a different route', 'x-prediction JiT argues for', 'technical origin') that the paper never states.",
+      "action": "fixed",
+      "why": "The paper never mentions JiT, so these claims are unsupported. I removed them and kept what the paper says: a per-patch neural field replaces the final linear projection, there is no VAE or cascade, and velocity prediction is used without comparing other targets."
+     },
+     {
+      "finding": "why_it_matters claims the paper is 'the precondition for every later paper in this line', which is unsupported.",
+      "action": "fixed",
+      "why": "The paper makes no such statement and 'this line' is undefined. I narrowed it to the paper's own framing (single-stage, VAE-free, comparable computation, return to pixel space) and kept a modest atlas-view sentence with no later-adoption claim."
+     },
+     {
+      "finding": "Evidence attaches CFG 4.0 to GenEval 0.73 and DPG 80.9, and drops the 'competitive' and limited-data caveat.",
+      "action": "fixed",
+      "why": "The paper gives CFG 4.0 only for the Fig. 2 visualizations; the benchmark CFG is not stated. The text-to-image sampling default is the 25-step Adams-2 solver. I added that the paper calls the results competitive under a much-limited data scale (about 45M images)."
+     },
+     {
+      "finding": "Evidence states the 512 interval as [0.1,1.0] without flagging that the text says [0.3,1.0], and does not flag the placeholder fine-tuning step count.",
+      "action": "fixed",
+      "why": "Table 3's caption says [0.1,1] and the Section 4.4 text says [0.3,1.0]. The fine-tuning length appears as placeholder text ('abc steps'). Both points are now stated in the evidence."
+     },
+     {
+      "finding": "Summary gives the 2.15 FID headline without its 100-step caveat and drops the 512 step count.",
+      "action": "fixed",
+      "why": "Table 2 shows 2.15 at Euler-100, 2.29 at Euler-50 and 2.16 at Adam2-50. Table 3 shows 2.84 at Euler100 and 3.41 at Euler50. These are now in the summary."
+     },
+     {
+      "finding": "DPG number is inconsistent in the paper (text says 0.82, Table 5 and abstract say 80.9) and the entry does not note it.",
+      "action": "fixed",
+      "why": "I kept 80.9 from Table 5 and the abstract, and noted that the DPG section text says 0.82 without reconciling it."
+     },
+     {
+      "finding": "Method says nothing is frozen except DINOv2, which is wrong for text-to-image where Qwen3-1.7B is frozen with jointly trained layers on top.",
+      "action": "fixed",
+      "why": "The paper says Qwen3-1.7B is the text encoder, with several transformer layers trained jointly on the frozen text features similar to Fluid. The paper never says DINOv2 is frozen, so I removed that claim and noted its status is not stated."
+     },
+     {
+      "finding": "Method gives no training-stage information and ties the REPA loss to text-to-image implicitly.",
+      "action": "fixed",
+      "why": "The paper describes 256 pretraining (200K steps), 512 pretraining (80K steps) and a 512 SFT stage on the BLIP-3o dataset. The REPA loss appears in the general training details and is not mentioned in the text-to-image details, so I said that explicitly."
+     },
+     {
+      "finding": "Method omits the default neural-field normalization that also normalizes output features.",
+      "action": "fixed",
+      "why": "The Neural Field Normalization ablation (Fig. 6a) describes the default as additionally normalizing the output features, and says it outperforms normalizing only FC1 or FC1/FC2. I added this."
+     },
+     {
+      "finding": "Limitations mixes the atlas's own observations (no patch-size or prediction-target ablation) with the paper's concessions without labelling.",
+      "action": "fixed",
+      "why": "The paper does not state these as limitations. I kept the content but labelled it 'The atlas notes that...' and separated it from the paper's own concessions."
+     },
+     {
+      "finding": "The 'rae' section tag implies a relation to representation autoencoders that the paper never mentions.",
+      "action": "rejected",
+      "why": "The entry I was given has no sections field and no 'rae' tag, only summary and the seven explained fields. There is nothing to change. The entry's wording on representation alignment refers to DINOv2 alignment as the paper describes it."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "method",
+      "problem": "Check 3 (stage scope). The draft says 'Training runs in stages: 256x256 pretraining (200K steps), 512x512 pretraining (80K steps), and a 512x512 SFT stage on the BLIP-3o dataset' as the general pipeline. The paper gives this schedule only for text-to-image (Section 4.5, Training details). Class-to-image uses 160 epochs at 256, and the 512 class-conditional model is fine-tuned from the 256 model for an unspecified number of steps ('abc' placeholder).",
+      "severity": "error",
+      "suggestion": "Scope the stage schedule to text-to-image: 'For text-to-image, training runs 256x256 pretraining (200K steps), then 512x512 pretraining (80K steps), then a 512x512 SFT stage on BLIP-3o data. For class-to-image, the 256 model is trained for 160 epochs and the 512 model is fine-tuned from it for a step count the paper does not specify.'"
+     },
+     {
+      "field": "before",
+      "problem": "Check 6 / unsupported embellishment. The paper says the two-stage paradigm 'leads to accumulated errors and inevitable decoding artifacts'. It does not say the diffusion model 'could not correct' VAE errors, and it does not say the VAE must be trained before diffusion 'could start'. These are the draft's own framing presented as paper claims.",
+      "severity": "nuance",
+      "suggestion": "Paraphrase the paper: 'this two-stage paradigm leads to accumulated errors and decoding artifacts, and training high-quality VAEs requires adversarial training and additional perceptual supervision.' Drop 'could not be corrected by the diffusion model'."
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2(c) comparison context. The draft lists the 2.15 FID and 2.84 FID results but omits that Table 2 has pixel baselines with better FID at 256 (PixelFlow-XL/4 at 1.98, RDM at 1.99) and that Table 3 has latent models better than 2.84 at 512 (DDT-XL/2 1.28, REPA-XL/2 2.08, SiT-XL/2 2.62, DiT-XL/2 3.04). The paper's own wording is 'comparable' and 'competitive'.",
+      "severity": "nuance",
+      "suggestion": "Add: 'On ImageNet 256, PixelFlow-XL/4 (1.98) and RDM (1.99) report lower FID than PixNerd-XL/16 (2.15); PixNerd's stated advantage is sFID (4.55 vs 5.83 for PixelFlow). At 512, several latent models in Table 3 report lower FID (e.g., DDT-XL/2 1.28), and the paper describes PixNerd as achieving comparable performance.'"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2(c)/(d) caveats on text-to-image comparisons. Table 4 marks PixelFlow-XL/4 0.64 as using prompt rewriting (†), and lists PixNerd-XXL/16 as 1.2B + 1.7B parameters, with the caption stating parameters include the text encoder. The draft omits both caveats, while the GenEval and DPG results are compared against these baselines.",
+      "severity": "nuance",
+      "suggestion": "Add: 'PixelFlow's 0.64 GenEval score uses prompt rewriting (†); its unrewritten score is 0.60. PixNerd-XXL/16 has 1.2B denoiser parameters plus 1.7B for the Qwen3 text encoder, as in the table caption.'"
+     },
+     {
+      "field": "method",
+      "problem": "Check 2(b) variant naming. The draft says 'DCT-basis encoding beats sine/cosine in ablations' and 'the default neural-field normalization ... beats normalizing only FC1 or FC1/FC2', without saying that all ablations are on PixNerd-L/16 at ImageNet 256 for 160 epochs-equivalent training, not on XL/16 or the text-to-image model.",
+      "severity": "nuance",
+      "suggestion": "Name the variant: 'In ImageNet-256 ablations on PixNerd-L/16 (not XL/16), DCT-basis encoding outperforms sine/cosine encoding, and the default normalization outperforms normalizing only FC1 or FC1/FC2.'"
+     },
+     {
+      "field": "limitations",
+      "problem": "Check 5 sourcing. The 'blurry or unnatural artifacts ... steampunk lab' concession appears in the Section 4.5 visualization text, not in the limitations, discussion, or conclusion. The conclusion's concessions are 'unclear details in some cases' and 'gaps with its latent counterparts'. The draft also omits the paper's stated scope limits: it did not use aspect-ratio training, and it leaves native-resolution training and pixel-space post-training as future work.",
+      "severity": "nuance",
+      "suggestion": "Attribute the blurry-artifact sentence to Section 4.5 (visualizations) rather than the paper's limitations. Add: 'The paper states it does not use multi-aspect-ratio training, leaving native resolution and aspect-ratio training to future work, and it proposes exploring pixel-space post-training to address artifacts.'"
+     }
+    ],
+    "notes": "I checked every number in the summary, evidence, and method fields against Tables 2–5 and the text. All headline values are correct: 2.15/2.29/2.16 FID at 256, 2.84/3.41 at 512, GenEval 0.73, DPG 80.9, and the 512 interval discrepancy is flagged correctly. The idea matches the abstract's core contribution. There are no novelty claims to check. The main problems are the mis-scoped training-stage description, missing baseline context on FID, missing caveats on text-to-image comparisons, and limitation sourcing. None of these is a wrong headline number."
+   }
+  },
+  {
+   "revision": {
+    "summary": "Replaces the final linear projection of a diffusion transformer with a per-patch neural field, giving single-scale, single-stage pixel diffusion with no VAE and no cascade. It reaches FID 2.15 on ImageNet 256 at 100 Euler steps (2.29 at 50 Euler steps, 2.16 at 50 Adams-2 steps) and FID 2.84 on ImageNet 512 at 100 Euler steps (3.41 at 50). Its complaint is the two-stage pipeline's accumulated error and decoding artifacts. It uses velocity (rectified-flow) prediction and does not compare other prediction targets.",
+    "explained": {
+     "before": "Diffusion transformers reached their best fidelity in a VAE-compressed latent space, but that two-stage pipeline trained the VAE and the diffusion model separately. The VAE's reconstruction error and decoding artifacts propagated into every generated image and could not be corrected by the diffusion model, and the VAE itself needed adversarial and perceptual losses to train, adding a whole second pipeline before any diffusion training could start. Pixel-space alternatives existed but paid for dropping the VAE with cascaded multi-stage pipelines and much larger token counts.",
+     "problem": "How to train a single-stage, end-to-end diffusion transformer directly on pixels, at a computational cost comparable to a latent model, without a VAE and without a cascade of resolution stages.",
+     "idea": "Replace the final linear projection of a diffusion transformer with a per-patch neural field: instead of directly regressing a fixed-resolution patch of pixels, the transformer predicts the weights of a small per-patch MLP, and that MLP is queried at continuous pixel coordinates (via a DCT-basis positional encoding) to produce the velocity at each pixel. This lets one transformer token decode a large patch of pixels through a lightweight, continuous decoder instead of a large flat linear head, so patches can be big (16x16) without sacrificing per-pixel detail.",
+     "method": "The backbone is a standard diffusion transformer (SwiGLU, RMSNorm, RoPE2d) operating on 16x16 pixel patches, trained with a flow-matching/velocity-prediction objective. For class-to-image training, the paper's general training details add a representation-alignment loss (weight 0.5) that aligns intermediate features from the 8th layer with features extracted by DINOv2-Base; whether DINOv2 is frozen is not stated, and the text-to-image training details do not mention this loss. There is no VAE anywhere in the pipeline. The transformer's output for each patch is not raw pixels but the parameters {W1, W2} of a 2-layer, 64-channel per-patch MLP (with row-wise weight normalization; the default neural-field normalization also normalizes the output features, and the ablation in Fig. 6a shows it beats normalizing only FC1 or FC1/FC2); this MLP is evaluated at each pixel's coordinate (DCT-basis encoding beats sine/cosine in ablations) together with the noisy pixel value to produce that pixel's velocity. Text-to-image variants (PixNerd-XXL/16) use a frozen Qwen3-1.7B text encoder, with several transformer layers jointly trained on its frozen features (similar to Fluid). For text-to-image, training runs 256x256 pretraining (200K steps), then 512x512 pretraining (80K steps), then a 512x512 SFT stage on the BLIP-3o dataset. For class-to-image, the 256 model is trained for 160 epochs and the 512 model is fine-tuned from it for a step count the paper does not specify.",
+     "evidence": "On ImageNet 256x256, PixNerd-XL/16 (700M params, 160 epochs) reaches FID 2.15 with sFID 4.55 and IS 297 using 100 Euler sampling steps, CFG scale 3.5 with guidance interval [0.1, 1.0]; the same model with only 50 Euler steps gets FID 2.29, and a 50-step Adams-2 solver gets FID 2.16 -- so the headline 2.15 needs 100 steps, not 50. On ImageNet 512x512 (fine-tuned from the 256 model, CFG 3.5), 100 Euler steps give FID 2.84 versus 3.41 at 50 steps. The paper is inconsistent about the 512 guidance interval: the Table 3 caption says [0.1,1], while the Section 4.4 text says [0.3,1.0]. The 512 fine-tuning step count is not specified (the text has placeholder text). For text-to-image, PixNerd-XXL/16 trained on about 45M images reaches GenEval overall 0.73 and DPG overall 80.9 (Table 5 and abstract; the DPG section text says 0.82, which the paper does not reconcile), using the default 25-step Adams-2 solver. The CFG used for the GenEval and DPG runs is not stated; CFG 4.0 is given only for the Fig. 2 visualizations. The paper describes these text-to-image results as competitive rather than best, under a much-limited data scale.",
+     "limitations": "The paper concedes that PixNerd 'shows unclear details in some cases' and 'still has gaps with its latent counterparts', with occasional blurry or unnatural artifacts in specific scenarios (they cite a steampunk-lab example), and suggests post-training processing could mitigate this. The atlas notes that the paper does not state the following as limitations: no patch-size ablation is reported (16x16 is fixed by the large-patch design choice, not swept), and the prediction target is not ablated, since velocity/flow-matching is used throughout without comparison to epsilon- or x-prediction.",
+     "why_it_matters": "The paper argues that a single-stage, VAE-free pixel diffusion transformer can reach computation cost comparable to its latent counterpart by moving per-pixel decoding into a lightweight neural field instead of a large output layer, framing this as a return to pixel space with an efficient, end-to-end solution. In this atlas, it is read as decoupling patch size (and thus sequence length) from per-pixel fidelity, which reopens single-stage pixel diffusion as a computationally viable option without a cascade of resolution stages."
+    },
+    "changes": [
+     {
+      "finding": "Method presented the 256 pretrain / 512 pretrain / SFT stage schedule as the general pipeline, but the paper gives it only for text-to-image.",
+      "action": "fixed",
+      "why": "Section 4.5 gives 200K/80K steps and BLIP-3o SFT for text-to-image only. Class-to-image uses 160 epochs at 256, and the 512 model is fine-tuned from it for an unspecified number of steps (placeholder 'abc'). The method field now scopes each schedule accordingly."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "idea",
+      "problem": "The claim that big 16x16 patches are decoded 'without sacrificing per-pixel detail' overstates the paper. The conclusion concedes that PixNerd 'shows unclear details in some cases' and 'still has gaps with its latent counterparts', and the text says the neural field only 'significantly alleviates' the fine-detail challenge. The draft's limitations field also cites these concessions, so the idea contradicts it.",
+      "suggestion": "Use the paper's wording: the neural field 'significantly alleviates the challenge of learning fine details under large-patch configurations', while the paper concedes unclear details and remaining gaps with latent models.",
+      "severity": "error"
+     },
+     {
+      "field": "before",
+      "problem": "'Diffusion transformers reached their best fidelity in a VAE-compressed latent space' is not stated in the paper, which says only that DiT success 'largely depends on' VAEs. The claim that VAE reconstruction error 'could not be corrected by the diffusion model' is also the atlas's inference, not the paper's text, which says only 'accumulated errors and inevitable decoding artifacts'.",
+      "suggestion": "Say: 'The paper argues that diffusion transformers' success largely depends on VAE latents, and that the two-stage paradigm leads to accumulated errors and decoding artifacts.' Drop 'best fidelity' and the uncorrectability claim, or label them as the atlas's interpretation.",
+      "severity": "nuance"
+     },
+     {
+      "field": "method",
+      "problem": "The class-to-image training description omits lognorm timestep sampling, which the paper's training details list alongside SwiGLU, RMSNorm and REPA, and the baseline comparison says 'trained with lognorm sampling'. It also omits that the class-to-image setup uses no gradient clipping or warm-up. These are part of the stated training recipe.",
+      "suggestion": "Add: 'class-to-image training uses lognorm timestep sampling (from the training-scheduler work cited as [53]), EMA 0.9999, and no gradient clipping or learning-rate warm-up.'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "Checked the summary, evidence and limitations numbers against Tables 2, 3 and 5 and the text: 2.15/2.29/2.16 (256), 2.84/3.41 (512), GenEval 0.73, DPG 80.9, the 512 interval discrepancy ([0.1,1] vs [0.3,1.0]), the 'abc' placeholder, and the 0.82 DPG text inconsistency are all correctly reported. Mechanisms (frozen Qwen3-1.7B with jointly trained layers, 2-layer 64-channel MLP, row-wise normalization, DCT encoding, REPA weight 0.5 at layer 8) match the paper. The main issue is the idea's overclaim about detail, which conflicts with the paper's own concession. The before-section has some unsupported framing. No novelty-priority claims were present to check."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written (Opus resolved the remaining error)",
+ "left": [
+  {
+   "field": "idea",
+   "problem": "The claim that big 16x16 patches are decoded 'without sacrificing per-pixel detail' overstates the paper. The conclusion concedes that PixNerd 'shows unclear details in some cases' and 'still has gaps with its latent counterparts', and the text says the neural field only 'significantly alleviates' the fine-detail challenge. The draft's limitations field also cites these concessions, so the idea contradicts it.",
+   "suggestion": "Use the paper's wording: the neural field 'significantly alleviates the challenge of learning fine details under large-patch configurations', while the paper concedes unclear details and remaining gaps with latent models.",
+   "severity": "error"
+  }
+ ],
+ "written": true
+}

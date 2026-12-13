@@ -1,0 +1,175 @@
+{
+ "paper": "pixelflow-2025",
+ "tier": "core",
+ "started": "2026-12-13T00:05:05+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Cascaded flow matching directly in pixel space with one shared network, ImageNet 256 FID 1.98 with no VAE and no separate upsamplers.",
+    "explained": {
+     "before": "Pixel-space generation had typically used cascades, which first generate a low-resolution image and then apply separate upsampler networks conditioned on it (cdm-2021, edify-image-2024). The paper says this limits the benefits of end-to-end design. Other pixel-space work, such as simple-diffusion-2023 and sid2-2024, adjusted architectures and noise schedules for high-resolution diffusion. Latent models avoid the pixel cost with a pre-trained VAE, which the paper says decouples the VAE from the diffusion model. Multi-stage flow matching across resolutions already existed in latent space for video (Pyramidal Flow Matching), and PixelFlow takes its rescaled-timestep scheme from that work.",
+     "problem": "Whether cascaded, multiscale generation directly in pixel space is compatible with a flow-matching rather than diffusion training objective, at affordable computational cost, without a VAE.",
+     "idea": "Use one shared network trained end to end in raw pixel space, with resolution-progressive flow stages replacing both the VAE and the separate cascaded upsamplers. Each stage's flow runs between a noisy, coarser version of the image and a noisy version at that stage's own resolution, and a single velocity-prediction objective trains all stages.",
+     "method": "PixelFlow splits generation into S stages at progressively increasing resolutions, each downsampled by a factor of 2 from the next. During training, the start state of stage s is the ground-truth image downsampled to 2^(s+1), upsampled back and mixed with noise (Eq. 2). The end state is the ground-truth image downsampled to 2^s and mixed with noise (Eq. 3). Intermediate points are linear interpolations between the two (Eq. 4), and training minimizes an MSE loss on the predicted velocity. A single shared DiT-XL-based transformer with 2D-RoPE handles all resolutions. An absolute-resolution sinusoidal embedding is added to the timestep embedding to distinguish stages, and mixed-resolution examples are packed into one sequence. At inference, generation starts from pure Gaussian noise at the lowest resolution and proceeds through the stages with either an Euler or Dopri5 ODE solver. The previous stage's output is upsampled at each transition, and a renoising strategy is used there to suppress artifacts from jumping between resolutions. The 8x8 kickoff resolution was chosen as the default from the 64x64 ablation, along with a 4x4 patch size.",
+     "evidence": "The headline ImageNet 256x256 class-conditional FID of 1.98 comes from Table 3(c): a stage-wise classifier-free-guidance schedule with a maximum value of 2.40, Dopri5 with absolute tolerance 1e-6, and the 4x4 patch default. The global constant CFG setting (1.50) gives 2.43 in the same table. The paper does not state the training length for the 1.98 model. The separate Table 2 row for 1600K iterations with EMA, 4x4 patch and 2x2 kickoff gives FID 2.81. Other ImageNet-256 metrics for PixelFlow in Table 4: sFID 5.83, Inception Score 282.1, Precision 0.81, Recall 0.60. Parameter count is not disclosed in the paper. On 512x512 text-to-image without prompt rewriting, PixelFlow reports GenEval 0.60, T2I-CompBench scores of 0.7578 (color), 0.4529 (shape), 0.6006 (texture), and DPG-Bench 77.93. With prompt rewriting (marked with a dagger in Table 5), GenEval is 0.64 and T2I-CompBench is 0.7689, 0.5059, 0.6273. These are useful for relative comparison within the paper but have no parameter-matched pixel-versus-latent baseline reported alongside them here.",
+     "limitations": "The authors concede that although the model avoids full-resolution computation across all stages, the final stage requires full-resolution attention, which accounts for roughly 80% of the total inference time. They also note that training convergence slows as the sequence length increases. The atlas notes that this means the cascade does not eliminate the cost bottleneck, and that the cost concentrates in the final stage.",
+     "why_it_matters": "Applies stage-wise multiscale flow matching directly in pixel space, end to end, and reports competitive ImageNet-256 FID without a VAE. Multi-stage flow matching already existed in latent space, so the contribution is the pixel-space, VAE-free version with one shared network. The paper does not test whether the recipe generalizes across training objectives, since it reports no diffusion counterpart of the same cascade. The paper explicitly frames itself against latent diffusion's decoupled VAE and generator training and against VAE-induced high-frequency artifacts, positioning pixel-space cascades as a fix for a problem it attributes to latents, though the final-stage attention cost shows the cascade does not fully solve the resolution-cost problem it set out to address."
+    },
+    "changes": [
+     {
+      "finding": "FID 1.98 attributed to a config it does not match (1600K iterations with EMA, 8x8 kickoff, ~30 steps).",
+      "action": "fixed",
+      "why": "Table 3(c) gives 1.98 for stage-wise CFG max 2.40 with Dopri5 (tol 1e-6) and the 4x4 patch default. The 1600K EMA row is 2.81 and a separate ablation. The paper does not state the training length, and 30 steps was an inference."
+     },
+     {
+      "finding": "GenEval 0.64 is the prompt-rewritten result but was mixed with non-rewritten T2I-CompBench scores.",
+      "action": "fixed",
+      "why": "Table 5 shows 0.60 without rewriting and 0.64 with rewriting (dagger). The entry now gives 0.60 with the matching non-rewritten sub-scores, then the rewritten numbers with the caveat. DPG 77.93 is kept."
+     },
+     {
+      "finding": "Unsupported HDiT linear-cost backbone reference in before.",
+      "action": "fixed",
+      "why": "The paper does not cite HDiT, and its backbone is DiT-XL with full attention. The reference is removed and earlier work is described as the paper describes it."
+     },
+     {
+      "finding": "Open-question framing ignores Pyramidal Flow Matching, and the claim that the recipe generalizes across objectives is untested.",
+      "action": "fixed",
+      "why": "The paper cites Pyramidal Flow Matching [29] and takes its rescaled timestep from it. The paper also has no diffusion counterpart of the cascade. The before, why_it_matters and summary fields are narrowed accordingly."
+     },
+     {
+      "finding": "Stage start and end states are misdescribed in method.",
+      "action": "fixed",
+      "why": "Eq. 2 and 3 build both states from the downsampled ground truth and noise, and the end state is at the stage's own resolution. Upsampling the previous stage's output is only the inference procedure."
+     },
+     {
+      "finding": "Method omits shared parameters, resolution embedding and sequence packing.",
+      "action": "fixed",
+      "why": "Sec. 3.3 and 3.4 describe a unified parameter set with a resolution embedding added to the timestep embedding and packing of mixed-resolution examples. These are now in the method and idea."
+     },
+     {
+      "finding": "Idea is a list of method steps rather than the paper's central bet.",
+      "action": "fixed",
+      "why": "The introduction frames the contribution as one end-to-end pixel-space network with no VAE or separate upsamplers. The idea is restated that way, with stage mechanics as support."
+     },
+     {
+      "finding": "Limitations extends the convergence claim to 'resolution or stage count' and leaves the 'defers the cost' reading unlabelled.",
+      "action": "fixed",
+      "why": "The paper says only that convergence slows as sequence length increases. The limitation now follows the paper's wording, and the deferral interpretation is labelled as the atlas's observation."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.before",
+      "problem": "Check 6 (unsupported fact). The draft says multi-stage flow matching across resolutions 'already existed in latent space for video (Pyramidal Flow Matching)'. The paper cites [29] only for the rescaled timestep and the renoising strategy. It never says Pyramidal Flow Matching operates in latent space. The same claim is repeated in why_it_matters.",
+      "suggestion": "Attribute only what the paper says: 'The paper cites Pyramidal Flow Matching [29] for the rescaled timestep and renoising strategy in multi-scale video generation.' Remove 'in latent space' unless the paper states it. Apply the same fix to why_it_matters.",
+      "severity": "error"
+     },
+     {
+      "field": "explained.before, explained.why_it_matters",
+      "problem": "Check 2/6 (attribution). The draft says PixelFlow 'takes its rescaled-timestep scheme from that work' (Pyramidal Flow Matching alone). The paper's text cites the rescaled timestep to [65, 29], which includes PeRFlow [65]. Naming a single source narrows the paper's attribution.",
+      "suggestion": "Say the rescaled timestep follows prior work cited as [65, 29] (PeRFlow and Pyramidal Flow Matching), matching the paper's citation.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2d (caveat). The paper says the CFG value was chosen by searching for the best value per method ('in which we search the best CFG value for each method'), and that the best configuration is the one selected from the ablation. The draft presents 1.98 as a headline number and does not note that the CFG max (2.40) and solver were tuned by searching on the same FID benchmark.",
+      "suggestion": "Add: 'The 1.98 FID uses a stage-wise CFG max of 2.40 and Dopri5, chosen by searching CFG values in Table 3(c) against the same FID evaluation, and the global-CFG baseline (2.43) was tuned the same way.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2d (caveat). The draft reports GenEval and T2I-CompBench numbers without the evaluation protocol the paper states: five images per prompt across 300 prompts per T2I-CompBench sub-task scored with BLIP-VQA, and over 2,000 GenEval images from 553 prompts. These protocol details bound how the numbers should be compared.",
+      "suggestion": "Add the paper's protocol: 'T2I-CompBench uses 5 images per prompt over 300 prompts per sub-task, scored with BLIP-VQA; GenEval uses over 2,000 images from 553 prompts.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.why_it_matters",
+      "problem": "Check 5/6 (labelling). 'The paper does not test whether the recipe generalizes across training objectives, since it reports no diffusion counterpart' is the atlas's own observation about what is absent, but it is not labelled as such and reads as the paper's framing.",
+      "suggestion": "Label it as the atlas's observation, e.g. 'The atlas notes that the paper reports no diffusion-objective counterpart of the same cascade.'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "Checked the draft against the paper's equations 2-4, Tables 1-5, and the limitations section. The core numbers are correct: FID 1.98, the Table 3(c) stage-wise CFG setting, the 2.43 global-CFG baseline, the 2.81 Table 2 row (labelled as 2x2 kickoff with EMA), the Table 4 sFID/IS/precision/recall values, and the Table 5 mapping of GenEval, T2I-CompBench and DPG values with and without prompt rewriting. The mechanism descriptions (start and end states, shared DiT-XL with 2D-RoPE, resolution embedding, packing, Euler/Dopri5, renoising, 8x8 kickoff, 4x4 patch) match the paper. The limitations section matches the paper's stated limitations, including the roughly 80% final-stage inference time. No novelty claims appear in the draft, so Check 1 produced no findings. The main issue is one unsupported claim about Pyramidal Flow Matching being latent-space, repeated in two fields."
+   }
+  },
+  {
+   "revision": {
+    "summary": "Cascaded flow matching directly in pixel space with one shared network, ImageNet 256 FID 1.98 with no VAE and no separate upsamplers.",
+    "explained": {
+     "before": "Pixel-space generation had typically used cascades, which first generate a low-resolution image and then apply separate upsampler networks conditioned on it (cdm-2021, edify-image-2024). The paper says this limits the benefits of end-to-end design. Other pixel-space work, such as simple-diffusion-2023 and sid2-2024, adjusted architectures and noise schedules for high-resolution diffusion. Latent models avoid the pixel cost with a pre-trained VAE, which the paper says decouples the VAE from the diffusion model. The paper cites Pyramidal Flow Matching for the rescaled timestep and the renoising strategy that PixelFlow uses.",
+     "problem": "Whether cascaded, multiscale generation directly in pixel space is compatible with a flow-matching rather than diffusion training objective, at affordable computational cost, without a VAE.",
+     "idea": "Use one shared network trained end to end in raw pixel space, with resolution-progressive flow stages replacing both the VAE and the separate cascaded upsamplers. Each stage's flow runs between a noisy, coarser version of the image and a noisy version at that stage's own resolution, and a single velocity-prediction objective trains all stages.",
+     "method": "PixelFlow splits generation into S stages at progressively increasing resolutions, each downsampled by a factor of 2 from the next. During training, the start state of stage s is the ground-truth image downsampled to 2^(s+1), upsampled back and mixed with noise (Eq. 2). The end state is the ground-truth image downsampled to 2^s and mixed with noise (Eq. 3). Intermediate points are linear interpolations between the two (Eq. 4), and training minimizes an MSE loss on the predicted velocity. A single shared DiT-XL-based transformer with 2D-RoPE handles all resolutions. An absolute-resolution sinusoidal embedding is added to the timestep embedding to distinguish stages, and mixed-resolution examples are packed into one sequence. At inference, generation starts from pure Gaussian noise at the lowest resolution and proceeds through the stages with either an Euler or Dopri5 ODE solver. The previous stage's output is upsampled at each transition, and a renoising strategy is used there to suppress artifacts from jumping between resolutions. The 8x8 kickoff resolution was chosen as the default from the 64x64 ablation, along with a 4x4 patch size.",
+     "evidence": "The headline ImageNet 256x256 class-conditional FID of 1.98 comes from Table 3(c): a stage-wise classifier-free-guidance schedule with a maximum value of 2.40, Dopri5 with absolute tolerance 1e-6, and the 4x4 patch default. The global constant CFG setting (1.50) gives 2.43 in the same table. The paper does not state the training length for the 1.98 model. The separate Table 2 row for 1600K iterations with EMA, 4x4 patch and 2x2 kickoff gives FID 2.81. Other ImageNet-256 metrics for PixelFlow in Table 4: sFID 5.83, Inception Score 282.1, Precision 0.81, Recall 0.60. Parameter count is not disclosed in the paper. On 512x512 text-to-image without prompt rewriting, PixelFlow reports GenEval 0.60, T2I-CompBench scores of 0.7578 (color), 0.4529 (shape), 0.6006 (texture), and DPG-Bench 77.93. With prompt rewriting (marked with a dagger in Table 5), GenEval is 0.64 and T2I-CompBench is 0.7689, 0.5059, 0.6273. These are useful for relative comparison within the paper but have no parameter-matched pixel-versus-latent baseline reported alongside them here.",
+     "limitations": "The authors concede that although the model avoids full-resolution computation across all stages, the final stage requires full-resolution attention, which accounts for roughly 80% of the total inference time. They also note that training convergence slows as the sequence length increases. The atlas notes that this means the cascade does not eliminate the cost bottleneck, and that the cost concentrates in the final stage.",
+     "why_it_matters": "Applies stage-wise multiscale flow matching directly in pixel space, end to end, and reports competitive ImageNet-256 FID without a VAE. The rescaled timestep and renoising strategy come from earlier work the paper cites, so the contribution is the pixel-space, VAE-free version with one shared network. The paper does not test whether the recipe generalizes across training objectives, since it reports no diffusion counterpart of the same cascade. The paper explicitly frames itself against latent diffusion's decoupled VAE and generator training and against VAE-induced high-frequency artifacts, positioning pixel-space cascades as a fix for a problem it attributes to latents, though the final-stage attention cost shows the cascade does not fully solve the resolution-cost problem it set out to address."
+    },
+    "changes": [
+     {
+      "finding": "before and why_it_matters say multi-stage flow matching across resolutions already existed in latent space for video (Pyramidal Flow Matching).",
+      "action": "fixed",
+      "why": "The paper cites [29] only for the rescaled timestep and the renoising strategy and never says it works in latent space or that multi-stage flow matching already existed there. I removed the latent-space claim in both fields and kept only the attribution the paper makes."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.method",
+      "problem": "Check 2/3: the draft calls the 8x8 value a 'kickoff resolution' in pixels. The paper's Tables 1-2 and text give it as kickoff sequence length (tokens). At the default 4x4 patch for 256px, 8x8 tokens corresponds to a 32x32-pixel first stage. In the 64px ablation (2x2 patch), 8x8 tokens corresponds to 16x16 pixels. The draft also presents the 64x64 ablation choice as the default for the 256px model without noting that the setting was transferred.",
+      "suggestion": "Say: 'the kickoff sequence length of 8x8 tokens (chosen in a 64x64, 2x2-patch ablation, Table 1) was adopted as the default; with the default 4x4 patch this is a 32x32 first stage.' Note that the paper's own default-selection evidence comes from the 64px setting.",
+      "severity": "error"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2(d): the paper says CFG was searched per method ('we search the best CFG value for each method') and the 1.98 result uses a tuned inference configuration (Dopri5, stage-wise CFG with max 2.40 chosen from a sweep). The draft reports 1.98 as the headline without saying the sampler and guidance were selected on the same FID metric, and that the default Euler/global-CFG setting gives different numbers (2.51 / 2.43 at 30 steps).",
+      "suggestion": "Keep the caveat: 'The 1.98 FID uses inference settings chosen by sweeping on FID (Dopri5, stage-wise CFG max 2.40); the paper reports these as the best per-method settings, and the default global-CFG Dopri5 setting gives 2.43.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.method",
+      "problem": "Check 3: the method description covers only the class-conditional path. The paper's text-to-image mechanism (cross-attention after each self-attention layer, Flan-T5-XL text embeddings, adaLN for class labels) is missing, as is the two-stage T2I training (256 ImageNet init, LAION subset, then 512 aesthetic fine-tune). The 512 T2I numbers in evidence depend on this.",
+      "suggestion": "Add: 'Class conditioning uses adaLN. Text conditioning adds a cross-attention layer after each self-attention layer, with Flan-T5-XL embeddings. T2I is initialized from the ImageNet 256 checkpoint, trained on a LAION subset at 256, then fine-tuned on curated high-aesthetic images at 512.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.before",
+      "problem": "Check 6: the draft cites 'cdm-2021', but the paper's reference [22] is the JMLR 2022 version (23(47):1-33, 2022). The year does not match the paper's reference list.",
+      "suggestion": "Use the year from the reference list (2022) or drop the year. Check that the identifier matches the paper's citation.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.before",
+      "problem": "Check 1 / attribution: the paper cites [65, 29] for the rescaled timestep (PeRFlow and Pyramidal Flow Matching) and [60, 29] for renoising (Relay Diffusion and Pyramidal Flow Matching). The draft credits only Pyramidal Flow Matching for both.",
+      "suggestion": "Say: 'The paper takes the rescaled timestep from PeRFlow and Pyramidal Flow Matching, and the renoising strategy from Relay Diffusion and Pyramidal Flow Matching.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.problem",
+      "problem": "Check 4: the paper does not frame its problem as flow matching versus diffusion objectives for cascades. Its stated problem is that cascades need separate networks, limit end-to-end design, and that pixel-space cost is high. The draft's problem statement is the atlas's framing and is presented without a label.",
+      "suggestion": "Rewrite the problem to match the paper, e.g. 'Whether a single end-to-end network can generate directly in pixel space at affordable cost, without a VAE or separate upsamplers, as cascades require.'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "Most numbers check out against Tables 1-5 (FID 1.98 via Table 3(c), 2.43 global CFG, 2.81 at 1600K EMA, sFID/IS/P/R in Table 4, GenEval 0.60/0.64 with the dagger, T2I-CompBench sub-scores, DPG 77.93). The architecture (Eq. 2-4, sequence packing, 2D-RoPE, resolution embedding, Euler/Dopri5) and the limitations (~80% of inference time in the final full-resolution stage; slower convergence with sequence length) are accurately reported. The main fix is the kickoff-unit mislabel. The other items are caveat and attribution completeness. No novelty claims appear in the draft, so Check 1 is clean. No unsupported affiliation, release, or dataset-size facts were found."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written (Opus resolved the remaining error)",
+ "left": [
+  {
+   "field": "explained.method",
+   "problem": "Check 2/3: the draft calls the 8x8 value a 'kickoff resolution' in pixels. The paper's Tables 1-2 and text give it as kickoff sequence length (tokens). At the default 4x4 patch for 256px, 8x8 tokens corresponds to a 32x32-pixel first stage. In the 64px ablation (2x2 patch), 8x8 tokens corresponds to 16x16 pixels. The draft also presents the 64x64 ablation choice as the default for the 256px model without noting that the setting was transferred.",
+   "suggestion": "Say: 'the kickoff sequence length of 8x8 tokens (chosen in a 64x64, 2x2-patch ablation, Table 1) was adopted as the default; with the default 4x4 patch this is a 32x32 first stage.' Note that the paper's own default-selection evidence comes from the 64px setting.",
+   "severity": "error"
+  }
+ ],
+ "written": true
+}

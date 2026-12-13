@@ -1,0 +1,218 @@
+{
+ "paper": "perception-encoder-2025",
+ "tier": "core",
+ "started": "2026-12-13T00:03:00+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Finds that the best layer for frozen features in a contrastively trained vision model varies by task and is often intermediate rather than the output, and builds alignment tuning to move those features to the output. Relevant to representation-space generation because it questions which layer a frozen encoder should even be read from.",
+    "explained": {
+     "before": "Vision encoders typically needed task-specific pretraining objectives, contrastive learning for classification and retrieval, captioning-style objectives for language-facing tasks, and self-supervised methods such as DINO or MAE for dense spatial tasks. A single generalist recipe was not believed to serve all of these needs at once.",
+     "problem": "Show whether one carefully scaled contrastive vision-language pretraining recipe can match specialized encoders across classification, video, multimodal-LLM, and dense spatial tasks, and work out how to access the useful representations, since the best embeddings from such a model turn out to sit in intermediate layers rather than at the network's output.",
+     "idea": "The central bet is that global vision-language contrastive learning alone, with a carefully tuned training recipe and a synthetic video-captioning data engine, yields general features that sit in intermediate layers of the network. Two alignment tuning procedures, language alignment and spatial alignment, then bring these features to the output for downstream language and dense-prediction use respectively.",
+     "method": "The core Perception Encoder is trained with contrastive language-image pretraining, the same supervision family as CLIP and SigLIP, on 5.4 billion image-text pairs sourced via MetaCLIP, up to 86 billion samples seen, at three scales (B at 0.09B, L at 0.32B, and G at 1.88B vision parameters), with progressive resolution scaling from 98 to 448 pixels, a global batch size of 131K, the LAMB optimizer, 2D RoPE, and attention pooling. Core pretraining also includes a MaskFeat-style regularization loss that aligns masked tokens to their unmasked counterparts by cosine similarity. A separate video data engine produces 22 million synthetically captioned videos, built with the Perception Language Model and Llama 3.3 70B summarization, used to further contrastively finetune the model on video-text pairs. Two alignment stages then extract intermediate-layer features rather than training a new encoder from scratch. Language alignment connects PE core to a pretrained Llama 3.2 3B decoder through a projector: the projector is first warmed up with everything else frozen, then all parameters are finetuned on 70M samples, and the resulting encoder is evaluated with Llama 3.1 8B and Qwen2.5 7B decoders. Spatial alignment finetunes the student encoder against frozen teachers, the frozen PE core layer 41 features and SAM 2.1 mask logits used as spatial correspondence targets, to build a PEspatial variant for dense prediction. The paper contains no discussion of using PE features to train or condition an image generation or diffusion model; every downstream task evaluated is discriminative or a multimodal-LLM task, and generative use of this encoder is not proposed or tested here.",
+     "evidence": "PEcore-G reaches 85.4% zero-shot ImageNet-1k accuracy and 86.6% average zero-shot ImageNet robustness, and the paper describes it as the first vision encoder to outperform the best models trained on proprietary JFT-3B and WebLI on general zero-shot classification (§2.5, Tab. 5). With video finetuning, PEcore-G reaches 76.9% zero-shot Kinetics-400 accuracy against InternVideo2's 73.1%, using 22M synthetic videos versus InternVideo2's 102M, with 8 frames averaged (Tab. 6). PLM-8B, which pairs PElang-G with a Llama 3.1 8B decoder and 36 tiles, reaches 94.6 DocVQA (test) and 80.9 InfoVQA (test) accuracy (Tab. 12). PEspatial-G reaches 66.0 box mAP on COCO val2017, described as state of the art, in a system-level comparison with Objects365 as extra detection data, a DETA-style decoder and test-time augmentation (Tab. 15, 25), and 49.3 mIoU on ADE20k by linear probing at its best layer (48.9 at the last layer, Tab. 13). Frozen linear probing on ImageNet reaches 89.5% for PEcore-G against DINOv2-g's 86.5% (Tab. 8).",
+     "limitations": "The paper states in its introduction that the useful embeddings exist at different layers for different tasks, a dichotomy that requires separate alignment procedures rather than one universal readout layer. The atlas notes that the video encoder uses simple averaging of 8 frame embeddings rather than temporal modeling; this is not a limitation the paper concedes, since it calls the approach surprisingly effective, cites prior work finding average pooling beats attention-based compression, and reports PEcore-G outperforming native video models with full temporal attention on classification.",
+     "why_it_matters": "If contrastive pretraining alone, properly scaled and read from the right layer, matches specialist self-distillation and masked-reconstruction objectives across classification, dense prediction, and multimodal QA, that weakens the case for needing separate encoders for separate downstream needs. For this atlas it also sharpens the layer-selection question for any paper that takes a frozen encoder's features as a generative training target or latent, since PE shows the best layer is not the output layer for many tasks. The atlas notes that the paper tests only discriminative and multimodal-LLM tasks, so this layer finding is not shown for generation."
+    },
+    "changes": [
+     {
+      "finding": "Batch size stated as 64k",
+      "action": "fixed",
+      "why": "The paper's Model Training section and Tab. 18 give a global batch size of 131K for PE core pretraining; 64K is only an ablation step in §2.1."
+     },
+     {
+      "finding": "Claim that no masked or self-distillation loss is used in core pretraining",
+      "action": "fixed",
+      "why": "§2.1 Mask Regularization adds a MaskFeat-style loss aligning masked tokens to unmasked ones by cosine similarity (mask reg ratio 0.4, Tab. 18). Removed the denial and stated the loss."
+     },
+     {
+      "finding": "Alignment stages described as frozen-backbone with the core encoder frozen",
+      "action": "fixed",
+      "why": "Language alignment warms up the projector only, then finetunes all parameters on 70M samples (§4.1). Spatial alignment trains the student encoder against frozen teachers (§5.2). Rewritten accordingly."
+     },
+     {
+      "finding": "Language alignment said to use an 8B LLM",
+      "action": "fixed",
+      "why": "§4.1 aligns with a pretrained Llama 3.2 3B; Llama 3.1 8B and Qwen2.5 7B are used for evaluation. Text now says so."
+     },
+     {
+      "finding": "Idea calls alignment lightweight and reads as a list of steps",
+      "action": "fixed",
+      "why": "Alignment uses all-parameter finetuning on 70M samples and 300M samples seen, so 'lightweight' is unsupported. The idea now leads with the paper's central bet."
+     },
+     {
+      "finding": "ADE20k 60.3% mIoU",
+      "action": "fixed",
+      "why": "Tab. 13 gives 49.3 mIoU at the best layer and 48.9 at the last layer, by linear probing. The 60.3 figure is not in the paper."
+     },
+     {
+      "finding": "'First open model' to exceed JFT-3B and WebLI baselines on this metric",
+      "action": "fixed",
+      "why": "The paper says first vision encoder to outperform those models on general classification (§2.5, §7). Wording restored."
+     },
+     {
+      "finding": "COCO 66.0 box mAP missing caveats",
+      "action": "fixed",
+      "why": "Tab. 15 is a system-level result with Objects365 extra detection data, a DETA decoder, and test-time augmentation (Tab. 25). Caveats added."
+     },
+     {
+      "finding": "DocVQA and InfographicVQA reported as exact match for PE-lang G with an 8B LLM",
+      "action": "fixed",
+      "why": "Tab. 12 reports test accuracy for PLM-8B (PE-lang G plus Llama 3.1 8B, 36 tiles). Corrected metric and system."
+     },
+     {
+      "finding": "Kinetics-400 comparison without video-data caveat",
+      "action": "fixed",
+      "why": "Tab. 6 lists 22M videos for PE core G versus 102M for InternVideo2, with 8 frames. Context added."
+     },
+     {
+      "finding": "Limitations claims paper concedes frame averaging is not optimal",
+      "action": "fixed",
+      "why": "The paper has no such concession and presents frame averaging as effective. Reframed as an atlas note and attributed the layer dichotomy to the introduction."
+     },
+     {
+      "finding": "Summary overgeneralizes intermediate layers; 'discriminative only' remark unlabeled",
+      "action": "fixed",
+      "why": "The best layer varies by task (§3) and is the last layer after alignment (§4.1). Summary narrowed and the discriminative-only remark labeled as an atlas observation."
+     },
+     {
+      "finding": "Orgs field should read Meta FAIR rather than Meta AI",
+      "action": "rejected",
+      "why": "The entry has no orgs field, so there is nothing to change."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.method",
+      "problem": "Check 3 (mechanism). The draft says the two alignment stages 'extract intermediate-layer features rather than training a new encoder from scratch.' The paper says language alignment finetunes all parameters of the PE core encoder on 70M samples. The resulting PE_lang keeps layer 47 and discards the last 3 layers (1.7B parameters), with LayerScale and DropPath added. Spatial alignment also updates the student encoder, adding LayerScale and no other parameters. Describing this as mere extraction misstates that the encoder weights change.",
+      "suggestion": "Say that alignment finetunes the PE core encoder itself: language alignment finetunes all parameters on 70M samples, keeps layer 47 with the last 3 layers discarded (1.7B params), and adds LayerScale and DropPath. Spatial alignment finetunes the encoder toward frozen layer-41 and SAM 2.1 mask-logit teachers.",
+      "severity": "error"
+     },
+     {
+      "field": "explained.method",
+      "problem": "Check 5/atlas labelling. The sentence 'The paper contains no discussion of using PE features to train or condition an image generation or diffusion model...' is the atlas's own observation, but it sits in the method field without being labelled as the atlas's observation.",
+      "suggestion": "Label it as the atlas's observation, e.g. 'Atlas note: the paper does not discuss generative use of these features; all evaluated downstream tasks are discriminative or MLLM tasks.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2(d) (caveats). The PLM-8B DocVQA 94.6 and InfoVQA 80.9 are system-level results. They use PE_lang-G as the encoder with 36 tiles, Llama 3.1 8B, and the PLM training mixture of 64.7M images and videos, and are compared with systems using different encoders and data. The draft presents them under the PE family without this caveat.",
+      "suggestion": "Add: 'These are system-level results for PLM-8B (PE_lang-G encoder, 36 tiles, Llama 3.1 8B, PLM training data), compared with other systems that use different encoders and data; they do not isolate the encoder's contribution.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.limitations",
+      "problem": "Check 5. The paper's own caveat is in the abstract ('There is only one caveat: these embeddings are hidden within the intermediate layers'), not the introduction. The draft also omits other caveats the paper states: last-layer performance still stagnates; PE_spatial's tracking is below the SAM-aligned model; the Fig. 11 G-scale point is 'an estimate as our ablation and final schedules are different'; and video-QA layer results are noisy because the LLM never saw videos.",
+      "suggestion": "Cite the abstract's 'only one caveat' as the main limitation. Add that PE_spatial's tracking remains below the SAM-aligned model, last-layer performance stagnates, the G-scale scaling point is an estimate because its schedule differs, and per-layer video QA results are noisy.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.why_it_matters",
+      "problem": "Check 1/2. 'matches specialist self-distillation and masked-reconstruction objectives' names a comparison the paper does not make in its frozen-feature analysis. The paper compares PE against AIMv2 (captioning) and DINOv2 (self-supervised). MAE appears only in the end-to-end detection table (Tab. 14).",
+      "suggestion": "Replace with 'matches captioning (AIMv2) and spatially self-supervised (DINOv2) pretraining on the tasks each is best at, per the frozen-feature analysis (§3, Fig. 8).'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "Most numbers check out against the paper: 85.4 and 86.6 (Tab. 5), 76.9 vs 73.1 K400 and 22M vs 102M (Tab. 6), 94.6/80.9 (Tab. 12), 66.0 mAP with Objects365 and TTA (Tab. 15, 25), 49.3/48.9 ADE20k (Tab. 13), 89.5 vs 86.5 linear probe (Tab. 8), and the model sizes, 5.4B pairs, 86B samples, 131K batch and 448px resolution. No affiliations or release claims are unsupported. Novelty language is narrow and does not overclaim. The main issue is the alignment mechanism being described as extraction when the encoder is finetuned, plus several caveats and comparator details that should be tightened."
+   }
+  },
+  {
+   "revision": {
+    "summary": "Finds that the best layer for frozen features in a contrastively trained vision model varies by task and is often intermediate rather than the output, and builds alignment tuning to move those features to the output. Relevant to representation-space generation because it questions which layer a frozen encoder should even be read from.",
+    "explained": {
+     "before": "Vision encoders typically needed task-specific pretraining objectives, contrastive learning for classification and retrieval, captioning-style objectives for language-facing tasks, and self-supervised methods such as DINO or MAE for dense spatial tasks. A single generalist recipe was not believed to serve all of these needs at once.",
+     "problem": "Show whether one carefully scaled contrastive vision-language pretraining recipe can match specialized encoders across classification, video, multimodal-LLM, and dense spatial tasks, and work out how to access the useful representations, since the best embeddings from such a model turn out to sit in intermediate layers rather than at the network's output.",
+     "idea": "The central bet is that global vision-language contrastive learning alone, with a carefully tuned training recipe and a synthetic video-captioning data engine, yields general features that sit in intermediate layers of the network. Two alignment tuning procedures, language alignment and spatial alignment, then bring these features to the output for downstream language and dense-prediction use respectively.",
+     "method": "The core Perception Encoder is trained with contrastive language-image pretraining, the same supervision family as CLIP and SigLIP, on 5.4 billion image-text pairs sourced via MetaCLIP, up to 86 billion samples seen, at three scales (B at 0.09B, L at 0.32B, and G at 1.88B vision parameters), with progressive resolution scaling from 98 to 448 pixels, a global batch size of 131K, the LAMB optimizer, 2D RoPE, and attention pooling. Core pretraining also includes a MaskFeat-style regularization loss that aligns masked tokens to their unmasked counterparts by cosine similarity. A separate video data engine produces 22 million synthetically captioned videos, built with the Perception Language Model and Llama 3.3 70B summarization, used to further contrastively finetune the model on video-text pairs. Two alignment stages then finetune the PE core encoder itself so that its intermediate-layer features reach the output. Language alignment connects PE core to a pretrained Llama 3.2 3B decoder through a projector: the projector is first warmed up with everything else frozen, then all parameters, including the encoder, are finetuned on 70M samples with LayerScale and DropPath regularizing the encoder. The projector reads layer 47 and the last 3 layers are discarded, giving a 1.7B-parameter encoder, which is evaluated with Llama 3.1 8B and Qwen2.5 7B decoders. Spatial alignment finetunes the student encoder against frozen teachers, the frozen PE core layer 41 features and SAM 2.1 mask logits used as spatial correspondence targets, adding LayerScale and no other parameters, to build a PEspatial variant for dense prediction. The paper contains no discussion of using PE features to train or condition an image generation or diffusion model; every downstream task evaluated is discriminative or a multimodal-LLM task, and generative use of this encoder is not proposed or tested here.",
+     "evidence": "PEcore-G reaches 85.4% zero-shot ImageNet-1k accuracy and 86.6% average zero-shot ImageNet robustness, and the paper describes it as the first vision encoder to outperform the best models trained on proprietary JFT-3B and WebLI on general zero-shot classification (§2.5, Tab. 5). With video finetuning, PEcore-G reaches 76.9% zero-shot Kinetics-400 accuracy against InternVideo2's 73.1%, using 22M synthetic videos versus InternVideo2's 102M, with 8 frames averaged (Tab. 6). PLM-8B, which pairs PElang-G with a Llama 3.1 8B decoder and 36 tiles, reaches 94.6 DocVQA (test) and 80.9 InfoVQA (test) accuracy (Tab. 12). PEspatial-G reaches 66.0 box mAP on COCO val2017, described as state of the art, in a system-level comparison with Objects365 as extra detection data, a DETA-style decoder and test-time augmentation (Tab. 15, 25), and 49.3 mIoU on ADE20k by linear probing at its best layer (48.9 at the last layer, Tab. 13). Frozen linear probing on ImageNet reaches 89.5% for PEcore-G against DINOv2-g's 86.5% (Tab. 8).",
+     "limitations": "The paper states in its introduction that the useful embeddings exist at different layers for different tasks, a dichotomy that requires separate alignment procedures rather than one universal readout layer. The atlas notes that the video encoder uses simple averaging of 8 frame embeddings rather than temporal modeling; this is not a limitation the paper concedes, since it calls the approach surprisingly effective, cites prior work finding average pooling beats attention-based compression, and reports PEcore-G outperforming native video models with full temporal attention on classification.",
+     "why_it_matters": "If contrastive pretraining alone, properly scaled and read from the right layer, matches specialist self-distillation and masked-reconstruction objectives across classification, dense prediction, and multimodal QA, that weakens the case for needing separate encoders for separate downstream needs. For this atlas it also sharpens the layer-selection question for any paper that takes a frozen encoder's features as a generative training target or latent, since PE shows the best layer is not the output layer for many tasks. The atlas notes that the paper tests only discriminative and multimodal-LLM tasks, so this layer finding is not shown for generation."
+    },
+    "changes": [
+     {
+      "finding": "Method says alignment stages 'extract intermediate-layer features rather than training a new encoder from scratch', implying the encoder weights do not change.",
+      "action": "fixed",
+      "why": "The paper finetunes the PE core encoder in both stages. Language alignment updates all parameters on 70M samples, uses layer 47, discards the last 3 layers (1.7B params), and adds LayerScale and DropPath. Spatial alignment finetunes the student toward frozen layer-41 and SAM 2.1 mask-logit teachers, adding only LayerScale. The method text now says this."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "evidence",
+      "problem": "Check 2d: the linear-probing comparison against DINOv2-g (86.5%) uses DINOv2's reported number. The paper says it compares to other encoders 'using their reported numbers', so the setups are not matched. The draft drops this caveat.",
+      "suggestion": "Add: 'PEcore-G reaches 89.5% linear probing on ImageNet-1k, against DINOv2-g's 86.5% as reported by Oquab et al.; the paper compares to other encoders using their reported numbers.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2d: the 76.9 vs 73.1 Kinetics-400 comparison with InternVideo2 is kept on data size and frame count, but the paper's Table 6 shows PEcore-G at 448px and InternVideo2 at 224px. The resolution difference is not mentioned.",
+      "suggestion": "Add that PEcore-G runs at 448px against InternVideo2's 224px, with 8 frames for both, so the comparison is not resolution-matched.",
+      "severity": "nuance"
+     },
+     {
+      "field": "limitations",
+      "problem": "Check 5: the paper states caveats the draft omits. The final-layer performance of the CLIP-trained model 'still stagnates' (Sec. 3), PEspatial-G's tracking is 'lower than the SAM-aligned model' (Sec. 5.2), and the teacher is kept fixed where 'this could potentially help' but was not tried. Scaling conclusions for G rely on an estimate because 'our ablation and final schedules are different' (Fig. 11). The limitations field mentions none of these.",
+      "suggestion": "Add the paper's own caveats: 'The last-layer performance still stagnates under CLIP loss, so alignment is needed; PEspatial-G's tracking trails the SAM-aligned variant; the G-scale scaling curve is an estimate because its schedule differs; the teacher is fixed rather than EMA, which the paper says could help but did not test.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "why_it_matters",
+      "problem": "Check 1/3: 'matches specialist self-distillation and masked-reconstruction objectives' loosely describes the comparators. The paper's main layer analysis compares against AIMv2 (captioning) and DINOv2 (self-supervised). The paper says intermediate layers are 'near to or on par with' these, and the last layer degrades. 'Matches' is stronger than the paper's wording.",
+      "suggestion": "Replace with: 'If contrastive pretraining alone yields intermediate-layer features near AIMv2 (captioning) and DINOv2 (self-supervised) on their respective task types, read from the right layer and then aligned...'",
+      "severity": "nuance"
+     },
+     {
+      "field": "method",
+      "problem": "Check 6 / labeling: the sentence 'The paper contains no discussion of using PE features to train or condition an image generation or diffusion model...' is an atlas observation placed inside the paper-description field. It is true of the paper's evaluations, but it is not labelled as the atlas's own observation.",
+      "suggestion": "Label it as the atlas's observation, e.g. 'Atlas note: the paper does not evaluate generative use; all downstream tasks are discriminative or MLLM tasks.'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked the numbers against Tables 4, 5, 6, 8, 12, 13 and 15, and the mechanisms against §2.4, §4.1, §5.2 and Appendix B. Nothing is wrong: the 85.4/86.6 ImageNet figures, the 76.9 vs 73.1 Kinetics-400 figures and the 94.6/80.9 PLM-8B DocVQA/InfoVQA figures match the paper. Mechanisms are correct on trained vs frozen (encoder unfrozen in language alignment, frozen teacher in spatial alignment), layer 47 with the last 3 layers dropped, and the 1.7B size. The 49.3 ADE20k best-layer and 48.9 last-layer figures are also correct. The idea matches the paper's central claim, and the novelty framing is conservative. I raised only nuance-level findings about omitted caveats and some loose wording."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "evidence",
+   "problem": "Check 2d: the linear-probing comparison against DINOv2-g (86.5%) uses DINOv2's reported number. The paper says it compares to other encoders 'using their reported numbers', so the setups are not matched. The draft drops this caveat.",
+   "suggestion": "Add: 'PEcore-G reaches 89.5% linear probing on ImageNet-1k, against DINOv2-g's 86.5% as reported by Oquab et al.; the paper compares to other encoders using their reported numbers.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "Check 2d: the 76.9 vs 73.1 Kinetics-400 comparison with InternVideo2 is kept on data size and frame count, but the paper's Table 6 shows PEcore-G at 448px and InternVideo2 at 224px. The resolution difference is not mentioned.",
+   "suggestion": "Add that PEcore-G runs at 448px against InternVideo2's 224px, with 8 frames for both, so the comparison is not resolution-matched.",
+   "severity": "nuance"
+  },
+  {
+   "field": "limitations",
+   "problem": "Check 5: the paper states caveats the draft omits. The final-layer performance of the CLIP-trained model 'still stagnates' (Sec. 3), PEspatial-G's tracking is 'lower than the SAM-aligned model' (Sec. 5.2), and the teacher is kept fixed where 'this could potentially help' but was not tried. Scaling conclusions for G rely on an estimate because 'our ablation and final schedules are different' (Fig. 11). The limitations field mentions none of these.",
+   "suggestion": "Add the paper's own caveats: 'The last-layer performance still stagnates under CLIP loss, so alignment is needed; PEspatial-G's tracking trails the SAM-aligned variant; the G-scale scaling curve is an estimate because its schedule differs; the teacher is fixed rather than EMA, which the paper says could help but did not test.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "why_it_matters",
+   "problem": "Check 1/3: 'matches specialist self-distillation and masked-reconstruction objectives' loosely describes the comparators. The paper's main layer analysis compares against AIMv2 (captioning) and DINOv2 (self-supervised). The paper says intermediate layers are 'near to or on par with' these, and the last layer degrades. 'Matches' is stronger than the paper's wording.",
+   "suggestion": "Replace with: 'If contrastive pretraining alone yields intermediate-layer features near AIMv2 (captioning) and DINOv2 (self-supervised) on their respective task types, read from the right layer and then aligned...'",
+   "severity": "nuance"
+  },
+  {
+   "field": "method",
+   "problem": "Check 6 / labeling: the sentence 'The paper contains no discussion of using PE features to train or condition an image generation or diffusion model...' is an atlas observation placed inside the paper-description field. It is true of the paper's evaluations, but it is not labelled as the atlas's own observation.",
+   "suggestion": "Label it as the atlas's observation, e.g. 'Atlas note: the paper does not evaluate generative use; all downstream tasks are discriminative or MLLM tasks.'",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

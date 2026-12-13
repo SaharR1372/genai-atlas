@@ -26,10 +26,10 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
-summary: Cascaded flow matching directly in pixel space, ImageNet 256 FID 1.98 with no VAE. Carries the
-  multiscale bet across to the flow objective, and lands between the two pixel lines.
+  verified_on: '2026-12-12'
+  verified_by: 'audit 2026-12-12: sonnet revised from full text, haiku re-checked'
+summary: Cascaded flow matching directly in pixel space with one shared network, ImageNet 256 FID 1.98
+  with no VAE and no separate upsamplers.
 explanation: null
 abstract: We present PixelFlow, a family of image generation models that operate directly in the raw pixel
   space, in contrast to the predominant latent-space models. This approach simplifies the image generation
@@ -40,45 +40,55 @@ abstract: We present PixelFlow, a family of image generation models that operate
   artistry, and semantic control. We hope this new paradigm will inspire and open up new opportunities
   for next-generation visual generation models. Code and models are available at https://github.com/ShoufaChen/PixelFlow.
 explained:
-  before: The pixel-space cascade line to this point had been built on diffusion objectives (cdm-2021,
-    simple-diffusion-2023, sid2-2024, edify-image-2024) and a linear-cost transformer backbone (hdit-2024),
-    while flow matching had become a popular alternative training objective to diffusion, largely applied
-    in latent space, leaving open whether the multiscale cascade recipe that worked for pixel-space diffusion
-    would transfer to a flow-matching objective.
+  before: Pixel-space generation had typically used cascades, which first generate a low-resolution image
+    and then apply separate upsampler networks conditioned on it (cdm-2021, edify-image-2024). The paper
+    says this limits the benefits of end-to-end design. Other pixel-space work, such as simple-diffusion-2023
+    and sid2-2024, adjusted architectures and noise schedules for high-resolution diffusion. Latent models
+    avoid the pixel cost with a pre-trained VAE, which the paper says decouples the VAE from the diffusion
+    model. The paper cites Pyramidal Flow Matching for the rescaled timestep and the renoising strategy
+    that PixelFlow uses.
   problem: Whether cascaded, multiscale generation directly in pixel space is compatible with a flow-matching
     rather than diffusion training objective, at affordable computational cost, without a VAE.
-  idea: 'Apply the cascade idea to flow matching instead of diffusion: build the training path as a sequence
-    of stages at increasing resolution, where each stage''s flow interpolates between an upsampled version
-    of the previous stage''s output and a downsampled, noise-mixed version of the target-resolution image,
-    training the model end to end across all stages with a single velocity-prediction objective and no
-    VAE.'
-  method: PixelFlow uses S stages at progressively increasing resolutions. Each stage's interval has a
-    start state given by the upsampled output of the previous stage and an end state given by the current
-    stage's target-resolution image mixed with noise; intermediate points are sampled by linear interpolation
-    between the two, the standard flow-matching construction applied stage-locally rather than globally.
-    Training minimizes an MSE loss on predicted velocity along these interpolated paths. At inference,
-    generation starts from pure Gaussian noise at a low kickoff resolution (8x8 in the reported configuration,
-    with 4x4 patch size) and proceeds through the stages with either an Euler or Dopri5 ODE solver, upsampling
-    and denoising at each stage; a renoising strategy is used at stage transitions specifically to suppress
-    artifacts from jumping between resolutions.
-  evidence: 'The headline ImageNet 256x256 class-conditional FID of 1.98 is obtained with the Dopri5 ODE
-    solver, a stage-wise classifier-free-guidance schedule with a maximum guidance value of 2.40, 4x4
-    patch size, 8x8 kickoff resolution, and training for 1600K iterations with EMA; roughly 30 steps per
-    stage is implied by the reported table. Other ImageNet-256 metrics at that setting: sFID 5.83, Inception
-    Score 282.1, Precision 0.81, Recall 0.60. Parameter count is not disclosed in the paper. On 512x512
-    text-to-image, PixelFlow reports GenEval 0.64, T2I-CompBench scores of 0.7578 (color), 0.4529 (shape),
-    0.6006 (texture), and DPG-Bench 77.93, useful for relative comparison within the paper but without
-    a parameter-matched pixel-versus-latent baseline reported alongside them here.'
+  idea: Use one shared network trained end to end in raw pixel space, with resolution-progressive flow
+    stages replacing both the VAE and the separate cascaded upsamplers. Each stage's flow runs between
+    a noisy, coarser version of the image and a noisy version at that stage's own resolution, and a single
+    velocity-prediction objective trains all stages.
+  method: PixelFlow splits generation into S stages at progressively increasing resolutions, each downsampled
+    by a factor of 2 from the next. During training, the start state of stage s is the ground-truth image
+    downsampled to 2^(s+1), upsampled back and mixed with noise (Eq. 2). The end state is the ground-truth
+    image downsampled to 2^s and mixed with noise (Eq. 3). Intermediate points are linear interpolations
+    between the two (Eq. 4), and training minimizes an MSE loss on the predicted velocity. A single shared
+    DiT-XL-based transformer with 2D-RoPE handles all resolutions. An absolute-resolution sinusoidal embedding
+    is added to the timestep embedding to distinguish stages, and mixed-resolution examples are packed
+    into one sequence. At inference, generation starts from pure Gaussian noise at the lowest resolution
+    and proceeds through the stages with either an Euler or Dopri5 ODE solver. The previous stage's output
+    is upsampled at each transition, and a renoising strategy is used there to suppress artifacts from
+    jumping between resolutions. A kickoff sequence length of 8x8 tokens was chosen in a 64x64, 2x2-patch
+    ablation (Table 1) and adopted as the default; with the default 4x4 patch at 256px this makes a 32x32-pixel
+    first stage.
+  evidence: 'The headline ImageNet 256x256 class-conditional FID of 1.98 comes from Table 3(c): a stage-wise
+    classifier-free-guidance schedule with a maximum value of 2.40, Dopri5 with absolute tolerance 1e-6,
+    and the 4x4 patch default. The global constant CFG setting (1.50) gives 2.43 in the same table. The
+    paper does not state the training length for the 1.98 model. The separate Table 2 row for 1600K iterations
+    with EMA, 4x4 patch and 2x2 kickoff gives FID 2.81. Other ImageNet-256 metrics for PixelFlow in Table
+    4: sFID 5.83, Inception Score 282.1, Precision 0.81, Recall 0.60. Parameter count is not disclosed
+    in the paper. On 512x512 text-to-image without prompt rewriting, PixelFlow reports GenEval 0.60, T2I-CompBench
+    scores of 0.7578 (color), 0.4529 (shape), 0.6006 (texture), and DPG-Bench 77.93. With prompt rewriting
+    (marked with a dagger in Table 5), GenEval is 0.64 and T2I-CompBench is 0.7689, 0.5059, 0.6273. These
+    are useful for relative comparison within the paper but have no parameter-matched pixel-versus-latent
+    baseline reported alongside them here.'
   limitations: The authors concede that although the model avoids full-resolution computation across all
-    stages, the final stage requires full-resolution attention, which accounts for roughly 80 percent
-    of total inference time, meaning the cascade does not eliminate the cost bottleneck, only defers it
-    to the stage where it matters most for wall-clock time. They also note that training convergence slows
-    as sequence length increases, an acknowledged scaling difficulty as resolution or stage count grows.
-  why_it_matters: Extends the multiscale cascade bet from the diffusion objective to flow matching and
-    reports competitive ImageNet-256 FID without a VAE, showing the cascade-based pixel-space recipe generalizes
-    across training objectives rather than being tied to the diffusion formulations used earlier in the
-    line. The paper explicitly frames itself against latent diffusion's decoupled VAE and generator training
-    and against VAE-induced high-frequency artifacts, positioning pixel-space cascades as a fix for a
-    problem it attributes to latents, though the final-stage attention cost shows the cascade does not
-    fully solve the resolution-cost problem it set out to address.
+    stages, the final stage requires full-resolution attention, which accounts for roughly 80% of the
+    total inference time. They also note that training convergence slows as the sequence length increases.
+    The atlas notes that this means the cascade does not eliminate the cost bottleneck, and that the cost
+    concentrates in the final stage.
+  why_it_matters: Applies stage-wise multiscale flow matching directly in pixel space, end to end, and
+    reports competitive ImageNet-256 FID without a VAE. The rescaled timestep and renoising strategy come
+    from earlier work the paper cites, so the contribution is the pixel-space, VAE-free version with one
+    shared network. The paper does not test whether the recipe generalizes across training objectives,
+    since it reports no diffusion counterpart of the same cascade. The paper explicitly frames itself
+    against latent diffusion's decoupled VAE and generator training and against VAE-induced high-frequency
+    artifacts, positioning pixel-space cascades as a fix for a problem it attributes to latents, though
+    the final-stage attention cost shows the cascade does not fully solve the resolution-cost problem
+    it set out to address.
   depth: full-text

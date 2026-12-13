@@ -1,0 +1,188 @@
+{
+ "paper": "masactrl-2023",
+ "tier": "core",
+ "started": "2026-12-13T00:00:42+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Converts self-attention into mutual self-attention: queries come from the target branch while keys and values are pulled from the source, so content is retrieved rather than resampled. A mask derived from cross-attention reduces foreground and background confusion, and degrades when foreground and background share similar patterns and colors.",
+    "explained": {
+     "before": "Prior tuning-free editing methods such as Prompt-to-Prompt, SDEdit and Plug-and-Play kept the source layout by different routes: Prompt-to-Prompt through cross-attention maps, Plug-and-Play through features, and SDEdit through the original input image. They therefore tended to preserve the original layout and failed at non-rigid edits such as changing an object's pose. Imagic, the closest prior work, allows complex non-rigid edits but requires fine-tuning the entire diffusion model and then optimizing a textual embedding for each edit, which the paper describes as time-consuming and impractical.",
+     "problem": "Perform complex non-rigid edits, such as changing pose or viewpoint, while keeping an object's identity, texture and overall appearance consistent, without any per-image fine-tuning.",
+     "idea": "Convert ordinary self-attention into mutual self-attention. Keep the query from the branch being generated, the target image, but pull the key and value from the source image's own reconstruction process, so the target queries retrieve correlated content from the source rather than resampling it from scratch, preserving texture and identity even when the target's layout changes.",
+     "method": "At denoising step t and U-Net layer l, the query Q^l stays local to the target branch while K^l and V^l are swapped for the source branch's K^l_s and V^l_s, giving {Q, K_s, V_s} in place of ordinary {Q, K, V}. This substitution applies only in the decoder part of the U-Net and only after a threshold denoising step, controlled by two hyperparameters, S=4 for the starting step and L=10 for the starting layer; before that point ordinary self-attention runs unchanged, because early steps and encoder layers set the layout that mutual attention would otherwise overwrite. A mask, extracted from the cross-attention map of the text token naming the foreground object, splits the mutual-attention computation into a foreground term that attends within the masked region and a background term that attends outside it, which stops the query for the foreground object from retrieving background content and vice versa. No parameters are trained anywhere in this pipeline. The space being edited is the diffusion model's standard latent space, but the edit itself is executed purely by substituting attention keys and values at inference; no separate latent is written. The masked foreground and background attention outputs are recombined with the mask, f̄ = f_o·M + f_b·(1−M) (Eq. 8), so this is attention-and-feature-space manipulation rather than a latent-editing or locality-loss mechanism, with the cross-attention-derived mask as its only protection for background content.",
+     "evidence": "The fetched paper reports no quantitative metrics, no CLIP score, structure distance, or user study numbers; all comparisons against Prompt-to-Prompt, SDEdit and Plug-and-Play are qualitative figures.",
+     "limitations": "The authors concede the method fails when Stable Diffusion itself cannot generate the desired layout or shape, and fails when the target introduces content unseen in the source image, producing artifacts, their example being a palm not present in the source. Even when the result is highly similar to the source, slight differences remain, such as the color of a bird's beak. Separately, plain mutual self-attention can confuse foreground and background when they share similar patterns and colors; the mask-guided variant is proposed to alleviate this. In video extensions the method animates only foreground objects and struggles to bring the background to life.",
+     "why_it_matters": "It establishes attention-only, training-free key-value substitution as a way to decouple what changes from what is preserved, with a mask derived from cross-attention maps that restricts attention regions rather than being painted over pixels, and with no fine-tuning or optimization of the model or text embedding."
+    },
+    "changes": [
+     {
+      "finding": "before calls Imagic 'the one method' that handled non-rigid edits",
+      "action": "fixed",
+      "why": "The paper calls Imagic the most related work that allows non-rigid edits, not the only one; wording narrowed to the paper's."
+     },
+     {
+      "finding": "before groups SDEdit with cross-attention/feature injection methods",
+      "action": "fixed",
+      "why": "The paper attributes layout preservation to cross-attention maps (P2P), features (PnP) and the original input image (SDEdit); each is now attributed separately."
+     },
+     {
+      "finding": "method says no blending step follows",
+      "action": "fixed",
+      "why": "Eq. 8 blends the foreground and background attention outputs with the mask; the sentence now states this and still says no latent is written."
+     },
+     {
+      "finding": "limitations lists mask confusion as a conceded limitation",
+      "action": "fixed",
+      "why": "The confusion is a failure of plain mutual self-attention that the mask fixes; the paper's stated limitations are the layout, unseen-content (palm) and slight residual difference (beak color) cases, now included."
+     },
+     {
+      "finding": "summary says 'degrades on cluttered scenes'",
+      "action": "fixed",
+      "why": "The paper's failure condition is foreground and background with similar patterns and colors."
+     },
+     {
+      "finding": "why_it_matters cites KV-Edit as a descendant",
+      "action": "fixed",
+      "why": "The paper supports no claim about later adoption, and 'direct ancestor' is unsupported, so the reference was removed."
+     },
+     {
+      "finding": "why_it_matters says 'without a written mask over pixels'",
+      "action": "fixed",
+      "why": "The method does use a mask from cross-attention maps to restrict attention regions; the wording now says so."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "method",
+      "problem": "Check 3 (mechanism). The draft says 'no separate latent is written.' Algorithm 1 runs a parallel source trajectory that maintains its own latents z^s_t and z^s_{t-1} at every step, and returns z^s_0 alongside z_0. The source branch's K^l_s and V^l_s come from that trajectory, so the claim contradicts the paper's procedure.",
+      "suggestion": "Replace with: the source image is reconstructed in a parallel denoising trajectory (latents z^s_t, Alg. 1), and its keys and values K_s, V_s are injected into the target trajectory's self-attention. No parameters are trained, and the method is tuning-free.",
+      "severity": "error"
+     },
+     {
+      "field": "method",
+      "problem": "Check 2(b,d). S=4 and L=10 are stated as the defaults for Stable Diffusion v1.4 (Sec. 5). The paper uses S=2, L=8 for T2I-Adapter (Sec. 5.2) and says the values may change for specific checkpoints such as Anything-V4. The draft gives the numbers with no model or caveat.",
+      "suggestion": "Say: 'S=4 and L=10 are the default for SD v1.4; the paper uses S=2, L=8 with T2I-Adapter and notes the values may change for other checkpoints.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "method",
+      "problem": "Checks 1 and 4 (framing). 'The cross-attention-derived mask as its only protection for background content' and 'rather than a latent-editing or locality-loss mechanism' are the atlas's interpretation, not paper claims. The paper does not contrast its method with locality losses.",
+      "suggestion": "Drop the comparison to locality-loss mechanisms, or label it as the atlas's observation. State only that the mask restricts foreground and background queries to their own regions (Eqs. 6–8).",
+      "severity": "nuance"
+     },
+     {
+      "field": "summary",
+      "problem": "Check 3. 'Degrades when foreground and background share similar patterns and colors' sits next to the mask sentence and can be read as the masked method failing. In the paper, the failure is of mutual self-attention without the mask (Sec. 1, Fig. 2 second row), and the mask is what alleviates it.",
+      "suggestion": "Reword: 'Plain mutual self-attention confuses foreground and background when they share similar patterns and colors; a cross-attention-derived mask restricts each region to query its own source region.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "limitations",
+      "problem": "Check 5 (placement). The paper's Section 6 (Limitations and Discussion) lists layout dependence, unseen content, and slight residual differences. The foreground/background confusion point comes from Sec. 1 and 4.2, and the video background limitation from Sec. 5.4. The draft presents them as limitations of the paper without locating them there.",
+      "suggestion": "Keep the Sec. 6 points as the paper's concessions. Attribute the video limitation to Sec. 5.4 and the confusion issue to Sec. 1/4.2, or mark them as the atlas's observations.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "Most numbers (S=4, L=10, 50 DDIM steps not cited, 16x16 cross-attention resolution) and the core idea match the paper. The idea field correctly states the central bet. Novelty claims are absent, so Check 1 raises nothing. The main error is the 'no separate latent is written' mechanism claim, which Algorithm 1 contradicts. The remaining findings are framing and placement issues. The evidence field correctly states that the paper has no quantitative metrics."
+   }
+  },
+  {
+   "revision": {
+    "summary": "Converts self-attention into mutual self-attention: queries come from the target branch while keys and values are pulled from the source, so content is retrieved rather than resampled. A mask derived from cross-attention reduces foreground and background confusion, and degrades when foreground and background share similar patterns and colors.",
+    "explained": {
+     "before": "Prior tuning-free editing methods such as Prompt-to-Prompt, SDEdit and Plug-and-Play kept the source layout by different routes: Prompt-to-Prompt through cross-attention maps, Plug-and-Play through features, and SDEdit through the original input image. They therefore tended to preserve the original layout and failed at non-rigid edits such as changing an object's pose. Imagic, the closest prior work, allows complex non-rigid edits but requires fine-tuning the entire diffusion model and then optimizing a textual embedding for each edit, which the paper describes as time-consuming and impractical.",
+     "problem": "Perform complex non-rigid edits, such as changing pose or viewpoint, while keeping an object's identity, texture and overall appearance consistent, without any per-image fine-tuning.",
+     "idea": "Convert ordinary self-attention into mutual self-attention. Keep the query from the branch being generated, the target image, but pull the key and value from the source image's own reconstruction process, so the target queries retrieve correlated content from the source rather than resampling it from scratch, preserving texture and identity even when the target's layout changes.",
+     "method": "At denoising step t and U-Net layer l, the query Q^l stays local to the target branch while K^l and V^l are swapped for the source branch's K^l_s and V^l_s, giving {Q, K_s, V_s} in place of ordinary {Q, K, V}. This substitution applies only in the decoder part of the U-Net and only after a threshold denoising step, controlled by two hyperparameters, S=4 for the starting step and L=10 for the starting layer; before that point ordinary self-attention runs unchanged, because early steps and encoder layers set the layout that mutual attention would otherwise overwrite. A mask, extracted from the cross-attention map of the text token naming the foreground object, splits the mutual-attention computation into a foreground term that attends within the masked region and a background term that attends outside it, which stops the query for the foreground object from retrieving background content and vice versa. No parameters are trained anywhere in this pipeline. The space being edited is the diffusion model's standard latent space; the source image is reconstructed in a parallel denoising trajectory with its own latents (Alg. 1), and its keys and values K_s, V_s are injected into the target trajectory's self-attention at inference. The masked foreground and background attention outputs are recombined with the mask, f̄ = f_o·M + f_b·(1−M) (Eq. 8), so this is attention-and-feature-space manipulation rather than a latent-editing or locality-loss mechanism, with the cross-attention-derived mask as its only protection for background content.",
+     "evidence": "The fetched paper reports no quantitative metrics, no CLIP score, structure distance, or user study numbers; all comparisons against Prompt-to-Prompt, SDEdit and Plug-and-Play are qualitative figures.",
+     "limitations": "The authors concede the method fails when Stable Diffusion itself cannot generate the desired layout or shape, and fails when the target introduces content unseen in the source image, producing artifacts, their example being a palm not present in the source. Even when the result is highly similar to the source, slight differences remain, such as the color of a bird's beak. Separately, plain mutual self-attention can confuse foreground and background when they share similar patterns and colors; the mask-guided variant is proposed to alleviate this. In video extensions the method animates only foreground objects and struggles to bring the background to life.",
+     "why_it_matters": "It establishes attention-only, training-free key-value substitution as a way to decouple what changes from what is preserved, with a mask derived from cross-attention maps that restricts attention regions rather than being painted over pixels, and with no fine-tuning or optimization of the model or text embedding."
+    },
+    "changes": [
+     {
+      "finding": "Method claimed 'no separate latent is written', contradicting Algorithm 1's parallel source trajectory.",
+      "action": "fixed",
+      "why": "Alg. 1 maintains source latents z^s_t and returns z^s_0; K_s, V_s come from that trajectory. Replaced the sentence with a description of the parallel source reconstruction whose keys and values are injected into the target's self-attention, with no training."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "summary",
+      "problem": "Check 3/2: The sentence says the method 'degrades when foreground and background share similar patterns and colors.' In the paper, that failure is for plain mutual self-attention before the mask (Sec. 1, Sec. 4.2: 'we also observed the above synthesis/editing would fail since the object and background are too similar'). The mask-guided variant is the proposed fix. As written, the summary reads as if the masked method degrades in that case, which the paper does not claim.",
+      "suggestion": "Say that plain mutual self-attention 'can confuse foreground and background when they share similar patterns and colors', and that the cross-attention mask is proposed to alleviate this query confusion (paper: 'To alleviate the query confusion between foreground and background, we further propose a masked-guided mutual self-attention').",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.method",
+      "problem": "Check 3: 'with the cross-attention-derived mask as its only protection for background content' is not stated in the paper. The paper presents the step/layer control (S, L, decoder-only application) as the mechanism that keeps the target layout, and the mask as the fix for foreground/background query confusion. 'Only protection' is the atlas's framing, not the paper's.",
+      "suggestion": "Drop 'as its only protection for background content'. Use the paper's wording: the mask 'restrict[s] the new foreground/background features to query only foreground/background features of the source image, respectively' (Sec. 1), and separately note that step/layer control determines where mutual attention applies (Sec. 4.1, Eq. 5).",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.method",
+      "problem": "Check 2(b): S=4 and L=10 are stated as defaults for Stable Diffusion v1.4 (Sec. 5 setup). The paper sets S=2, L=8 for the T2I-Adapter integration and says the values 'may be changed for specific checkpoints'. The draft gives the defaults without this scope.",
+      "suggestion": "Add: 'S=4, L=10 are the default for Stable Diffusion v1.4; the paper uses S=2, L=8 with T2I-Adapter and says these may change per checkpoint (Sec. 5, 5.2).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.limitations",
+      "problem": "Check 5: The foreground/background confusion point comes from the Introduction and Sec. 4.2, not the Limitations and Discussion section (Sec. 6). The draft's 'Separately' places it under limitations without attribution. The video limitation is from Sec. 5.4, also outside Sec. 6. Both are stated by the paper, but the draft should be clear where they come from.",
+      "suggestion": "Attribute these to their sections, e.g. 'Sec. 1 notes that mutual self-attention often fails when foreground and background have similar patterns and colors' and 'Sec. 5.4 notes the method can only animate foreground objects and struggles with background dynamics.' Keep the Sec. 6 concessions (SD layout failure, unseen content/palm artifact, beak color) as the main limitations.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.why_it_matters",
+      "problem": "Check 4: 'decouple what changes from what is preserved' and 'restricts attention regions rather than being painted over pixels' are the atlas's interpretation, not the paper's framing. The paper's own framing is that mutual self-attention lets the target 'query correlated local structures and textures from a source image for consistency'.",
+      "suggestion": "Replace with the paper's framing, e.g. 'Mutual self-attention lets a target generation query correlated local structures and textures from a source image, and the cross-attention-derived mask restricts foreground and background queries to their own regions, with no fine-tuning or optimization of the model or text embedding.'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "Checked the draft against the paper's equations (Eq. 5–8), Algorithm 1, the setup in Sec. 5, the limitations in Sec. 6, and the related work. The core mechanism (mutual self-attention with K_s, V_s from the source trajectory, decoder-only after step S and layer L, mask-based foreground/background split, f̄ = f_o·M + f_b·(1−M)), the S=4/L=10 defaults, the Imagic fine-tuning description, and the no-quantitative-metrics evidence statement are all supported. No numbers are wrong, and I found no unsupported affiliations, release, or dataset facts. No novelty claims needed checking. The findings are all nuance-level wording and attribution issues; none is a factual error."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "summary",
+   "problem": "Check 3/2: The sentence says the method 'degrades when foreground and background share similar patterns and colors.' In the paper, that failure is for plain mutual self-attention before the mask (Sec. 1, Sec. 4.2: 'we also observed the above synthesis/editing would fail since the object and background are too similar'). The mask-guided variant is the proposed fix. As written, the summary reads as if the masked method degrades in that case, which the paper does not claim.",
+   "suggestion": "Say that plain mutual self-attention 'can confuse foreground and background when they share similar patterns and colors', and that the cross-attention mask is proposed to alleviate this query confusion (paper: 'To alleviate the query confusion between foreground and background, we further propose a masked-guided mutual self-attention').",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.method",
+   "problem": "Check 3: 'with the cross-attention-derived mask as its only protection for background content' is not stated in the paper. The paper presents the step/layer control (S, L, decoder-only application) as the mechanism that keeps the target layout, and the mask as the fix for foreground/background query confusion. 'Only protection' is the atlas's framing, not the paper's.",
+   "suggestion": "Drop 'as its only protection for background content'. Use the paper's wording: the mask 'restrict[s] the new foreground/background features to query only foreground/background features of the source image, respectively' (Sec. 1), and separately note that step/layer control determines where mutual attention applies (Sec. 4.1, Eq. 5).",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.method",
+   "problem": "Check 2(b): S=4 and L=10 are stated as defaults for Stable Diffusion v1.4 (Sec. 5 setup). The paper sets S=2, L=8 for the T2I-Adapter integration and says the values 'may be changed for specific checkpoints'. The draft gives the defaults without this scope.",
+   "suggestion": "Add: 'S=4, L=10 are the default for Stable Diffusion v1.4; the paper uses S=2, L=8 with T2I-Adapter and says these may change per checkpoint (Sec. 5, 5.2).'",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.limitations",
+   "problem": "Check 5: The foreground/background confusion point comes from the Introduction and Sec. 4.2, not the Limitations and Discussion section (Sec. 6). The draft's 'Separately' places it under limitations without attribution. The video limitation is from Sec. 5.4, also outside Sec. 6. Both are stated by the paper, but the draft should be clear where they come from.",
+   "suggestion": "Attribute these to their sections, e.g. 'Sec. 1 notes that mutual self-attention often fails when foreground and background have similar patterns and colors' and 'Sec. 5.4 notes the method can only animate foreground objects and struggles with background dynamics.' Keep the Sec. 6 concessions (SD layout failure, unseen content/palm artifact, beak color) as the main limitations.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.why_it_matters",
+   "problem": "Check 4: 'decouple what changes from what is preserved' and 'restricts attention regions rather than being painted over pixels' are the atlas's interpretation, not the paper's framing. The paper's own framing is that mutual self-attention lets the target 'query correlated local structures and textures from a source image for consistency'.",
+   "suggestion": "Replace with the paper's framing, e.g. 'Mutual self-attention lets a target generation query correlated local structures and textures from a source image, and the cross-attention-derived mask restricts foreground and background queries to their own regions, with no fine-tuning or optimization of the model or text embedding.'",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

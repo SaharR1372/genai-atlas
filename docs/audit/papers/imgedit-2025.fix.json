@@ -1,0 +1,211 @@
+{
+ "paper": "imgedit-2025",
+ "tier": "core",
+ "started": "2026-12-12T23:52:57+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "A large unified editing dataset and benchmark spanning many edit types. The paper says open-source editing lags proprietary models mainly because of limited high-quality data and insufficient benchmarks. It also ties performance to text-encoder strength and grounding ability.",
+    "explained": {
+     "before": "Prior instruction-editing datasets such as InstructPix2Pix (313K pairs), MagicBrush (10K), SEED-Data-Edit (3.7M) and UltraEdit (4M) used low-resolution images, coarse post-processing filters, and open-source LLMs to generate prompts, which introduced knowledge biases, and they rarely covered identity-preserving or multi-object edits. MagicBrush and SEED-Data-Edit include multi-turn examples, but they neglect the semantic relevance between prompts across turns, so they fail on content memory, content understanding and version backtracking. On the benchmark side, EditBench relies on CLIP score and EditVal uses CLIP, VLM and manual evaluation, while earlier benchmarks generally use similarity metrics (CLIP score, PSNR, SSIM) that correlate poorly with human judgment. None of these benchmarks stratify task difficulty or support multi-turn editing (Table 2).",
+     "problem": "Open-source instruction-editing models lag proprietary ones such as GPT-4o-Image and Gemini-2.0-Flash primarily because of low-quality training data and benchmarks that cannot reliably measure edit quality, especially for complex, identity-preserving, or multi-turn edits.",
+     "idea": "Build a large, automatically curated instruction-editing dataset using detection, segmentation and VLM-based filtering, and pair it with a benchmark scored along three separate axes, instruction adherence, editing quality and detail preservation, rather than one collapsed similarity score. Train a model, ImgEdit-E1, on this data to test how much of the open/closed-source gap is a data problem.",
+     "method": "The dataset pipeline starts from a 600K-image LAION-Aesthetics subset filtered for resolution and aesthetic score; YOLO-World and SAM2 localize and segment candidate edit regions, GPT-4o writes per-type instructions from the caption, bounding box and target object, and task-specific inpainting workflows built on FLUX and SDXL, with IP-Adapter, ControlNet and Canny/Depth LoRA plug-ins, execute each of 13 edit types before GPT-4o scores and filters the result, yielding 1.2 million pairs (1.1M single-turn, 110K multi-turn). ImgEdit-E1 feeds the reference image and instruction to a Qwen2.5-VL-7B, while a SigLIP vision encoder processes the image; the hidden states and visual features are projected by separate MLPs and concatenated to form the text-branch input of a FLUX DiT backbone. Stage one trains only the MLP connectors with FLUX and Qwen2.5-VL frozen; stage two additionally fine-tunes FLUX's image branch. Detail preservation in the benchmark measures the fidelity of regions that should remain unchanged. Within the dataset pipeline, the add, remove, replace and background-change workflows use mask-based inpainting (Appendix C.2).",
+     "evidence": "ImgEdit's GPT-4o-rated quality score is 4.71 against UltraEdit's 4.25 and MagicBrush's 3.88, measured with GPT-4o on 1,000 randomly sampled instances per dataset, and its forensic fake score from the FakeShield detector (lower is better) is 0.050 against UltraEdit's 0.993 and MagicBrush's 0.987 (Table 1). On the ImgEdit-Bench basic suite (734 cases), ImgEdit-E1 scores 4.04 on the alter task versus GPT-4o-Image's 4.26, as the mean of three runs scored by GPT-4o on the authors' own benchmark (Table 4). In qualitative examples only GPT-4o-Image and ImgEdit-E1 succeed at object extraction; in Table 4 they score 2.96 and 2.55 respectively. ImgEdit-Judge, a Qwen2.5-VL-7B fine-tuned on 200K rating records, reaches almost 70% agreement with human scores (a judgment counts as correct if within one point) in a human study on 60 selected images, ahead of GPT-4o-mini and base Qwen2.5-VL-7B.",
+     "limitations": "The paper states it did not perform detailed ablations on ImgEdit-E1's model structure, training data, or training process, because the core contribution is the dataset rather than the model. It also states that ImgEdit-E1's editing capabilities are not yet optimal for downstream scenarios such as text generation, and that this limitation is shared by all current open-source models. The atlas notes that the paper reports fake scores of about 0.99 to 1.00 for all evaluated models, including GPT-4o-Image (Table 4), and says detection models can still easily identify the edited outputs.",
+     "why_it_matters": "In this atlas, the paper is read as arguing that the open/closed-source editing gap is largely a data and evaluation problem, with editing ability depending chiefly on dataset quality, size and diversity (Section 5.3). Its three-axis benchmark separates instruction adherence, editing quality and detail preservation, which gives a way to measure region fidelity independently of instruction-following."
+    },
+    "changes": [
+     {
+      "finding": "Summary overstated data as the main limit on editing quality",
+      "action": "fixed",
+      "why": "Section 5.3 and the abstract also credit text encoders, grounding and model design, so the summary now says what the paper says."
+     },
+     {
+      "finding": "EditBench/EditVal attributed CLIP, PSNR and SSIM",
+      "action": "fixed",
+      "why": "Table 2 lists CLIP for EditBench and CLIP, VLM, manual for EditVal. The similarity-metric critique is general (Section 2.2), and none of the benchmarks stratify difficulty or support multi-turn."
+     },
+     {
+      "finding": "Multi-turn edits said to be rarely covered",
+      "action": "fixed",
+      "why": "Table 1 marks MagicBrush and SEED-Data-Edit as multi-turn. The paper's complaint is that they neglect semantic relevance between turns."
+     },
+     {
+      "finding": "Missing caveats on GPT score and fake score",
+      "action": "fixed",
+      "why": "Added the 1,000 sampled instances per dataset, GPT-4o rating, and the FakeShield detector (lower is better)."
+     },
+     {
+      "finding": "Missing caveats on ImgEdit-E1 vs GPT-4o-Image alter scores",
+      "action": "fixed",
+      "why": "Added that the scores are a mean of three runs, GPT-4o-scored, on the authors' own ImgEdit-Bench (Table 4)."
+     },
+     {
+      "finding": "Object-extraction claim overstated",
+      "action": "fixed",
+      "why": "Table 4 gives non-zero scores to all models. The 'only two' claim is qualitative (Figure 6), so the entry now says that and quotes 2.96 and 2.55."
+     },
+     {
+      "finding": "Judge agreement lacked the 60-image sample and within-one-point criterion",
+      "action": "fixed",
+      "why": "Section 4.3 says almost 70%, on 60 selected images, with a correct judgment defined as within one point of the human score."
+     },
+     {
+      "finding": "'Editing happens in FLUX's VAE latent space' not in the paper",
+      "action": "fixed",
+      "why": "Removed. The paper says SigLIP and VLM features are concatenated into FLUX's text branch."
+     },
+     {
+      "finding": "Claims about no mask/attention-lock/KV mechanism and why detail preservation exists",
+      "action": "fixed",
+      "why": "The paper does not discuss these. Replaced with the paper's definition of detail preservation and the pipeline's mask-based inpainting (Appendix C.2)."
+     },
+     {
+      "finding": "Text-generation limitation misquoted as text rendering in a unified generative model",
+      "action": "fixed",
+      "why": "Appendix A.5 says editing capabilities are not yet optimal for downstream scenarios such as text generation, shared by all open-source models."
+     },
+     {
+      "finding": "Fake-score observation framed as a paper concession and limited to open-source models",
+      "action": "fixed",
+      "why": "It comes from the results, and Table 4 shows GPT-4o-Image at 1.00 too. It is now labelled as an atlas note covering all models."
+     },
+     {
+      "finding": "Main stated limitation (no ablations) not clearly given",
+      "action": "fixed",
+      "why": "Appendix A.5 says no detailed ablations were done on model structure, training data or training process. It is now stated first."
+     },
+     {
+      "finding": "why_it_matters went beyond the paper and named later attention/cache-based methods",
+      "action": "fixed",
+      "why": "Rewrote it as the atlas's view, tied to Section 5.3, and dropped the claim about later methods, which names no atlas paper."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "why_it_matters",
+      "problem": "Check 3/2: The draft says the three-axis benchmark gives a way to measure region fidelity 'independently of instruction-following'. Section 4.2 says the opposite: instruction adherence 'cannot be fully separated from the other two aspects', and 'the scores for image-editing quality and detail preservation are capped at the instruction-adherence score'. This misdescribes the benchmark's design.",
+      "suggestion": "Replace with the paper's framing: the benchmark scores three dimensions (instruction adherence, editing quality, detail preservation), with quality and preservation capped at the instruction-adherence score, so they are not fully independent of instruction-following. Detail preservation measures fidelity of regions that should remain unchanged.",
+      "severity": "error"
+     },
+     {
+      "field": "idea",
+      "problem": "Check 4/2: 'rather than one collapsed similarity score' and 'three separate axes' overstate independence. Section 4.2 caps the quality and preservation scores at the instruction-adherence score, so the axes are not fully separate.",
+      "suggestion": "Say the benchmark scores three dimensions, with quality and detail preservation capped at instruction adherence (Section 4.2).",
+      "severity": "nuance"
+     },
+     {
+      "field": "method",
+      "problem": "Check 3: The training-stage description is incomplete and partly off. Appendix A.4: stage one trains only the single MLP connecting Qwen2.5-VL to FLUX (plural 'MLP connectors' is not what the paper says). The SigLIP-to-FLUX MLP is introduced in stage two, along with the Qwen-to-FLUX MLP and FLUX's image branch. The draft omits that stage two adds the SigLIP path, which is the key architectural change between stages.",
+      "suggestion": "Quote Appendix A.4: 'In the first stage of training, we freeze all parameters of Qwen2.5-VL and Flux, allowing only the MLP connecting Qwen2.5-VL to Flux to be trainable.' Stage two: 'the trainable parameters include the MLP connecting Siglipv2 to Flux, the MLP connecting Qwen2.5VL to Flux, and the image branch of Flux.'",
+      "severity": "error"
+     },
+     {
+      "field": "before",
+      "problem": "Check 2/3: The paper attributes low-resolution source images and open-source LLM prompt generation to 'current collection pipelines' in general (Introduction, with citations). The draft pins these flaws on the four named datasets (InstructPix2Pix, MagicBrush, SEED-Data-Edit, UltraEdit) as if the paper assessed each one that way.",
+      "suggestion": "Attribute these as the paper's general critique of current pipelines, e.g. 'the paper argues that current collection pipelines typically begin with low-resolution images and generate prompts with open-source LLMs', rather than as specific properties of the four named datasets.",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2(b): The fake score 0.050 is for the ImgEdit dataset pairs (Table 1). The draft says 'its forensic fake score' without saying it is the dataset, while Table 4 gives ImgEdit-E1 model outputs a fake score of 0.99. Readers could take 0.050 as the model's output score.",
+      "suggestion": "Specify: 'the ImgEdit dataset pairs score 0.050 on the FakeShield fake score (Table 1), while ImgEdit-E1's generated outputs score 0.99 (Table 4)'.",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2(c)/(d): The alter-task comparison (ImgEdit-E1 4.04 vs GPT-4o-Image 4.26) is a single sub-task pick. The paper says ImgEdit-E1 outperforms other open-source models on many tasks and surpasses them on object extraction and hybrid edit (Section 5.2). The draft does not give the baseline set, so the one number reads as a weakness without context. The ImgEdit-E1 number itself is correct and is from the authors' own benchmark, which the draft does say.",
+      "suggestion": "State the baseline set and the comparison: ImgEdit-E1 is below GPT-4o-Image on alter (4.04 vs 4.26) but is the strongest open-source model on object extraction and hybrid edit per the paper's text (Section 5.2). Keep the 'authors' own benchmark, mean of three runs' caveat.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "Checked the draft against the paper. Verified correct: Table 1 values (GPT score 4.71/4.25/3.88; fake scores 0.050/0.993/0.987; dataset sizes), Table 4 values (alter 4.26 vs 4.04; object extraction 2.96 vs 2.55), ImgEdit-Judge facts (200K records, ~70% agreement, within one point, 60 images), the 734-case basic suite, the 600K LAION subset with 1280px and 4.75 thresholds, the 13 edit types, the Qwen2.5-VL-7B and FLUX choices, the frozen-Qwen/FLUX stage-one setup, and the limitations drawn from Appendix A.5. No novelty claim in the draft conflicts with Table 2 or the related work. The main error is the 'independent of instruction-following' framing, which the paper's capping statement contradicts. The stage-one/two description also needs correcting. The rest are wording or precision nuances."
+   }
+  },
+  {
+   "revision": {
+    "summary": "A large unified editing dataset and benchmark spanning many edit types. The paper says open-source editing lags proprietary models mainly because of limited high-quality data and insufficient benchmarks. It also ties performance to text-encoder strength and grounding ability.",
+    "explained": {
+     "before": "Prior instruction-editing datasets such as InstructPix2Pix (313K pairs), MagicBrush (10K), SEED-Data-Edit (3.7M) and UltraEdit (4M) used low-resolution images, coarse post-processing filters, and open-source LLMs to generate prompts, which introduced knowledge biases, and they rarely covered identity-preserving or multi-object edits. MagicBrush and SEED-Data-Edit include multi-turn examples, but they neglect the semantic relevance between prompts across turns, so they fail on content memory, content understanding and version backtracking. On the benchmark side, EditBench relies on CLIP score and EditVal uses CLIP, VLM and manual evaluation, while earlier benchmarks generally use similarity metrics (CLIP score, PSNR, SSIM) that correlate poorly with human judgment. None of these benchmarks stratify task difficulty or support multi-turn editing (Table 2).",
+     "problem": "Open-source instruction-editing models lag proprietary ones such as GPT-4o-Image and Gemini-2.0-Flash primarily because of low-quality training data and benchmarks that cannot reliably measure edit quality, especially for complex, identity-preserving, or multi-turn edits.",
+     "idea": "Build a large, automatically curated instruction-editing dataset using detection, segmentation and VLM-based filtering, and pair it with a benchmark scored along three separate axes, instruction adherence, editing quality and detail preservation, rather than one collapsed similarity score. Train a model, ImgEdit-E1, on this data to test how much of the open/closed-source gap is a data problem.",
+     "method": "The dataset pipeline starts from a 600K-image LAION-Aesthetics subset filtered for resolution and aesthetic score; YOLO-World and SAM2 localize and segment candidate edit regions, GPT-4o writes per-type instructions from the caption, bounding box and target object, and task-specific inpainting workflows built on FLUX and SDXL, with IP-Adapter, ControlNet and Canny/Depth LoRA plug-ins, execute each of 13 edit types before GPT-4o scores and filters the result, yielding 1.2 million pairs (1.1M single-turn, 110K multi-turn). ImgEdit-E1 feeds the reference image and instruction to a Qwen2.5-VL-7B, while a SigLIP vision encoder processes the image; the hidden states and visual features are projected by separate MLPs and concatenated to form the text-branch input of a FLUX DiT backbone. In stage one, all parameters of Qwen2.5-VL and FLUX are frozen and only the MLP connecting Qwen2.5-VL to FLUX is trainable. In stage two, the SigLIP encoder is integrated into FLUX through an MLP initialized from the pretrained Flux-Redux model, and the trainable parameters are the MLP connecting SigLIP 2 to FLUX, the MLP connecting Qwen2.5-VL to FLUX, and the image branch of FLUX. Detail preservation in the benchmark measures the fidelity of regions that should remain unchanged. Within the dataset pipeline, the add, remove, replace and background-change workflows use mask-based inpainting (Appendix C.2).",
+     "evidence": "ImgEdit's GPT-4o-rated quality score is 4.71 against UltraEdit's 4.25 and MagicBrush's 3.88, measured with GPT-4o on 1,000 randomly sampled instances per dataset, and its forensic fake score from the FakeShield detector (lower is better) is 0.050 against UltraEdit's 0.993 and MagicBrush's 0.987 (Table 1). On the ImgEdit-Bench basic suite (734 cases), ImgEdit-E1 scores 4.04 on the alter task versus GPT-4o-Image's 4.26, as the mean of three runs scored by GPT-4o on the authors' own benchmark (Table 4). In qualitative examples only GPT-4o-Image and ImgEdit-E1 succeed at object extraction; in Table 4 they score 2.96 and 2.55 respectively. ImgEdit-Judge, a Qwen2.5-VL-7B fine-tuned on 200K rating records, reaches almost 70% agreement with human scores (a judgment counts as correct if within one point) in a human study on 60 selected images, ahead of GPT-4o-mini and base Qwen2.5-VL-7B.",
+     "limitations": "The paper states it did not perform detailed ablations on ImgEdit-E1's model structure, training data, or training process, because the core contribution is the dataset rather than the model. It also states that ImgEdit-E1's editing capabilities are not yet optimal for downstream scenarios such as text generation, and that this limitation is shared by all current open-source models. The atlas notes that the paper reports fake scores of about 0.99 to 1.00 for all evaluated models, including GPT-4o-Image (Table 4), and says detection models can still easily identify the edited outputs.",
+     "why_it_matters": "In this atlas, the paper is read as arguing that the open/closed-source editing gap is largely a data and evaluation problem, with editing ability depending chiefly on dataset quality, size and diversity (Section 5.3). Its benchmark scores instruction adherence, editing quality and detail preservation, with the latter two capped at the instruction-adherence score, so they are not fully independent of instruction-following. Detail preservation measures the fidelity of regions that should remain unchanged."
+    },
+    "changes": [
+     {
+      "finding": "why_it_matters claimed the benchmark measures region fidelity independently of instruction-following.",
+      "action": "fixed",
+      "why": "Section 4.2 says instruction adherence cannot be fully separated from the other two aspects, and quality and preservation scores are capped at the instruction-adherence score. The text now says this."
+     },
+     {
+      "finding": "method described stage one as training 'MLP connectors' and omitted the SigLIP path added in stage two.",
+      "action": "fixed",
+      "why": "Appendix A.4 says stage one trains only the single MLP connecting Qwen2.5-VL to FLUX. Stage two adds the SigLIP-to-FLUX MLP (initialized from Flux-Redux), keeps the Qwen MLP trainable, and trains FLUX's image branch. The method now reflects this."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.before",
+      "problem": "Check 2/6: The draft attributes specific pipeline weaknesses (low-resolution images, coarse filters, open-source LLM prompt generation with knowledge bias) to InstructPix2Pix, MagicBrush, SEED-Data-Edit and UltraEdit by name. The paper makes these points only generally ('Current collection pipelines typically begin with low-resolution images... generate prompts with open-source large language models...'). Its citations for these claims are generic (e.g. [43, 45, 31], [66, 21]), not the four named datasets. Only the resolutions (500–768 px in Table 1) and the sample counts are supported per dataset.",
+      "suggestion": "Paper: 'Current collection pipelines typically begin with low-resolution images... generate prompts with open-source large language models that may introduce knowledge biases...'. Reword as a general claim about current pipelines, and keep the per-dataset facts only where Table 1 supports them (resolution 500–768 px, sizes 313K / 10K / 3.7M / 4M).",
+      "severity": "error"
+     },
+     {
+      "field": "explained.idea",
+      "problem": "Check 4: The draft says the benchmark is scored 'along three separate axes'. The paper says instruction adherence 'cannot be fully separated from the other two aspects', and the quality and preservation scores are capped at the instruction-adherence score (Section 4.2). The why_it_matters field already states this, so the idea field contradicts it.",
+      "suggestion": "Paper: 'Because instruction adherence is fundamental to the editing task and cannot be fully separated from the other two aspects, the scores for image-editing quality and detail preservation are capped at the instruction-adherence score.' Change 'three separate axes' to 'three dimensions, with the last two capped at instruction adherence'.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.problem",
+      "problem": "Check 1/2: The draft says the lag is due to 'low-quality training data'. The paper's abstract says 'limited high-quality data' and the introduction says 'lack of high-quality, publicly available editing datasets'. The paper does not say existing data is low-quality in general.",
+      "suggestion": "Paper: 'primarily due to limited high-quality data and insufficient benchmarks' (Abstract) and 'the lack of high-quality, publicly available editing datasets and accurate evaluation benchmarks in the open-source community' (Introduction).",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2c/d: The fake score of 0.050 is for ImgEdit's dataset pairs (Table 1). The draft omits that the paper's Table 4 gives ImgEdit-E1's own outputs a fake score of 0.99, the same as the baselines. The evidence sentence therefore reads as a stronger quality result than the paper reports for generated outputs.",
+      "suggestion": "Add the caveat: the 0.050 figure is for dataset pairs (Table 1), whereas generated outputs of all evaluated models, including ImgEdit-E1 (0.99) and GPT-4o-Image (1.00), score about 0.99–1.00 in Table 4 and are easily detected.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2d: The GPT-4o quality scores (4.71 vs 4.25 vs 3.88) come from GPT-4o, the same model the pipeline uses for its own filtering and the same kind of evaluator the paper uses for ImgEdit-Bench. The draft does not flag this possible evaluator bias, which the paper does not discuss either. Stated as the atlas's observation, it would be a fair caveat.",
+      "suggestion": "Add a note labelled as the atlas's observation: 'The score is produced by GPT-4o, which also filtered ImgEdit's pairs; the paper does not separately validate this.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.limitations",
+      "problem": "Check 5: The fake-score observation is attributed to 'the atlas'. The paper states the same thing itself in Section 5.2: 'For all models, the editing outputs receive extremely high fake scores, indicating that detection models can still easily identify them.' Labelling it as the atlas's observation understates a point the paper makes.",
+      "suggestion": "Attribute the point to the paper: 'The paper notes that for all models the editing outputs receive extremely high fake scores, indicating detection models can still easily identify them (Section 5.2; Table 4 gives 0.99–1.00).'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked the numbers against Tables 1, 2 and 4 and the text. These match the paper: Table 1 GPT and fake scores, the 1,000-sample GPT-4o evaluation, 734 basic cases, the Table 4 alter scores (4.26 / 4.04) and object extraction scores (2.96 / 2.55), 200K rating records, 60 human-study images, almost 70% agreement, and the stage-1 and stage-2 trainable parameters from Appendix A.4. The Table 1 rows for InstructPix2Pix, MagicBrush, SEED-Data-Edit and UltraEdit match too. The method description of YOLO-World, SAM2, LAION-Aesthetics thresholds (>1280 px, aesthetic >4.75) and the inpainting workflows (Appendix C.2) is accurate. The paper's stated limitations (no ablations, text-generation shortfall shared by open-source models) are covered. No novelty claims appear in the draft. The one error is the per-dataset attribution in `before`; the other findings are framing and caveat issues."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written (Opus resolved the remaining error)",
+ "left": [
+  {
+   "field": "explained.before",
+   "problem": "Check 2/6: The draft attributes specific pipeline weaknesses (low-resolution images, coarse filters, open-source LLM prompt generation with knowledge bias) to InstructPix2Pix, MagicBrush, SEED-Data-Edit and UltraEdit by name. The paper makes these points only generally ('Current collection pipelines typically begin with low-resolution images... generate prompts with open-source large language models...'). Its citations for these claims are generic (e.g. [43, 45, 31], [66, 21]), not the four named datasets. Only the resolutions (500–768 px in Table 1) and the sample counts are supported per dataset.",
+   "suggestion": "Paper: 'Current collection pipelines typically begin with low-resolution images... generate prompts with open-source large language models that may introduce knowledge biases...'. Reword as a general claim about current pipelines, and keep the per-dataset facts only where Table 1 supports them (resolution 500–768 px, sizes 313K / 10K / 3.7M / 4M).",
+   "severity": "error"
+  }
+ ],
+ "written": true
+}

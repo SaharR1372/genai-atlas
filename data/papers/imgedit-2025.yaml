@@ -24,21 +24,25 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
-summary: A large unified editing dataset and benchmark spanning many edit types, addressing the training-data
-  bottleneck that instruction-editing quality is mostly limited by.
+  verified_on: '2026-12-12'
+  verified_by: 'audit 2026-12-12: sonnet revised from full text, haiku re-checked'
+summary: A large unified editing dataset and benchmark spanning many edit types. The paper says open-source
+  editing lags proprietary models mainly because of limited high-quality data and insufficient benchmarks.
+  It also ties performance to text-encoder strength and grounding ability.
 explanation: null
 lines:
 - line-evaluation
 explained:
-  depth: full-text
-  before: Prior instruction-editing datasets such as InstructPix2Pix (313K pairs), MagicBrush (10K), SEED-Data-Edit
-    (3.7M) and UltraEdit (4M) used low-resolution images, coarse post-processing filters, and open-source
-    LLMs to generate prompts, which introduced knowledge biases and rarely covered identity-preserving,
-    multi-object, or multi-turn edits. Existing benchmarks such as EditBench and EditVal scored edits with
-    generic similarity metrics like CLIP score, PSNR and SSIM, which correlate poorly with human judgment
-    and do not stratify task difficulty or test multi-turn interactions.
+  before: Prior instruction-editing datasets include InstructPix2Pix (313K pairs), MagicBrush (10K), SEED-Data-Edit
+    (3.7M) and UltraEdit (4M). The paper argues that current collection pipelines typically start from
+    low-resolution images, use coarse post-processing filters, and generate prompts with open-source LLMs
+    that may introduce knowledge biases, and that existing data rarely covers identity-preserving or multi-object
+    edits. MagicBrush and SEED-Data-Edit include multi-turn examples, but they neglect the semantic relevance
+    between prompts across turns, so they fail on content memory, content understanding and version backtracking.
+    On the benchmark side, EditBench relies on CLIP score and EditVal uses CLIP, VLM and manual evaluation,
+    while earlier benchmarks generally use similarity metrics (CLIP score, PSNR, SSIM) that correlate
+    poorly with human judgment. None of these benchmarks stratify task difficulty or support multi-turn
+    editing (Table 2).
   problem: Open-source instruction-editing models lag proprietary ones such as GPT-4o-Image and Gemini-2.0-Flash
     primarily because of low-quality training data and benchmarks that cannot reliably measure edit quality,
     especially for complex, identity-preserving, or multi-turn edits.
@@ -51,31 +55,37 @@ explained:
     per-type instructions from the caption, bounding box and target object, and task-specific inpainting
     workflows built on FLUX and SDXL, with IP-Adapter, ControlNet and Canny/Depth LoRA plug-ins, execute
     each of 13 edit types before GPT-4o scores and filters the result, yielding 1.2 million pairs (1.1M
-    single-turn, 110K multi-turn). ImgEdit-E1 feeds the reference image and instruction to a Qwen2.5-VL-7B
-    plus a SigLIP vision encoder; their features are projected by MLPs and concatenated into FLUX's conditioning.
-    Stage one trains only the MLP connectors with FLUX and Qwen2.5-VL frozen; stage two additionally fine-tunes
-    FLUX's image branch. Editing happens in FLUX's VAE latent space through standard DiT denoising. The
-    trained ImgEdit-E1 model has no explicit mask, attention-lock, or KV-preservation mechanism protecting
-    unedited regions; region fidelity is whatever the paired supervision teaches the DiT to reproduce, and
-    the benchmark's separate detail-preservation axis exists precisely because that fidelity is not architecturally
-    guaranteed. Masking is used only inside the offline dataset-construction pipeline, to constrain SAM2-guided
-    inpainting, not inside the trained editing model itself.
+    single-turn, 110K multi-turn). ImgEdit-E1 feeds the reference image and instruction to a Qwen2.5-VL-7B,
+    while a SigLIP vision encoder processes the image; the hidden states and visual features are projected
+    by separate MLPs and concatenated to form the text-branch input of a FLUX DiT backbone. In stage one,
+    all parameters of Qwen2.5-VL and FLUX are frozen and only the MLP connecting Qwen2.5-VL to FLUX is
+    trainable. In stage two, the SigLIP encoder is integrated into FLUX through an MLP initialized from
+    the pretrained Flux-Redux model, and the trainable parameters are the MLP connecting SigLIP 2 to FLUX,
+    the MLP connecting Qwen2.5-VL to FLUX, and the image branch of FLUX. Detail preservation in the benchmark
+    measures the fidelity of regions that should remain unchanged. Within the dataset pipeline, the add,
+    remove, replace and background-change workflows use mask-based inpainting (Appendix C.2).
   evidence: ImgEdit's GPT-4o-rated quality score is 4.71 against UltraEdit's 4.25 and MagicBrush's 3.88,
-    and its forensic fake score (via the FakeShield detector, lower is better) is 0.050 against UltraEdit's
-    0.993 and MagicBrush's 0.987. On the 734-case ImgEdit-Bench basic suite, ImgEdit-E1 scores 4.04 on the
-    alter task versus GPT-4o-Image's 4.26, and is one of only two models, with GPT-4o-Image, able to perform
-    object-extraction edits at all. ImgEdit-Judge, a Qwen2.5-VL-7B fine-tuned on 200K rating records, reaches
-    roughly 70% agreement with human raters, ahead of GPT-4o-mini and base Qwen2.5-VL.
-  limitations: The authors state ImgEdit-E1 is not the paper's core contribution and was not given ablations
-    on architecture, data composition, or training process. They concede the model is not yet optimal as
-    a unified generative model for tasks such as text rendering, a limitation they note is shared by all
-    current open-source editing models. Forensic detectability scores near 1.00 for every open-source model
-    on the benchmark indicate edits remain visually identifiable as edits.
-  why_it_matters: It reframes the open/closed-source editing gap as primarily a data and evaluation problem
-    rather than an architecture problem, and its three-axis benchmark, especially the separate detail-preservation
-    score, gives the field a way to measure region fidelity independently of instruction-following, the
-    exact axis that attention- and cache-based editing methods later try to guarantee architecturally instead
-    of through data alone.
+    measured with GPT-4o on 1,000 randomly sampled instances per dataset, and its forensic fake score
+    from the FakeShield detector (lower is better) is 0.050 against UltraEdit's 0.993 and MagicBrush's
+    0.987 (Table 1). On the ImgEdit-Bench basic suite (734 cases), ImgEdit-E1 scores 4.04 on the alter
+    task versus GPT-4o-Image's 4.26, as the mean of three runs scored by GPT-4o on the authors' own benchmark
+    (Table 4). In qualitative examples only GPT-4o-Image and ImgEdit-E1 succeed at object extraction;
+    in Table 4 they score 2.96 and 2.55 respectively. ImgEdit-Judge, a Qwen2.5-VL-7B fine-tuned on 200K
+    rating records, reaches almost 70% agreement with human scores (a judgment counts as correct if within
+    one point) in a human study on 60 selected images, ahead of GPT-4o-mini and base Qwen2.5-VL-7B.
+  limitations: The paper states it did not perform detailed ablations on ImgEdit-E1's model structure,
+    training data, or training process, because the core contribution is the dataset rather than the model.
+    It also states that ImgEdit-E1's editing capabilities are not yet optimal for downstream scenarios
+    such as text generation, and that this limitation is shared by all current open-source models. The
+    atlas notes that the paper reports fake scores of about 0.99 to 1.00 for all evaluated models, including
+    GPT-4o-Image (Table 4), and says detection models can still easily identify the edited outputs.
+  why_it_matters: In this atlas, the paper is read as arguing that the open/closed-source editing gap
+    is largely a data and evaluation problem, with editing ability depending chiefly on dataset quality,
+    size and diversity (Section 5.3). Its benchmark scores instruction adherence, editing quality and
+    detail preservation, with the latter two capped at the instruction-adherence score, so they are not
+    fully independent of instruction-following. Detail preservation measures the fidelity of regions that
+    should remain unchanged.
+  depth: full-text
 abstract: Recent advancements in generative models have enabled high-fidelity text-to-image generation.
   However, open-source image-editing models still lag behind their proprietary counterparts, primarily
   due to limited high-quality data and insufficient benchmarks. To overcome these limitations, we introduce
