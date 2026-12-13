@@ -26,59 +26,68 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
-summary: 'Fixes RAE''s rough edges: multilayer representation aggregation for a richer frozen feature,
-  explicit combination of RAE with a REPA-style alignment loss, and a re-parameterized DiT output that
-  fixes classifier-free guidance (which the original RAE struggled with). Reaches SOTA ImageNet gFID 1.06
-  in 80 epochs, 10x faster convergence than the original RAE.'
+  verified_on: '2026-12-13'
+  verified_by: 'audit 2026-12-13: sonnet revised from full text, haiku re-checked'
+summary: Applies internal guidance (Zhou et al.) with the REPA head as the weaker predictor, enabled by
+  reparameterizing the DiT output as x-prediction. This removes the separate AutoGuidance model and the
+  second CFG forward pass, which the original RAE needed because it struggled with classifier-free guidance.
+  It also aggregates multiple encoder layers for a richer frozen feature and combines RAE explicitly with
+  a REPA-style alignment loss. It reaches SOTA ImageNet gFID 1.06 in 80 epochs, 10x faster convergence
+  than the original RAE.
 explanation: null
 lines:
 - line-representation-latent
 explained:
-  depth: full-text
   before: RAE had shown a frozen pretrained encoder can replace the VAE and get strong generation, but
     the recipe left rough edges, and adoption was held back by practical rather than conceptual problems.
-  problem: RAE left three practical rough edges unresolved. Reconstruction quality lagged specialized VAEs,
-    classifier-free guidance did not work well and required training a second, weaker AutoGuidance model,
-    and the recipe used only the encoder's final layer, discarding representational structure other layers
-    carry.
+  problem: RAE left three practical rough edges unresolved. Reconstruction quality lagged specialized
+    VAEs, classifier-free guidance did not work well and required training a second, weaker AutoGuidance
+    model, and the recipe used only the encoder's final layer, discarding representational structure other
+    layers carry.
   idea: Fix RAE with three linked changes. Sum the last K encoder layers into the representation instead
     of using only the final layer, show that RAE and REPA are complementary rather than redundant since
-    one supplies global semantics and the other spatial structure, and reinterpret REPA's alignment target
-    as an x-prediction that yields guidance from a single forward pass.
+    one supplies global semantics and the other spatial structure, and note that REPA's head performs
+    x-prediction in the RAE latent space. Reparameterizing the model output to x-prediction lets the REPA
+    head serve as the weaker predictor for internal guidance, which needs only a single forward pass.
   method: The generalized representation encoder sums the last K layers of the frozen encoder into the
     latent, a parameter-free change with the original RAE recovered at K=1. A random-matrix projection
     alternative was tested but simple summation performed better and became the default. Analysis across
-    27 vision encoders shows RAE's benefit tracks global semantic quality, measured by linear probing accuracy,
-    while REPA's benefit tracks the spatial structure of diffusion features, measured by local distance
-    similarity. The average of the two predicts generation quality far better than either alone, with a
-    correlation around 0.83. Since REPA's projection head already predicts the clean latent from early
-    diffusion features, it is itself an x-predictor. Reframing the model output this way lets guidance
-    be computed within a single forward pass by comparing the full prediction against the REPA-derived
-    prediction, avoiding the doubled forward pass CFG needs and the second trained model AutoGuidance needs.
-  evidence: RAEv2 reaches gFID 1.06 at 80 epochs on ImageNet-256, beating original RAE's 800-epoch numbers
-    of 1.51 unguided and 1.13 with autoguidance using a tenth of the training. Using EPFID at k, the epochs
-    needed to reach unguided gFID under k, RAEv2 hits EPFID at 2 in 35 epochs against 177 for original
-    RAE. On FDr6 it reaches 2.17 at 80 epochs against the previous best of 3.26 at 800 epochs, without
-    any post-training. In a guidance ablation on DiTDH-XL with K=7, the new REPA-derived guidance reaches
-    gFID 1.06 versus 1.65 with no guidance, 1.49 with CFG and 1.14 with AutoGuidance, at roughly half the
-    function evaluations CFG needs. Reconstruction improves sharply with more layers, rFID 0.60 and PSNR
-    18.93 at K=1 versus rFID 0.18 and PSNR 27.03 summing all 23 layers, though guided generation peaks
-    at the smaller K=7, so the best K differs between reconstruction and generation. On text-to-image generation
-    using MJHQ and DiTDH-XL, RAEv2 reaches GenEval 62.4 and DPG 81.7 against original RAE's 58.4 and 80.1
-    and Flux-VAE's 41.7 and 77.6. On navigation world modeling using RECON, RAEv2 reaches FVD 105.61 against
-    original RAE's 312.01 and the NWM baseline's 200.97.
-  limitations: The authors concede that training only on ImageNet leaves reconstruction behind proprietary
-    VAEs, and that training the decoder on additional curated data further improves it, so layer aggregation
-    alone is not the whole reconstruction story. They concede the best K differs by task, K=1 for unguided
-    generation, K=7 for guided generation, K=23 for reconstruction, leaving practitioners to tune it without
-    a principled rule. Validation covers vision generation and world models only; audio and 3D are untested,
-    and performance on diverse or out-of-distribution data is not thoroughly examined.
-  why_it_matters: It turns RAE from a promising but rough idea into a practical default. Guidance that
-    used to require a second trained model or a doubled forward pass now comes from the same network, and
-    the reconstruction-generation tension the RAE line kept hitting gets a clearer diagnosis. Global semantics
-    and spatial structure are separate axes best supplied by RAE and REPA respectively, not redundant alternatives.
+    27 vision encoders shows RAE's benefit tracks global semantic quality, measured by linear probing
+    accuracy, while REPA's benefit tracks the spatial structure of diffusion features, measured by local
+    distance similarity. For RAE plus REPA, neither metric alone is strongly predictive, but their average
+    reaches |r|=0.83, the highest correlation in that setting (REPA alone is best predicted by local distance
+    similarity at |r|=0.89, and RAE alone by linear probing at |r|=0.81). Since REPA's projection head
+    already predicts the clean latent from early diffusion features, it is itself an x-predictor. Reframing
+    the model output this way lets guidance be computed within a single forward pass by comparing the
+    full prediction against the REPA-derived prediction, avoiding the doubled forward pass CFG needs and
+    the second trained model AutoGuidance needs.
+  evidence: RAEv2 reaches gFID 1.06 at 80 epochs on ImageNet-256 (K=7 with REPA guidance), versus 1.13
+    for original RAE-XL at 800 epochs (Table 7, final guided gFID), using a tenth of the training. Using
+    EPFID at k, the epochs needed to reach unguided gFID under k, RAEv2 hits EPFID at 2 in 35 epochs against
+    177 for original RAE. On FDr6 it reaches 2.17 at 80 epochs against the previous best of 3.26 at 800
+    epochs, without any post-training. In a guidance ablation on DiTDH-XL with K=7, the new REPA-derived
+    guidance reaches gFID 1.06 versus 1.65 with no guidance, 1.49 with CFG and 1.14 with AutoGuidance,
+    at roughly half the function evaluations CFG needs. Reconstruction improves sharply with more layers,
+    rFID 0.60 and PSNR 18.93 at K=1 versus rFID 0.18 and PSNR 27.03 summing all 23 layers, though guided
+    generation peaks at the smaller K=7, so the best K differs between reconstruction and generation.
+    On text-to-image generation (pretraining only, 0.9B DiTDH-XL, 150K iterations), RAEv2 reaches GenEval
+    62.4 and DPG-Bench 81.7 against original RAE's 58.4 and 80.1 and Flux-VAE's 41.7 and 77.6. After finetuning
+    on BLIP3o-60k the gap narrows, with GenEval 82.7 against 81.5 for RAE and 78.3 for Flux-VAE. On navigation
+    world modeling using RECON, RAEv2 reaches FVD 105.61 against original RAE's 312.01 and the NWM baseline's
+    200.97.
+  limitations: The paper reports that training on more data, such as text, can further help reconstruction,
+    while RAEv2 trained only on ImageNet performs competitively with proprietary VAEs. The paper concedes
+    it only considers simple aggregation, namely sum and random projection, with better aggregation optimization
+    left to future work. It also concedes that the representation is chosen by empirical search over a
+    discrete set of pretrained encoders rather than optimized end-to-end, which it names as future work
+    (Appendix E). The atlas notes that the best K differs by task (K=1 for unguided generation, K=7 for
+    guided generation, K=23 for reconstruction), so no single K is given.
+  why_it_matters: In this atlas, it is read as turning RAE from a promising but rough idea into a more
+    practical recipe. Guidance that used to require a second trained model or a doubled forward pass comes
+    from the same network through internal guidance with an x-prediction REPA head, and the reconstruction-generation
+    tension the RAE line kept hitting gets a clearer diagnosis. Global semantics and spatial structure
+    are separate axes best supplied by RAE and REPA respectively, not redundant alternatives.
+  depth: full-text
 abstract: 'Representation Autoencoders (RAE) replace traditional VAE with pretrained vision encoders.
   In this paper, we systematically investigate several design choices and find three insights which simplify
   and improve RAE. First, we study a generalized formulation where the representation is defined as sum

@@ -30,62 +30,69 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
-summary: Uses two decoding pathways with unshared parameters for text and image, rather than forcing one
-  shared path, and covers text-to-image, editing, and in-context generation in one model. A CVPR 2026
-  paper and the leading fully open unified system.
+  verified_on: '2026-12-13'
+  verified_by: 'audit 2026-12-13: sonnet revised from full text, haiku re-checked'
+summary: Pairs a Qwen2.5-VL-3B multimodal model, frozen for most of training, with a separate diffusion
+  transformer that shares parameters across modalities internally. One model covers text-to-image, editing,
+  and in-context generation, and it is then aligned with progressive multi-task reinforcement learning.
 explanation: null
 explained:
+  before: MetaQuery compresses instructions into a fixed set of learnable query tokens, which the paper
+    argues can create an information bottleneck for the diffusion decoder.
+  problem: Multimodal generative models follow instructions in many modalities, but their robustness in
+    complex real-world scenarios remains limited because their instruction alignment is not general enough.
+    The paper asks whether a strong, world-knowledge-grounded foundation model, followed by progressive
+    multi-task alignment, can improve instruction-following across text-to-image, editing, and in-context
+    generation.
+  idea: Build a strong, world-knowledge-grounded foundation by conditioning a randomly initialized diffusion
+    transformer on the frozen VLM's hidden states plus VAE features. Then align it with progressive multi-task
+    reinforcement learning, using Flow-GRPO over Edit, T2I, and IC with EditScore, GenEval, and Qwen2.5-VL-72B
+    rewards, so that cross-task transfer improves instruction following.
+  method: 'A Qwen2.5-VL-3B-Instruct multimodal LLM handles understanding and text and is frozen for the
+    majority of training. A special token <|img|> is learned to distinguish understanding from generation,
+    and generating it triggers image synthesis. Understanding uses that model''s own ViT encoder. A separate,
+    randomly initialized diffusion transformer with 4B trainable parameters is the dedicated generation
+    pathway. It follows Lumina-Image 2.0 and shares parameters across modalities. It is conditioned on
+    the final-layer hidden states of the MLLM''s text tokens, variable in length rather than fixed query
+    tokens, together with Flux-VAE features that feed the diffusion decoder only and never enter the MLLM.
+    So there are two encoders, a ViT for understanding and a VAE for generation, and two backbones, an
+    autoregressive MLLM and a diffusion transformer. The conditioning signals, the VLM hidden states,
+    VAE features, and noisy latents, pass through a lightweight two-layer transformer refiner before the
+    core blocks. A novel Omni-RoPE positional scheme gives each token an instance identity shared by all
+    tokens of one image, plus local spatial height and width coordinates computed from zero. The diffusion
+    transformer is optimized with the Rectified Flow objective. Pre-training follows a resolution curriculum,
+    then supervised fine-tuning at 1024 resolution. Alignment is progressive online reinforcement learning
+    with Flow-GRPO in three stages: Edit with an EditScore reward, then T2I with the verifiable GenEval
+    reward, then IC with a Qwen2.5-VL-72B reward. It uses 50k T2I prompts, 110k editing samples, and 180k
+    in-context samples. Aesthetic rewards such as HPSv3 are excluded because of reward hacking. The reflection
+    dataset is built by generating an image, having an MLLM judge, Doubao-1.5-pro, critique it against
+    the instruction, and iterating instruction-image-reflection sequences, and OmniGen2 is then fine-tuned
+    on these data.'
+  evidence: On GenEval, OmniGen2 scores 0.95 overall, above BAGEL (0.82 base, 0.88 with an LLM rewriter)
+    and UniWorld-V1 (0.80, 0.84 with rewriter) (Table 11). The paper states that OmniGen2 uses 4B trainable
+    parameters and 15M text-to-image pairs, plus 50k prompts in RL, while BAGEL is listed as 7B + 7B*
+    in Table 2. On Emu-Edit, OmniGen2 reaches CLIP-I 0.896, CLIP-Out 0.311 (highest among compared models),
+    and DINO 0.876 (Table 3); CLIP-I and DINO measure consistency with the source image. On ImgEdit-Bench,
+    OmniGen2 scores 3.69 overall, notably above BAGEL (3.20) (Table 2). On OmniContext, a benchmark built
+    by the authors and judged by GPT-4.1, OmniGen2 averages 7.95, above Qwen-Image-Edit-2509 (7.69), Gemini
+    2.5 Flash Image (7.84), BAGEL (5.73), and OmniGen v1 (4.34), but behind GPT-4o (8.80) (Table 4). Flux.1
+    Kontext max is reported only on the SINGLE subtask, at 8.58 against OmniGen2's 8.41 (Table 7). Reported
+    understanding scores are MMBench 79.1, MMMU 53.1, and MM-Vet 61.8 (Table 2); the paper attributes
+    understanding to Qwen2.5-VL-3B-Instruct.
+  limitations: The paper concedes noticeably worse results on Chinese prompts than English ones, limited
+    generalization to instructions that modify human body shape due to data scarcity, and significant
+    degradation when input images are low quality or downsampled to 256 pixels on their longest side.
+    It concedes ambiguity in multi-image inputs unless the prompt specifies object-source correspondence.
+    In in-context generation, the model occasionally fails to reproduce objects from the context; raising
+    image guidance only partially helps, and the authors hypothesize that further model scaling is needed.
+    The reflection stage is conceded to over-reflect on simple instructions, sometimes generating unnecessary
+    requirements or failing to revise outputs correctly, which the authors attribute to the limited perception
+    of the 3B-scale MLLM and insufficient reflection data.
+  why_it_matters: The paper keeps the Qwen2.5-VL-3B MLLM frozen for most of training and attributes its
+    gains in instruction following to a two-stage design of a foundation model plus progressive multi-task
+    reinforcement learning. Unlike MetaQuery's fixed query tokens, OmniGen2 conditions the diffusion decoder
+    on the MLLM's variable-length hidden states, which the paper presents as avoiding an information bottleneck.
   depth: full-text
-  before: OmniGen v1 shared parameters across text and image tasks inside a single transformer. Upgrading
-    its base language model from Phi-3 to Qwen made image generation quality worse despite a stronger language
-    model, and mixture-of-experts routing initialized from the text parameters underperformed random initialization
-    for the image branch. Fixed learnable query tokens used for conditioning also struggled with long text
-    rendering.
-  problem: Whether completely decoupling the parameters used for understanding and text from the parameters
-    used for image generation, rather than sharing or adapting them, preserves both capabilities while
-    improving instruction-aligned generation, editing, and in-context generation.
-  idea: Freeze a pretrained vision-language model for understanding and text, and attach a fully separate,
-    randomly initialized diffusion transformer for image generation, connecting the two only through the
-    frozen model's hidden states.
-  method: A frozen Qwen2.5-VL-3B-Instruct multimodal LLM handles understanding and text, with only the
-    embedding of a special image token trained; understanding uses that model's own ViT encoder. A separate,
-    randomly initialized 32-layer diffusion transformer of roughly 4B parameters is the dedicated generation
-    pathway, conditioned on a VAE that feeds the diffusion decoder only and never enters the MLLM itself.
-    So there are two encoders, a ViT for understanding and a VAE for generation, two backbones, a frozen
-    autoregressive MLLM and a trained diffusion transformer, and two objectives, a frozen autoregressive
-    cross-entropy loss and a trained rectified-flow diffusion loss, joined by concatenating MLLM hidden
-    states with VAE features and passing them through a refiner network before the diffusion transformer,
-    using a novel Omni-RoPE positional scheme with modality-id, spatial-height, and spatial-width components.
-    Of the roughly 7B total parameters, only the 4B diffusion transformer is trained during the main stages;
-    a later reflection stage unfreezes everything. The reflection dataset is built by generating an image,
-    having an MLLM judge, Doubao-1.5-pro, critique it against the instruction, and iterating instruction-image-reflection
-    sequences for fine-tuning.
-  evidence: On GenEval, OmniGen2 scores 0.80 overall, 0.86 with an LLM rewriter, against BAGEL's 0.88, while
-    training only 4B parameters on 15 million text-to-image pairs versus BAGEL's 14B parameters and 1.6
-    billion pairs. On DPG-Bench it reaches 83.57, close to SD3-Medium's 84.08 and ahead of UniWorld-V1's
-    81.38. On Emu-Edit, CLIP-Out is 0.309, the highest among compared editing models, with CLIP-I 0.876
-    and DINO 0.822. On ImgEdit-Bench, overall score is 3.44, state of the art among open-source editors,
-    with an Action sub-score of 4.68. On the new OmniContext in-context generation benchmark, average score
-    is 7.18, ahead of BAGEL's 5.73 and OmniGen v1's 4.34, but behind GPT-4o's 8.80 and Flux.1 Kontext's
-    8.58. Reported understanding scores, MMBench 79.1, MMMU 53.1, MM-Vet 61.8, equal the frozen Qwen2.5-VL-3B
-    baseline.
-  limitations: The paper concedes that text generation ability comes from the frozen MLLM component rather
-    than from end-to-end training, and states OmniGen2 supports simultaneous image and text output rather
-    than being a fully native multimodal model. It concedes noticeably worse results on Chinese prompts
-    than English ones, limited generalization to instructions that modify human body shape due to data
-    scarcity, and significant degradation when input images are low quality or under 256 pixels on their
-    longest side. It concedes ambiguity in multi-image inputs unless the prompt specifies object-source
-    correspondence. The reflection stage is conceded to over-reflect on simple instructions, sometimes generating
-    unnecessary requirements or failing to revise outputs correctly, which the authors attribute to the
-    3B-scale MLLM's limited perception and insufficient reflection training data rather than to the architecture.
-  why_it_matters: Because the MLLM stays frozen throughout the main training stages, generation training
-    cannot degrade its understanding by construction, and the reported understanding scores match the frozen
-    baseline exactly, directly addressing the parameter-conflict problem the paper diagnoses in OmniGen
-    v1. It represents the most decoupled point on the unified-models spectrum covered here, two backbones
-    and two objectives joined only by conditioning, raising the question of how much weight-sharing "unified"
-    needs to require at all.
 abstract: 'In this work, we introduce OmniGen2, a versatile and open-source generative model designed
   to provide a unified solution for diverse generation tasks, including text-to-image, image editing,
   and in-context generation. Unlike OmniGen v1, OmniGen2 features two distinct decoding pathways for text

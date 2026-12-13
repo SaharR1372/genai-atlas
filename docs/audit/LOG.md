@@ -108,3 +108,9 @@
   ICE-Bench (metric critique misattributed to named datasets), ICEdit (GPT score is not
   instruction-following only), Neon (unsupported "open web" premise). The 09:00 updater ran
   unattended via launchd and published Rubric-CEPR; deploy succeeded.
+- **2026-12-13 afternoon.** Strong-followup: 31 of 59 fixed. Opus resolved 6 held: SANA-Sprint's
+  headline compares its 1-step result with FLUX-schnell's 4-step one (now stated); STARFlow's
+  objective is an ELBO, with exact likelihood only for the flow prior; PuLID stage 2 also keeps
+  the diffusion loss; RADIO token merging is inference-time, not training; PS-VAE's "96c
+  underperforms" holds on two metrics, not GenEval; Pico-Banana's "no real-photo dataset" claim
+  contradicted its own table.

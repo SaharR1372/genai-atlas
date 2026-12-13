@@ -24,10 +24,10 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
+  verified_on: '2026-12-13'
+  verified_by: 'audit 2026-12-13: sonnet revised from full text, haiku re-checked'
 summary: Builds directly on Flamingo's perceiver resampler and gated cross-attention design and adds in-context
-  instruction tuning. Evidence the mechanism had genuine uptake beyond its originating lab.
+  instruction tuning.
 explanation: null
 abstract: Recent advances in Large Multimodal Models (LMMs) have unveiled great potential as visual assistants.
   However, most existing works focus on responding to individual instructions or using previous dialogues
@@ -45,36 +45,44 @@ abstract: Recent advances in Large Multimodal Models (LMMs) have unveiled great 
   and generalization capabilities. Notably, the extensive scenario coverage provided by the MIMIC-IT dataset
   empowers the Otter model to excel in tasks involving complex video and multi-image understanding.
 explained:
-  before: By mid-2023, Flamingo-style architectures (frozen vision encoder, frozen LLM, trainable Perceiver
-    resampler plus gated cross-attention layers inserted into the LLM) existed only as Flamingo itself
-    and the open reproduction OpenFlamingo. It was untested whether other groups could take that exact
-    architecture and get new capabilities out of it by changing only the training data and objective,
-    rather than the architecture.
+  before: Otter builds on Flamingo's perceiver-resampler and cross-attention design, using OpenFlamingo,
+    the open reproduction that the paper says reproduced Flamingo's architecture and training methods
+    and released pretrained weights. The paper describes current instruction tuning as concentrating on
+    simple instructions about a single image or on preceding dialogue as context, and says it may overlook
+    using both images and text as context.
   problem: Existing instruction-tuned multimodal models responded to single instructions or used prior
     dialogue turns, but did not exploit interleaved image-and-text in-context examples to teach the model
     a task at inference time the way text-only LLMs use in-context examples.
-  idea: Keep OpenFlamingo's Perceiver resampler and gated cross-attention architecture unchanged, and
-    instruction-tune it on a purpose-built dataset, MIMIC-IT, whose examples are query-instruction-answer
-    triplets paired with in-context image-text example triplets, so the model learns to use multimodal
-    in-context demonstrations.
-  method: Otter is built on OpenFlamingo with a frozen CLIP ViT-L/14 vision encoder and a frozen LLaMA-7B
-    language model. Only the Perceiver resampler, the cross-attention layers inserted into the language
-    model, and the input/output embeddings of the language model are fine-tuned, roughly 1.3B trainable
-    parameters. Training uses the MIMIC-IT dataset (over 3 million multimodal instruction-response pairs,
-    about 2.2 million unique instructions), built from sources including VQAv2, GQA, LLaVA-style instruction
-    data, and a panoptic video scene graph dataset (4-8 frames per video), with in-context examples selected
-    via heuristics for each entry.
-  evidence: The fetched full text contains no quantitative benchmark numbers or standard metric comparisons;
-    results are presented qualitatively as side-by-side generations comparing Otter to OpenFlamingo on
-    instruction-following and in-context visual QA examples. This is a genuine limitation of what the
-    paper reports, not a gap in fetching.
-  limitations: 'The paper explicitly concedes language hallucination: because Otter is built on OpenFlamingo,
-    which depends on LLaMA, it inherits LLaMA''s hallucination tendency, and the paper notes the model
-    may hallucinate language unrelated to the image. No other limitations or failure cases are discussed
-    in the fetched text.'
-  why_it_matters: 'Otter is evidence that Flamingo''s gated cross-attention design was portable: an outside
-    lab could pick up the same frozen-encoder/frozen-LLM/cross-attention-adapter architecture, unchanged,
-    and extend it with a new instruction-tuning recipe and dataset. That supports treating cross-attention
-    VLMs as a genuine architectural line with outside uptake rather than one lab''s isolated result, though
-    the paper''s own evidence for the resulting capability gain is qualitative only.'
+  idea: Otter instruction-tunes OpenFlamingo's Perceiver resampler and gated cross-attention modules on
+    MIMIC-IT, so the model learns to use multimodal in-context examples (image-text demonstrations) during
+    instruction following. This matches Flamingo's interleaved image-text pretraining paradigm. The video
+    variant, Otter-Video, additionally uses the T dimension for sequential frames with added time embeddings.
+  method: Otter is built on a pretrained OpenFlamingo-9B, connecting a CLIP ViT-L/14 vision encoder and
+    an MPT-7B language decoder through the Perceiver resampler and cross-gated attention modules. Only
+    the Perceiver resampler and the cross-gated attention modules are trained, about 1.3-1.4B trainable
+    parameters (the text says 1.4B; Table II lists 1.3B). Training is token-level supervised fine-tuning
+    with a next-token prediction objective on the response given the instruction and visual input. MIMIC-IT
+    (over 3 million multimodal instruction-response pairs, about 2.2 million unique instructions) has
+    subsets built from COCO/LLaVA-Instruct (LA), COCO (GSD), Spot-the-Diff (SD), VIST (VST), ScanNet (SN),
+    Krishna et al. dense captions (DC), TVR TV-show clips (TVC) and Ego4D (E4D). For LA-I2I/T2T, in-context
+    examples are retrieved by top-K CLIP image-to-image or text-to-text similarity. A heuristic cold-start
+    stage selects prompt examples for ChatGPT during data generation. Otter-Image additionally trains
+    on academic data from M3IT (VG, VQAv2, GQA, OKVQA and others). For video, DC/TVC use 64 uniformly
+    sampled frames, and MSVD and MSRVTT data are limited to 8 frames per clip.
+  evidence: 'Table II reports Otter-Image-9B (1.3B trainable parameters) at POPE 86.5, MME-Cog 1525.8,
+    MMBench 62.1 (test set) and MM-Vet 30.6, against open-sourced baselines such as LLaVA-7B 1.5 (MMBench
+    59.5, MM-Vet 30.5). Table XII shows the academic data matters: MMBench 41.5 and MM-Vet 19.7 with MIMIC-IT
+    subsets only, 43.2 and 23.2 with LLaVAR added, and 62.1 and 30.6 with academic datasets. Table VIII
+    reports Otter-Video zero-shot at MSVD-QA 77.9, MSRVTT-QA 68.4 and ActivityNet-QA 68.5, scored with
+    a ChatGPT-assisted evaluator (GPT-4-0613) rather than exact match. The ablations use only LLaVA-Instruct-158K
+    subsets. In Table IX, MME-Cog rises from 1212.9 to 1414.5 with an answer-format task description,
+    while MM-Vet falls from 23.7 to 22.3 at that step and peaks at 25.8 with model-ability descriptions.
+    In Table X, 2-shot in-context instruction tuning gives MME-Cog 1430.3 when evaluated with 2 examples,
+    against 1310.7 without it. Its evaluation examples were crafted from web images to avoid MME leakage.
+    Figures 9 and 10 report faster convergence with task descriptions and with 2-shot in-context examples.'
+  limitations: The paper concedes limitations in certain scenarios such as fine-grained OCR tasks, attributed
+    to the relatively low resolution (224x224) of the pretrained vision encoder.
+  why_it_matters: In this atlas, Otter is read as an example of extending a Flamingo-style model, OpenFlamingo,
+    with in-context instruction tuning on MIMIC-IT. The paper reports gains in training convergence and
+    benchmark scores from this recipe, with the ablation caveats noted in the evidence field.
   depth: full-text

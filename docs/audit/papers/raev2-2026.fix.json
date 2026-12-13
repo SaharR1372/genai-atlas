@@ -1,0 +1,119 @@
+{
+ "paper": "raev2-2026",
+ "tier": "strong-followup",
+ "started": "2026-12-13T18:52:01+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Applies internal guidance (Zhou et al.) with the REPA head as the weaker predictor, enabled by reparameterizing the DiT output as x-prediction. This removes the separate AutoGuidance model and the second CFG forward pass, which the original RAE needed because it struggled with classifier-free guidance. It also aggregates multiple encoder layers for a richer frozen feature and combines RAE explicitly with a REPA-style alignment loss. It reaches SOTA ImageNet gFID 1.06 in 80 epochs, 10x faster convergence than the original RAE.",
+    "explained": {
+     "before": "RAE had shown a frozen pretrained encoder can replace the VAE and get strong generation, but the recipe left rough edges, and adoption was held back by practical rather than conceptual problems.",
+     "problem": "RAE left three practical rough edges unresolved. Reconstruction quality lagged specialized VAEs, classifier-free guidance did not work well and required training a second, weaker AutoGuidance model, and the recipe used only the encoder's final layer, discarding representational structure other layers carry.",
+     "idea": "Fix RAE with three linked changes. Sum the last K encoder layers into the representation instead of using only the final layer, show that RAE and REPA are complementary rather than redundant since one supplies global semantics and the other spatial structure, and note that REPA's head performs x-prediction in the RAE latent space. Reparameterizing the model output to x-prediction lets the REPA head serve as the weaker predictor for internal guidance, which needs only a single forward pass.",
+     "method": "The generalized representation encoder sums the last K layers of the frozen encoder into the latent, a parameter-free change with the original RAE recovered at K=1. A random-matrix projection alternative was tested but simple summation performed better and became the default. Analysis across 27 vision encoders shows RAE's benefit tracks global semantic quality, measured by linear probing accuracy, while REPA's benefit tracks the spatial structure of diffusion features, measured by local distance similarity. For RAE plus REPA, neither metric alone is strongly predictive, but their average reaches |r|=0.83, the highest correlation in that setting (REPA alone is best predicted by local distance similarity at |r|=0.89, and RAE alone by linear probing at |r|=0.81). Since REPA's projection head already predicts the clean latent from early diffusion features, it is itself an x-predictor. Reframing the model output this way lets guidance be computed within a single forward pass by comparing the full prediction against the REPA-derived prediction, avoiding the doubled forward pass CFG needs and the second trained model AutoGuidance needs.",
+     "evidence": "RAEv2 reaches gFID 1.06 at 80 epochs on ImageNet-256 (K=7 with REPA guidance), versus 1.13 for original RAE-XL at 800 epochs (Table 7, final guided gFID), using a tenth of the training. Using EPFID at k, the epochs needed to reach unguided gFID under k, RAEv2 hits EPFID at 2 in 35 epochs against 177 for original RAE. On FDr6 it reaches 2.17 at 80 epochs against the previous best of 3.26 at 800 epochs, without any post-training. In a guidance ablation on DiTDH-XL with K=7, the new REPA-derived guidance reaches gFID 1.06 versus 1.65 with no guidance, 1.49 with CFG and 1.14 with AutoGuidance, at roughly half the function evaluations CFG needs. Reconstruction improves sharply with more layers, rFID 0.60 and PSNR 18.93 at K=1 versus rFID 0.18 and PSNR 27.03 summing all 23 layers, though guided generation peaks at the smaller K=7, so the best K differs between reconstruction and generation. On text-to-image generation (pretraining only, 0.9B DiTDH-XL, 150K iterations), RAEv2 reaches GenEval 62.4 and DPG-Bench 81.7 against original RAE's 58.4 and 80.1 and Flux-VAE's 41.7 and 77.6. After finetuning on BLIP3o-60k the gap narrows, with GenEval 82.7 against 81.5 for RAE and 78.3 for Flux-VAE. On navigation world modeling using RECON, RAEv2 reaches FVD 105.61 against original RAE's 312.01 and the NWM baseline's 200.97.",
+     "limitations": "The paper reports that training on more data, such as text, can further help reconstruction, while RAEv2 trained only on ImageNet performs competitively with proprietary VAEs. The paper concedes it only considers simple aggregation, namely sum and random projection, with better aggregation optimization left to future work. It also concedes that the representation is chosen by empirical search over a discrete set of pretrained encoders rather than optimized end-to-end, which it names as future work (Appendix E). The atlas notes that the best K differs by task (K=1 for unguided generation, K=7 for guided generation, K=23 for reconstruction), so no single K is given.",
+     "why_it_matters": "In this atlas, it is read as turning RAE from a promising but rough idea into a more practical recipe. Guidance that used to require a second trained model or a doubled forward pass comes from the same network through internal guidance with an x-prediction REPA head, and the reconstruction-generation tension the RAE line kept hitting gets a clearer diagnosis. Global semantics and spatial structure are separate axes best supplied by RAE and REPA respectively, not redundant alternatives."
+    },
+    "changes": [
+     {
+      "finding": "Correlation of LP/LDS average described as 'far better than either alone'",
+      "action": "fixed",
+      "why": "Paper shows |r|=0.83 for the average only in RAE+REPA, below REPA-alone LDS (0.89) and slightly above RAE-alone LP (0.81); rewrote to say it is the highest in that setting."
+     },
+     {
+      "finding": "Unsupported '1.51 unguided' for original RAE at 800 epochs",
+      "action": "fixed",
+      "why": "Table 7 gives only 1.13 for RAE-XL (final guided gFID); removed 1.51 and cited 1.13 with the table."
+     },
+     {
+      "finding": "Text-to-image numbers attributed to MJHQ and missing pretraining/finetuning caveats",
+      "action": "fixed",
+      "why": "Quantitative results come from GenEval and DPG-Bench (Table 20); MJHQ is for qualitative samples only. Labelled the numbers as pretraining and added the finetuned results where the gap narrows."
+     },
+     {
+      "finding": "Limitation claims reconstruction trails proprietary VAEs when trained only on ImageNet",
+      "action": "fixed",
+      "why": "Paper says ImageNet-only RAEv2 is competitive with proprietary VAEs and that more data can further help; replaced with that wording."
+     },
+     {
+      "finding": "Unsupported concessions about tuning K, audio/3D untested, out-of-distribution data",
+      "action": "fixed",
+      "why": "These are not in the paper's limitations; removed the audio, 3D and out-of-distribution claims and kept the per-task best-K pattern only as a labelled atlas observation."
+     },
+     {
+      "finding": "Paper's actual Appendix E limitations missing",
+      "action": "fixed",
+      "why": "Added the concessions on simple aggregation only and on encoder selection by discrete empirical search, with end-to-end learning as future work."
+     },
+     {
+      "finding": "Guidance presented as new rather than internal guidance with x-prediction reparameterization",
+      "action": "fixed",
+      "why": "Reworded summary, idea and why_it_matters to attribute internal guidance to Zhou et al. and state that x-prediction reparameterization lets the REPA head serve as the weak predictor. Also phrased the practical-recipe remark as the atlas's view."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.limitations",
+      "problem": "The first sentence is not a limitation. The paper presents 'training on more data (e.g., text) can further help reconstruction' as a result (Fig. 1 and Fig. 10 captions, §3.3, Tab. 14), not as a concession. The draft's limitations therefore do not reflect the paper's own limitations section.",
+      "suggestion": "Drop the more-data sentence, or move it to the results. Base the limitations on Appendix E: the paper 'only consider[s] very simple approaches for Generalized Representation Autoencoders' (simple addition and random projection), and the representation is chosen 'through empirical search over a discrete set of pretrained encoders' rather than optimized end-to-end. Keep the atlas's K-by-task observation, labelled as the atlas's own.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "The navigation comparison omits a caveat. The Table 21 caption says the DIAMOND and NWM reference values are 'from [3]', i.e. taken from the NWM paper rather than re-run in this paper's setup. Only RAE and RAEv2 were run here. The draft presents all four FVD values as one like-for-like comparison.",
+      "suggestion": "Add: 'DIAMOND and NWM values are the reference numbers reported in [3]; only RAE and RAEv2 were run in this paper, on the RECON validation split, with a single benchmark.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.method",
+      "problem": "The correlation analysis is correlational across 27 encoders, with Pearson r computed against gFID. The draft says it 'shows' that RAE's benefit 'tracks' LP and REPA's tracks LDS, and that the combination 'reaches the highest correlation', without noting that these are correlations and not causal effects. The paper's own wording is softer ('confirms' the complementarity, with |r| values that are moderate for the combined metric).",
+      "suggestion": "Hedge: 'Across 27 encoders, gFID correlates with LP for RAE alone (|r|=0.81) and with LDS for REPA alone (|r|=0.89). For RAE plus REPA, the average of LP and LDS gives the highest correlation (|r|=0.83). These are correlations across encoders, not controlled causal tests.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.why_it_matters",
+      "problem": "The claim that the reconstruction-generation tension 'gets a clearer diagnosis' goes beyond the paper. The paper shows a Pareto trade-off controlled by K (Fig. 9, §3.3) and does not diagnose the tension mechanistically.",
+      "suggestion": "Rephrase as: 'K gives a training-free control over the reconstruction-generation trade-off, so the Pareto frontier can be chosen per use case.'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked the draft's numbers against Tables 4, 7, 16, 20, 21 and the §3.3 and §2.2 text. The values match: gFID 1.06 and 1.13 (RAE-XL, 800 ep), EPFID 35 vs 177, FDr6 2.17 vs 3.26, guidance 1.65/1.49/1.14/1.06, rFID/PSNR 0.60/18.93 and 0.18/27.03, T2I GenEval/DPG for the three methods, and FVD 105.61/312.01/200.97. The correlation values (LDS 0.89, LP 0.81, combined 0.83) also match. Mechanisms are described correctly: frozen encoder, sum aggregation with K=1 as the original RAE, and x-prediction REPA head used for guidance in one forward pass. No novelty claims appear in the draft, and there are no unsupported affiliation or release facts. The findings are all hedging or completeness issues, not factual errors."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "explained.limitations",
+   "problem": "The first sentence is not a limitation. The paper presents 'training on more data (e.g., text) can further help reconstruction' as a result (Fig. 1 and Fig. 10 captions, §3.3, Tab. 14), not as a concession. The draft's limitations therefore do not reflect the paper's own limitations section.",
+   "suggestion": "Drop the more-data sentence, or move it to the results. Base the limitations on Appendix E: the paper 'only consider[s] very simple approaches for Generalized Representation Autoencoders' (simple addition and random projection), and the representation is chosen 'through empirical search over a discrete set of pretrained encoders' rather than optimized end-to-end. Keep the atlas's K-by-task observation, labelled as the atlas's own.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.evidence",
+   "problem": "The navigation comparison omits a caveat. The Table 21 caption says the DIAMOND and NWM reference values are 'from [3]', i.e. taken from the NWM paper rather than re-run in this paper's setup. Only RAE and RAEv2 were run here. The draft presents all four FVD values as one like-for-like comparison.",
+   "suggestion": "Add: 'DIAMOND and NWM values are the reference numbers reported in [3]; only RAE and RAEv2 were run in this paper, on the RECON validation split, with a single benchmark.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.method",
+   "problem": "The correlation analysis is correlational across 27 encoders, with Pearson r computed against gFID. The draft says it 'shows' that RAE's benefit 'tracks' LP and REPA's tracks LDS, and that the combination 'reaches the highest correlation', without noting that these are correlations and not causal effects. The paper's own wording is softer ('confirms' the complementarity, with |r| values that are moderate for the combined metric).",
+   "suggestion": "Hedge: 'Across 27 encoders, gFID correlates with LP for RAE alone (|r|=0.81) and with LDS for REPA alone (|r|=0.89). For RAE plus REPA, the average of LP and LDS gives the highest correlation (|r|=0.83). These are correlations across encoders, not controlled causal tests.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.why_it_matters",
+   "problem": "The claim that the reconstruction-generation tension 'gets a clearer diagnosis' goes beyond the paper. The paper shows a Pareto trade-off controlled by K (Fig. 9, §3.3) and does not diagnose the tension mechanistically.",
+   "suggestion": "Rephrase as: 'K gives a training-free control over the reconstruction-generation trade-off, so the Pareto frontier can be chosen per use case.'",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

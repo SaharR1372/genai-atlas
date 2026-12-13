@@ -24,49 +24,61 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
+  verified_on: '2026-12-13'
+  verified_by: 'audit 2026-12-13: sonnet revised from full text, haiku re-checked'
 summary: Refines the multi-teacher distillation recipe, addressing resolution and mode-switching problems
-  that the first agglomerative models suffered.
+  that early agglomerative models such as AM-RADIO suffered.
 explanation: null
 explained:
+  before: AM-RADIO and SAM-CLIP pioneered multi-teacher distillation for vision foundation models, training
+    one student against several frozen teachers such as CLIP, DINOv2 and SAM at once. AM-RADIO suffered
+    resolution mode switching, where low-resolution inputs produced DINO-like features and high-resolution
+    inputs produced SAM-like features, plus teacher activation imbalance, idiosyncratic teacher artifacts,
+    and too many output tokens for practical VLM use.
+  problem: The paper fixes these four specific failure modes of the agglomerative recipe so one encoder
+    behaves consistently across resolutions and produces a compact, fixed token budget suitable for vision-language
+    model integration.
+  idea: Train one student across multiple input resolutions so its features stay consistent from low to
+    high resolution, which fixes the mode switch. Support this with mosaic augmentation to make SAM training
+    at low student resolution cheaper, variance-balanced teacher losses, and a token-merging compression
+    stage that gives VLMs a fixed token budget.
+  method: 'The supervision is multi-teacher agglomerative distillation. A ViT student in B, L, H and g
+    sizes, with Cropped Position Embeddings (CPE) for multi-resolution support, is trained with per-teacher
+    adapter heads against frozen teachers. The released models use DFN CLIP, SigLIP-400m, DINOv2-g-reg
+    and SAM-H; OpenAI CLIP was replaced by SigLIP in config C. Training runs in three resolution stages
+    of 300k iterations each: 256px, then 432px, then concurrent 432px and 1024px, on DataComp1B. Sec.
+    4.2 also refers to 600k iterations for the multi-resolution setup, so the paper''s stated total is
+    inconsistent. Training uses MSE loss on dense features and cosine loss on summary tokens, with PHI-S
+    balancing so high-variance teachers like SAM do not dominate optimization. A ToMeSD-style token merging
+    stage compresses tokens for fixed VLM patch budgets. The backbone is kept frozen for dense probing,
+    and the vision encoder is unfrozen during SFT for VLMs. The paper evaluates ImageNet zero-shot and
+    k-NN classification, ADE20k, Pascal VOC, NYUDv2 and Pascal Context dense tasks, depth and surface
+    normals, COCO instance segmentation through the SAM adaptor, multi-view and SPairs correspondence,
+    and VILA vision-language benchmarks.'
+  evidence: Config B, which adds multi-resolution training to the authors' own ViT-L reproduction of AM-RADIO
+    (RADIOv2.1-L*), reaches 81.21 percent ImageNet-1k zero-shot accuracy against 78.35 percent for that
+    reproduction baseline (Table 1; zero-shot uses the DFN CLIP language model). ADE20k linear-probe semantic
+    segmentation mIoU is 48.94 for RADIOv2.5-B and 54.56 for RADIOv2.5-g (Table 8, Sec. 5.3.1). Sec. 5.1
+    says the best of probes at 512, 768 and 1024 pixels is reported, but Table A6 gives RADIOv2.5-B at
+    48.94, 50.48 and 51.16 for those resolutions, so the Table 8 value for B is the 512px value rather
+    than the best. On VLM benchmarks in a VILA setup with MN-Minitron-8B, TextVQA is 69.6 for RADIOv2.5-g
+    at 672px against 63.6 for RADIOv2.1-H at 512px, both with 196 tokens; the resolutions differ, and
+    RADIOv2.1-H at 768px scores 62.8 (Table 9). A scale-equivariance error, lower is better, is the authors'
+    own metric computed on a small set of natural images, and they apply it rather coarsely. It drops
+    from 0.357 fine and 0.476 coarse for AM-RADIO-L to 0.102 and 0.165 for RADIOv2.5-L (Table 2).
+  limitations: The paper has no explicit limitations section. It does note that it is hard to disentangle
+    the benefit of intermediate-layer features from the benefit of the extra learnable parameters of the
+    DPT head, and that it does not observe a positive impact of dense features in VLMs, where results
+    are mostly neutral to feature selection. It also acknowledges that its tiling comparison has no strict
+    equivalence in pixel count or token count. The atlas notes that Table A5 shows single-pass RADIOv2.5-H
+    at 196 tokens (65.49 average) below SigLIP with tiling (68.07), which the paper does not discuss as
+    a limitation.
+  why_it_matters: In this atlas, the paper shows that resolution robustness and token efficiency in agglomerative
+    distillation come largely from training recipe changes (multi-resolution training, mosaic augmentation,
+    PHI-S), with token merging added afterwards as an inference-time compression step for VLMs, while
+    a teacher swap from OpenAI CLIP to SigLIP also contributed the largest VLM gain in the ablation (Table
+    1).
   depth: full-text
-  before: AM-RADIO established agglomerative distillation, training one student against several
-    frozen teachers such as CLIP, DINOv2 and SAM at once. It suffered resolution mode switching,
-    where low-resolution inputs produced DINO-like features and high-resolution inputs produced
-    SAM-like features, plus teacher activation imbalance, idiosyncratic teacher artifacts, and too
-    many output tokens for practical VLM use.
-  problem: The paper fixes these four specific failure modes of the agglomerative recipe so one
-    encoder behaves consistently across resolutions and produces a compact, fixed token budget
-    suitable for vision-language model integration.
-  idea: Keep the agglomerative concept but repair the training recipe with multi-resolution
-    schedules, mosaic augmentation for tiled teacher inference, variance-balanced teacher losses,
-    and a token-merging compression stage, so a single student matches every teacher at every
-    resolution using fewer tokens.
-  method: The supervision is multi-teacher agglomerative distillation. A ViT student in B, L, H and
-    g sizes, with content-adaptive position embeddings for resolution flexibility, is trained with
-    per-teacher adapter heads against frozen DFN CLIP or OpenAI CLIP, DINOv2-g-reg, and SAM-H.
-    Training runs in three resolution stages, 256px, 432px, then concurrent 432px and 1024px, over
-    600k iterations on DataComp1B, using MSE loss on dense features and cosine loss on summary
-    tokens, with PHI-S balancing so high-variance teachers like SAM do not dominate optimization. A
-    ToMeSD-style token merging stage compresses tokens for fixed VLM patch budgets. The trained
-    student is frozen and used only as a discriminative encoder for segmentation, depth,
-    classification and VLM vision towers; the paper makes no mention anywhere of diffusion models or
-    of RADIO features feeding a generative image model, so this is representation learning only as
-    far as the text discusses.
-  evidence: RADIO-AMP-L reaches 81.21 percent ImageNet-1k zero-shot accuracy against AM-RADIO-L's
-    78.35 percent. ADE20k semantic segmentation mIoU scales from 48.94 at size B to 54.56 at size g.
-    On VLM benchmarks in a VILA-style integration, TextVQA rises from AM-RADIO-H's 63.6 percent to
-    RADIO-AMP-g's 69.6 percent. A scale-equivariance error metric, lower is better, drops from 0.357
-    fine and 0.476 coarse for AM-RADIO to 0.102 and 0.165 for RADIO-AMP-L.
-  limitations: The paper concedes SAM's contribution to classification benchmarks is negligible
-    though positive, that token merging adds compute overhead, that native high-resolution
-    single-pass inference still trails extensive tiling strategies in some settings, and that
-    intermediate-layer feature choice helps dense prediction but is neutral for VLM tasks.
-  why_it_matters: It shows that resolution robustness and token efficiency in agglomerative
-    distillation are recipe problems solvable without changing the teacher set, which is exactly the
-    base that later work such as C-RADIOv4 builds on by swapping in stronger teachers on largely the
-    same recipe.
 abstract: 'Agglomerative models have recently emerged as a powerful approach to training vision foundation
   models, leveraging multi-teacher distillation from existing models such as CLIP, DINO, and SAM. This
   strategy enables the efficient creation of robust models, combining the strengths of individual teachers

@@ -30,15 +30,14 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
+  verified_on: '2026-12-13'
+  verified_by: 'audit 2026-12-13: sonnet revised from full text, haiku re-checked'
 summary: Combines continuous-time consistency distillation with an adversarial term to reach 1-4 step
   text-to-image generation, reported faster than FLUX-schnell at comparable quality. Distillation-based,
-  so it depends on a strong multi-step teacher — the contrast case against MeanFlow and Drifting, which
-  train few-step behavior from scratch.
+  so it depends on a strong multi-step teacher, though unlike variational score distillation methods it
+  does not train an additional diffusion model alongside the student.
 explanation: null
 explained:
-  depth: full-text
   before: Before this, few-step text-to-image distillation split into two camps. Consistency distillation
     such as LCM kept training stable but eroded quality below four steps, especially semantic alignment
     to the prompt. Adversarial approaches such as ADD and LADD reached strong single-step fidelity but
@@ -54,35 +53,42 @@ explained:
     while LADD sharpens single-step sample fidelity where sCM alone is weakest.
   method: SANA-Sprint operates in the VAE latent space inherited from the SANA teacher, not pixels. Training
     regresses the TrigFlow-parameterized consistency function, which predicts the clean latent x0 along
-    the probability-flow ODE, using the sCM loss weighted by e^{w(t)/D} between the student's own output
-    at two nearby noise levels. The teacher is a pruned and fine-tuned version of SANA-1.5 (4.8B); before
-    distillation it is briefly fine-tuned for 5,000 iterations to add QK-normalization and a dense timestep
-    embedding c_noise(t) = t, then frozen and used only to supply the velocity field and, through its frozen
-    features, the discriminator for the LADD term. Guidance is distilled directly into the student via
-    a CFG embedding rather than run as a separate classifier-free-guidance forward pass at inference. Student
+    the probability-flow ODE. The sCM loss (Eq. 9) regresses the student's F_theta onto a stop-gradient
+    target F_theta- minus a tangent term given by the Jacobian-vector product of the parameterized consistency
+    function, with weighting e^{w_phi(t)}/D and adaptive offset w_phi(t). The teacher is a pruned and
+    fine-tuned version of SANA-1.5 (4.8B); before distillation it is briefly fine-tuned for 5,000 iterations
+    to add QK-normalization and a dense timestep embedding c_noise(t) = t, then frozen and used only to
+    supply the velocity field and, through its frozen features, the discriminator for the LADD term. During
+    student training the teacher's CFG scale is sampled uniformly from {4.0, 4.5, 5.0}, and the CFG scale,
+    multiplied by 0.1 to match the denser timestep embedding, is added to the student's time embedding
+    as an extra condition; the paper reports this improves CLIP score from 27.15 to 28.09 (Table 4). Student
     sizes of 0.6B and 1.6B parameters are trained with total loss sCM plus 0.5 times LADD, with 50% of
-    training timesteps forced to t = pi/2 (max-time weighting) to stabilize the hardest single-step regime.
-    A single step-adaptive model is trained once and sampled at 1, 2 or 4 steps at inference, rather than
-    training a separate model per step count.
-  evidence: On MJHQ-30K at 1 inference step, with guidance distilled into the model rather than run as
-    test-time CFG, SANA-Sprint-1.6B reaches FID 7.59 and GenEval 0.74 in 0.1s on H100, against 1-step FLUX-schnell's
-    FID 7.26 / GenEval 0.69 at 0.68s and 4-step FLUX-schnell's FID 7.94 / GenEval 0.71 at 2.10s. At 4 steps
-    SANA-Sprint-1.6B improves to FID 6.66 and GenEval 0.77 in 0.31s. An ablation at matched settings isolates
-    the two loss terms, sCM alone gives FID 8.93, LADD alone gives FID 12.20 and is unstable, and the combined
+    training timesteps set to t = pi/2 (max-time weighting), which the paper reports improves one- and
+    few-step quality (FID 9.44 at 0% versus 8.32 at 50%, Table 6). A single step-adaptive model is trained
+    once and sampled at 1, 2 or 4 steps at inference, rather than training a separate model per step count.
+  evidence: 'On MJHQ-30K, the abstract reports 7.59 FID and 0.74 GenEval at 1 step in 0.1s on H100, with
+    the variant unspecified, against FLUX-schnell''s 7.94 FID / 0.71 GenEval (1.1s on H100), which Table
+    2 shows is FLUX-schnell''s 4-step result, not its 1-step one. Table 2 (A100, batch-1 latency) lists
+    at 1 step 7.04 FID / 0.72 GenEval for the 0.6B model and 7.69 FID / 0.76 GenEval for the 1.6B model,
+    both at 0.21s, against 1-step FLUX-schnell''s FID 7.26 / GenEval 0.69 at 0.68s and 4-step FLUX-schnell''s
+    FID 7.94 / GenEval 0.71 at 2.10s. At 4 steps SANA-Sprint-1.6B reaches FID 6.54 and GenEval 0.77 in
+    0.31s (A100). Ablations (Table 3) are run with 2-step sampling (t_max = pi/2, intermediate t = 1.0),
+    not 1-step: sCM alone gives FID 8.93, LADD alone gives FID 12.20 and is unstable, and the combined
     loss gives FID 8.11, showing the hybrid corrects a real weakness of each term rather than just averaging
-    them.
-  limitations: The authors do not include a dedicated limitations section, but several constraints are
-    conceded in the method description. The recipe depends on a strong pretrained flow-matching teacher
-    (SANA-1.5 4.8B) rather than learning few-step behavior from scratch, so the student's quality ceiling
-    is set by the teacher. Training used 32 A100 GPUs across 4 DGX nodes plus a separate 5,000-iteration
-    teacher fine-tuning stage before distillation could begin. The authors also note Flash Attention's
-    JVP kernel is unavailable in PyTorch, so they fall back to linear attention specifically to keep the
-    sCM Jacobian-vector product tractable.
-  why_it_matters: It shows a single step-adaptive model, distilled once, can match or beat a leading few-step
-    baseline across 1, 2 and 4 steps without per-step retraining, and that hybridizing consistency distillation
-    with an adversarial term fixes a specific quality gap each leaves open alone. Because it depends entirely
-    on a strong pretrained teacher, it marks the distillation pole of the one-step landscape, against which
-    training-from-scratch approaches like MeanFlow and Drifting Models are the contrasting case.
+    them.'
+  limitations: The paper has no dedicated limitations section. The atlas notes that the recipe relies
+    on a pretrained teacher derived from SANA-1.5, so the student's quality is likely bounded by it, and
+    that training used 32 A100 GPUs across 4 DGX nodes plus a separate 5,000-iteration teacher fine-tuning
+    stage before distillation. The paper reports that Flash Attention JVP kernel support is not available
+    in PyTorch, so it retains linear attention to auto-compute the JVP.
+  why_it_matters: It shows a single step-adaptive model, distilled once, can serve 1, 2 and 4 steps without
+    per-step retraining, and that hybridizing consistency distillation with an adversarial term fixes
+    a specific quality gap each leaves open alone. In Table 2, SANA-Sprint beats FLUX-schnell on FID and
+    GenEval at 2 and 4 steps; at 1 step only the 0.6B model beats it on FID (7.04 vs 7.26), while the
+    1.6B model is worse on FID (7.69) but higher on GenEval (0.76 vs 0.69). In this atlas, it is read
+    as the distillation case, which depends on a strong pretrained teacher but avoids the second diffusion
+    model that variational score distillation methods train.
+  depth: full-text
 abstract: 'This paper presents SANA-Sprint, an efficient diffusion model for ultra-fast text-to-image
   (T2I) generation. SANA-Sprint is built on a pre-trained foundation model and augmented with hybrid distillation,
   dramatically reducing inference steps from 20 to 1-4. We introduce three key innovations: (1) We propose

@@ -1,0 +1,191 @@
+{
+ "paper": "repa-spatial-2025",
+ "tier": "strong-followup",
+ "started": "2026-12-13T18:53:06+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Runs representation alignment against 27 different encoders and finds that what predicts a generation gain is patch-level spatial structure, not the global linear-probe accuracy commonly assumed to matter. For REPA-style alignment, the comparison covers SiT-B, SiT-L and SiT-XL on ImageNet 256x256.",
+    "explained": {
+     "before": "A prevalent assumption is that encoder performance for representation alignment correlates with ImageNet-1K validation accuracy, a proxy for global semantic understanding. REPA's own text states that aligning to an encoder with better linear-probing results gives enhanced generation performance and lower FID.",
+     "problem": "The paper describes limited understanding of how encoder features help diffusion training. Whether global linear-probe accuracy or patch-level spatial structure explains a representation-alignment gain had not been compared systematically across many encoders, and Wang et al. (2025c) hypothesize that REPA predominantly distills global semantic information.",
+     "idea": "Across a large sweep of encoders, patch-level spatial structure, how consistently nearby patches relate to each other compared with distant ones, predicts REPA's generation gain far better than global linear-probe accuracy does. Encoders can have high ImageNet accuracy and weak spatial structure, or the reverse, and generation quality tracks the spatial property, not the classification one.",
+     "method": "The study evaluates 27 vision encoders, including DINOv2, DINOv3, the WebSSL family at 1B, 2B and 3B scale, PE-Core and PE-Spatial variants at B, L and G scale, SpatialPE, CLIP-ViT-L, MoCov3-B, C-RADIO variants, SAM2-S, and classical SIFT and HOG features, trained with REPA at three SiT scales (B/2, L/2, XL/2) on ImageNet at 256x256 resolution. Spatial structure is quantified with four metrics computed from patch tokens, local-versus-distant patch similarity, the decay slope of patch similarity with spatial distance, same-region-versus-cross-region similarity using SAM2 segmentation masks, and root-mean-square spatial contrast. Each metric's Pearson correlation with FID at 100K training steps is compared against linear-probe accuracy's correlation with the same FID. The paper then proposes iREPA, which replaces REPA's MLP projection layer with a lightweight convolution layer and adds a spatial normalization layer that removes the mean and rescales variance across the spatial dimension, implemented in under four lines of code.",
+     "evidence": "Across the 27 encoders on SiT-XL/2 with REPA, linear-probe accuracy correlates weakly with FID (Pearson absolute r of 0.26), while the four spatial-structure metrics correlate strongly (absolute r of 0.847 for CDS, 0.852 for LDS, 0.885 for SRSS and 0.888 for RMSC). These correlations include the outlier encoders MoCoV3-L and MAE-L; with them removed (Appendix M.3), spatial structure stays above 0.85 and linear probing shows a small positive correlation with gFID (absolute r below 0.38). PE-Core-G reaches 82.8 percent ImageNet accuracy but only FID 32.3, worse than PE-Spatial-B's FID 21.0 in Section 2 at just 53.1 percent accuracy (the paper gives 22.0 for PE-Spatial-B in Section 3 and Appendix K). On SiT-XL/2 at 100K steps, iREPA improves REPA's FID from 19.06 to 16.96 with DINOv2-B, from 21.47 to 16.26 with DINOv3-B, from 26.10 to 16.66 with WebSSL-1B, and from 32.35 to 18.19 with PE-Core-G. The gain holds across model scale with DINOv2 (SiT-B 49.50 to 43.37, SiT-L 24.10 to 20.28, SiT-XL 19.06 to 16.96) and generalizes to REPA-E at 100K iterations, where the DINOv2-B gain is small (12.9 to 12.1) while PE-G goes from 25.9 to 16.4, to MeanFlow with REPA (SiT-B/2, 4 NFE, CFG 2.0; WebSSL-1B FID 16.59 to 13.89, DINOv3-B FID 15.56 to 11.05), and to pixel-space diffusion trained with JiT. An ablation isolates the two changes on SiT-XL/2 at 100K steps with DINOv2-B starting from 19.06 FID, the convolution projection alone reaches 18.52, spatial normalization alone reaches 17.66, and the two combined reach 16.96.",
+     "limitations": "The paper says SIFT and HOG features are certainly not the best targets, though they still give gains with REPA. It also says spatial normalization helps SAM2-S only marginally (FID 25.32 to 24.52 at 100K), because SAM2 has little global information to remove. The atlas notes that the paper offers no theoretical account of why spatial structure benefits diffusion training, and that the encoder-level evidence is correlational. The atlas also notes that the main experiments are at 256x256, with additional ImageNet-512 and MMDiT text-to-image results in the appendix.",
+     "why_it_matters": "In this atlas, this is read as separating classification quality from generative usefulness as properties of a representation. For REPA-style alignment, patch-level spatial structure predicted convergence gains better than linear-probe accuracy across 27 encoders (SiT-B/L/XL, ImageNet 256x256). Global semantic strength is therefore not sufficient evidence that an encoder is a good alignment target."
+    },
+    "changes": [
+     {
+      "finding": "Ablation labels swapped (conv alone 17.66 vs spatial norm alone 18.52)",
+      "action": "fixed",
+      "why": "Table 2 DINOv2-B: 'w/o spatial norm' (conv only) is 18.52 and 'w/o conv proj' (spatial norm only) is 17.66. Values swapped."
+     },
+     {
+      "finding": "All four spatial metrics 'above 0.85' is wrong for CDS (0.847); outlier caveat missing",
+      "action": "fixed",
+      "why": "Figure 4 gives CDS 0.847, so I listed the four values. Appendix M.3 and Fig. 27 describe the repeat without MoCOv3-L and MAE-L (spatial above 0.85, linear probing below 0.38, small positive correlation), so I added that caveat."
+     },
+     {
+      "finding": "REPA-E results mislabeled as 400K steps; small DINOv2-B gain not flagged",
+      "action": "fixed",
+      "why": "Table 3 caption says all results are at 100K iterations. I added that the DINOv2-B gain is small against the PE-G gain."
+     },
+     {
+      "finding": "MeanFlow numbers lack model size, NFE and CFG",
+      "action": "fixed",
+      "why": "Table 3b is SiT-B/2, 4 NFE with CFG, CFG value 2.0. I added these settings."
+     },
+     {
+      "finding": "PE-Spatial-B baseline FID 21.0 vs 22.0 discrepancy not noted",
+      "action": "fixed",
+      "why": "Section 2 says 21.0; Section 3 and Appendix K say 22.0. I kept 21.0 with the section and noted the other value."
+     },
+     {
+      "finding": "Limitations attribute concessions to the authors that the paper does not make; 256x256-only claim contradicted",
+      "action": "fixed",
+      "why": "The paper has no such concessions. I kept the paper's statements (SIFT/HOG not the best, marginal SAM2 gain), labelled the remaining points as atlas observations, and noted the 512 and T2I appendix experiments."
+     },
+     {
+      "finding": "Problem field's novelty claim 'had not been directly tested' overreaches",
+      "action": "fixed",
+      "why": "The paper only says understanding is limited and cites Wang et al. (2025c) hypothesizing REPA distills global semantics. I narrowed the sentence to that."
+     },
+     {
+      "finding": "why_it_matters and summary mention SigLIP2 and RAE dependency, and overclaim 'most direct answer' and 'should prefer'",
+      "action": "fixed",
+      "why": "Neither SigLIP2 nor RAE appears in the paper, and the paper tests REPA-style alignment only. I removed them and scoped the claim as the atlas's view."
+     },
+     {
+      "finding": "'Before' calls global accuracy the 'standard practice' since REPA",
+      "action": "fixed",
+      "why": "The paper calls it a prevalent assumption and quotes REPA. I used the paper's wording."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "method",
+      "problem": "Check 6 (unsupported fact) and Check 2(c). The draft lists SIFT and HOG among the 27 vision encoders in the correlation sweep. The paper presents classical features (SIFT, HOG, VGG) only in a separate experiment in Section 3 ('If spatial structure matters more, can we use SIFT or HOG features for REPA?'). Nothing in the text places them in the 27-encoder correlation set.",
+      "suggestion": "Remove SIFT and HOG from the list of the 27 encoders. Describe them as a separate experiment: 'classical spatial features such as SIFT, HOG and intermediate VGG features also give gains with REPA, though they are not the best targets'.",
+      "severity": "error"
+     },
+     {
+      "field": "method",
+      "problem": "Check 3 (mechanism). The draft says the spatial normalization 'removes the mean'. The paper's formula is y = (x - gamma*E[x]) / sqrt(Var[x] + eps), with gamma in [0.6, 0.8] (Appendix G). Only a gamma-scaled fraction of the mean is subtracted, not all of it. The variance normalization is computed across the spatial dimension, as the draft says.",
+      "suggestion": "Say: 'a spatial normalization layer that subtracts a fraction gamma (0.6 to 0.8) of the per-image mean of the patch tokens and divides by the spatial standard deviation'.",
+      "severity": "error"
+     },
+     {
+      "field": "problem",
+      "problem": "Check 1 (novelty). The claim that the link between encoder properties and REPA gains 'had not been compared systematically across many encoders' is the atlas's own novelty framing. The paper says only that prior understanding was 'limited' and that some observations were 'previously-unexplained'. It does not make a systematic-comparison priority claim, and the sentence is stronger than the paper's own framing.",
+      "suggestion": "Hedge to the paper's wording: 'The paper argues the mechanism of REPA is not well understood, and that previously-unexplained encoder-level observations are better explained by spatial structure'. Attribute the 'REPA predominantly distills global semantic information' hypothesis to Wang et al. (2025c) only as the paper quotes it.",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2(d). The paper gives two different FIDs for PE-Spatial-B against PE-Core-G at the same setting: 21.0 in Section 2 and Figure 2 text, and 22.0 in Section 3 and Appendix K. The draft notes the discrepancy but does not say which value it uses in its headline comparison, so the reader cannot tell which number is the reference.",
+      "suggestion": "State explicitly that the paper reports PE-Spatial-B FID as both 21.0 (Section 2) and 22.0 (Section 3, Appendix K), and that the draft uses one of them with the other noted as an internal inconsistency in the paper.",
+      "severity": "nuance"
+     },
+     {
+      "field": "limitations",
+      "problem": "Check 5. The draft's limitations omit caveats the paper states. In the Section 3 and M.7 footnotes, the paper says linear probing is the default because REPA uses pretrained encoder features, and that finetuning the encoder changes its global information. Its full-finetuning check gives a weak positive correlation (r = 0.317). Also, the main 27-encoder result is correlational, and the paper's own intro quotes |r| > 0.852 while its Figure 4 lists CDS at 0.847. These caveats bear on how strongly the 'spatial structure, not global information' claim should be stated.",
+      "suggestion": "Add: 'The paper uses linear-probe accuracy as its global-information measure by default, and notes that full-finetuning accuracy gives a weak positive correlation with gFID (r = 0.317). The 27-encoder result is correlational.' Remove any wording that implies the measured correlation is causal.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "Most numbers check out against the paper: the Figure 4 correlations, the Table 1 model-scale FIDs, Table 2 ablations (conv-only 18.52 and spatial-norm-only 17.66 are correctly assigned), the Table 3 REPA-E and MeanFlow values, and the SAM2 Table 9 values. The main problems are one unsupported membership claim (SIFT/HOG among the 27 encoders), one mechanism detail (spatial norm does not remove the full mean), and a limitations section that leaves out the paper's own linear-probe caveat. The 'before' novelty framing is a nuance. No 'first'-type claims are in the draft that the paper's related-work contradicts."
+   }
+  },
+  {
+   "revision": {
+    "summary": "Runs representation alignment against 27 different encoders and finds that what predicts a generation gain is patch-level spatial structure, not the global linear-probe accuracy commonly assumed to matter. For REPA-style alignment, the comparison covers SiT-B, SiT-L and SiT-XL on ImageNet 256x256.",
+    "explained": {
+     "before": "A prevalent assumption is that encoder performance for representation alignment correlates with ImageNet-1K validation accuracy, a proxy for global semantic understanding. REPA's own text states that aligning to an encoder with better linear-probing results gives enhanced generation performance and lower FID.",
+     "problem": "The paper describes limited understanding of how encoder features help diffusion training. Whether global linear-probe accuracy or patch-level spatial structure explains a representation-alignment gain had not been compared systematically across many encoders, and Wang et al. (2025c) hypothesize that REPA predominantly distills global semantic information.",
+     "idea": "Across a large sweep of encoders, patch-level spatial structure, how consistently nearby patches relate to each other compared with distant ones, predicts REPA's generation gain far better than global linear-probe accuracy does. Encoders can have high ImageNet accuracy and weak spatial structure, or the reverse, and generation quality tracks the spatial property, not the classification one.",
+     "method": "The study evaluates 27 vision encoders, including DINOv2, DINOv3, the WebSSL family at 1B, 2B and 3B scale, PE-Core and PE-Spatial variants at B, L and G scale, SpatialPE, CLIP-ViT-L, MoCov3-B, C-RADIO variants, and SAM2-S, trained with REPA at three SiT scales (B/2, L/2, XL/2) on ImageNet at 256x256 resolution. In a separate experiment, classical spatial features such as SIFT, HOG and intermediate VGG features are also used as REPA targets, and they give gains though they are not the best targets. Spatial structure is quantified with four metrics computed from patch tokens, local-versus-distant patch similarity, the decay slope of patch similarity with spatial distance, same-region-versus-cross-region similarity using SAM2 segmentation masks, and root-mean-square spatial contrast. Each metric's Pearson correlation with FID at 100K training steps is compared against linear-probe accuracy's correlation with the same FID. The paper then proposes iREPA, which replaces REPA's MLP projection layer with a lightweight convolution layer and adds a spatial normalization layer that subtracts a fraction gamma (0.6 to 0.8) of the per-image mean of the patch tokens and divides by the spatial standard deviation, implemented in under four lines of code.",
+     "evidence": "Across the 27 encoders on SiT-XL/2 with REPA, linear-probe accuracy correlates weakly with FID (Pearson absolute r of 0.26), while the four spatial-structure metrics correlate strongly (absolute r of 0.847 for CDS, 0.852 for LDS, 0.885 for SRSS and 0.888 for RMSC). These correlations include the outlier encoders MoCoV3-L and MAE-L; with them removed (Appendix M.3), spatial structure stays above 0.85 and linear probing shows a small positive correlation with gFID (absolute r below 0.38). PE-Core-G reaches 82.8 percent ImageNet accuracy but only FID 32.3, worse than PE-Spatial-B's FID 21.0 in Section 2 at just 53.1 percent accuracy (the paper gives 22.0 for PE-Spatial-B in Section 3 and Appendix K). On SiT-XL/2 at 100K steps, iREPA improves REPA's FID from 19.06 to 16.96 with DINOv2-B, from 21.47 to 16.26 with DINOv3-B, from 26.10 to 16.66 with WebSSL-1B, and from 32.35 to 18.19 with PE-Core-G. The gain holds across model scale with DINOv2 (SiT-B 49.50 to 43.37, SiT-L 24.10 to 20.28, SiT-XL 19.06 to 16.96) and generalizes to REPA-E at 100K iterations, where the DINOv2-B gain is small (12.9 to 12.1) while PE-G goes from 25.9 to 16.4, to MeanFlow with REPA (SiT-B/2, 4 NFE, CFG 2.0; WebSSL-1B FID 16.59 to 13.89, DINOv3-B FID 15.56 to 11.05), and to pixel-space diffusion trained with JiT. An ablation isolates the two changes on SiT-XL/2 at 100K steps with DINOv2-B starting from 19.06 FID, the convolution projection alone reaches 18.52, spatial normalization alone reaches 17.66, and the two combined reach 16.96.",
+     "limitations": "The paper says SIFT and HOG features are certainly not the best targets, though they still give gains with REPA. It also says spatial normalization helps SAM2-S only marginally (FID 25.32 to 24.52 at 100K), because SAM2 has little global information to remove. The atlas notes that the paper offers no theoretical account of why spatial structure benefits diffusion training, and that the encoder-level evidence is correlational. The atlas also notes that the main experiments are at 256x256, with additional ImageNet-512 and MMDiT text-to-image results in the appendix.",
+     "why_it_matters": "In this atlas, this is read as separating classification quality from generative usefulness as properties of a representation. For REPA-style alignment, patch-level spatial structure predicted convergence gains better than linear-probe accuracy across 27 encoders (SiT-B/L/XL, ImageNet 256x256). Global semantic strength is therefore not sufficient evidence that an encoder is a good alignment target."
+    },
+    "changes": [
+     {
+      "finding": "SIFT and HOG listed among the 27 encoders in the correlation sweep",
+      "action": "fixed",
+      "why": "The paper presents SIFT, HOG and VGG features in a separate Section 3 experiment, not in the 27-encoder set. I removed them from the list and added a separate sentence saying they give gains but are not the best targets."
+     },
+     {
+      "finding": "Spatial normalization described as removing the mean",
+      "action": "fixed",
+      "why": "The paper's formula subtracts gamma times the mean, with gamma in [0.6, 0.8] (Appendix G), and divides by the spatial standard deviation. The method now says this."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.problem",
+      "problem": "Check 1: the claim that whether linear-probe accuracy or spatial structure explains a representation-alignment gain 'had not been compared systematically across many encoders' is a priority-style claim the paper does not make. The paper only says there is 'limited understanding' of the mechanism, and its related work cites prior work on the global-versus-spatial tradeoff (Bolya et al., 2025; Siméoni et al., 2025).",
+      "suggestion": "Narrow the claim to the paper's wording, e.g. 'The paper notes there remains limited understanding of how self-supervised features help diffusion training. It asks whether gains come from global semantic information (linear probing) or from spatial structure, and tests this across 27 encoders.' Keep the Wang et al. (2025c) citation as written.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.idea and explained.why_it_matters",
+      "problem": "Check 2/3: the paper's correlations are between a metric and gFID (FID at a single 100K snapshot, SiT-XL/2 with REPA). The draft says spatial structure 'predicts REPA's generation gain' and 'predicted convergence gains'. Those phrases describe gain over baseline or convergence speed, which the correlation analysis does not measure.",
+      "suggestion": "Say that spatial-structure metrics correlate with gFID (and CMMD, Appendix M.5) across 27 encoders at 100K steps with REPA, e.g. 'spatial structure metrics correlate with generation FID across encoders (|r| > 0.85), while linear-probe accuracy correlates weakly (|r| = 0.26)'.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2(d): the iREPA numbers at 100K (19.06 to 16.96, 21.47 to 16.26, 26.10 to 16.66, 32.35 to 18.19, and the SiT scale and ablation numbers) are reported without classifier-free guidance (Figure 3 and Table 4 state the w/o CFG setting). The draft gives no CFG status for these numbers. The values themselves match Tables 1, 2 and 3.",
+      "suggestion": "Add that the 100K results are without classifier-free guidance, e.g. 'On SiT-XL/2 at 100K steps without CFG, iREPA improves REPA's FID from 19.06 to 16.96 with DINOv2-B...'. The MeanFlow figures are with CFG 2.0, which the draft already states.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.limitations",
+      "problem": "Check 2(d)/5: the paper's own caveat (footnote 3, Appendix M.7) about the global-information measure is omitted. The paper says linear probing is the more appropriate measure for pretrained encoders because REPA uses their pretrained features, and that full fine-tuning accuracy gives a different (weak positive) correlation. The draft treats linear-probe accuracy as the global measure without this caveat.",
+      "suggestion": "Add the paper's caveat: 'The paper uses linear probing as the global-information measure because REPA aligns to pretrained features. With full-finetuning accuracy instead, the correlation with gFID is weak and positive (r = 0.317), and the spatial metrics still correlate more strongly (Appendix M.7).'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked every number in the draft against the paper's tables and text: the 27-encoder correlations (LDS 0.852, SRSS 0.885, CDS 0.847, RMSC 0.888, linear probe 0.26), the outlier-removed values (Appendix M.3), the SiT-XL/2 iREPA FIDs (Table 2), the scale numbers (Table 1b), REPA-E (Table 3a), MeanFlow with CFG at 4 NFE (Table 3b), the ablation (Table 2), and the SAM2 FID 25.32 to 24.52 (Table 9). All match. The PE-Spatial-B 21.0 versus 22.0 discrepancy is in the paper itself, and the draft notes it correctly. Mechanisms are described correctly: the MLP is replaced by a 3x3 conv, the spatial normalization uses gamma in [0.6, 0.8] over spatial dimensions, and the encoder is frozen in REPA. The idea field matches the paper's central claim. Limitations are labelled as the atlas's own observations where they are not the paper's, which is allowed. No error-severity findings. The findings are framing and caveat nuances, so the verdict is fix, not reject."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "explained.problem",
+   "problem": "Check 1: the claim that whether linear-probe accuracy or spatial structure explains a representation-alignment gain 'had not been compared systematically across many encoders' is a priority-style claim the paper does not make. The paper only says there is 'limited understanding' of the mechanism, and its related work cites prior work on the global-versus-spatial tradeoff (Bolya et al., 2025; Siméoni et al., 2025).",
+   "suggestion": "Narrow the claim to the paper's wording, e.g. 'The paper notes there remains limited understanding of how self-supervised features help diffusion training. It asks whether gains come from global semantic information (linear probing) or from spatial structure, and tests this across 27 encoders.' Keep the Wang et al. (2025c) citation as written.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.idea and explained.why_it_matters",
+   "problem": "Check 2/3: the paper's correlations are between a metric and gFID (FID at a single 100K snapshot, SiT-XL/2 with REPA). The draft says spatial structure 'predicts REPA's generation gain' and 'predicted convergence gains'. Those phrases describe gain over baseline or convergence speed, which the correlation analysis does not measure.",
+   "suggestion": "Say that spatial-structure metrics correlate with gFID (and CMMD, Appendix M.5) across 27 encoders at 100K steps with REPA, e.g. 'spatial structure metrics correlate with generation FID across encoders (|r| > 0.85), while linear-probe accuracy correlates weakly (|r| = 0.26)'.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.evidence",
+   "problem": "Check 2(d): the iREPA numbers at 100K (19.06 to 16.96, 21.47 to 16.26, 26.10 to 16.66, 32.35 to 18.19, and the SiT scale and ablation numbers) are reported without classifier-free guidance (Figure 3 and Table 4 state the w/o CFG setting). The draft gives no CFG status for these numbers. The values themselves match Tables 1, 2 and 3.",
+   "suggestion": "Add that the 100K results are without classifier-free guidance, e.g. 'On SiT-XL/2 at 100K steps without CFG, iREPA improves REPA's FID from 19.06 to 16.96 with DINOv2-B...'. The MeanFlow figures are with CFG 2.0, which the draft already states.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.limitations",
+   "problem": "Check 2(d)/5: the paper's own caveat (footnote 3, Appendix M.7) about the global-information measure is omitted. The paper says linear probing is the more appropriate measure for pretrained encoders because REPA uses their pretrained features, and that full fine-tuning accuracy gives a different (weak positive) correlation. The draft treats linear-probe accuracy as the global measure without this caveat.",
+   "suggestion": "Add the paper's caveat: 'The paper uses linear probing as the global-information measure because REPA aligns to pretrained features. With full-finetuning accuracy instead, the correlation with gFID is weak and positive (r = 0.317), and the spatial metrics still correlate more strongly (Appendix M.7).'",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

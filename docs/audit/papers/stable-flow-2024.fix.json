@@ -1,0 +1,252 @@
+{
+ "paper": "stable-flow-2024",
+ "tier": "strong-followup",
+ "started": "2026-12-13T19:12:02+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Diffusion transformers lack the UNet's coarse-to-fine hierarchy, so the question of which layer to inject into has no obvious answer. This paper finds the small set of vital layers that actually drive image formation and injects only there. The paper runs the same layer-bypass procedure on SD3 and obtains a different vital set ([0,7,8,9]), so the set is architecture-specific.",
+    "explained": {
+     "before": "On UNet-based diffusion models, training-free editing worked by injecting attention features from a source generation into an edited one, choosing which layers to inject based on the UNet's well-understood coarse-to-fine hierarchy of early, middle and late blocks.",
+     "problem": "Flux and other flow-matching DiTs replace the UNet with a stack of consecutive residual MM-DiT blocks with no fine-coarse-fine structure like the UNet's, so it is unclear which layers to inject into to get a controlled edit rather than noise or a failed edit.",
+     "idea": "DiT-based flow models already produce low output diversity across seeds. A small subset of layers, found automatically, drives most of image formation; injecting attention features only into that subset turns the model's low diversity into a training-free editing mechanism that covers non-rigid edits and object addition through the same procedure.",
+     "method": "The source and edited generations are computed in parallel at inference time. Vital layers are identified by ablating each layer in turn, using its residual connection to bypass it, and scoring it by vitality, which is one minus the mean DINOv2 perceptual distance between full and bypassed generations (Eq. 1). Layers are kept if their vitality meets a threshold tau_vit (Eq. 2), whose value the paper does not state. For Flux.1-dev this selects layers 0, 1, 2, 17, 18, 25, 28, 53, 54 and 56, a set distributed across the network rather than clustered in one region. Within the vital layers, the keys and values corresponding to the image tokens of the edited generation are replaced with those of the source generation (Fig. 11); the whole model stays frozen and training-free. The paper attributes region protection to an attention pattern it observes in the vital layers (Fig. 6), in which tokens the user did not ask to change attend predominantly to image features, while tokens targeted by the instruction attend more strongly to the relevant text tokens, so the injected source features dominate only where nothing was meant to change. Real-image editing needs inversion; the paper uses an inverse Euler ODE solver plus a \"latent nudging\" step that multiplies the initial latent by 1.15 before inversion to offset it from the training distribution, which the paper reports reduces reconstruction error. Inversion uses latent nudging together with latent caching of the inversion latents, which allows 50 steps (Appendix B.5).",
+     "evidence": "On 3,200 COCO-derived edit samples, an author-constructed benchmark (Appendix A.3), Stable Flow reaches CLIP-image similarity 0.92 against 0.88 for MagicBrush and 0.76 for Prompt-to-Prompt with null-text inversion, and CLIP-direction score 0.14 against 0.11 for MagicBrush and 0.08 or below for the remaining baselines, while CLIP-text adherence at 0.23 sits within the baselines' 0.20 to 0.24 range (Table 1), so it is not the best on that metric. In the Phi-3.5-vision evaluation (Table 5), Stable Flow scores 83.33% on text following, below MagicBrush (88.33%) and SDEdit (86.66%), but higher on keeping only essential changes (61.66% against 46.66% for MagicBrush). A user study on Amazon Mechanical Turk with 1,920 responses gives Stable Flow win rates of 60.33% to 82.33% across prompt adherence, image preservation, realism and overall quality.",
+     "limitations": "The paper states three explicit failure modes. It struggles to convert a photorealistic image into a stylized one, such as animation or oil painting, while preserving subject identity. It cannot move an object to a specified spatial position, inheriting the underlying text-to-image model's weak spatial prompt adherence. And it cannot fully replace a background without some leakage from the original.",
+     "why_it_matters": "In this atlas's view, it shows that in a DiT, edit locality can come from choosing where to inject attention in selected layers, without a mask or auxiliary loss, once the right small set of layers is identified, though the paper still shows background leakage and identity drift in some cases. The paper also suggests the vital-layer identification procedure itself could be reused for pruning or distillation, beyond editing."
+    },
+    "changes": [
+     {
+      "finding": "Numeric 0.85 similarity threshold for vital layers",
+      "action": "fixed",
+      "why": "The paper defines vitality (Eq. 1) and a threshold tau_vit (Eq. 2) but gives no value, so the entry now says the value is unstated."
+     },
+     {
+      "finding": "CLIP-text baseline range wrong (0.21 to 0.24)",
+      "action": "fixed",
+      "why": "Table 1 baselines include MasaCTRL at 0.20, so the range is 0.20 to 0.24."
+     },
+     {
+      "finding": "Missing caveats: internal benchmark and VLM evaluation",
+      "action": "fixed",
+      "why": "The benchmark is author-built from COCO (Appendix A.3), and Table 5 shows lower text following than MagicBrush and SDEdit but higher essential-only changes."
+     },
+     {
+      "finding": "Features 'merged' rather than keys and values replaced",
+      "action": "fixed",
+      "why": "Sec. 3.2 and Fig. 11 describe replacing the image-token keys and values of the edited generation with the source's within vital layers."
+     },
+     {
+      "finding": "Inversion omits latent caching",
+      "action": "fixed",
+      "why": "Appendix B.5 says caching combined with nudging allows 50-step inversion, which is the setting used."
+     },
+     {
+      "finding": "Unsupported claims: no new VAE, no KV-cache preservation, 'emergent' pattern",
+      "action": "fixed",
+      "why": "The paper discusses none of these; removed the VAE, mask and KV-cache sentences and described the pattern as one the paper observes (Fig. 6)."
+     },
+     {
+      "finding": "'near-identical transformer blocks' not in paper",
+      "action": "fixed",
+      "why": "The paper describes consecutive residual MM-DiT blocks lacking a fine-coarse-fine structure, with no claim of similarity."
+     },
+     {
+      "finding": "why_it_matters overstates locality",
+      "action": "fixed",
+      "why": "The paper's limitations show background leakage and identity drift, so the claim is narrowed and framed as the atlas's view."
+     },
+     {
+      "finding": "Summary claims identification must be redone per architecture",
+      "action": "fixed",
+      "why": "That is an atlas inference; replaced with the paper's SD3 result of a different vital set [0,7,8,9]."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "limitations",
+      "problem": "Check 5/2: The draft says the style-editing failure occurs 'while preserving subject identity'. The paper says the opposite: for the animation example 'the identity of the boy also changes'. The draft inverts the paper's stated failure.",
+      "suggestion": "Paper, Fig. 10 and Sec. 5: style editing fails because 'given an input image in one style (e.g., photorealistic), our method struggles with changing it to a different style (e.g., oil painting), as it relies on attention injection.' The paper's example notes that for animation the boy's identity also changes, pencil sketch only becomes black and white, and oil painting mainly smooths the image. Reword to: 'It struggles to change a photorealistic image to another style (e.g., animation, oil painting); for animation the subject's identity also changes.'",
+      "severity": "error"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2d: The draft omits a baseline caveat the paper states. The paper says SDEdit was re-implemented by the authors using FLUX.1-dev, while the other baselines use official implementations. The comparison against SDEdit in Table 1, Table 3 and Table 5 therefore rests on the authors' own re-implementation.",
+      "suggestion": "Add: 'SDEdit was re-implemented by the authors on FLUX.1-dev; the other baselines use their official implementations (Appendix A.2).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "method",
+      "problem": "Check 3/4: The draft says 'the paper attributes region protection to an attention pattern'. The paper only says the Fig. 6 pattern 'suggests that injecting features into vital layers strikes a good multimodal attention balance'. The draft also adds 'the injected source features dominate only where nothing was meant to change', which is stronger than the paper's wording.",
+      "suggestion": "Use the paper's hedge: 'The paper suggests (Fig. 6) that in vital layers, unchanged regions attend mainly to image features while edited regions attend more to the relevant text tokens, which it reads as a good balance between preserving the source and applying the edit.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "method",
+      "problem": "Check 2/3: The draft gives the Flux vital set as 0,1,2,17,18,25,28,53,54,56 with no qualification. Appendix A.1 says that 'layer 2 can be removed from this set', so the paper itself treats the set as slightly flexible. The later ablation over alternative metrics (Appendix B.2) also shows the set varying by metric.",
+      "suggestion": "Add: 'The paper notes layer 2 can be removed from this set, and that other perceptual metrics (CLIP, LPIPS) change two layers in the set, with negligible differences in editing (Appendix A.1, B.2).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "summary",
+      "problem": "Check 4/6: The draft concludes 'so the set is architecture-specific' from the SD3 result. The paper reports only that SD3 yields a different vital set ([0,7,8,9]); it does not draw a general conclusion about architecture-specificity, and it does not report SD3 editing results beyond qualitative examples (Fig. 36).",
+      "suggestion": "Say: 'On SD3 the same bypass procedure yields a different vital set ([0,7,8,9]); the paper reports qualitative SD3 editing examples but no quantitative comparison.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.before",
+      "problem": "Check 1/6: The draft says prior UNet editing methods chose injection layers 'based on the UNet's well-understood coarse-to-fine hierarchy of early, middle and late blocks'. The paper says only that UNet layer roles are well understood and that this structure 'has been successfully exploited in text-driven editing ... through targeted manipulation of UNet decoder layers'. It does not say prior methods selected layers by that hierarchy.",
+      "suggestion": "Rephrase to match the paper: 'UNet layer roles are well understood (early layers shape and colour, deeper layers finer detail), and prior editing methods exploit this by manipulating UNet decoder layers.'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "Most numbers check out against Tables 1, 3, 5, the 1,920 response count, the win-rate range (60.33–82.33%), the vital layer list, λ=1.15, and 50 steps. The main error is the limitations entry on identity preservation, which reverses the paper's stated failure. Remaining findings are hedging and completeness issues. No novelty-priority claims, no unsupported affiliations or release facts, and the scope is in bounds, so no reject."
+   }
+  },
+  {
+   "revision": {
+    "summary": "Diffusion transformers lack the UNet's coarse-to-fine hierarchy, so the question of which layer to inject into has no obvious answer. This paper finds the small set of vital layers that actually drive image formation and injects only there. The paper runs the same layer-bypass procedure on SD3 and obtains a different vital set ([0,7,8,9]), so the set is architecture-specific.",
+    "explained": {
+     "before": "On UNet-based diffusion models, training-free editing worked by injecting attention features from a source generation into an edited one, choosing which layers to inject based on the UNet's well-understood coarse-to-fine hierarchy of early, middle and late blocks.",
+     "problem": "Flux and other flow-matching DiTs replace the UNet with a stack of consecutive residual MM-DiT blocks with no fine-coarse-fine structure like the UNet's, so it is unclear which layers to inject into to get a controlled edit rather than noise or a failed edit.",
+     "idea": "DiT-based flow models already produce low output diversity across seeds. A small subset of layers, found automatically, drives most of image formation; injecting attention features only into that subset turns the model's low diversity into a training-free editing mechanism that covers non-rigid edits and object addition through the same procedure.",
+     "method": "The source and edited generations are computed in parallel at inference time. Vital layers are identified by ablating each layer in turn, using its residual connection to bypass it, and scoring it by vitality, which is one minus the mean DINOv2 perceptual distance between full and bypassed generations (Eq. 1). Layers are kept if their vitality meets a threshold tau_vit (Eq. 2), whose value the paper does not state. For Flux.1-dev this selects layers 0, 1, 2, 17, 18, 25, 28, 53, 54 and 56, a set distributed across the network rather than clustered in one region. Within the vital layers, the keys and values corresponding to the image tokens of the edited generation are replaced with those of the source generation (Fig. 11); the whole model stays frozen and training-free. The paper attributes region protection to an attention pattern it observes in the vital layers (Fig. 6), in which tokens the user did not ask to change attend predominantly to image features, while tokens targeted by the instruction attend more strongly to the relevant text tokens, so the injected source features dominate only where nothing was meant to change. Real-image editing needs inversion; the paper uses an inverse Euler ODE solver plus a \"latent nudging\" step that multiplies the initial latent by 1.15 before inversion to offset it from the training distribution, which the paper reports reduces reconstruction error. Inversion uses latent nudging together with latent caching of the inversion latents, which allows 50 steps (Appendix B.5).",
+     "evidence": "On 3,200 COCO-derived edit samples, an author-constructed benchmark (Appendix A.3), Stable Flow reaches CLIP-image similarity 0.92 against 0.88 for MagicBrush and 0.76 for Prompt-to-Prompt with null-text inversion, and CLIP-direction score 0.14 against 0.11 for MagicBrush and 0.08 or below for the remaining baselines, while CLIP-text adherence at 0.23 sits within the baselines' 0.20 to 0.24 range (Table 1), so it is not the best on that metric. In the Phi-3.5-vision evaluation (Table 5), Stable Flow scores 83.33% on text following, below MagicBrush (88.33%) and SDEdit (86.66%), but higher on keeping only essential changes (61.66% against 46.66% for MagicBrush). A user study on Amazon Mechanical Turk with 1,920 responses gives Stable Flow win rates of 60.33% to 82.33% across prompt adherence, image preservation, realism and overall quality.",
+     "limitations": "The paper states three explicit failure modes. It struggles to change a photorealistic image to another style, such as animation or oil painting, and for animation the subject's identity also changes. It cannot move an object to a specified spatial position, inheriting the underlying text-to-image model's weak spatial prompt adherence. And it cannot fully replace a background without some leakage from the original.",
+     "why_it_matters": "In this atlas's view, it shows that in a DiT, edit locality can come from choosing where to inject attention in selected layers, without a mask or auxiliary loss, once the right small set of layers is identified, though the paper still shows background leakage and identity drift in some cases. The paper also suggests the vital-layer identification procedure itself could be reused for pruning or distillation, beyond editing."
+    },
+    "changes": [
+     {
+      "finding": "Limitations said style-editing failure occurs 'while preserving subject identity', which inverts the paper's account.",
+      "action": "fixed",
+      "why": "The paper says the method struggles to change a photorealistic image to another style, and for the animation example the boy's identity also changes. The limitation now says this."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.method",
+      "problem": "Check 3/2: The draft calls the score 'one minus the mean DINOv2 perceptual distance.' The paper's text calls d 'the perceptual similarity metric' and Eq. 1 is printed as vitality = 1 - mean d. Describing d as a distance inverts the metric's meaning relative to the paper's wording, and the paper's notation is itself ambiguous here.",
+      "suggestion": "Say 'one minus the mean DINOv2 perceptual similarity between full and bypassed generations (Eq. 1)', following the paper's wording, or note that the paper's notation is ambiguous.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.before",
+      "problem": "Check 2/3: The draft says prior UNet methods chose layers based on 'early, middle and late blocks.' The paper says only that the UNet structure 'has been successfully exploited in text-driven editing through targeted manipulation of UNet decoder layers.' The early/middle/late framing is the draft's paraphrase, not the paper's wording.",
+      "suggestion": "Use the paper's framing: prior UNet editing methods exploited the well-understood layer roles by manipulating UNet decoder layers, where early-middle layers govern shape and colour and deeper layers govern finer detail.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.problem",
+      "problem": "Check 2/6: The draft generalises to 'Flux and other flow-matching DiTs.' The paper analyses only FLUX.1-dev and SD3 and describes them as 'state-of-the-art text-to-image DiT models (FLUX and SD3).'",
+      "suggestion": "Scope the claim to the models studied: 'FLUX and SD3 replace the UNet with a stack of consecutive residual MM-DiT blocks...'",
+      "severity": "nuance"
+     },
+     {
+      "field": "summary",
+      "problem": "Check 4/6: 'so the set is architecture-specific' is an inference from one additional model (SD3). The paper does not state this conclusion.",
+      "suggestion": "Report the observation only: 'the same procedure on SD3 yields a different vital set ([0,7,8,9]), so the set depends on the model.' Or state that the architecture-specificity is the atlas's inference.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.method",
+      "problem": "Check 3: The region-protection account is presented as what 'the paper attributes', but Fig. 6 illustrates the attention pattern on a single example (a man given an avocado). The paper's wording is that vital-layer injection 'strikes a good multimodal attention balance.' The draft's phrase 'the injected source features dominate only where nothing was meant to change' is an inference the paper does not state.",
+      "suggestion": "Note that the pattern is shown on one qualitative example, and attribute the balance claim to the paper's wording rather than a general mechanism.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.method",
+      "problem": "Check 2/3: The draft omits that the paper says layer 2 can be removed from the Flux vital set and that the set differs slightly across perceptual metrics (B.2). It also omits that the vital-layer set is the one used throughout, so the 10-layer list is metric-dependent in detail.",
+      "suggestion": "Add: 'The paper notes layer 2 can be dropped, and CLIP and LPIPS yield slightly different sets, though editing results were found to be negligible.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2(d): The CLIP-image score of 0.92 is reported without the paper's own caveat that CLIP_img rewards copying the input. The paper's ablation (Table 2) shows 'Injection all layers' at 0.98 CLIP_img with 0.00 CLIP_dir, so a high CLIP_img alone does not indicate better editing.",
+      "suggestion": "Add: 'CLIP_img measures similarity to the input and can be inflated by copying the source; the paper's ablations show a copy-everything variant reaching 0.98 with near-zero direction score.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2(c): The SDEdit baseline is the authors' own re-implementation on FLUX.1-dev, not an official implementation. The other baselines use official code. The draft does not state this, and it matters when reading the SDEdit rows of Tables 1, 3 and 5.",
+      "suggestion": "Add: 'SDEdit was re-implemented by the authors on FLUX.1-dev; the other baselines use official implementations.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "limitations",
+      "problem": "Check 5: The draft lists three failure modes but omits two details the paper states: pencil-sketch changes only to black-and-white, and oil-painting changes mainly smooth the image. The paper also gives the cause of the style failure, 'as it relies on attention injection,' which the draft omits.",
+      "suggestion": "Add: 'The paper states that style changes fail because the method relies on attention injection: animation changes the boy's identity, pencil sketch only goes to black-and-white, and oil painting mostly smooths the image.'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked every number in the draft against the paper: the vital layer list, the 1.15 nudge, the 3,200 samples, the Table 1 values and baseline ranges, the Table 5 percentages, the 1,920 responses, the 60.33–82.33% win-rate range, the 50 inversion steps, and the SD3 set [0,7,8,9]. All match. The draft has no novelty claims to check. No finding reaches the error threshold: the mechanisms (parallel generation, K/V replacement in image tokens, training-free, latent nudging) and the limitations are supported by the text. The findings are wording and scope nuances, so the verdict is fix, not reject."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "explained.method",
+   "problem": "Check 3/2: The draft calls the score 'one minus the mean DINOv2 perceptual distance.' The paper's text calls d 'the perceptual similarity metric' and Eq. 1 is printed as vitality = 1 - mean d. Describing d as a distance inverts the metric's meaning relative to the paper's wording, and the paper's notation is itself ambiguous here.",
+   "suggestion": "Say 'one minus the mean DINOv2 perceptual similarity between full and bypassed generations (Eq. 1)', following the paper's wording, or note that the paper's notation is ambiguous.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.before",
+   "problem": "Check 2/3: The draft says prior UNet methods chose layers based on 'early, middle and late blocks.' The paper says only that the UNet structure 'has been successfully exploited in text-driven editing through targeted manipulation of UNet decoder layers.' The early/middle/late framing is the draft's paraphrase, not the paper's wording.",
+   "suggestion": "Use the paper's framing: prior UNet editing methods exploited the well-understood layer roles by manipulating UNet decoder layers, where early-middle layers govern shape and colour and deeper layers govern finer detail.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.problem",
+   "problem": "Check 2/6: The draft generalises to 'Flux and other flow-matching DiTs.' The paper analyses only FLUX.1-dev and SD3 and describes them as 'state-of-the-art text-to-image DiT models (FLUX and SD3).'",
+   "suggestion": "Scope the claim to the models studied: 'FLUX and SD3 replace the UNet with a stack of consecutive residual MM-DiT blocks...'",
+   "severity": "nuance"
+  },
+  {
+   "field": "summary",
+   "problem": "Check 4/6: 'so the set is architecture-specific' is an inference from one additional model (SD3). The paper does not state this conclusion.",
+   "suggestion": "Report the observation only: 'the same procedure on SD3 yields a different vital set ([0,7,8,9]), so the set depends on the model.' Or state that the architecture-specificity is the atlas's inference.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.method",
+   "problem": "Check 3: The region-protection account is presented as what 'the paper attributes', but Fig. 6 illustrates the attention pattern on a single example (a man given an avocado). The paper's wording is that vital-layer injection 'strikes a good multimodal attention balance.' The draft's phrase 'the injected source features dominate only where nothing was meant to change' is an inference the paper does not state.",
+   "suggestion": "Note that the pattern is shown on one qualitative example, and attribute the balance claim to the paper's wording rather than a general mechanism.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.method",
+   "problem": "Check 2/3: The draft omits that the paper says layer 2 can be removed from the Flux vital set and that the set differs slightly across perceptual metrics (B.2). It also omits that the vital-layer set is the one used throughout, so the 10-layer list is metric-dependent in detail.",
+   "suggestion": "Add: 'The paper notes layer 2 can be dropped, and CLIP and LPIPS yield slightly different sets, though editing results were found to be negligible.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "Check 2(d): The CLIP-image score of 0.92 is reported without the paper's own caveat that CLIP_img rewards copying the input. The paper's ablation (Table 2) shows 'Injection all layers' at 0.98 CLIP_img with 0.00 CLIP_dir, so a high CLIP_img alone does not indicate better editing.",
+   "suggestion": "Add: 'CLIP_img measures similarity to the input and can be inflated by copying the source; the paper's ablations show a copy-everything variant reaching 0.98 with near-zero direction score.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "Check 2(c): The SDEdit baseline is the authors' own re-implementation on FLUX.1-dev, not an official implementation. The other baselines use official code. The draft does not state this, and it matters when reading the SDEdit rows of Tables 1, 3 and 5.",
+   "suggestion": "Add: 'SDEdit was re-implemented by the authors on FLUX.1-dev; the other baselines use official implementations.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "limitations",
+   "problem": "Check 5: The draft lists three failure modes but omits two details the paper states: pencil-sketch changes only to black-and-white, and oil-painting changes mainly smooth the image. The paper also gives the cause of the style failure, 'as it relies on attention injection,' which the draft omits.",
+   "suggestion": "Add: 'The paper states that style changes fail because the method relies on attention injection: animation changes the boy's identity, pencil sketch only goes to black-and-white, and oil painting mostly smooths the image.'",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

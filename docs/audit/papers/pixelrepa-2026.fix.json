@@ -1,0 +1,124 @@
+{
+ "paper": "pixelrepa-2026",
+ "tier": "strong-followup",
+ "started": "2026-12-13T18:48:10+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Finds that REPA, which accelerates latent diffusion transformers, improves JiT at 32x32 but degrades it at 256x256 (FID 5.14 vs 4.37 at 200 epochs), and fixes this with a masked adapter. The paper attributes the failure to the dimensionality gap between pixel space and the compressed semantic target. Valuable to the atlas as a negative result connecting two lines: representation alignment can depend on the space being generated in.",
+    "explained": {
+     "before": "REPA had been shown to accelerate latent diffusion transformers: align an intermediate transformer feature to a frozen pretrained semantic encoder's (DINOv2) output and training converges faster with better final FID. JiT had just shown a plain pixel-space transformer with x-prediction could reach performance comparable to latent-space diffusion. The paper presents applying REPA to JiT as a natural next step, and reports that doing so naively degrades FID at 256x256 (5.14 vs 4.37 at 200 epochs).",
+     "problem": "Whether representation alignment, a technique validated in latent space, transfers to pixel-space diffusion transformers, and if not, why.",
+     "idea": "At 256x256 in pixel space, direct REPA regression to a compressed DINOv2 target causes what the paper calls feature hacking. Pixel-space denoising happens in a very high-dimensional ambient image space while the alignment target is a heavily compressed representation, so regressing directly toward it acts as a shortcut objective that collapses the diversity of generated images that are visually distinct but land near the same point in feature space. REPA still helps JiT at 32x32, where the gap is small. PixelREPA transforms the alignment target: JiT features pass through a shallow, partially-masked transformer adapter before alignment, so they are not forced to match the compressed target directly. This reduces the degrees of freedom the alignment can trivially exploit and leaves the JiT features free to represent information that the compressed semantic target discards.",
+     "method": "The base model is JiT (plain ViT on raw pixel patches, x-prediction, no VAE). PixelREPA adds a Masked Transformer Adapter: a lightweight two-block self-attention transformer that takes JiT's intermediate features (from the layer before the in-context block), applies random patch-token masking at ratio 0.2, and maps the result into a transformed space that is aligned via cosine similarity to a frozen DINOv2 encoder's output (regularization weight lambda=0.1); DINOv2 is frozen throughout, the adapter is trained, and the adapter is discarded at inference so it adds no sampling cost. Everything else about JiT -- patch size 16x16, x-prediction target, no VAE -- is unchanged.",
+     "evidence": "The failure mode: at 200 epochs on ImageNet 256x256, JiT plus naive REPA reaches FID 5.14, worse than vanilla JiT's FID 4.37 at the same epoch count, while at 32x32 REPA improves over vanilla JiT. On a subset analysis, images are noised at t=0.2 and denoised, and FID is computed over 100 randomly selected classes with 100 samples per class, far fewer samples than the 50K used in Table 1. On the images that cluster tightly near class centroids in DINOv2 feature space ('Most Similar 100'), vanilla JiT beats JiT+REPA, while JiT+REPA only wins on images scattered in feature space ('Least Similar 100'), which the paper reads as REPA overfitting to the narrow external feature space and losing diversity where it collapses hardest. With the fix: PixelREPA-B/16 reduces FID from 3.66 to 3.17 and raises IS from 275.1 to 284.6 on ImageNet 256x256 (131M parameters, CFG interval [0.1,1.0], 50-step Heun sampler, 50K samples), and the paper reports over 2x faster convergence than vanilla JiT. The paper does not state the training epoch of the headline Table 1 numbers and reports single numbers without variance. The largest model, PixelREPA-H/16, reaches FID 1.81 and IS 317.2, ahead of JiT-H/16 (FID 1.86) and JiT-G/16 (FID 1.82, a 0.01 margin). Table 1 lists 953M parameters for PixelREPA-H/16, the same count as JiT-H/16 and roughly half of JiT-G's 2B; the paper does not state whether the count includes the training-only adapter.",
+     "limitations": "The paper has no explicit limitations section in the fetched text. It concedes in its ablations that a higher mask ratio (0.5) degrades performance because of excessive information bottleneck, and that an unmasked adapter (FID 4.68 at 200 epochs) still falls behind vanilla JiT. The method results are reported only on ImageNet 256x256, with lambda=0.1 and r=0.2 fixed across model sizes B, L and H. The atlas notes that the paper reports a single mask-ratio sweep (0.1 to 0.5, Table 2), so 0.2 is a tuned value, and that the dimensionality explanation is the paper's hypothesis, supported by experiments on JiT only.",
+     "why_it_matters": "In this atlas, the paper is read as a negative result connecting two lines the atlas tracks separately, REPA and JiT: it reports that naive REPA hurts JiT at 256x256 and attributes this to the dimensionality mismatch between the denoising space and the alignment target, tested only on JiT and ImageNet. That is evidence against treating REPA as a free, general-purpose accelerator, and it suggests that techniques imported from latent-space diffusion into pixel-space diffusion are worth re-examining rather than assuming they transfer."
+    },
+    "changes": [
+     {
+      "finding": "before: 'had not been tested' claim",
+      "action": "fixed",
+      "why": "The paper calls applying REPA to JiT a natural next step and cites no prior test either way. I replaced the clause with the paper's own result. I also replaced 'near-default trick', which is not in the paper's description of REPA, with what the paper says REPA was shown to do."
+     },
+     {
+      "finding": "summary: REPA hurts JiT without the resolution qualifier",
+      "action": "fixed",
+      "why": "Fig. 3(a) shows REPA improves JiT at 32x32 and Fig. 3(b) shows degradation at 256x256, so the summary now states both and the FID numbers."
+     },
+     {
+      "finding": "idea: 'REPA does not transfer' is too general",
+      "action": "fixed",
+      "why": "The paper's claim is that direct regression fails at 256x256 pixel space, with a gain at 32x32. I reworded the idea to name feature hacking and the transformed alignment target."
+     },
+     {
+      "finding": "why_it_matters: overgeneralised 'not portable' claim",
+      "action": "fixed",
+      "why": "The evidence covers only JiT on ImageNet, and the dimensionality explanation is the paper's hypothesis. I rephrased it as the atlas's view with that scope."
+     },
+     {
+      "finding": "evidence: subset result lacks sample-size caveat",
+      "action": "fixed",
+      "why": "Fig. 5 uses 100 randomly selected classes with 100 samples per class, and images are noised at t=0.2. I added both, along with the contrast to the 50K samples in Table 1."
+     },
+     {
+      "finding": "evidence: epoch range and single-run margin",
+      "action": "fixed",
+      "why": "The paper does not say at which epoch the Table 1 numbers were obtained, and it reports no variance. I removed 'tracked across 50 to 600 epochs' and added the caveats and the 0.01 margin versus JiT-G."
+     },
+     {
+      "finding": "limitations: scaling claim contradicts paper and atlas inference unlabelled",
+      "action": "fixed",
+      "why": "The paper evaluates B, L and H, so the 'not shown across scales' claim is removed. The tuned-hyperparameter inference is now labelled as an atlas observation. I also added the paper's own unmasked-adapter concession."
+     },
+     {
+      "finding": "method/evidence: parameter-count caveat for PixelREPA-H",
+      "action": "fixed",
+      "why": "The count appears in the evidence field, not in method, which is unchanged. Table 1 lists 953M for PixelREPA-H, the same as JiT-H, and the paper does not say whether the training-only adapter is included, so I added that caveat."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "summary / why_it_matters / limitations",
+      "problem": "Check 4/2: The draft attributes the failure to a single cause, the dimensionality gap. The paper's Section 4 names two causes, '(1) the dimensionality of representation, and (2) the perceptual compression', and the abstract frames the root as an 'information asymmetry'. The draft drops the second cause, so the mechanism is narrower than the paper's.",
+      "suggestion": "Say the paper attributes the failure to an information asymmetry between pixel space and the compressed semantic target, with two named causes: dimensionality of representation and perceptual compression (Sec. 4). Use the same wording in limitations, where it is currently described as 'the dimensionality explanation'.",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2d: The draft sets the 200-epoch ablation numbers (JiT 4.37, JiT+REPA 5.14, PixelREPA 4.00 in Table 3) beside the Table 1 headline numbers (JiT-B 3.66 to PixelREPA-B 3.17) without saying they come from different training lengths. The 200-epoch PixelREPA result (4.00) is not the 3.17 headline, and the 200-epoch JiT baseline (4.37) is not the 3.66 headline. The draft notes the headline epoch is unstated but does not warn that the two sets of numbers are not comparable.",
+      "suggestion": "Add that the headline Table 1 numbers are at an unstated training length, while the REPA-vs-JiT comparison (5.14 vs 4.37) and the masking ablation (Table 3: 4.00 for PixelREPA) are at 200 epochs on B/16. Note that the 200-epoch numbers do not reproduce the 3.66/3.17 headline.",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence (parameter count)",
+      "problem": "Check 2d: The draft says the paper does not state whether the 953M / 131M counts include the training-only adapter. Table 1 lists PixelREPA-B and JiT-B both at 131M, and PixelREPA-H and JiT-H both at 953M, even though the adapter is two JiT-sized blocks. The identical counts suggest the adapter is excluded, which the draft does not mention.",
+      "suggestion": "Keep the caveat, and add that the identical counts for PixelREPA and JiT at each size suggest the reported parameter count excludes the training-only adapter. The paper does not state this explicitly.",
+      "severity": "nuance"
+     },
+     {
+      "field": "limitations",
+      "problem": "Check 5: The paper says the adapter 'incurs no additional cost at inference', but the draft does not mention that training cost is added (the adapter forward/backward and the masking pass). The 2x convergence claim is given in epochs, and the training overhead of the adapter is not reported. The draft's limitations list omits this.",
+      "suggestion": "Add to limitations: the paper reports no inference overhead, but it does not report the wall-clock or FLOP cost of training the MTA, so the 2x faster convergence is measured per epoch, not per unit of compute.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked the draft's numbers against Table 1, Table 2, Table 3, Section 5, and the Appendix. All of the main figures are correct: 3.66→3.17 FID, 275.1→284.6 IS, 1.81/317.2 for H/16, 1.86 for JiT-H, 1.82 for JiT-G, 5.14 vs 4.37 at 200 epochs, λ=0.1, r=0.2, two adapter blocks, and frozen DINOv2. The mechanisms (frozen encoder, trained adapter, adapter discarded at inference, x-prediction, velocity loss) are correct. The subset analysis is described correctly, including 100 classes × 100 samples and t=0.2. I found no error-level problems. The draft's limitations correctly state that the paper has no limitations section. The findings above are about framing and completeness."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "summary / why_it_matters / limitations",
+   "problem": "Check 4/2: The draft attributes the failure to a single cause, the dimensionality gap. The paper's Section 4 names two causes, '(1) the dimensionality of representation, and (2) the perceptual compression', and the abstract frames the root as an 'information asymmetry'. The draft drops the second cause, so the mechanism is narrower than the paper's.",
+   "suggestion": "Say the paper attributes the failure to an information asymmetry between pixel space and the compressed semantic target, with two named causes: dimensionality of representation and perceptual compression (Sec. 4). Use the same wording in limitations, where it is currently described as 'the dimensionality explanation'.",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "Check 2d: The draft sets the 200-epoch ablation numbers (JiT 4.37, JiT+REPA 5.14, PixelREPA 4.00 in Table 3) beside the Table 1 headline numbers (JiT-B 3.66 to PixelREPA-B 3.17) without saying they come from different training lengths. The 200-epoch PixelREPA result (4.00) is not the 3.17 headline, and the 200-epoch JiT baseline (4.37) is not the 3.66 headline. The draft notes the headline epoch is unstated but does not warn that the two sets of numbers are not comparable.",
+   "suggestion": "Add that the headline Table 1 numbers are at an unstated training length, while the REPA-vs-JiT comparison (5.14 vs 4.37) and the masking ablation (Table 3: 4.00 for PixelREPA) are at 200 epochs on B/16. Note that the 200-epoch numbers do not reproduce the 3.66/3.17 headline.",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence (parameter count)",
+   "problem": "Check 2d: The draft says the paper does not state whether the 953M / 131M counts include the training-only adapter. Table 1 lists PixelREPA-B and JiT-B both at 131M, and PixelREPA-H and JiT-H both at 953M, even though the adapter is two JiT-sized blocks. The identical counts suggest the adapter is excluded, which the draft does not mention.",
+   "suggestion": "Keep the caveat, and add that the identical counts for PixelREPA and JiT at each size suggest the reported parameter count excludes the training-only adapter. The paper does not state this explicitly.",
+   "severity": "nuance"
+  },
+  {
+   "field": "limitations",
+   "problem": "Check 5: The paper says the adapter 'incurs no additional cost at inference', but the draft does not mention that training cost is added (the adapter forward/backward and the masking pass). The 2x convergence claim is given in epochs, and the training overhead of the adapter is not reported. The draft's limitations list omits this.",
+   "suggestion": "Add to limitations: the paper reports no inference overhead, but it does not report the wall-clock or FLOP cost of training the MTA, so the 2x faster convergence is measured per epoch, not per unit of compute.",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

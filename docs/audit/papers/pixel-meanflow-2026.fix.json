@@ -1,0 +1,221 @@
+{
+ "paper": "pixel-meanflow-2026",
+ "tier": "strong-followup",
+ "started": "2026-12-13T18:46:12+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Carries MeanFlow into pixel space, removing the VAE and latent tokenizer while keeping one-step generation. The clearest convergence point of the pixel-space and one-step lines. pMF needs no VAE or latent tokenizer. Its training adds LPIPS perceptual losses based on pretrained VGG and ConvNeXt-V2 networks, and the paper does not describe any encoder use at sampling time.",
+    "explained": {
+     "before": "MeanFlow methods such as iMF-XL/2 already achieved one-step generation with FID 1.72 on ImageNet 256x256, but did so in VAE latent space, still requiring a pretrained tokenizer and its decoder at both training and inference. Separately, pixel-space diffusion work such as JiT showed a plain transformer can generate directly on raw pixels by predicting clean data (x-prediction) rather than noise, under the manifold hypothesis that denoised images lie on a low-dimensional manifold even though noised quantities do not, but JiT still needed many sampling steps.",
+     "problem": "One-step generation and latent-free pixel-space generation had each been solved separately, but combining them poses a direct conflict. One-step MeanFlow training requires the network to model trajectories across arbitrary (r, t) time pairs, a task suited to a velocity-space target, while pixel-space generation requires an x-prediction target aligned to the low-dimensional image manifold, since a network asked to predict a noised quantity in raw pixel space rather than a denoised one fails catastrophically. Prior one-step pixel-space results came from GANs and from EPG, which reaches 8.82 FID with self-supervised pre-training and which the paper takes to be the only other one-step, latent-free diffusion/flow method.",
+     "idea": "Separate what the network outputs from what the loss is computed on. Let the network predict clean pixels directly, on the presumed low-dimensional image manifold, while defining the training loss through MeanFlow's average-velocity formulation in velocity space, connecting the two through an explicit algebraic transformation between the manifold and the average-velocity field.",
+     "method": "pMF operates entirely in pixel space with no VAE and no pretrained tokenizer at either training or sampling time. A DiT-style Vision Transformer with patch size 16 at 256x256 (patch dimension 768) or patch size 32 at 512x512 (patch dimension 3072) directly outputs a denoised-image prediction x_theta(z_t, r, t), the network's actual output space, rather than noise or velocity. This is converted to an average velocity via u_theta = (z_t - x_theta) / t, and the MeanFlow loss is computed in that velocity space following the iMF formulation V_theta = u_theta + (t - r) * JVP_stopgrad, with loss equal to the squared difference between V_theta and the instantaneous velocity v = noise - x. The JVP that computes du/dt is still used, via automatic differentiation, to build this velocity-space loss target; what changes relative to prior MeanFlow work is that the network's own parameterized output is x-prediction on the manifold rather than a raw velocity or noise prediction. Models range from B/16 (119M parameters) to H/16 (956M), trained for 160 to 360 epochs at batch size 1024 with the Muon optimizer and a perceptual loss (LPIPS plus ConvNeXt features) applied only below a noise threshold.",
+     "evidence": "pMF-H/16 at 360 epochs reaches FID 2.22 at 256x256 and pMF-H/32 reaches FID 2.48 at 512x512, both at true one-step (1 NFE) sampling with classifier-free guidance. This trails the latent-space one-step iMF-XL/2 at FID 1.72 (1 NFE), the multi-step latent SiT-XL/2+REPA at FID 1.42 (250x2 NFE), and the multi-step pixel-space JiT-G/16 at FID 1.82 (100x2 NFE) and PixelDiT-XL/16 at FID 1.61 (100x2 NFE), although the paper says pMF remains competitive and substantially narrows the gap with multi-step and latent-based methods. It clearly beats the one-step pixel-space EPG-L/16 (FID 8.82, which relies on pretraining) and is comparable to StyleGAN-XL (FID 2.30), at 271 GFLOPs for pMF-H/16 versus 1574 GFLOPs for StyleGAN-XL. Ablations show the choice of prediction target is decisive. At 256x256 with B/16 (MSE loss, Muon, 160 epochs, no perceptual loss), x-prediction reaches FID 9.56 while u-prediction (average velocity, a noisy quantity with full support in the high-dimensional space) collapses to FID 164.89; adding perceptual loss brings x-prediction to FID 3.53. Restricting the MeanFlow time sampling to only r=t or only r=0, instead of the full (r, t) plane, degrades FID to between 106.59 and 389.28, against 3.53 for the full sampler (B/16, perceptual loss, 160 epochs).",
+     "limitations": "The paper concedes that for the general case r in (0, t) the quantity x is not guaranteed to correspond to an image sample from the data manifold, and its simulations only suggest that x behaves like a denoised image, so the manifold hypothesis is empirically supported rather than theoretically proven. The atlas notes that pMF trails the latent-space one-step iMF-XL/2 by 0.50 FID (2.22 versus 1.72). The perceptual loss relies on pretrained VGG and ConvNeXt-V2 networks. The paper trains from scratch with no distillation from a larger model.",
+     "why_it_matters": "The paper's own survey finds EPG (8.82 FID, with self-supervised pre-training) to be the only other one-step, latent-free diffusion/flow method, and pMF reaches 2.22 FID in this regime. In this atlas, it is read as showing that separating the network's prediction target (x on the manifold) from the loss's computation space (MeanFlow velocity) resolves what looked like a direct conflict between the two lines of work. If the approach holds up at scale, it removes the VAE and latent tokenizer from the generation pipeline."
+    },
+    "changes": [
+     {
+      "finding": "why_it_matters claimed pMF is the first one-step, latent-free pixel-space method",
+      "action": "fixed",
+      "why": "Sec. 6.3 names EPG as the only other method in this category and Table 6 lists it at 8.82 FID, so the priority claim was replaced with the paper's scoped wording."
+     },
+     {
+      "finding": "explained.problem said no method had achieved one-step, latent-free pixel-space generation",
+      "action": "fixed",
+      "why": "Table 6 lists 1-NFE pixel-space GANs and EPG-L/16, so the absolute sentence was narrowed to what the paper supports."
+     },
+     {
+      "finding": "evidence said pMF improves on JiT-G/16 (1.82)",
+      "action": "fixed",
+      "why": "Lower FID is better, so 2.22 is worse than JiT-G/16 at 1.82 and PixelDiT-XL/16 at 1.61. The text now says pMF trails them and keeps the paper's 'competitive, narrows the gap' framing."
+     },
+     {
+      "finding": "evidence said pMF clearly beats StyleGAN-XL (2.30)",
+      "action": "fixed",
+      "why": "The paper says pMF achieves comparable FID with substantially lower compute. The text now says comparable and keeps the GFLOPs figures."
+     },
+     {
+      "finding": "evidence mixed 3.53 (with perceptual loss) and 164.89 (Table 2b) as the same setup",
+      "action": "fixed",
+      "why": "Table 2(b) is the matched comparison, with MSE loss and no perceptual loss: 9.56 for x-prediction versus 164.89 for u-prediction. The 3.53 is now stated as the result after adding perceptual loss. The time-sampler numbers also now carry their setting."
+     },
+     {
+      "finding": "evidence called u-prediction 'raw velocity'",
+      "action": "fixed",
+      "why": "In the paper u is the average velocity and v is the instantaneous velocity. The text now says average velocity and gives the paper's reason, that u is noisy with full support in the high-dimensional space."
+     },
+     {
+      "finding": "summary claimed no VAE or foundation encoder is needed at training or sampling time",
+      "action": "fixed",
+      "why": "The paper does not use the term foundation encoder, and training uses LPIPS built on pretrained VGG and ConvNeXt-V2 networks. The summary now says this and notes the paper describes no encoder use at sampling time."
+     },
+     {
+      "finding": "limitations contained atlas inferences and a method detail presented as paper concessions",
+      "action": "fixed",
+      "why": "The paper has no limitations section. The FID gap is now labelled as an atlas observation, the threshold detail was removed because the method field already covers it, and the dependence on pretrained VGG/ConvNeXt-V2 was added. The paper's concession about the r in (0, t) case is kept."
+     },
+     {
+      "finding": "orgs field lists only MIT and should add CMU",
+      "action": "rejected",
+      "why": "The entry has no orgs field and the required output has none, so there is nothing to edit. The paper does list Zhengyang Geng at CMU."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "method",
+      "problem": "Mechanism misdescribed (Check 3). The draft says what changes relative to prior MeanFlow work is that the network outputs x 'rather than a raw velocity or noise prediction'. The paper's Table 1 and Sec. 3 say MeanFlow and iMF predict the average velocity u (u-prediction, v-loss). Neither MF nor iMF predicts v or noise.",
+      "suggestion": "Replace with: what changes relative to iMF is that the network outputs the denoised-image quantity x (x-prediction, on the presumed manifold) instead of the average velocity u, and u_theta is derived from x via u = (z_t - x)/t. Paper Table 1: MF/iMF prediction space = u; pMF prediction space = x, loss space = v.",
+      "severity": "error"
+     },
+     {
+      "field": "evidence",
+      "problem": "Number attributed to the wrong setting (Check 2b/d). The draft says 'adding perceptual loss brings x-prediction to FID 3.53'. The paper says VGG-based LPIPS alone gives FID 5.62 (from 9.56), and only the ConvNeXt-V2 perceptual variant gives 3.53.",
+      "suggestion": "Say: 'adding VGG-based LPIPS brings x-prediction to FID 5.62; adding the ConvNeXt-V2 perceptual variant brings it to 3.53 (Sec. 6.2, Fig. 3b).'",
+      "severity": "error"
+     },
+     {
+      "field": "evidence",
+      "problem": "Caveat omitted (Check 2d). The paper's Appendix A.1 says Tables 6 and 7 use a modified longer-training recipe (logit-normal(0.0, 0.8) time sampler, uniform (t,r) sampling with 10% probability, t_thr reduced to 0.6). The ablation numbers (9.56, 3.53) use the default 160-epoch recipe (t_thr 0.8). The draft compares ablation numbers and system-level numbers without flagging this.",
+      "suggestion": "Add: 'System-level results (Tabs. 6-7) use a modified longer-training recipe (Appendix A.1), so they are not directly comparable to the 160-epoch ablations.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "why_it_matters",
+      "problem": "Hedge dropped (Check 1). The paper says 'To our knowledge, the only other method in this category ... is EPG'. The draft states it as a fact and calls it 'the paper's own survey', which the paper is not.",
+      "suggestion": "Use: 'To the paper's knowledge, EPG (Lei et al., 2026) is the only other one-step, latent-free diffusion/flow method in its comparison.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.problem",
+      "problem": "Framing (Check 4). The paper says merging the two directions 'poses a more demanding task for the neural network'. It does not describe a 'direct conflict'. The draft's conflict framing is its own interpretation, presented as the paper's problem statement.",
+      "suggestion": "Use the paper's wording: 'Merging one-step generation with pixel-space generation is a more demanding task for the network, since it must handle (r,t) trajectories and manifold learning without a pretrained tokenizer.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "limitations",
+      "problem": "The paper has no explicit limitations section. The listed items are mostly the atlas's own observations (the manifold hypothesis is only empirically supported; the perceptual loss depends on pretrained VGG/ConvNeXt; the 0.50 FID gap) mixed with the one paper-stated hedge (the general case r in (0,t) is not guaranteed to be on the manifold). They are not labelled as atlas observations, and the draft does not say the paper states no explicit limitations.",
+      "suggestion": "State that the paper has no explicit limitations section. Keep the r in (0,t) hedge attributed to the paper, and label the FID gap and the pretrained-perceptual-network dependence as the atlas's observations.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "Checked novelty claims, all numbers in evidence against Tables 2, 3, 4, 5, 6, 7 and the text, the mechanism descriptions, the idea, the limitations, and unsupported facts. Numbers that match: iMF-XL/2 1.72, SiT-XL/2+REPA 1.42, JiT-G/16 1.82, PixelDiT 1.61, EPG 8.82, StyleGAN-XL 2.30 and 1574 GFLOPs, pMF-H/16 271 GFLOPs, u-pred 164.89, x-pred 9.56, time-sampler range 106.59 to 389.28 vs 3.53, pMF-H/32 2.48, patch dim 3072. The 0.50 gap is correct and labelled as the atlas's own. The idea statement matches the paper's central bet. No unsupported affiliations or release facts were found. Minor paper inconsistency not flagged: B/16 is 119M in Table 5 and 118M in Table 6."
+   }
+  },
+  {
+   "revision": {
+    "summary": "Carries MeanFlow into pixel space, removing the VAE and latent tokenizer while keeping one-step generation. The clearest convergence point of the pixel-space and one-step lines. pMF needs no VAE or latent tokenizer. Its training adds LPIPS perceptual losses based on pretrained VGG and ConvNeXt-V2 networks, and the paper does not describe any encoder use at sampling time.",
+    "explained": {
+     "before": "MeanFlow methods such as iMF-XL/2 already achieved one-step generation with FID 1.72 on ImageNet 256x256, but did so in VAE latent space, still requiring a pretrained tokenizer and its decoder at both training and inference. Separately, pixel-space diffusion work such as JiT showed a plain transformer can generate directly on raw pixels by predicting clean data (x-prediction) rather than noise, under the manifold hypothesis that denoised images lie on a low-dimensional manifold even though noised quantities do not, but JiT still needed many sampling steps.",
+     "problem": "One-step generation and latent-free pixel-space generation had each been solved separately, but combining them poses a direct conflict. One-step MeanFlow training requires the network to model trajectories across arbitrary (r, t) time pairs, a task suited to a velocity-space target, while pixel-space generation requires an x-prediction target aligned to the low-dimensional image manifold, since a network asked to predict a noised quantity in raw pixel space rather than a denoised one fails catastrophically. Prior one-step pixel-space results came from GANs and from EPG, which reaches 8.82 FID with self-supervised pre-training and which the paper takes to be the only other one-step, latent-free diffusion/flow method.",
+     "idea": "Separate what the network outputs from what the loss is computed on. Let the network predict clean pixels directly, on the presumed low-dimensional image manifold, while defining the training loss through MeanFlow's average-velocity formulation in velocity space, connecting the two through an explicit algebraic transformation between the manifold and the average-velocity field.",
+     "method": "pMF operates entirely in pixel space with no VAE and no pretrained tokenizer at either training or sampling time. A DiT-style Vision Transformer with patch size 16 at 256x256 (patch dimension 768) or patch size 32 at 512x512 (patch dimension 3072) directly outputs a denoised-image prediction x_theta(z_t, r, t), the network's actual output space, rather than noise or velocity. This is converted to an average velocity via u_theta = (z_t - x_theta) / t, and the MeanFlow loss is computed in that velocity space following the iMF formulation V_theta = u_theta + (t - r) * JVP_stopgrad, with loss equal to the squared difference between V_theta and the instantaneous velocity v = noise - x. The JVP that computes du/dt is still used, via automatic differentiation, to build this velocity-space loss target; what changes relative to iMF is that the network's own parameterized output is the denoised-image quantity x (x-prediction, on the presumed manifold) instead of the average velocity u (u-prediction), with u_theta derived from x via u = (z_t - x)/t. Models range from B/16 (119M parameters) to H/16 (956M), trained for 160 to 360 epochs at batch size 1024 with the Muon optimizer and a perceptual loss (LPIPS plus ConvNeXt features) applied only below a noise threshold.",
+     "evidence": "pMF-H/16 at 360 epochs reaches FID 2.22 at 256x256 and pMF-H/32 reaches FID 2.48 at 512x512, both at true one-step (1 NFE) sampling with classifier-free guidance. This trails the latent-space one-step iMF-XL/2 at FID 1.72 (1 NFE), the multi-step latent SiT-XL/2+REPA at FID 1.42 (250x2 NFE), and the multi-step pixel-space JiT-G/16 at FID 1.82 (100x2 NFE) and PixelDiT-XL/16 at FID 1.61 (100x2 NFE), although the paper says pMF remains competitive and substantially narrows the gap with multi-step and latent-based methods. It clearly beats the one-step pixel-space EPG-L/16 (FID 8.82, which relies on pretraining) and is comparable to StyleGAN-XL (FID 2.30), at 271 GFLOPs for pMF-H/16 versus 1574 GFLOPs for StyleGAN-XL. Ablations show the choice of prediction target is decisive. At 256x256 with B/16 (MSE loss, Muon, 160 epochs, no perceptual loss), x-prediction reaches FID 9.56 while u-prediction (average velocity, a noisy quantity with full support in the high-dimensional space) collapses to FID 164.89; adding VGG-based LPIPS brings x-prediction to FID 5.62, and adding the ConvNeXt-V2 perceptual variant brings it to 3.53 (Sec. 6.2, Fig. 3b). Restricting the MeanFlow time sampling to only r=t or only r=0, instead of the full (r, t) plane, degrades FID to between 106.59 and 389.28, against 3.53 for the full sampler (B/16, perceptual loss, 160 epochs).",
+     "limitations": "The paper concedes that for the general case r in (0, t) the quantity x is not guaranteed to correspond to an image sample from the data manifold, and its simulations only suggest that x behaves like a denoised image, so the manifold hypothesis is empirically supported rather than theoretically proven. The atlas notes that pMF trails the latent-space one-step iMF-XL/2 by 0.50 FID (2.22 versus 1.72). The perceptual loss relies on pretrained VGG and ConvNeXt-V2 networks. The paper trains from scratch with no distillation from a larger model.",
+     "why_it_matters": "The paper's own survey finds EPG (8.82 FID, with self-supervised pre-training) to be the only other one-step, latent-free diffusion/flow method, and pMF reaches 2.22 FID in this regime. In this atlas, it is read as showing that separating the network's prediction target (x on the manifold) from the loss's computation space (MeanFlow velocity) resolves what looked like a direct conflict between the two lines of work. If the approach holds up at scale, it removes the VAE and latent tokenizer from the generation pipeline."
+    },
+    "changes": [
+     {
+      "finding": "Method misdescribed the change relative to prior MeanFlow work as x output instead of raw velocity or noise prediction.",
+      "action": "fixed",
+      "why": "The paper's Table 1 and Sec. 3 show MF and iMF use u-prediction with v-loss. The change relative to iMF is x-prediction instead of u-prediction, with u derived from x as (z_t - x)/t."
+     },
+     {
+      "finding": "Evidence attributed FID 3.53 to adding perceptual loss in general.",
+      "action": "fixed",
+      "why": "Sec. 6.2 says VGG-based LPIPS gives 5.62 (from 9.56) and the ConvNeXt-V2 variant further gives 3.53, so both steps are now stated."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "why_it_matters",
+      "problem": "Check 1/6: The paper does not call EPG 'the only other' method in a survey. It says 'To our knowledge, the only other method in this category ... is EPG'. The draft's 'survey finds' turns a hedged to-our-knowledge statement into a claim about a survey the paper does not contain.",
+      "suggestion": "Write: 'To the authors' knowledge, the only other one-step, latent-free diffusion/flow method is EPG (8.82 FID, with self-supervised pre-training).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2d: The headline results (2.22 at 256, 2.48 at 512) come from a modified training setup in Appendix A.1, not the ablation setup. For Tabs. 6 and 7 the paper uses logit-normal(0.0, 0.8) time sampling, samples (t,r) uniformly 10% of the time, and lowers t_thr to 0.6. The draft also does not note that FID is reported at the optimal CFG scale and interval, which the paper tunes for evaluation.",
+      "suggestion": "Add: 'Headline Tab. 6/7 numbers use a longer-training recipe (logit-normal(0,0.8) sampler, 10% uniform (t,r), t_thr=0.6) and FID at the optimal CFG scale and interval; the ablations use the default setup at 160 epochs.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "problem",
+      "problem": "Check 2c/3: The claim that predicting a noised quantity in pixel space 'fails catastrophically' is generalized beyond the evidence. The paper shows u-prediction collapsing only at 256x256 with patch dimension 768 (164.89 vs 9.56). At 64x64 with patch dimension 48, the paper says both targets work well.",
+      "suggestion": "Narrow to: 'at 256x256 with 16x16 patches (patch dimension 768), u-prediction fails catastrophically (164.89 FID), while at 64x64 (patch dimension 48) both targets work well.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "method",
+      "problem": "Check 3: The draft says the JVP 'is still used ... to build this velocity-space loss target'. In Eq. 12 the JVP is part of the prediction V_theta = u_theta + (t-r)·JVP_sg, which is regressed to the instantaneous velocity v. The JVP is not a target, though it does carry a stop-gradient.",
+      "suggestion": "Reword: 'The JVP (with stop-gradient) forms part of the prediction V_theta, which is regressed to the instantaneous velocity v = eps - x.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "limitations",
+      "problem": "Check 5: The paper has no explicit limitations section. Several items are not limitations the paper concedes: 'trains from scratch with no distillation' is a setup fact, and 'the perceptual loss relies on pretrained VGG and ConvNeXt-V2 networks' is an unlabelled atlas observation. The draft also says the manifold hypothesis is 'empirically supported rather than theoretically proven', but the paper calls it a hypothesis and an assumption, and its simulations 'suggest' the behaviour.",
+      "suggestion": "Label the atlas observations as the atlas's own. Quote the paper's wording: 'x is not guaranteed to correspond to an image sample from the data manifold' for r in (0,t), and 'our simulations suggest' that x looks like a denoised image. Move the setup facts out of the limitations field.",
+      "severity": "nuance"
+     },
+     {
+      "field": "summary",
+      "problem": "Check 6: The paper does not state that the ConvNeXt-V2 perceptual network is pretrained. It says only 'a variant based on ConvNeXt-V2'. The pretrained status is an inference, though a plausible one.",
+      "suggestion": "Write 'LPIPS based on a VGG classifier and a ConvNeXt-V2-based variant' without asserting pretraining for the ConvNeXt network, or state the inference explicitly.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "No numbers in the draft are wrong. I checked every FID, GFLOP, parameter count, and the 106.59–389.28 range against Tables 2–7 and the text, and all match. The 1.72 vs 2.22 gap (0.50) is correct. The mechanisms (x-prediction, u = (z_t − x)/t, V_theta with stop-gradient JVP, velocity-space loss, perceptual loss below t_thr) match Eqs. 8–12 and Alg. 1. The findings are wording and caveat issues, with no hard errors. The most useful fix is the omitted Appendix A.1 training recipe for the headline numbers."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "why_it_matters",
+   "problem": "Check 1/6: The paper does not call EPG 'the only other' method in a survey. It says 'To our knowledge, the only other method in this category ... is EPG'. The draft's 'survey finds' turns a hedged to-our-knowledge statement into a claim about a survey the paper does not contain.",
+   "suggestion": "Write: 'To the authors' knowledge, the only other one-step, latent-free diffusion/flow method is EPG (8.82 FID, with self-supervised pre-training).'",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "Check 2d: The headline results (2.22 at 256, 2.48 at 512) come from a modified training setup in Appendix A.1, not the ablation setup. For Tabs. 6 and 7 the paper uses logit-normal(0.0, 0.8) time sampling, samples (t,r) uniformly 10% of the time, and lowers t_thr to 0.6. The draft also does not note that FID is reported at the optimal CFG scale and interval, which the paper tunes for evaluation.",
+   "suggestion": "Add: 'Headline Tab. 6/7 numbers use a longer-training recipe (logit-normal(0,0.8) sampler, 10% uniform (t,r), t_thr=0.6) and FID at the optimal CFG scale and interval; the ablations use the default setup at 160 epochs.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "problem",
+   "problem": "Check 2c/3: The claim that predicting a noised quantity in pixel space 'fails catastrophically' is generalized beyond the evidence. The paper shows u-prediction collapsing only at 256x256 with patch dimension 768 (164.89 vs 9.56). At 64x64 with patch dimension 48, the paper says both targets work well.",
+   "suggestion": "Narrow to: 'at 256x256 with 16x16 patches (patch dimension 768), u-prediction fails catastrophically (164.89 FID), while at 64x64 (patch dimension 48) both targets work well.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "method",
+   "problem": "Check 3: The draft says the JVP 'is still used ... to build this velocity-space loss target'. In Eq. 12 the JVP is part of the prediction V_theta = u_theta + (t-r)·JVP_sg, which is regressed to the instantaneous velocity v. The JVP is not a target, though it does carry a stop-gradient.",
+   "suggestion": "Reword: 'The JVP (with stop-gradient) forms part of the prediction V_theta, which is regressed to the instantaneous velocity v = eps - x.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "limitations",
+   "problem": "Check 5: The paper has no explicit limitations section. Several items are not limitations the paper concedes: 'trains from scratch with no distillation' is a setup fact, and 'the perceptual loss relies on pretrained VGG and ConvNeXt-V2 networks' is an unlabelled atlas observation. The draft also says the manifold hypothesis is 'empirically supported rather than theoretically proven', but the paper calls it a hypothesis and an assumption, and its simulations 'suggest' the behaviour.",
+   "suggestion": "Label the atlas observations as the atlas's own. Quote the paper's wording: 'x is not guaranteed to correspond to an image sample from the data manifold' for r in (0,t), and 'our simulations suggest' that x looks like a denoised image. Move the setup facts out of the limitations field.",
+   "severity": "nuance"
+  },
+  {
+   "field": "summary",
+   "problem": "Check 6: The paper does not state that the ConvNeXt-V2 perceptual network is pretrained. It says only 'a variant based on ConvNeXt-V2'. The pretrained status is an inference, though a plausible one.",
+   "suggestion": "Write 'LPIPS based on a VGG classifier and a ConvNeXt-V2-based variant' without asserting pretraining for the ConvNeXt network, or state the inference explicitly.",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

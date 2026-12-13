@@ -1,0 +1,204 @@
+{
+ "paper": "radiov25-2024",
+ "tier": "strong-followup",
+ "started": "2026-12-13T18:51:00+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Refines the multi-teacher distillation recipe, addressing resolution and mode-switching problems that early agglomerative models such as AM-RADIO suffered.",
+    "explained": {
+     "before": "AM-RADIO and SAM-CLIP pioneered multi-teacher distillation for vision foundation models, training one student against several frozen teachers such as CLIP, DINOv2 and SAM at once. AM-RADIO suffered resolution mode switching, where low-resolution inputs produced DINO-like features and high-resolution inputs produced SAM-like features, plus teacher activation imbalance, idiosyncratic teacher artifacts, and too many output tokens for practical VLM use.",
+     "problem": "The paper fixes these four specific failure modes of the agglomerative recipe so one encoder behaves consistently across resolutions and produces a compact, fixed token budget suitable for vision-language model integration.",
+     "idea": "Train one student across multiple input resolutions so its features stay consistent from low to high resolution, which fixes the mode switch. Support this with mosaic augmentation to make SAM training at low student resolution cheaper, variance-balanced teacher losses, and a token-merging compression stage that gives VLMs a fixed token budget.",
+     "method": "The supervision is multi-teacher agglomerative distillation. A ViT student in B, L, H and g sizes, with Cropped Position Embeddings (CPE) for multi-resolution support, is trained with per-teacher adapter heads against frozen teachers. The released models use DFN CLIP, SigLIP-400m, DINOv2-g-reg and SAM-H; OpenAI CLIP was replaced by SigLIP in config C. Training runs in three resolution stages, 256px, 432px, then concurrent 432px and 1024px, over 600k iterations on DataComp1B, using MSE loss on dense features and cosine loss on summary tokens, with PHI-S balancing so high-variance teachers like SAM do not dominate optimization. A ToMeSD-style token merging stage compresses tokens for fixed VLM patch budgets. The backbone is kept frozen for dense probing, and the vision encoder is unfrozen during SFT for VLMs. The paper evaluates discriminative tasks only: segmentation, depth, classification and VLM vision towers.",
+     "evidence": "Config B, which adds multi-resolution training to the authors' own ViT-L reproduction of AM-RADIO (RADIOv2.1-L*), reaches 81.21 percent ImageNet-1k zero-shot accuracy against 78.35 percent for that reproduction baseline (Table 1; zero-shot uses the DFN CLIP language model). ADE20k semantic segmentation mIoU goes from 48.94 for RADIOv2.5-B to 54.56 for RADIOv2.5-g, each the best of linear probes at 512, 768 and 1024 pixels on frozen features (Table 8, Sec. 5.1). On VLM benchmarks in a VILA setup with MN-Minitron-8B, TextVQA is 69.6 for RADIOv2.5-g at 672px against 63.6 for RADIOv2.1-H at 512px, both with 196 tokens; the resolutions differ, and RADIOv2.1-H at 768px scores 62.8 (Table 9). A scale-equivariance error, lower is better, is the authors' own metric computed on a small set of natural images, and they apply it rather coarsely. It drops from 0.357 fine and 0.476 coarse for AM-RADIO-L to 0.102 and 0.165 for RADIOv2.5-L (Table 2).",
+     "limitations": "The paper has no explicit limitations section. It does note that it is hard to disentangle the benefit of intermediate-layer features from the benefit of the extra learnable parameters of the DPT head, and that it does not observe a positive impact of dense features in VLMs, where results are mostly neutral to feature selection. It also acknowledges that its tiling comparison has no strict equivalence in pixel count or token count. The atlas notes that Table A5 shows single-pass RADIOv2.5-H at 196 tokens (65.49 average) below SigLIP with tiling (68.07), which the paper does not discuss as a limitation.",
+     "why_it_matters": "In this atlas, the paper shows that resolution robustness and token efficiency in agglomerative distillation come largely from training recipe changes (multi-resolution training, mosaic augmentation, PHI-S, token merging), while a teacher swap from OpenAI CLIP to SigLIP also contributed the largest VLM gain in the ablation (Table 1)."
+    },
+    "changes": [
+     {
+      "finding": "method: 'content-adaptive position embeddings' not in paper",
+      "action": "fixed",
+      "why": "The paper says the backbone uses Cropped Position Embeddings (CPE) for multi-resolution support (Sec. 2.2, 6.2), so the entry now says that."
+     },
+     {
+      "finding": "method: teacher list wrong ('DFN CLIP or OpenAI CLIP')",
+      "action": "fixed",
+      "why": "Table A9 lists DFN CLIP, SigLIP 400m, DINOv2-g-reg and SAM-H for the released models, and Sec. 4.7 replaces OpenAI CLIP with SigLIP in config C."
+     },
+     {
+      "finding": "method: student 'frozen' for VLM towers",
+      "action": "fixed",
+      "why": "Sec. 5.1 unfreezes the vision encoder during SFT. Freezing applies only to the dense probes (Sec. 5.3.1)."
+     },
+     {
+      "finding": "method: 'no mention anywhere of diffusion models' meta-remark",
+      "action": "fixed",
+      "why": "Reference [4] is a stable-diffusion token-merging paper, so the absolute claim is false. It is replaced by a scope statement that the paper evaluates discriminative tasks only."
+     },
+     {
+      "finding": "evidence: 81.21 zero-shot is config B, baseline is the authors' reproduction, name 'RADIO-AMP-L'",
+      "action": "fixed",
+      "why": "Table 1 shows 81.21 is config B and 78.35 is RADIOv2.1-L*, the authors' ViT-L reproduction. Zero-shot uses the DFN CLIP language model, and 'RADIO-AMP' is not a paper name."
+     },
+     {
+      "finding": "evidence: TextVQA comparison at unmatched resolutions, invented name",
+      "action": "fixed",
+      "why": "Table 9 compares RADIOv2.5-g at 672px with RADIOv2.1-H at 512px, both with 196 tokens. The entry now states this and notes RADIOv2.1-H at 768px scores 62.8."
+     },
+     {
+      "finding": "evidence: ADE20k values are best of three probe resolutions",
+      "action": "fixed",
+      "why": "Sec. 5.1 reports the best result over linear probes at 512, 768 and 1024 pixels, and this caveat was missing."
+     },
+     {
+      "finding": "evidence: scale-equivariance metric is self-defined, small dataset, coarse",
+      "action": "fixed",
+      "why": "Table 2 and Sec. 4.1.2 state the metric is the authors' own, computed on a small natural-image set and applied rather coarsely."
+     },
+     {
+      "finding": "limitations: invented concessions, paper has no limitations section",
+      "action": "fixed",
+      "why": "The old concessions were results or were not in the paper, and the token-merging compute overhead is not stated anywhere. The field now says there is no limitations section, lists real caveats (DPT disentangling, dense features not helping VLMs, no strict tiling equivalence), and gives the Table A5 observation labelled as the atlas's."
+     },
+     {
+      "finding": "why_it_matters: C-RADIOv4 adoption claim and 'without changing the teacher set'",
+      "action": "fixed",
+      "why": "The text does not support a later-work claim, and config C swaps OpenAI CLIP for SigLIP and gives a large VLM gain. The sentence is now phrased as the atlas's view and states both recipe and teacher-swap contributions."
+     },
+     {
+      "finding": "orgs: NVIDIA not stated in text",
+      "action": "rejected",
+      "why": "The entry has no orgs field, so there is nothing to remove."
+     },
+     {
+      "finding": "before and summary: AM-RADIO alone 'established' agglomerative distillation, 'first agglomerative models'",
+      "action": "fixed",
+      "why": "Sec. 6.1 says AM-RADIO and SAM-CLIP pioneered multi-teacher distillation. The before field now names both, and the summary says 'early agglomerative models such as AM-RADIO'."
+     },
+     {
+      "finding": "idea: list of steps, overstated 'matches every teacher at every resolution', mosaic as 'tiled teacher inference'",
+      "action": "fixed",
+      "why": "The paper's core bet is accuracy preserved across resolutions through multi-resolution training (abstract, conclusion). Mosaic is a SAM efficiency device (Sec. 4.3), so the idea now says that and drops the overstated claim."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2 (number, comparison baseline). The draft says the ADE20k mIoU values 48.94 (RADIOv2.5-B) and 54.56 (RADIOv2.5-g) are each 'the best of linear probes at 512, 768 and 1024 pixels'. Table A6 shows RADIOv2.5-B at 48.94 (512), 50.48 (768) and 51.16 (1024), so 48.94 is the 512px value, not the best. The 'best' claim is therefore wrong for B, and nothing in the paper supports it for g. The draft also cites Table 8 as 'Sec. 5.1'; Table 8 is in Sec. 5.3.1.",
+      "suggestion": "Replace with: 'ADE20k linear-probe mIoU in Table 8 is 48.94 for RADIOv2.5-B and 54.56 for RADIOv2.5-g (Table 8, Sec. 5.3.1). Table A6 gives RADIOv2.5-B at 48.94, 50.48 and 51.16 for 512, 768 and 1024 px, so the Table 8 value does not match the best-of-three rule stated in Sec. 5.1.' Also fix the section citation.",
+      "severity": "error"
+     },
+     {
+      "field": "explained.method",
+      "problem": "Check 2 (number). The draft says training runs 'over 600k iterations'. Sec. 4.2 splits training into three stages of 300k iterations each (900k in total as listed). The 600k figure is the RADIOv2.1-L baseline's count in Sec. 2.2. The draft gives the stage schedule and the 600k total together without noticing they conflict.",
+      "suggestion": "State the stage schedule as the paper gives it: three stages of 300k iterations each (256px; 432px; concurrent 432px and 1024px). Note that Sec. 4.2 also refers to 600k iterations for the multi-resolution setup, so the total is inconsistent in the paper. Do not present 600k as the total for the released models.",
+      "severity": "error"
+     },
+     {
+      "field": "explained.method",
+      "problem": "Check 2 and Check 1 (scope claim with 'only'). The draft says 'The paper evaluates discriminative tasks only: segmentation, depth, classification and VLM vision towers.' The paper also evaluates COCO instance segmentation with its learned SAM adaptor (Sec. 2.3, 5.1), 3D understanding on Navi with multi-view correspondence and semantic correspondence on SPairs (Sec. 2.3, 5.1, Table 4), and surface normals (Table 8). The 'only' claim is contradicted by the paper.",
+      "suggestion": "Replace with the paper's list: 'The paper evaluates ImageNet zero-shot and k-NN classification, ADE20k, Pascal VOC and NYUD/Pascal Context dense tasks, depth and surface normals, COCO instance segmentation through the SAM adaptor, multi-view and SPairs correspondence on Navi/SPairs, and VILA vision-language benchmarks.'",
+      "severity": "error"
+     },
+     {
+      "field": "explained.method",
+      "problem": "Check 6 (unsupported fact). The draft says 'The released models use DFN CLIP, SigLIP-400m, DINOv2-g-reg and SAM-H.' The teacher list in Table A9 covers only RADIOv2.5-L and RADIOv2.5-H. The paper does not state the teacher set for the -B or -g releases.",
+      "suggestion": "Limit the statement to the models the paper specifies: 'Table A9 lists the teachers for RADIOv2.5-L and -H: DFN CLIP, SigLIP-400m, DINOv2-g-reg and SAM-H. The paper does not state the teachers for -B or -g.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.why_it_matters",
+      "problem": "Check 4 and Check 2 (framing). The claim that resolution robustness and token efficiency 'come largely from training recipe changes' is the atlas's interpretation, not a paper result. The paper's ablation attributes the largest VLM gain to the teacher swap (OpenAI CLIP to SigLIP, +6.7 on VLM benchmarks, Table 1). A teacher swap is not one of the training recipe changes the sentence lists, and the sentence does not separate the two.",
+      "suggestion": "Reword to a claim the paper supports: 'Table 1 attributes the largest VLM gain in the ablation to the SigLIP teacher swap (+6.7 VLM points), with token merging adding +5.9 and multi-resolution training +3.4. Resolution robustness is attributed to multi-resolution training (Fig. 2).'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "Checked the draft's novelty framing (no first/only-type priority claims beyond what the paper says about AM-RADIO and SAM-CLIP), the Table 1, 2, 8 and 9 numbers, the mechanism descriptions (frozen teachers, MSE vs cosine losses, frozen backbone for dense probing, unfrozen encoder in SFT, CPE, PHI-S), and the limitations section, which correctly reflects the paper's own caveats and labels the atlas's Table A5 observation. The TextVQA numbers, the scale-equivariance numbers, and the zero-shot numbers match the paper. Main problems: a wrong 'best of three resolutions' claim for ADE20k, an iteration count that conflicts with the stage schedule, and a scope claim that the paper's own evaluations contradict."
+   }
+  },
+  {
+   "revision": {
+    "summary": "Refines the multi-teacher distillation recipe, addressing resolution and mode-switching problems that early agglomerative models such as AM-RADIO suffered.",
+    "explained": {
+     "before": "AM-RADIO and SAM-CLIP pioneered multi-teacher distillation for vision foundation models, training one student against several frozen teachers such as CLIP, DINOv2 and SAM at once. AM-RADIO suffered resolution mode switching, where low-resolution inputs produced DINO-like features and high-resolution inputs produced SAM-like features, plus teacher activation imbalance, idiosyncratic teacher artifacts, and too many output tokens for practical VLM use.",
+     "problem": "The paper fixes these four specific failure modes of the agglomerative recipe so one encoder behaves consistently across resolutions and produces a compact, fixed token budget suitable for vision-language model integration.",
+     "idea": "Train one student across multiple input resolutions so its features stay consistent from low to high resolution, which fixes the mode switch. Support this with mosaic augmentation to make SAM training at low student resolution cheaper, variance-balanced teacher losses, and a token-merging compression stage that gives VLMs a fixed token budget.",
+     "method": "The supervision is multi-teacher agglomerative distillation. A ViT student in B, L, H and g sizes, with Cropped Position Embeddings (CPE) for multi-resolution support, is trained with per-teacher adapter heads against frozen teachers. The released models use DFN CLIP, SigLIP-400m, DINOv2-g-reg and SAM-H; OpenAI CLIP was replaced by SigLIP in config C. Training runs in three resolution stages of 300k iterations each: 256px, then 432px, then concurrent 432px and 1024px, on DataComp1B. Sec. 4.2 also refers to 600k iterations for the multi-resolution setup, so the paper's stated total is inconsistent. Training uses MSE loss on dense features and cosine loss on summary tokens, with PHI-S balancing so high-variance teachers like SAM do not dominate optimization. A ToMeSD-style token merging stage compresses tokens for fixed VLM patch budgets. The backbone is kept frozen for dense probing, and the vision encoder is unfrozen during SFT for VLMs. The paper evaluates ImageNet zero-shot and k-NN classification, ADE20k, Pascal VOC, NYUDv2 and Pascal Context dense tasks, depth and surface normals, COCO instance segmentation through the SAM adaptor, multi-view and SPairs correspondence, and VILA vision-language benchmarks.",
+     "evidence": "Config B, which adds multi-resolution training to the authors' own ViT-L reproduction of AM-RADIO (RADIOv2.1-L*), reaches 81.21 percent ImageNet-1k zero-shot accuracy against 78.35 percent for that reproduction baseline (Table 1; zero-shot uses the DFN CLIP language model). ADE20k linear-probe semantic segmentation mIoU is 48.94 for RADIOv2.5-B and 54.56 for RADIOv2.5-g (Table 8, Sec. 5.3.1). Sec. 5.1 says the best of probes at 512, 768 and 1024 pixels is reported, but Table A6 gives RADIOv2.5-B at 48.94, 50.48 and 51.16 for those resolutions, so the Table 8 value for B is the 512px value rather than the best. On VLM benchmarks in a VILA setup with MN-Minitron-8B, TextVQA is 69.6 for RADIOv2.5-g at 672px against 63.6 for RADIOv2.1-H at 512px, both with 196 tokens; the resolutions differ, and RADIOv2.1-H at 768px scores 62.8 (Table 9). A scale-equivariance error, lower is better, is the authors' own metric computed on a small set of natural images, and they apply it rather coarsely. It drops from 0.357 fine and 0.476 coarse for AM-RADIO-L to 0.102 and 0.165 for RADIOv2.5-L (Table 2).",
+     "limitations": "The paper has no explicit limitations section. It does note that it is hard to disentangle the benefit of intermediate-layer features from the benefit of the extra learnable parameters of the DPT head, and that it does not observe a positive impact of dense features in VLMs, where results are mostly neutral to feature selection. It also acknowledges that its tiling comparison has no strict equivalence in pixel count or token count. The atlas notes that Table A5 shows single-pass RADIOv2.5-H at 196 tokens (65.49 average) below SigLIP with tiling (68.07), which the paper does not discuss as a limitation.",
+     "why_it_matters": "In this atlas, the paper shows that resolution robustness and token efficiency in agglomerative distillation come largely from training recipe changes (multi-resolution training, mosaic augmentation, PHI-S, token merging), while a teacher swap from OpenAI CLIP to SigLIP also contributed the largest VLM gain in the ablation (Table 1)."
+    },
+    "changes": [
+     {
+      "finding": "Evidence claims ADE20k values 48.94 and 54.56 are the best of probes at 512/768/1024 px, and cites Table 8 as Sec. 5.1.",
+      "action": "fixed",
+      "why": "Table A6 shows RADIOv2.5-B at 48.94/50.48/51.16, so 48.94 is the 512px value, not the best. The 'best' claim is removed and the mismatch with Sec. 5.1 is noted. Nothing in the paper supports it for g. Table 8 is in Sec. 5.3.1."
+     },
+     {
+      "finding": "Method says training runs over 600k iterations, which conflicts with the three 300k-iteration stages.",
+      "action": "fixed",
+      "why": "Sec. 4.2 lists three stages of 300k iterations each. The 600k figure comes from the baseline in Sec. 2.2 and from a sentence in Sec. 4.2, so the entry now gives the per-stage schedule and notes that the paper's total is inconsistent."
+     },
+     {
+      "finding": "Method says the paper evaluates discriminative tasks only: segmentation, depth, classification and VLM vision towers.",
+      "action": "fixed",
+      "why": "The paper also evaluates COCO instance segmentation via the SAM adaptor, surface normals, multi-view and SPairs correspondence, and NYUDv2 and Pascal Context. The 'only' claim is replaced with the paper's list of evaluations."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "why_it_matters",
+      "problem": "Check 3 (mechanism): the draft lists token merging among the 'training recipe changes' that give resolution robustness and token efficiency. The paper applies Token Merging to the vision encoder's output at inference-time compression for VLMs (Sec. 4.8, Table A4 'Output' merging, Config E). It is not a training change.",
+      "suggestion": "Separate the two. Training-side changes are multi-resolution training, mosaic augmentation and PHI-S. Token merging is a post-encoder compression step applied for VLM use (Sec. 4.8, Config E, Table A4).",
+      "severity": "error"
+     },
+     {
+      "field": "why_it_matters",
+      "problem": "Check 2/4: 'the paper shows that resolution robustness and token efficiency ... come largely from training recipe changes' is not something the paper shows. It gives no decomposition of gains by source. Its own ablation says the OpenAI CLIP to SigLIP teacher swap gave the largest VLM gain (+6.7 average, Sec. 5.2), and the ViT-H backbone change also improved all metrics (Config D).",
+      "suggestion": "Hedge the claim, e.g. 'In Table 1, the largest VLM gain comes from the SigLIP teacher swap (+6.7 average, Sec. 5.2); the paper does not isolate how much of the resolution robustness comes from training changes versus teacher or backbone changes.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "before",
+      "problem": "Check 3: 'training one student against several frozen teachers' is attributed to AM-RADIO. The paper never states that the teachers are frozen during distillation. 'Frozen' is stated only for the backbone during probing (Sec. 5.1, 5.3.1).",
+      "suggestion": "Drop 'frozen' or say 'against several teacher models', since the paper only describes teacher features being generated by inference on DataComp1B (Sec. 2.2).",
+      "severity": "nuance"
+     },
+     {
+      "field": "before",
+      "problem": "Check 4/2: the paper's introduction frames 'excessive number of output tokens' as a general VLM problem ('most methods will return more image tokens'), not as a specific AM-RADIO failure mode. The draft attributes it to AM-RADIO.",
+      "suggestion": "Say that the paper identifies excessive output tokens as a general challenge for VLM use of high-resolution encoders, and that AM-RADIO's high-resolution behaviour makes the problem worse for VLMs.",
+      "severity": "nuance"
+     },
+     {
+      "field": "method",
+      "problem": "Check 2 (number consistency): the draft notes the 600k-iteration inconsistency but does not give the arithmetic. Sec. 4.2 says 600k iterations, but three stages of 300k each sum to 900k. Sec. 2.2 separately says the baseline used 600k iterations.",
+      "suggestion": "State the inconsistency explicitly: 'Sec. 4.2 says the multi-resolution setup uses 600k iterations, but its three stages are 300k each (900k total).'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "Checked the draft's numbers against Tables 1, 2, 8, 9, A6 and the appendix text. Table 1 (81.21 vs 78.35), Table 2 (0.357/0.476, 0.102/0.165), Table 8 (48.94, 54.56) and Table 9 (69.6, 63.6, 62.8) all match. The draft correctly flags that Table 8's B value (48.94) is the 512px value, not the best as Sec. 5.1 claims. The limitations field is accurate: the paper has no limitations section, and the Table A5 observation is labelled as the atlas's own. No novelty-priority claims were found, and no unsupported affiliations or release facts. The main error is the classification of token merging as a training recipe change."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written (Opus resolved the remaining error)",
+ "left": [
+  {
+   "field": "why_it_matters",
+   "problem": "Check 3 (mechanism): the draft lists token merging among the 'training recipe changes' that give resolution robustness and token efficiency. The paper applies Token Merging to the vision encoder's output at inference-time compression for VLMs (Sec. 4.8, Table A4 'Output' merging, Config E). It is not a training change.",
+   "suggestion": "Separate the two. Training-side changes are multi-resolution training, mosaic augmentation and PHI-S. Token merging is a post-encoder compression step applied for VLM use (Sec. 4.8, Config E, Table A4).",
+   "severity": "error"
+  }
+ ],
+ "written": true
+}

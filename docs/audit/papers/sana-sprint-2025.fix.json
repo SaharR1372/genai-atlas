@@ -1,0 +1,163 @@
+{
+ "paper": "sana-sprint-2025",
+ "tier": "strong-followup",
+ "started": "2026-12-13T19:10:10+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Combines continuous-time consistency distillation with an adversarial term to reach 1-4 step text-to-image generation, reported faster than FLUX-schnell at comparable quality. Distillation-based, so it depends on a strong multi-step teacher, though unlike variational score distillation methods it does not train an additional diffusion model alongside the student.",
+    "explained": {
+     "before": "Before this, few-step text-to-image distillation split into two camps. Consistency distillation such as LCM kept training stable but eroded quality below four steps, especially semantic alignment to the prompt. Adversarial approaches such as ADD and LADD reached strong single-step fidelity but suffered oscillatory GAN dynamics and needed careful re-tuning for every new backbone, while variational score distillation methods required training a second diffusion model alongside the student, adding memory and compute overhead.",
+     "problem": "The paper asks whether a single distillation recipe can combine the training stability of consistency distillation with the sample fidelity of adversarial distillation, and whether one model can serve 1 to 4 inference steps without training a separate model per step count.",
+     "idea": "Reformulate a pretrained flow-matching teacher into the TrigFlow parameterization so continuous-time consistency distillation (sCM) applies without training from scratch, then add a latent adversarial loss (LADD) on top. sCM anchors the student to the teacher's trajectory and keeps training stable, while LADD sharpens single-step sample fidelity where sCM alone is weakest.",
+     "method": "SANA-Sprint operates in the VAE latent space inherited from the SANA teacher, not pixels. Training regresses the TrigFlow-parameterized consistency function, which predicts the clean latent x0 along the probability-flow ODE. The sCM loss (Eq. 9) regresses the student's F_theta onto a stop-gradient target F_theta- minus a tangent term given by the Jacobian-vector product of the parameterized consistency function, with weighting e^{w_phi(t)}/D and adaptive offset w_phi(t). The teacher is a pruned and fine-tuned version of SANA-1.5 (4.8B); before distillation it is briefly fine-tuned for 5,000 iterations to add QK-normalization and a dense timestep embedding c_noise(t) = t, then frozen and used only to supply the velocity field and, through its frozen features, the discriminator for the LADD term. Guidance is distilled directly into the student via a CFG embedding rather than run as a separate classifier-free-guidance forward pass at inference. Student sizes of 0.6B and 1.6B parameters are trained with total loss sCM plus 0.5 times LADD, with 50% of training timesteps set to t = pi/2 (max-time weighting), which the paper reports improves one- and few-step quality (FID 9.44 at 0% versus 8.32 at 50%, Table 6). A single step-adaptive model is trained once and sampled at 1, 2 or 4 steps at inference, rather than training a separate model per step count.",
+     "evidence": "On MJHQ-30K, the abstract reports 7.59 FID and 0.74 GenEval at 1 step in 0.1s on H100, with the variant unspecified, against FLUX-schnell's 7.94 FID / 0.71 GenEval (1.1s on H100). Table 2 (A100, batch-1 latency) lists at 1 step 7.04 FID / 0.72 GenEval for the 0.6B model and 7.69 FID / 0.76 GenEval for the 1.6B model, both at 0.21s, against 1-step FLUX-schnell's FID 7.26 / GenEval 0.69 at 0.68s and 4-step FLUX-schnell's FID 7.94 / GenEval 0.71 at 2.10s. At 4 steps SANA-Sprint-1.6B reaches FID 6.54 and GenEval 0.77 in 0.31s (A100). Ablations (Table 3) are run with 2-step sampling (t_max = pi/2, intermediate t = 1.0), not 1-step: sCM alone gives FID 8.93, LADD alone gives FID 12.20 and is unstable, and the combined loss gives FID 8.11, showing the hybrid corrects a real weakness of each term rather than just averaging them.",
+     "limitations": "The paper has no dedicated limitations section. The atlas notes that the recipe relies on a pretrained teacher derived from SANA-1.5, so the student's quality is likely bounded by it, and that training used 32 A100 GPUs across 4 DGX nodes plus a separate 5,000-iteration teacher fine-tuning stage before distillation. The paper reports that Flash Attention JVP kernel support is not available in PyTorch, so it retains linear attention to auto-compute the JVP.",
+     "why_it_matters": "It shows a single step-adaptive model, distilled once, can serve 1, 2 and 4 steps without per-step retraining, and that hybridizing consistency distillation with an adversarial term fixes a specific quality gap each leaves open alone. In Table 2, SANA-Sprint beats FLUX-schnell on FID and GenEval at 2 and 4 steps; at 1 step only the 0.6B model beats it on FID (7.04 vs 7.26), while the 1.6B model is worse on FID (7.69) but higher on GenEval (0.76 vs 0.69). In this atlas, it is read as the distillation case, which depends on a strong pretrained teacher but avoids the second diffusion model that variational score distillation methods train."
+    },
+    "changes": [
+     {
+      "finding": "MeanFlow and Drifting Models contrast in summary and why_it_matters is not in the paper",
+      "action": "fixed",
+      "why": "The paper never mentions them. Replaced with a contrast the paper supports: unlike VSD methods, no additional diffusion model is trained."
+     },
+     {
+      "finding": "1-step headline FID 7.59 / GenEval 0.74 attributed to 1.6B with mixed hardware",
+      "action": "fixed",
+      "why": "The abstract gives 7.59/0.74 with no variant, at 0.1s on H100. Table 2 gives 7.04/0.72 (0.6B) and 7.69/0.76 (1.6B) at 0.21s on A100. Hardware is now attached to each latency."
+     },
+     {
+      "finding": "4-step 1.6B FID 6.66 is wrong",
+      "action": "fixed",
+      "why": "Table 2 gives 6.54 for 1.6B at 4 steps, with GenEval 0.77 and 0.31s on A100."
+     },
+     {
+      "finding": "Ablation presented as matched settings with no step count, beside 1-step results",
+      "action": "fixed",
+      "why": "Section 4.3 says the ablations use 2-step sampling with t_max = pi/2 and an intermediate step at t = 1.0. This is now stated."
+     },
+     {
+      "finding": "why_it_matters overstates the 1-step comparison with FLUX-schnell",
+      "action": "fixed",
+      "why": "At 1 step FLUX-schnell's FID of 7.26 beats the 1.6B model's 7.69. Only the 0.6B model's 7.04 beats it. The 1.6B model leads on GenEval, 0.76 vs 0.69. The text now says this."
+     },
+     {
+      "finding": "sCM loss described as between the student's output at two nearby noise levels",
+      "action": "fixed",
+      "why": "Eq. 9 regresses F_theta onto a stop-gradient F_theta- minus a JVP tangent term, with weighting e^{w_phi(t)}/D and offset w_phi(t). It is not a finite-difference loss."
+     },
+     {
+      "finding": "Max-time weighting described as stabilizing the single-step regime",
+      "action": "fixed",
+      "why": "The paper says it improves one- and few-step generation and overall quality. It reports FID 9.44 at 0% and 8.32 at 50% (Table 6). The 8.11 figure is the 70% setting, so I did not use it for the 50% default."
+     },
+     {
+      "finding": "Setup facts presented as limitations conceded by the authors",
+      "action": "fixed",
+      "why": "The paper has no limitations section. The teacher dependence and compute are now labelled as atlas observations. The linear-attention fallback is reported as the paper's practical note."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.method",
+      "problem": "Check 3 (mechanism) and Check 6 (unsupported fact). The draft says guidance is 'distilled directly into the student via a CFG embedding rather than run as a separate classifier-free-guidance forward pass at inference'. The paper only says a CFG embedding is added as an extra condition on the time embedding during training, with the teacher's CFG scale sampled uniformly from {4.0, 4.5, 5.0} and multiplied by 0.1. The paper never states that inference runs without a CFG forward pass, so the inference-time contrast is not supported by the text.",
+      "suggestion": "Replace with the paper's wording: 'The teacher's CFG scale is sampled uniformly from {4.0, 4.5, 5.0} during student training, and the CFG scale is passed to the student as an extra condition added to the time embedding (scaled by 0.1), which significantly improves CLIP score (Table 4: 27.15 without, 28.09 with).' Drop the claim about inference-time behaviour, or flag it as the atlas's inference, not the paper's.",
+      "severity": "error"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2 (every number). The headline 7.59 FID / 0.74 GenEval at 1 step appears only in the abstract and introduction. No row of Table 2 matches it: the 1-step rows are 7.04 / 0.72 (0.6B) and 7.69 / 0.76 (1.6B). The draft says only 'variant unspecified', which hides the fact that the headline figure cannot be traced to any reported table row. The 0.1 s H100 latency in the abstract is also a different hardware setting from the A100 0.21 s in Table 2.",
+      "suggestion": "State that the abstract's 7.59 FID / 0.74 GenEval and 0.1 s H100 latency do not correspond to any Table 2 row (closest: 7.04 / 0.72 at 0.21 s A100 for 0.6B, 7.69 / 0.76 at 0.21 s A100 for 1.6B), and that the paper does not say which variant or hardware produced the headline figures.",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2(d) caveats. The ablation numbers in Table 3 are single runs at 2-step sampling. The paper gives no seed count or variance, and does not say which model size they use. The draft notes the 2-step setting but does not note the missing seed/variance information or the unspecified model size.",
+      "suggestion": "Add: 'The paper does not report seeds, variance, or the model size used for Table 3; the ablations are at 2-step sampling with intermediate t = 1.0.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "limitations",
+      "problem": "Check 5. The paper has no limitations section, so the draft correctly says so. But the second sentence presents 'training used 32 A100 GPUs across 4 DGX nodes' as a limitation, which is a compute detail, not a limitation. The 'likely bounded by the teacher' point is labelled as the atlas's observation, which is correct.",
+      "suggestion": "Move the compute details out of the limitations field (they fit in method/training details), and keep the atlas-labelled observation about teacher dependence as the only limitation-type statement.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "Most numbers check out against Tables 2, 3 and 6 and the text: 7.04/0.72 and 7.69/0.76 at 1 step, 7.26/0.69 at 0.68 s and 7.94/0.71 at 2.10 s for FLUX-schnell, 6.54/0.77 at 0.31 s for 1.6B at 4 steps, 8.93/12.20/8.11 in Table 3, 9.44 vs 8.32 in Table 6, and λ=0.5. The why_it_matters comparison with FLUX-schnell at 1, 2 and 4 steps is accurate. No novelty or priority claim appears in the draft. The mechanism descriptions (TrigFlow transform, dense time embedding c_noise = t, QK-norm on the teacher, frozen teacher for velocity and discriminator features, 5,000-iteration fine-tuning, 2e-6 distillation learning rate not mentioned) are otherwise consistent with the paper. The main problem is the inference-time CFG claim, which the paper does not support, plus the unreconciled headline 7.59/0.74 figure."
+   }
+  },
+  {
+   "revision": {
+    "summary": "Combines continuous-time consistency distillation with an adversarial term to reach 1-4 step text-to-image generation, reported faster than FLUX-schnell at comparable quality. Distillation-based, so it depends on a strong multi-step teacher, though unlike variational score distillation methods it does not train an additional diffusion model alongside the student.",
+    "explained": {
+     "before": "Before this, few-step text-to-image distillation split into two camps. Consistency distillation such as LCM kept training stable but eroded quality below four steps, especially semantic alignment to the prompt. Adversarial approaches such as ADD and LADD reached strong single-step fidelity but suffered oscillatory GAN dynamics and needed careful re-tuning for every new backbone, while variational score distillation methods required training a second diffusion model alongside the student, adding memory and compute overhead.",
+     "problem": "The paper asks whether a single distillation recipe can combine the training stability of consistency distillation with the sample fidelity of adversarial distillation, and whether one model can serve 1 to 4 inference steps without training a separate model per step count.",
+     "idea": "Reformulate a pretrained flow-matching teacher into the TrigFlow parameterization so continuous-time consistency distillation (sCM) applies without training from scratch, then add a latent adversarial loss (LADD) on top. sCM anchors the student to the teacher's trajectory and keeps training stable, while LADD sharpens single-step sample fidelity where sCM alone is weakest.",
+     "method": "SANA-Sprint operates in the VAE latent space inherited from the SANA teacher, not pixels. Training regresses the TrigFlow-parameterized consistency function, which predicts the clean latent x0 along the probability-flow ODE. The sCM loss (Eq. 9) regresses the student's F_theta onto a stop-gradient target F_theta- minus a tangent term given by the Jacobian-vector product of the parameterized consistency function, with weighting e^{w_phi(t)}/D and adaptive offset w_phi(t). The teacher is a pruned and fine-tuned version of SANA-1.5 (4.8B); before distillation it is briefly fine-tuned for 5,000 iterations to add QK-normalization and a dense timestep embedding c_noise(t) = t, then frozen and used only to supply the velocity field and, through its frozen features, the discriminator for the LADD term. During student training the teacher's CFG scale is sampled uniformly from {4.0, 4.5, 5.0}, and the CFG scale, multiplied by 0.1 to match the denser timestep embedding, is added to the student's time embedding as an extra condition; the paper reports this improves CLIP score from 27.15 to 28.09 (Table 4). Student sizes of 0.6B and 1.6B parameters are trained with total loss sCM plus 0.5 times LADD, with 50% of training timesteps set to t = pi/2 (max-time weighting), which the paper reports improves one- and few-step quality (FID 9.44 at 0% versus 8.32 at 50%, Table 6). A single step-adaptive model is trained once and sampled at 1, 2 or 4 steps at inference, rather than training a separate model per step count.",
+     "evidence": "On MJHQ-30K, the abstract reports 7.59 FID and 0.74 GenEval at 1 step in 0.1s on H100, with the variant unspecified, against FLUX-schnell's 7.94 FID / 0.71 GenEval (1.1s on H100). Table 2 (A100, batch-1 latency) lists at 1 step 7.04 FID / 0.72 GenEval for the 0.6B model and 7.69 FID / 0.76 GenEval for the 1.6B model, both at 0.21s, against 1-step FLUX-schnell's FID 7.26 / GenEval 0.69 at 0.68s and 4-step FLUX-schnell's FID 7.94 / GenEval 0.71 at 2.10s. At 4 steps SANA-Sprint-1.6B reaches FID 6.54 and GenEval 0.77 in 0.31s (A100). Ablations (Table 3) are run with 2-step sampling (t_max = pi/2, intermediate t = 1.0), not 1-step: sCM alone gives FID 8.93, LADD alone gives FID 12.20 and is unstable, and the combined loss gives FID 8.11, showing the hybrid corrects a real weakness of each term rather than just averaging them.",
+     "limitations": "The paper has no dedicated limitations section. The atlas notes that the recipe relies on a pretrained teacher derived from SANA-1.5, so the student's quality is likely bounded by it, and that training used 32 A100 GPUs across 4 DGX nodes plus a separate 5,000-iteration teacher fine-tuning stage before distillation. The paper reports that Flash Attention JVP kernel support is not available in PyTorch, so it retains linear attention to auto-compute the JVP.",
+     "why_it_matters": "It shows a single step-adaptive model, distilled once, can serve 1, 2 and 4 steps without per-step retraining, and that hybridizing consistency distillation with an adversarial term fixes a specific quality gap each leaves open alone. In Table 2, SANA-Sprint beats FLUX-schnell on FID and GenEval at 2 and 4 steps; at 1 step only the 0.6B model beats it on FID (7.04 vs 7.26), while the 1.6B model is worse on FID (7.69) but higher on GenEval (0.76 vs 0.69). In this atlas, it is read as the distillation case, which depends on a strong pretrained teacher but avoids the second diffusion model that variational score distillation methods train."
+    },
+    "changes": [
+     {
+      "finding": "Method claims guidance is distilled into the student via a CFG embedding rather than a separate CFG forward pass at inference; the paper does not state the inference-time behaviour.",
+      "action": "fixed",
+      "why": "The paper only says the teacher's CFG scale is sampled from {4.0, 4.5, 5.0} in training and the scale (times 0.1) is added to the student's time embedding as a condition, improving CLIP from 27.15 to 28.09 (Table 4, FID 9.23 vs 8.72). The inference-time contrast is unsupported, so I replaced the sentence with the paper's description and dropped it."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "evidence",
+      "problem": "Check 2c (baseline in the same setting) and 2d (unmatched step counts). The abstract's comparison is SANA-Sprint at 1 step (7.59 FID / 0.74 GenEval) against FLUX-schnell at 7.94 FID / 0.71 GenEval. In Table 2, 7.94 / 0.71 is the 4-step FLUX-schnell row, not the 1-step row (1-step FLUX-schnell is 7.26 / 0.69). The draft gives the abstract's FLUX numbers without stating the step count, so a reader would take the comparison as same-step.",
+      "suggestion": "State the mismatch. Paper: 'SANA-Sprint ... 7.59 FID and 0.74 GenEval in only 1 step ... outperforming FLUX-schnell (7.94 FID / 0.71 GenEval)'. Table 2 shows that 7.94 / 0.71 is FLUX-schnell at 4 steps, and at 1 step FLUX-schnell gets 7.26 / 0.69. Write: 'the abstract's 1-step SANA-Sprint result is compared with the 4-step FLUX-schnell row (7.94 / 0.71); at matched 1 step, FLUX-schnell is 7.26 / 0.69 in Table 2.'",
+      "severity": "error"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2a/2b. The abstract's headline 7.59 FID / 0.74 GenEval at 1 step does not appear in any table. The closest rows are 7.04 / 0.72 (0.6B) and 7.69 / 0.76 (1.6B). The draft says the variant is unspecified, but it does not say that the headline number is unreproducible from the paper's own tables.",
+      "suggestion": "Add that the 7.59 / 0.74 headline is not in Tables 2-6, that the paper does not name the variant, and that the table rows are the verifiable 1-step numbers.",
+      "severity": "nuance"
+     },
+     {
+      "field": "limitations",
+      "problem": "Check 5. The paper has no limitations section, so the caveats must be labelled as the atlas's observations. Several caveats in the paper's own text are missing: ablations (Tables 3-6) are run only at 2 steps; FID and CLIP are measured only on MJHQ-30K; GenEval uses 553 prompts; latency is measured on A100 in Table 2 but on H100 in the abstract and Figure 1; the ablations use a 2-step setting while the headline claims are 1-step. The draft's Flash Attention note is an implementation detail the paper states as fact, not a limitation it concedes.",
+      "suggestion": "Label the atlas's observations as such. Add the missing items: 'the paper states no limitations. Atlas observations: the component ablations are at 2 steps only; FID and CLIP use MJHQ-30K only; the headline latency is on H100 while the tables use A100; the 1-step headline number is not in the tables.' Move the Flash Attention point to implementation details.",
+      "severity": "nuance"
+     },
+     {
+      "field": "method",
+      "problem": "Check 6 and wording. The draft says 'the teacher is a pruned and fine-tuned version of SANA-1.5 (4.8B)'. The paper gives two statements: the main text says the teachers are pruned and fine-tuned from SANA-1.5 4.8B, and Appendix F.1 says the teachers are fine-tuned from SANA 0.6B and 1.6B following the SANA-1.5 pruning technique. The draft's sentence can be read as a 4.8B teacher, which the Table 2 sizes contradict.",
+      "suggestion": "Write it as the paper does: 'teacher models are pruned from SANA-1.5 (4.8B) and fine-tuned as the 0.6B and 1.6B SANA models (Sec. 4.1; Appendix F.1).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "problem",
+      "problem": "Check 4 and framing. The problem statement is written as questions the paper 'asks'. The paper does not state these questions. They are the atlas's reconstruction of the motivation from the introduction.",
+      "suggestion": "Mark the field as the atlas's framing, or restate it from the introduction: 'GAN-based and VSD methods are unstable or expensive; consistency models erode below 4 steps; the paper proposes a hybrid sCM+LADD recipe on a pretrained flow model.'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "Most numbers check out against Tables 2, 3, 4, 6 and the text: the 1-step and 4-step SANA-Sprint and FLUX-schnell rows, the Table 3 ablations (8.93 / 12.20 / 8.11 at 2 steps), Table 4 CFG (27.15 / 28.09), Table 6 max-time (9.44 / 8.32), lambda=0.5, 50% max-time, 5k-iteration fine-tuning, and 32 A100 / 4 DGX nodes. The mechanisms (TrigFlow transform, frozen teacher for velocity and LADD features, sCM+LADD objective, c_noise(t)=t) are described correctly. The main problem is the abstract's FLUX-schnell 7.94 / 0.71 baseline, which is the 4-step row, set against a 1-step SANA-Sprint result without saying so. Checks 1 and 3 found no problems. The 'before' section's characterization of prior work matches the paper's introduction."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written (Opus resolved the remaining error)",
+ "left": [
+  {
+   "field": "evidence",
+   "problem": "Check 2c (baseline in the same setting) and 2d (unmatched step counts). The abstract's comparison is SANA-Sprint at 1 step (7.59 FID / 0.74 GenEval) against FLUX-schnell at 7.94 FID / 0.71 GenEval. In Table 2, 7.94 / 0.71 is the 4-step FLUX-schnell row, not the 1-step row (1-step FLUX-schnell is 7.26 / 0.69). The draft gives the abstract's FLUX numbers without stating the step count, so a reader would take the comparison as same-step.",
+   "suggestion": "State the mismatch. Paper: 'SANA-Sprint ... 7.59 FID and 0.74 GenEval in only 1 step ... outperforming FLUX-schnell (7.94 FID / 0.71 GenEval)'. Table 2 shows that 7.94 / 0.71 is FLUX-schnell at 4 steps, and at 1 step FLUX-schnell gets 7.26 / 0.69. Write: 'the abstract's 1-step SANA-Sprint result is compared with the 4-step FLUX-schnell row (7.94 / 0.71); at matched 1 step, FLUX-schnell is 7.26 / 0.69 in Table 2.'",
+   "severity": "error"
+  }
+ ],
+ "written": true
+}

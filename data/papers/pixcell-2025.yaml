@@ -27,50 +27,66 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
+  verified_on: '2026-12-13'
+  verified_by: 'audit 2026-12-13: sonnet revised from full text, haiku re-checked'
 summary: A diffusion foundation model for pathology built on Stable Diffusion 3's natural-image VAE, conditioned
   on UNI-2h pathology foundation-model embeddings because pathology images have no captions to prompt
-  with. The foundation model supplies the condition, not the latent — the distinction that STREAM later
-  argues is the limiting choice.
+  with. The foundation model supplies the condition, not the latent.
 explanation: null
 explained:
-  depth: full-text
-  before: Pathology generative models existed only as small, cancer-type-specific diffusion models trained
-    on limited annotated data, while self-supervised discriminative models still needed nontrivial labeled
-    data downstream and cross-institution data sharing was blocked by regulation.
+  before: The paper describes most earlier diffusion work in histopathology as limited to small-scale
+    datasets, partly because annotations for conditioning a large model were lacking. LRDM and ZoomLDM
+    conditioned generation on embeddings from a reference image, and the paper presents LRDM as a path
+    toward scaling up. Self-supervised discriminative models still needed some annotated data downstream,
+    and cross-institution data sharing was limited by privacy rules.
   problem: Build a generative model that scales across cancer types and institutions despite two structural
     gaps in pathology, there are no image-caption pairs to condition on the way natural-image diffusion
     models do, and no single large dataset any one institution can share directly to train on.
   idea: Train a diffusion transformer on 30.8 million H&E patches conditioned on self-supervised UNI-2h
     embeddings instead of text, since pathology has no captions, and reuse Stable Diffusion 3's pretrained
     VAE unchanged so all training effort goes into the conditional generator.
-  method: Generation happens in Stable Diffusion 3's frozen natural-image VAE latent, an eight-times downsampling
-    that turns a 1024x1024 image into a 128x128x16 latent, with only the DiT trained, in three progressive
-    stages from 256px to 1024px. The paper's stated reason for this specific VAE is empirical reconstruction
-    quality on pathology tiles, not domain match, it reports SD3's VAE reaches PSNR 31.79 against SDXL's
-    26.93 on their data, and picks the better reconstructor among natural-image VAEs rather than training
-    a pathology-specific autoencoder. Conditioning uses cross-attention on frozen UNI-2h embeddings, chosen
-    explicitly because "there is no large-scale image-caption dataset" for pathology to caption-condition
-    on.
-  evidence: Most reported evidence is distribution metrics. At 256px PixCell reaches FID 9.65 against 14.16
-    for LRDM and 12.04 for ZoomLDM; at 1024px on TCGA-BRCA it reaches crop FID 7.92 against 15.51 to 17.87
-    for baselines, generating in 2.5 seconds against 28 to 60 seconds for competitors. One genuine downstream-task
-    result exists, a DINOv2 encoder trained on PixCell-synthesized data reaches 71.6% balanced k-NN accuracy
-    across four classification benchmarks, matching 71.7% from training on an equal amount of real data,
-    a real task-based parity result rather than a distribution-metric comparison. Cell-segmentation augmentation
-    with ControlNet-generated images raises Dice from 0.629 to 0.653 on a cross-domain split. Virtual IHC
-    staining underperforms a CycleGAN baseline on SSIM (0.1892 versus 0.1945) though it improves crop FID
-    (20.87 versus 33.22). No reader study with a pathologist is reported.
-  limitations: The paper concedes that UNI-2h conditioning entangles cell count and layout with the mask
-    signal, so ControlNet-guided generation fails to follow the mask when the two conflict; that synthetic
-    data does not guarantee privacy since generative models are known to leak training samples; and that
-    IHC staining quality is limited by resolution mismatch in the evaluation dataset and by the model never
-    seeing paired IHC data directly.
-  why_it_matters: The foundation-model representation here supplies the condition, not the generative latent,
-    since the latent is still a borrowed natural-image VAE. The k-NN parity result is the first evidence
-    in this atlas that synthetic pathology data can substitute for real data on a downstream task rather
-    than just resembling it visually.
+  method: Generation happens in Stable Diffusion 3's pretrained natural-image VAE latent, an eight-times
+    downsampling that turns a 1024x1024 image into a 128x128x16 latent, with only the DiT trained, in
+    three progressive stages from 256px to 1024px. The paper chose SD3's VAE over SDXL's, despite its
+    larger 16-dimensional latent against 4, because it reconstructed pathology tiles better, with an average
+    PSNR of 31.79 against 26.93 on 1000 random 256x256 tiles from PanCan-Test. Conditioning uses cross-attention
+    on UNI-2h embeddings from a pretrained encoder, chosen because there are no large-scale pathology
+    image-caption datasets to caption-condition on.
+  evidence: Most reported evidence is distribution metrics. At 256px, PixCell-256 reaches FID 9.65 at
+    its selected guidance scale w=2 (Table 7), measured against PanCan-Test, the same set used to tune
+    the guidance scale. Fig. 2a shows PixCell with the lowest Fréchet Distance against LRDM and ZoomLDM
+    across three datasets and three encoders, and on PanCan-Test its FHD (Hoptimus-1) is nearly 50% lower
+    than the next best model. At 1024px on TCGA-BRCA (Table 6) it reaches crop FID 7.92 against 14.94
+    for ZoomLDM up to 17.87 for the other baselines, and CLIP FID 0.68 against 1.23 for ZoomLDM, generating
+    in 2.5 seconds against 28 to 60 seconds for competitors. Downstream results include the augmentation
+    gain, an F1 improvement of approximately 3% averaged across BACH, BRACS, Break-His and mHist for classifiers
+    on UNI-2, Virchow-2 and Hoptimus-1, with the augmentation strategy chosen per encoder-dataset pair
+    by grid search on the validation set (Sec. 2.2, Fig. 3c; for example BACH UNI-2h linear probe 87.0
+    against 87.9 with augmentation in Table 8). A second downstream result is that a DINOv2 ViT-B encoder
+    trained on 10 million PixCell-synthesized TCGA patches reaches 76.64% average balanced k-NN accuracy
+    over 9 Thunder patch tasks, which the paper calls close to the 77.89% of an encoder trained on 10
+    million real TCGA patches (Table 1). Adding synthetic HistAI patches to real TCGA reaches 79.11%.
+    Two board-certified pathologists rated 4096px PixCell and ZoomLDM regions higher for PixCell on five
+    criteria (N=36 BRCA, N=50 PRAD), and a pathologist's lobular-versus-ductal subtyping on synthetic
+    BRCA regions matched real-image decisions in 17 of 18 WSIs (94.4%), the one non-concordant case being
+    labeled Unsure. Cell-segmentation augmentation with ControlNet-generated images raises Dice from 0.629
+    to 0.653 on the CRAG and DigestPath evaluation splits. For virtual IHC staining, PixCell is best on
+    the pathology-specific Fréchet distances (Hoptimus-1, Virchow-2) against the CycleGAN baselines ASP
+    and USIGAN on MIST and against USIGAN and earlier methods on HER2Match, and it leads on automated
+    diagnostic scoring on MIST (weighted and macro F1, kappa, MCC), with pathologist scoring also favoring
+    it over USIGAN. The paper does not use PSNR or SSIM for this task.
+  limitations: Appendix A.7.1 concedes that UNI-2h conditioning also encodes cell count and layout, so
+    ControlNet-guided generation can fail to follow the mask when the two signals conflict. Section 2.3
+    concedes that synthetic data does not guarantee privacy since generative models are known to leak
+    training samples. Section 3.4 attributes the weaker initial IHC quality on MIST to the model not being
+    trained on IHC data and to a resolution mismatch (0.4661 against 0.5 microns per pixel), which a LoRA
+    adapter then largely fixes.
+  why_it_matters: The foundation-model representation here supplies the condition, not the generative
+    latent, since the latent is still a borrowed natural-image VAE. The paper's downstream test is a 9-task
+    k-NN evaluation in which a synthetic-TCGA encoder reaches 76.64% against 77.89% for real TCGA, a close
+    but not equal result. The stronger result is that adding synthetic HistAI data to real TCGA reaches
+    79.11%.
+  depth: full-text
 abstract: 'The digitization of histology slides has revolutionized pathology, providing massive datasets
   for cancer diagnosis and research. Self-supervised and vision-language models have been shown to effectively
   mine large pathology datasets to learn discriminative representations. On the other hand, there are

@@ -28,51 +28,61 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
+  verified_on: '2026-12-13'
+  verified_by: 'audit 2026-12-13: sonnet revised from full text, haiku re-checked'
 summary: Uses masked diffusion editing to synthesize the dataset shifts a deployed model will face, so
   a vision model can be stress-tested without collecting new clinical data. Editing as an evaluation instrument
   rather than as a content-creation tool.
 explanation: null
 explained:
-  depth: full-text
   before: Prior counterfactual editing methods for stress-testing either lacked spatial control or over-constrained
-    edits. LANCE, using unconstrained DDIM inversion, removed chest drains along with the pneumothorax
-    it was asked to remove, learning the spurious correlation between the two. DiffEdit, using a single
-    exclusion mask, produced visible boundary artifacts when adding consolidation to the lungs.
+    edits. LANCE, which edits with a single global prompt and no mask, removed chest drains along with
+    the pneumothorax it was asked to remove (Fig. 11), suggesting it learned the pathology-device correlation.
+    DiffEdit, using a single edit mask that it predicts automatically from the prompt difference, produced
+    visible boundary artifacts when adding consolidation to the lungs.
   problem: Biomedical vision models trained on small, biased datasets can show inflated held-out performance
     from spurious correlations, and there was no way to test a deployed model against realistic distribution
     shifts without collecting new, expensive labeled clinical data.
-  idea: Fine-tune a text-to-image diffusion model on chest X-rays, then edit real images with two masks
-    at once, one confining the edit and one protecting regions that must stay unchanged, so edits can simulate
-    a shift without inheriting whatever spurious co-occurrence a single mask would carry.
-  method: RadEdit fine-tunes only the U-Net of a latent diffusion model while keeping SDXL's pretrained
-    VAE frozen, with text conditioning from BioViL-T, a domain-specific radiology-report encoder, rather
-    than CLIP. The paper's stated reason for keeping the VAE frozen is that it "can adequately reconstruct
-    chest X-rays" already, so no domain-specific autoencoder was trained. Editing runs DDPM inversion to
-    the latent, then at each denoising step blends conditional and unconditional noise inside an exclusion
-    mask while an inclusion mask reverts protected regions to the inversion trajectory; regions outside
-    both masks are deliberately left free to change for global consistency.
+  idea: Train the denoising U-Net of a latent diffusion model on chest X-rays (MIMIC-CXR, ChestX-ray8,
+    CheXpert), with the SDXL VAE kept frozen, then edit real images with two masks at once, one confining
+    the edit and one protecting regions that must stay unchanged, so edits can simulate a shift without
+    inheriting whatever spurious co-occurrence a single mask would carry.
+  method: RadEdit trains the denoising U-Net of a latent diffusion model on MIMIC-CXR, ChestX-ray8 and
+    CheXpert, while the SDXL VAE is kept frozen; the paper notes it can adequately reconstruct chest X-rays.
+    Text conditioning comes from the frozen BioViL-T text encoder, a domain-specific radiology-report
+    encoder. Editing runs DDPM inversion to the latent, then at each denoising step classifier-free guidance
+    is applied only inside the edit mask (the region to change), while outside it unconditional noise
+    is used so the rest of the image can change for global consistency. Changes inside the keep mask (the
+    protected region) are then reverted to the inversion trajectory.
   evidence: All three demonstrated shifts are validated by downstream classification or segmentation performance
-    on real clinical tasks, not by distribution metrics. For acquisition shift, a COVID-19 classifier trained
-    on a scanner-confounded split reaches 99.1% accuracy on its real test set but only 5.5% on synthetic
-    images that strip the confounding scanner artifact, while a classifier trained on a deconfounded split
-    holds steady at 74.4% real versus 76.0% synthetic. For manifestation shift, a pneumothorax classifier
-    drops from 93.3% to 17.9% accuracy when chest drains are edited in without the pathology, exposing
-    a drain-pathology shortcut, while a more robustly trained classifier drops only from 93.7% to 81.7%.
-    For population shift, lung-segmentation Dice degrades more under edits for a model trained on a mostly-healthy
-    cohort than for one trained on a cohort with more abnormalities. No reader study with a radiologist
-    is reported; edit fidelity itself is scored with BioViL-T similarity, an automated proxy the paper
-    admits may itself be biased.
+    on real clinical tasks, not by distribution metrics. Classifier numbers are mean accuracy plus or
+    minus standard deviation over 5 runs. For acquisition shift, a COVID-19 classifier trained on a biased
+    split (BIMCV+ and MIMIC-CXR) reaches 99.1±0.2% accuracy on its real test set but only 5.5±2.1% on
+    2774 COVID-negative synthetic images that keep the same spurious acquisition features (e.g. laterality
+    markers) as BIMCV+ images, after COVID-19 features are removed. A classifier trained on BIMCV+ and
+    BIMCV- gets 74.4±3.0% on the real test set versus 76.0±7.7% on the synthetic set. For manifestation
+    shift, a pneumothorax classifier trained on CANDID-PTX drops from 93.3±0.6% to 17.9±3.7% accuracy
+    on 629 edited images with a chest drain but no pneumothorax, while a classifier trained on SIIM-ACR
+    to classify and segment pneumothorax goes from 93.7±1.3% to 81.7±7.1%. The paper says this strong
+    predictor closes the majority of the gap but still suffers from mild manifestation shift. For population
+    shift, adding edema, pacemakers and consolidation to healthy images lowers Dice by 3.6, 12.4 and 11.5
+    points for a model trained on mostly-healthy MIMIC-Seg, versus 1.6, 8.2 and 7.4 for a model trained
+    on CheXmask, which has various abnormalities. The strong model is lower on real data (Dice 95.5 versus
+    97.4), and the atlas notes that the comparison is confounded by training-set size (911 versus 169,206
+    training images). No reader study with a radiologist is reported; edit fidelity itself is scored with
+    BioViL-T similarity, an automated proxy the paper admits may itself be biased.
   limitations: The paper concedes that failure cases are currently found by manual inspection of datasets
     and models rather than automatically, that not every pathology can be tested this way since some require
-    adjusting segmentation masks after editing, that additions occasionally introduce unintended changes
-    like cardiomegaly or altered lung size for larger edits, and that its own edit-quality score is not
-    sensitive enough to catch the specific artifacts produced by the LANCE and DiffEdit baselines it compares
-    against.
-  why_it_matters: This is editing used as an evaluation instrument, generating the specific distribution
-    shift a clinical model will face and measuring the resulting drop in real task performance, a stronger
-    form of evidence than the distribution metrics most other generative medical-imaging papers report.
+    adjusting segmentation masks after editing, and that edit quality depends on choices such as CFG weight,
+    number of inference steps, and the text encoder and diffusion model covering the data well. It also
+    concedes that observing a change in downstream performance is not necessarily indicative of real-world
+    performance, since edit quality may be poor, and that its BioViL-T editing score relies on a potentially
+    biased model and is not suited to detect the artifacts produced by the LANCE and DiffEdit baselines
+    it compares against.
+  why_it_matters: 'In this atlas, this is treated as editing used as an evaluation instrument: it simulates
+    acquisition, manifestation, and population shifts and measures the resulting drop in downstream classification
+    or segmentation performance.'
+  depth: full-text
 abstract: 'Biomedical imaging datasets are often small and biased, meaning that real-world performance
   of predictive models can be substantially lower than expected from internal testing. This work proposes
   using generative image editing to simulate dataset shifts and diagnose failure modes of biomedical vision

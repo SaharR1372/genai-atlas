@@ -1,0 +1,119 @@
+{
+ "paper": "scale-rae-2026",
+ "tier": "strong-followup",
+ "started": "2026-12-13T19:10:43+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Tests whether the RAE recipe survives the jump from ImageNet to open-vocabulary text-to-image: scales a SigLIP-2-frozen RAE decoder on web, synthetic, and text-rendering data. Scale improves general fidelity but targeted data composition is still required for specific domains like rendered text; RAE-based models stay stable through 256 fine-tuning epochs where VAE-based models catastrophically overfit by epoch 64.",
+    "explained": {
+     "before": "Representation autoencoders had been demonstrated on class-conditional ImageNet, a controlled setting with a thousand labels and one domain.",
+     "problem": "Whether the recipe survives open-vocabulary text-to-image, where prompts are freeform and the decoder must handle far more than a thousand categories.",
+     "idea": "Train text-to-image diffusion directly on frozen SigLIP-2 representation latents, with only a decoder trained to render pixels, and test the paper's main claim that this is a simpler and stronger foundation than the FLUX VAE. Along the way, find out what limits the decoder: raw data volume, or what the data contains.",
+     "method": "SigLIP-2 So400M at patch 14 is the frozen encoder, giving 1152-dimensional tokens; the same frozen encoder also serves visual understanding, which is what makes a shared latent space possible. Text conditioning follows the MetaQuery framework: 256 learnable query tokens are prepended to the text prompt, a Qwen-2.5 language model processes text and queries jointly, and a two-layer MLP connector projects into the diffusion transformer's hidden space. The language model is fine-tuned, not frozen, in both pretraining and finetuning, while the diffusion transformer is trained from scratch with a flow-matching objective; the SigLIP-2 encoder is the only frozen component. The decoder is scaled on web, synthetic and text-rendering data.",
+     "evidence": "The finding worth carrying is about data composition rather than scale. Generic web and synthetic data gave only marginal gains on ImageNet and moderate gains on more diverse images, while text rendering required targeted supervision — without text-specific data the decoder fails to reproduce glyph detail. Separately, under fine-tuning on high-quality data, VAE-based models degrade sharply after 64 epochs while RAE models stay stable through 256 with only mild decline.",
+     "limitations": "The paper says its goal is not to build a SOTA VQA model, which would need any-resolution inputs, multimodal continual pretraining and very high-quality data. Latent test-time scaling is reported as giving substantial GenEval improvements, but is presented as a first exploratory step. The RAE decoder still falls short of the FLUX VAE on reconstruction (Table 2), and a WebSSL-based RAE performs slightly below the SigLIP-2 version. Gains show diminishing returns when scaling the diffusion transformer beyond 6B parameters. The explanation for reduced overfitting, an implicit regularization effect of the high-dimensional latent space, is a hypothesis rather than something the paper demonstrates.",
+     "why_it_matters": "It answers the scaling question for the representation-latent line and supplies its most distinctive evidence: stability under long fine-tuning, which is a different kind of claim from a better score and harder to attribute to tuning. It also adopts the MetaQuery conditioning architecture for the semantic latent, with the language model fine-tuned rather than frozen, instead of designing a new mechanism."
+    },
+    "changes": [
+     {
+      "finding": "orgs: remove 'Meta AI (FAIR)', keep NYU only",
+      "action": "rejected",
+      "why": "The entry has no orgs field, and the returned fields are only summary and the seven explained fields, so there is nothing to edit. The paper does list only New York University as the affiliation, and Meta appears only as funding in the acknowledgments."
+     },
+     {
+      "finding": "explained.idea omitted the paper's central RAE-vs-VAE claim",
+      "action": "fixed",
+      "why": "The abstract and introduction state the primary message that RAEs are a simpler and stronger foundation than VAEs for large-scale T2I. The idea now states that bet and keeps data composition as the supporting question."
+     },
+     {
+      "finding": "explained.limitations said TTS gains were modest and called understanding results 'explicitly preliminary'",
+      "action": "fixed",
+      "why": "The paper describes the TTS gains as consistent and substantial (Table 5 caption) and calls the work a first exploratory step. On understanding, it only says the goal is not a SOTA VQA model and lists the components that would be needed."
+     },
+     {
+      "finding": "explained.limitations omitted the paper's stated limitations",
+      "action": "fixed",
+      "why": "Added that the RAE decoder falls short of FLUX-VAE (Table 2), that WebSSL is slightly below SigLIP-2, that returns diminish beyond 6B DiT parameters, and that the regularization explanation is hypothesized."
+     },
+     {
+      "finding": "explained.method gave an unsourced rationale for choosing SigLIP-2",
+      "action": "fixed",
+      "why": "The paper gives no such rationale and also shows a WebSSL encoder works. The rationale is replaced with what the paper states: a frozen 1152-dimensional encoder that also serves understanding."
+     },
+     {
+      "finding": "explained.method left out that the LLM is fine-tuned, the DiT is trained from scratch, and flow matching is the objective",
+      "action": "fixed",
+      "why": "The paper says it fine-tunes the LLM backbone (Sec. 4.1) and updates both the LLM and DiT (Sec. 4.2). It trains the DiT from scratch with flow matching (Secs. 3.1 and 4). The method now says so."
+     },
+     {
+      "finding": "explained.why_it_matters claimed the paper 'settles how this line does conditioning'",
+      "action": "fixed",
+      "why": "The paper adopts MetaQuery and does not claim to settle conditioning design. The sentence now says it adopts MetaQuery with a fine-tuned LLM."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.method",
+      "problem": "Check 3 (nuance). The draft says the LLM is fine-tuned 'in both pretraining and finetuning' and does not mention the DiT-only setting. The paper's Sec. 4.2 and Fig. 7 (left) also fine-tune only the DiT with the LLM frozen, following MetaQuery and BLIP3o, and report that RAE beats VAE in that setting too. The main-setup statement is correct, but it is incomplete.",
+      "suggestion": "Add: 'The main setup fine-tunes both the LLM and the DiT; the paper also tests a DiT-only fine-tune with the LLM frozen (Fig. 7, left), where RAE again beats VAE (top VAE 78.2 vs weakest RAE 79.4).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.limitations",
+      "problem": "Check 5 (nuance). The paper's own caveats are incomplete. The overfitting and fine-tuning results all come from one fine-tuning dataset (BLIP3o 60k) and one pretraining mixture, and the draft does not say so. It also omits the paper's note that the 512-epoch extension was run only for RAE, since VAE runs were stopped at 256 because of degradation, which makes the cross-model comparison asymmetric beyond 256.",
+      "suggestion": "State that the fine-tuning comparison uses the BLIP3o-60k dataset only, and that the paper extended only the RAE run to 512 epochs (Fig. 10), since VAE runs were not continued past 256 epochs.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.idea",
+      "problem": "Check 4 (nuance). The idea is framed partly as an open question ('find out what limits the decoder: raw data volume, or what the data contains'). The paper's central bet, stated in the abstract and intro, is that RAEs are a simpler and stronger foundation than VAEs for large-scale T2I generation. The data-composition finding is a secondary result. The draft does include the central bet, but it is not the lead.",
+      "suggestion": "Lead with the paper's core claim: 'RAE-based diffusion, with a frozen SigLIP-2 encoder and a trained decoder, is presented as a simpler and stronger foundation than the FLUX VAE for large-scale T2I.' Then give the data-composition finding as a supporting result.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.why_it_matters",
+      "problem": "Check 1 / framing (nuance). 'It answers the scaling question for the representation-latent line' overstates the evidence. The paper tests one encoder family (SigLIP-2, with a WebSSL check), one LLM family (Qwen-2.5), and scales DiT to 9.8B, and it itself says the scaling study has diminishing returns beyond 6B.",
+      "suggestion": "Narrow the claim to what was tested: 'It gives evidence on scaling for SigLIP-2 RAEs with Qwen-2.5 backbones up to a 9.8B DiT, with the paper noting diminishing returns past 6B.'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked every number in the draft (the 4.0x and 4.6x speedups are not used; the draft cites 64/256-epoch overfitting, 78.2 vs 79.4 and the Table 2 reconstruction gap) against the paper, and they match. I also checked the mechanism claims: the frozen SigLIP-2 encoder, the 1152-dim tokens, 256 learnable queries, the 2-layer MLP connector, the flow-matching DiT trained from scratch, and the LLM fine-tuned in the main setting. They are all supported. The limitations that are attributed to the paper (no SOTA VQA goal, the ~6B diminishing returns, the WebSSL gap, the implicit-regularization hypothesis) are in the text. No errors found. The findings above are nuance-level only, so the verdict is fix, not reject."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "explained.method",
+   "problem": "Check 3 (nuance). The draft says the LLM is fine-tuned 'in both pretraining and finetuning' and does not mention the DiT-only setting. The paper's Sec. 4.2 and Fig. 7 (left) also fine-tune only the DiT with the LLM frozen, following MetaQuery and BLIP3o, and report that RAE beats VAE in that setting too. The main-setup statement is correct, but it is incomplete.",
+   "suggestion": "Add: 'The main setup fine-tunes both the LLM and the DiT; the paper also tests a DiT-only fine-tune with the LLM frozen (Fig. 7, left), where RAE again beats VAE (top VAE 78.2 vs weakest RAE 79.4).'",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.limitations",
+   "problem": "Check 5 (nuance). The paper's own caveats are incomplete. The overfitting and fine-tuning results all come from one fine-tuning dataset (BLIP3o 60k) and one pretraining mixture, and the draft does not say so. It also omits the paper's note that the 512-epoch extension was run only for RAE, since VAE runs were stopped at 256 because of degradation, which makes the cross-model comparison asymmetric beyond 256.",
+   "suggestion": "State that the fine-tuning comparison uses the BLIP3o-60k dataset only, and that the paper extended only the RAE run to 512 epochs (Fig. 10), since VAE runs were not continued past 256 epochs.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.idea",
+   "problem": "Check 4 (nuance). The idea is framed partly as an open question ('find out what limits the decoder: raw data volume, or what the data contains'). The paper's central bet, stated in the abstract and intro, is that RAEs are a simpler and stronger foundation than VAEs for large-scale T2I generation. The data-composition finding is a secondary result. The draft does include the central bet, but it is not the lead.",
+   "suggestion": "Lead with the paper's core claim: 'RAE-based diffusion, with a frozen SigLIP-2 encoder and a trained decoder, is presented as a simpler and stronger foundation than the FLUX VAE for large-scale T2I.' Then give the data-composition finding as a supporting result.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.why_it_matters",
+   "problem": "Check 1 / framing (nuance). 'It answers the scaling question for the representation-latent line' overstates the evidence. The paper tests one encoder family (SigLIP-2, with a WebSSL check), one LLM family (Qwen-2.5), and scales DiT to 9.8B, and it itself says the scaling study has diminishing returns beyond 6B.",
+   "suggestion": "Narrow the claim to what was tested: 'It gives evidence on scaling for SigLIP-2 RAEs with Qwen-2.5 backbones up to a 9.8B DiT, with the paper noting diminishing returns past 6B.'",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

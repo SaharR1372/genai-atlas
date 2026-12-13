@@ -26,11 +26,13 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
-summary: 'Finds that REPA, which reliably accelerates latent diffusion transformers, actively hurts JiT,
-  and fixes it with a masked adapter. Valuable to the atlas as a negative result connecting two lines:
-  representation alignment is not a free win independent of the space being generated in.'
+  verified_on: '2026-12-13'
+  verified_by: 'audit 2026-12-13: sonnet revised from full text, haiku re-checked'
+summary: 'Finds that REPA, which accelerates latent diffusion transformers, improves JiT at 32x32 but
+  degrades it at 256x256 (FID 5.14 vs 4.37 at 200 epochs), and fixes this with a masked adapter. The paper
+  attributes the failure to the dimensionality gap between pixel space and the compressed semantic target.
+  Valuable to the atlas as a negative result connecting two lines: representation alignment can depend
+  on the space being generated in.'
 explanation: null
 abstract: 'Representation Alignment (REPA) has emerged as a simple way to accelerate Diffusion Transformers
   training in latent space. At the same time, pixel-space diffusion transformers such as Just image Transformers
@@ -47,21 +49,22 @@ abstract: 'Representation Alignment (REPA) has emerged as a simple way to accele
   convergence. Finally, PixelREPA-H$/16$ achieves FID$=1.81$ and IS$=317.2$. Our code is available at
   https://github.com/kaist-cvml/PixelREPA.'
 explained:
-  before: 'REPA had become a near-default trick for latent diffusion transformers: align an intermediate
-    transformer feature to a frozen pretrained semantic encoder''s (DINOv2) output and training converges
-    faster with better final FID. JiT had just shown a plain pixel-space transformer with x-prediction
-    could match tokenizer-based DiT models, but whether REPA would help it the same way it helps latent
-    models had not been tested.'
+  before: 'REPA had been shown to accelerate latent diffusion transformers: align an intermediate transformer
+    feature to a frozen pretrained semantic encoder''s (DINOv2) output and training converges faster with
+    better final FID. JiT had just shown a plain pixel-space transformer with x-prediction could reach
+    performance comparable to latent-space diffusion. The paper presents applying REPA to JiT as a natural
+    next step, and reports that doing so naively degrades FID at 256x256 (5.14 vs 4.37 at 200 epochs).'
   problem: Whether representation alignment, a technique validated in latent space, transfers to pixel-space
     diffusion transformers, and if not, why.
-  idea: 'REPA does not transfer: applied naively to JiT it makes FID worse as training proceeds, because
-    pixel-space denoising happens in a very high-dimensional ambient image space while the alignment target
-    (a semantic encoder''s features) is a heavily compressed representation, so regressing directly toward
+  idea: 'At 256x256 in pixel space, direct REPA regression to a compressed DINOv2 target causes what the
+    paper calls feature hacking. Pixel-space denoising happens in a very high-dimensional ambient image
+    space while the alignment target is a heavily compressed representation, so regressing directly toward
     it acts as a shortcut objective that collapses the diversity of generated images that are visually
-    distinct but land near the same point in that compressed feature space. The fix is to not align raw
-    features directly but to pass them through a shallow, partially-masked adapter first, which both reduces
-    the degrees of freedom the alignment target can trivially exploit and gives the model room to represent
-    information that the compressed semantic target discards.'
+    distinct but land near the same point in feature space. REPA still helps JiT at 32x32, where the gap
+    is small. PixelREPA transforms the alignment target: JiT features pass through a shallow, partially-masked
+    transformer adapter before alignment, so they are not forced to match the compressed target directly.
+    This reduces the degrees of freedom the alignment can trivially exploit and leaves the JiT features
+    free to represent information that the compressed semantic target discards.'
   method: 'The base model is JiT (plain ViT on raw pixel patches, x-prediction, no VAE). PixelREPA adds
     a Masked Transformer Adapter: a lightweight two-block self-attention transformer that takes JiT''s
     intermediate features (from the layer before the in-context block), applies random patch-token masking
@@ -70,25 +73,31 @@ explained:
     the adapter is trained, and the adapter is discarded at inference so it adds no sampling cost. Everything
     else about JiT -- patch size 16x16, x-prediction target, no VAE -- is unchanged.'
   evidence: 'The failure mode: at 200 epochs on ImageNet 256x256, JiT plus naive REPA reaches FID 5.14,
-    worse than vanilla JiT''s FID 4.37 at the same epoch count -- REPA actively hurts. On a subset of
+    worse than vanilla JiT''s FID 4.37 at the same epoch count, while at 32x32 REPA improves over vanilla
+    JiT. On a subset analysis, images are noised at t=0.2 and denoised, and FID is computed over 100 randomly
+    selected classes with 100 samples per class, far fewer samples than the 50K used in Table 1. On the
     images that cluster tightly near class centroids in DINOv2 feature space (''Most Similar 100''), vanilla
-    JiT beats JiT+REPA, while JiT+REPA only wins on images that are scattered in feature space (''Least
-    Similar 100''), which the paper reads as REPA overfitting to the narrow external feature space and
-    losing diversity on the images it collapses hardest on. With the fix: PixelREPA-B/16 reduces FID from
-    3.66 to 3.17 and raises IS from 275.1 to 284.6 on ImageNet 256x256 (131M parameters, results tracked
-    across 50 to 600 epochs, CFG interval [0.1,1.0], 50-step Heun sampler), reaching over 2x faster convergence
-    than vanilla JiT. The largest model, PixelREPA-H/16 (953M parameters), reaches FID 1.81 and IS 317.2,
-    ahead of JiT-H/16 (FID 1.86) and even JiT-G/16 (FID 1.82) despite having roughly half the parameters
-    of JiT-G.'
-  limitations: The paper does not state an explicit limitations section in the fetched text; it does concede
-    within its ablations that a higher mask ratio (0.5) degrades performance from excessive information
-    bottleneck, meaning the 0.2 ratio is a tuned hyperparameter rather than a robust default, and that
-    the method is validated only on ImageNet 256x256 with hyperparameters (lambda=0.1, r=0.2) fixed across
-    model sizes rather than shown to be robust across scales or datasets.
-  why_it_matters: 'It is a negative result that directly connects two lines the atlas tracks separately:
-    representation alignment is not a portable, space-independent trick, and its behavior depends on the
-    dimensionality relationship between the denoising space and the alignment target. That is direct evidence
-    against treating REPA as a free, general-purpose accelerator, and it suggests any future technique
-    imported from latent-space diffusion into pixel-space diffusion needs to be re-examined rather than
-    assumed to transfer.'
+    JiT beats JiT+REPA, while JiT+REPA only wins on images scattered in feature space (''Least Similar
+    100''), which the paper reads as REPA overfitting to the narrow external feature space and losing
+    diversity where it collapses hardest. With the fix: PixelREPA-B/16 reduces FID from 3.66 to 3.17 and
+    raises IS from 275.1 to 284.6 on ImageNet 256x256 (131M parameters, CFG interval [0.1,1.0], 50-step
+    Heun sampler, 50K samples), and the paper reports over 2x faster convergence than vanilla JiT. The
+    paper does not state the training epoch of the headline Table 1 numbers and reports single numbers
+    without variance. The largest model, PixelREPA-H/16, reaches FID 1.81 and IS 317.2, ahead of JiT-H/16
+    (FID 1.86) and JiT-G/16 (FID 1.82, a 0.01 margin). Table 1 lists 953M parameters for PixelREPA-H/16,
+    the same count as JiT-H/16 and roughly half of JiT-G''s 2B; the paper does not state whether the count
+    includes the training-only adapter.'
+  limitations: The paper has no explicit limitations section in the fetched text. It concedes in its ablations
+    that a higher mask ratio (0.5) degrades performance because of excessive information bottleneck, and
+    that an unmasked adapter (FID 4.68 at 200 epochs) still falls behind vanilla JiT. The method results
+    are reported only on ImageNet 256x256, with lambda=0.1 and r=0.2 fixed across model sizes B, L and
+    H. The atlas notes that the paper reports a single mask-ratio sweep (0.1 to 0.5, Table 2), so 0.2
+    is a tuned value, and that the dimensionality explanation is the paper's hypothesis, supported by
+    experiments on JiT only.
+  why_it_matters: 'In this atlas, the paper is read as a negative result connecting two lines the atlas
+    tracks separately, REPA and JiT: it reports that naive REPA hurts JiT at 256x256 and attributes this
+    to the dimensionality mismatch between the denoising space and the alignment target, tested only on
+    JiT and ImageNet. That is evidence against treating REPA as a free, general-purpose accelerator, and
+    it suggests that techniques imported from latent-space diffusion into pixel-space diffusion are worth
+    re-examining rather than assuming they transfer.'
   depth: full-text

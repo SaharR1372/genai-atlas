@@ -30,55 +30,67 @@ status:
   code: released
   weights: released
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
+  verified_on: '2026-12-13'
+  verified_by: 'audit 2026-12-13: sonnet revised from full text, haiku re-checked'
 summary: Tuning-free ID customization that pairs a standard diffusion branch with a parallel 'Lightning
   T2I' branch, adding a contrastive alignment loss and an accurate-ID loss so identity injection disturbs
   the base model's existing behavior (background, lighting, composition, style) as little as possible.
 explanation: null
 explained:
-  depth: full-text
   before: Tuning-based personalization such as Textual Inversion and DreamBooth reached good identity
     fidelity but required tens of minutes of per-identity fine-tuning. Tuning-free methods such as IP-Adapter,
     InstantID, and PhotoMaker removed that cost but traded it for a different problem, pushing identity
-    fidelity higher visibly degraded the base model's own style, background, lighting, and composition,
-    and their ID losses were computed on a single-step, noisy x0 prediction unsuited to a face-recognition
+    fidelity higher visibly degraded the base model's own style, background, lighting, and composition.
+    Prior methods that add an ID loss during diffusion training, such as PhotoVerse and DiffFace, predict
+    x0 from the current timestep in a single step, which is often noisy and flawed for a face-recognition
     model trained on realistic photos.
   problem: Reach high identity fidelity in a tuning-free method while leaving everything not tied to identity,
     background, lighting, composition, and style, as close as possible to what the base model would generate
     without identity conditioning, without per-identity fine-tuning or curated identity-grouped datasets.
   idea: Train a parallel four-step Lightning text-to-image branch alongside the normal diffusion training
     branch, and use it purely at training time to compute a contrastive alignment loss that penalizes
-    any change identity conditioning makes to attention behavior relative to the same prompt without identity,
-    plus an accurate identity loss computed from that branch's realistic output rather than a single noisy
-    denoising step.
-  method: PuLID is personalized generation, producing a new image conditioned on a given identity, not
-    in-place editing of an existing photo's pixels. Identity is injected through parallel cross-attention
-    layers in the style of IP-Adapter, an ID encoder combines ArcFace face-recognition features with CLIP
-    image features into 55 global and 55 local tokens the diffusion UNet cross-attends to; this is attention-space
-    conditioning, not a new VAE latent and not a discrete token space. There is no inference-time protection
-    mechanism at all, no mask, no attention injection, no locality loss applied during generation; consistency
-    with the base model's non-identity behavior comes entirely from two training-time losses computed
-    on a paired Lightning-branch rollout. The contrastive alignment loss matches cross-attention response
-    maps, and query features directly for layout, between an identity-conditioned path and a prompt-only
-    path sharing the same starting noise and prompt. The accurate ID loss maximizes ArcFace cosine similarity
-    between the target identity embedding and the face extracted from the Lightning branch's 4-step x0.
-    Training proceeds in three stages, diffusion loss alone, then plus ID loss, then plus alignment loss.
-  evidence: 'On identity fidelity (cosine similarity via a CurricularFace backbone), PuLID''s max-fidelity
-    variant reaches 0.761 on SDXL-Lightning and 0.773 on SDXL-base (DivID-120 set), ahead of InstantID''s
-    0.725 and 0.755 and IP-Adapter''s 0.619 and 0.597. PuLID''s final variant, which includes the alignment
-    loss, scores 0.733 and 0.734, trading about 0.03 similarity for better background and style preservation.
-    The accurate ID loss improves face similarity by +0.200 on DivID-120 and +0.194 on Unsplash-50 over
-    a no-ID-loss baseline (0.561 and 0.514), versus only +0.091 and +0.087 from a naive single-step ID
-    loss.'
-  limitations: The paper concedes PuLID is "slightly inferior to InstantID" on SDXL-base DivID-120 (0.734
-    vs 0.755), that its contrastive-alignment prompt list is simple and could likely be improved, and reports
-    no quantitative editability score such as CLIP-T and no human study, relying on qualitative comparison
-    only; training uses 1.5M images on 8 A100 GPUs with no efficiency discussion, and results are shown
-    for portraits only.
-  why_it_matters: It moves identity preservation out of inference-time engineering, no mask, no injected
-    attention, entirely into training-time regularization against a fast-sampling branch, showing "do
-    not disturb the base model" can be enforced as a loss function rather than a test-time constraint.
+    differences between cross-attention responses (semantic) and UNet query features (layout) across an
+    identity-conditioned path and a prompt-only path that share the prompt and starting noise, plus an
+    accurate identity loss computed from that branch's realistic output rather than a single noisy denoising
+    step.
+  method: 'PuLID is personalized generation, producing a new image conditioned on a given identity, not
+    in-place editing of an existing photo''s pixels. Identity is injected through parallel cross-attention
+    layers in the style of IP-Adapter: an ID encoder combines ArcFace face-recognition features with CLIP
+    image features, an MLP maps the concatenated last-layer features (face recognition plus the CLIP CLS
+    token) to 5 global ID tokens, and MLPs map multi-layer CLIP features to 5 local ID tokens, which the
+    diffusion UNet cross-attends to; this is attention-space conditioning, not a new VAE latent and not
+    a discrete token space. The ID adapter is trained, and the alignment and ID losses are used only during
+    training, computed on a paired Lightning-branch rollout. The contrastive alignment loss matches cross-attention
+    response maps, and query features directly for layout, between an identity-conditioned path and a
+    prompt-only path sharing the same starting noise and prompt. The accurate ID loss maximizes ArcFace
+    cosine similarity between the target identity embedding and the face extracted from the Lightning
+    branch''s 4-step x0. Training proceeds in three stages, diffusion loss alone, then plus ID loss, then
+    plus alignment loss.'
+  evidence: 'On identity fidelity (cosine similarity via a CurricularFace backbone, DivID-120), the stage-2
+    model (diffusion loss plus ID loss, without the alignment loss) reaches 0.761 on SDXL-Lightning (Table
+    2) and PuLID (max. ID sim.) reaches 0.773 on SDXL-base (Table 6), ahead of InstantID''s 0.725 and
+    0.755 and IP-Adapter''s 0.619 and 0.597. These max-fidelity models pay for it: CLIP-T falls to 24.91
+    and CLIP-I to 0.624 (Table 2) and to 24.77 and 0.598 (Table 6), and the paper notes that higher ID
+    similarity typically comes with lower CLIP-T and CLIP-I. PuLID''s final variant, which includes the
+    alignment loss, scores 0.733 on SDXL-Lightning (CLIP-T 31.31, CLIP-I 0.812) and 0.722 on SDXL-base
+    (Table 6, CLIP-T 30.69, CLIP-I 0.781). On SDXL-base InstantID''s 0.755 Face Sim. on DivID-120 is higher,
+    though its CLIP-T (25.33) and CLIP-I (0.608) are lower. In the ablation (Table 2, SDXL-Lightning),
+    stage 2 (ID loss, no alignment loss) improves face similarity by +0.200 on DivID-120 and +0.194 on
+    Unsplash-50 over the stage 1 baseline (0.561 and 0.514, trained naively on the internal dataset),
+    versus only +0.091 and +0.087 from a naive single-step ID loss; the stage-2 gain comes with lower
+    CLIP-T and CLIP-I.'
+  limitations: In the appendix (Sec. 7.5) the paper notes that its Face Sim. on SDXL-base DivID-120 (0.722)
+    slightly falls behind InstantID (0.755). It concedes that the accurate ID loss can impact image quality,
+    for example causing blurriness in faces, which the contrastive alignment loss largely alleviates but
+    the paper does not claim to remove (Sec. 5). Training is slower per iteration and needs more CUDA
+    memory because of the Lightning branch (Sec. 5; Table 3). It notes it has not determined whether a
+    more optimal contrastive-alignment prompt list exists (Sec. 7.6). The atlas notes that the paper reports
+    no human study; its evaluation uses automatic metrics (Face Sim., CLIP-T, CLIP-I) plus qualitative
+    figures.
+  why_it_matters: In this atlas, the paper is read as moving part of the non-identity-preservation objective
+    into training-time losses against a few-step Lightning branch, rather than relying only on the ID
+    encoder design, showing that "do not disturb the base model" can be partly enforced as a loss function.
+  depth: full-text
 abstract: We propose Pure and Lightning ID customization (PuLID), a novel tuning-free ID customization
   method for text-to-image generation. By incorporating a Lightning T2I branch with a standard diffusion
   one, PuLID introduces both contrastive alignment loss and accurate ID loss, minimizing disruption to

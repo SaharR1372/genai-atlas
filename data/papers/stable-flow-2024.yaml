@@ -25,56 +25,60 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
+  verified_on: '2026-12-13'
+  verified_by: 'audit 2026-12-13: sonnet revised from full text, haiku re-checked'
 summary: Diffusion transformers lack the UNet's coarse-to-fine hierarchy, so the question of which layer
   to inject into has no obvious answer. This paper finds the small set of vital layers that actually drive
-  image formation and injects only there. The identification is empirical and has to be redone for each
-  architecture.
+  image formation and injects only there. The paper runs the same layer-bypass procedure on SD3 and obtains
+  a different vital set ([0,7,8,9]), so the set is architecture-specific.
 explanation: null
 explained:
-  depth: full-text
   before: On UNet-based diffusion models, training-free editing worked by injecting attention features
-    from a source generation into an edited one, choosing which layers to inject based on the UNet's
-    well-understood coarse-to-fine hierarchy of early, middle and late blocks.
-  problem: Flux and other flow-matching DiTs replace the UNet with a stack of near-identical transformer
-    blocks with no coarse-to-fine structure, so it is unclear which layers to inject into to get a
-    controlled edit rather than noise or a failed edit.
-  idea: DiT-based flow models already produce low output diversity across seeds. A small subset of
-    layers, found automatically, drives most of image formation; injecting attention features only
-    into that subset turns the model's low diversity into a training-free editing mechanism that
-    covers non-rigid edits and object addition through the same procedure.
-  method: The edit happens in attention and feature space only; no new VAE or other latent is written,
-    the source and edited generations are computed in parallel and their image-token attention features
-    are selectively merged at inference time. Vital layers are identified by ablating each layer in
-    turn, using its residual connection to bypass it, and measuring DINOv2 similarity between the full
-    and ablated output; a layer scoring above 0.85 similarity is deemed non-vital and excluded. For
-    Flux.1-dev this selects layers 0, 1, 2, 17, 18, 25, 28, 53, 54 and 56, a set distributed across
-    the network rather than clustered in one region. Editing replaces the image-token attention features
-    of the edited generation with those of the source generation, restricted to this vital-layer set;
-    the whole model stays frozen and training-free. There is no explicit mask, locality loss, or KV-cache
-    preservation. The paper attributes region protection to an emergent attention pattern, in which within
-    the vital layers, tokens the user did not ask to change attend predominantly to image features, while
-    tokens targeted by the instruction attend more strongly to the relevant text tokens, so the injected
-    source features dominate only where nothing was meant to change. Real-image editing needs inversion;
-    the paper uses an inverse Euler ODE solver plus a "latent nudging" step that multiplies the initial
-    latent by 1.15 before inversion to offset it from the training distribution, which the paper reports
-    reduces reconstruction error.
-  evidence: On 3,200 COCO-derived edit samples, Stable Flow reaches CLIP-image similarity 0.92 against
-    0.88 for MagicBrush and 0.76 for Prompt-to-Prompt with null-text inversion, and CLIP-direction score
-    0.14 against 0.11 for MagicBrush and 0.08 or below for the remaining baselines, while CLIP-text
-    adherence at 0.23 sits within the same range as the baselines' 0.21 to 0.24. A user study on Amazon
+    from a source generation into an edited one, choosing which layers to inject based on the UNet's well-understood
+    coarse-to-fine hierarchy of early, middle and late blocks.
+  problem: Flux and other flow-matching DiTs replace the UNet with a stack of consecutive residual MM-DiT
+    blocks with no fine-coarse-fine structure like the UNet's, so it is unclear which layers to inject
+    into to get a controlled edit rather than noise or a failed edit.
+  idea: DiT-based flow models already produce low output diversity across seeds. A small subset of layers,
+    found automatically, drives most of image formation; injecting attention features only into that subset
+    turns the model's low diversity into a training-free editing mechanism that covers non-rigid edits
+    and object addition through the same procedure.
+  method: The source and edited generations are computed in parallel at inference time. Vital layers are
+    identified by ablating each layer in turn, using its residual connection to bypass it, and scoring
+    it by vitality, which is one minus the mean DINOv2 perceptual distance between full and bypassed generations
+    (Eq. 1). Layers are kept if their vitality meets a threshold tau_vit (Eq. 2), whose value the paper
+    does not state. For Flux.1-dev this selects layers 0, 1, 2, 17, 18, 25, 28, 53, 54 and 56, a set distributed
+    across the network rather than clustered in one region. Within the vital layers, the keys and values
+    corresponding to the image tokens of the edited generation are replaced with those of the source generation
+    (Fig. 11); the whole model stays frozen and training-free. The paper attributes region protection
+    to an attention pattern it observes in the vital layers (Fig. 6), in which tokens the user did not
+    ask to change attend predominantly to image features, while tokens targeted by the instruction attend
+    more strongly to the relevant text tokens, so the injected source features dominate only where nothing
+    was meant to change. Real-image editing needs inversion; the paper uses an inverse Euler ODE solver
+    plus a "latent nudging" step that multiplies the initial latent by 1.15 before inversion to offset
+    it from the training distribution, which the paper reports reduces reconstruction error. Inversion
+    uses latent nudging together with latent caching of the inversion latents, which allows 50 steps (Appendix
+    B.5).
+  evidence: On 3,200 COCO-derived edit samples, an author-constructed benchmark (Appendix A.3), Stable
+    Flow reaches CLIP-image similarity 0.92 against 0.88 for MagicBrush and 0.76 for Prompt-to-Prompt
+    with null-text inversion, and CLIP-direction score 0.14 against 0.11 for MagicBrush and 0.08 or below
+    for the remaining baselines, while CLIP-text adherence at 0.23 sits within the baselines' 0.20 to
+    0.24 range (Table 1), so it is not the best on that metric. In the Phi-3.5-vision evaluation (Table
+    5), Stable Flow scores 83.33% on text following, below MagicBrush (88.33%) and SDEdit (86.66%), but
+    higher on keeping only essential changes (61.66% against 46.66% for MagicBrush). A user study on Amazon
     Mechanical Turk with 1,920 responses gives Stable Flow win rates of 60.33% to 82.33% across prompt
     adherence, image preservation, realism and overall quality.
-  limitations: The paper states three explicit failure modes. It struggles to convert a photorealistic
-    image into a stylized one, such as animation or oil painting, while preserving subject identity.
-    It cannot move an object to a specified spatial position, inheriting the underlying text-to-image
-    model's weak spatial prompt adherence. And it cannot fully replace a background without some leakage
-    from the original.
-  why_it_matters: It shows that in a DiT, edit locality can come purely from choosing where to inject
-    attention, with no mask or auxiliary loss at all, once the right small set of layers is identified.
-    The paper also suggests the vital-layer identification procedure itself could be reused for pruning
-    or distillation, beyond editing.
+  limitations: The paper states three explicit failure modes. It struggles to change a photorealistic
+    image to another style, such as animation or oil painting, and for animation the subject's identity
+    also changes. It cannot move an object to a specified spatial position, inheriting the underlying
+    text-to-image model's weak spatial prompt adherence. And it cannot fully replace a background without
+    some leakage from the original.
+  why_it_matters: In this atlas's view, it shows that in a DiT, edit locality can come from choosing where
+    to inject attention in selected layers, without a mask or auxiliary loss, once the right small set
+    of layers is identified, though the paper still shows background leakage and identity drift in some
+    cases. The paper also suggests the vital-layer identification procedure itself could be reused for
+    pruning or distillation, beyond editing.
+  depth: full-text
 abstract: Diffusion models have revolutionized the field of content synthesis and editing. Recent models
   have replaced the traditional UNet architecture with the Diffusion Transformer (DiT), and employed flow-matching
   for improved training and sampling. However, they exhibit limited generation diversity. In this work,
