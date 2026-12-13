@@ -1,0 +1,136 @@
+{
+ "paper": "aimv2-2024",
+ "tier": "strong-followup",
+ "started": "2026-12-13T05:19:26+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Pretrains a vision encoder by autoregressively predicting both image patches and paired text, a third option beside contrastive alignment and masked reconstruction, and reports clean scaling with strong frozen-backbone recognition.",
+    "explained": {
+     "before": "Vision encoders were pretrained one of three ways. Contrastive methods like CLIP and SigLIP gave strong alignment but needed large batches and heavy dataset curation. Masked reconstruction methods like MAE and BEiT needed less augmentation but sacrificed downstream performance. A vision-only autoregressive line called AIM offered a simple generative pretext task but lagged both because it had no language grounding and needed very large capacity to compete.",
+     "problem": "No single objective combined the scalability and simplicity of generative pretraining with the frozen-trunk recognition and multimodal quality that contrastive pretraining delivered.",
+     "idea": "Pretrain a vision encoder by having it feed a causal multimodal decoder that autoregressively generates both raw image patches and the paired caption's tokens, so the encoder must build features rich enough to support pixel-level and language generation at once.",
+     "method": "The supervision is multimodal autoregressive generation. A ViT encoder with prefix attention, scaled from 300M to 3B parameters, feeds a unified causal decoder with separate heads for images and text; the decoder regresses raw patches with an L2 loss and predicts caption tokens with cross-entropy, combined as caption loss plus 0.4 times pixel loss. Encoder and decoder train jointly at 224px on 12 billion image-text pairs from DFN-2B, COYO and a proprietary HQITP mix, and the encoders are then adapted to 336px and 448px on 2 billion pairs without synthetic captions. The encoder is frozen for attentive probing and multimodal instruction tuning, and it is fine-tuned for high-resolution and native-resolution adaptation and for ViTDet detection (App. D.2). The paper separates itself from concurrent multimodal autoregressive work that uses discrete tokens or diffusion decoders, saying those focus on generation quality rather than representation quality. The atlas notes that the paper does not discuss generative downstream uses of AIMv2 features and does not describe the decoder as used after pretraining.",
+     "evidence": "AIMv2-3B reaches 89.5 percent ImageNet-1k top-1 accuracy with a frozen trunk at 448px resolution, and 88.5 percent at 224px; AIMv2-L reaches 86.6 percent at 224px. Using a Llama-3-based LLaVA-style instruction-tuned setup at 336px (Table 7), AIMv2-3B scores 80.9 percent VQAv2 and 58.2 percent TextVQA against OpenAI CLIP ViT-L's 78.0 percent and 47.5 percent (SigLIP ViT-L scores 76.9 and 44.1), and 100.3 versus 94.9 CIDEr on COCO captioning. The baselines are ViT-L while this AIMv2 model is the 3B one, so capacities are not matched. AIMv2 trains on 12 billion pairs against roughly 40 billion for DFN-CLIP and SigLIP (Sec. 4.1).",
+     "limitations": "The paper concedes AIMv2 still trails SigLIP in zero-shot ImageNet classification, 77.0 percent against 80.4 percent, and attributes the gap to SigLIP being trained on a longer schedule with 40B image-text pairs. It also concedes DINOv2 remains stronger on iNaturalist and fMoW, and that AIMv2 falls slightly behind DINOv2 on ViTDet COCO detection and segmentation (Table D3).",
+     "why_it_matters": "It demonstrates a third pretraining family, generative multimodal autoregression, that matches or beats contrastive baselines on many but not all frozen-trunk recognition, VQA and captioning benchmarks. It is trained without the very large batch sizes contrastive methods need (Sec. 1), using DFN-2B, COYO and HQITP data with synthetic captions, and with less paired data than DFN-CLIP and SigLIP."
+    },
+    "changes": [
+     {
+      "finding": "method says the encoder is frozen for every downstream evaluation",
+      "action": "fixed",
+      "why": "The paper freezes it only for attentive probing and instruction tuning; high-resolution and native-resolution adaptation and ViTDet detection fine-tune it."
+     },
+     {
+      "finding": "method merges the 12B-pair 224px pretraining with the 448px model",
+      "action": "fixed",
+      "why": "The paper pretrains at 224px on 12B pairs, then adapts to 336px and 448px on 2B pairs without synthetic captions (Sec. 2.4)."
+     },
+     {
+      "finding": "method contains atlas observations presented as the paper's claims (never proposes features for diffusion, decoder discarded)",
+      "action": "fixed",
+      "why": "The paper does not say the decoder is discarded; these are now a labelled atlas note, and the paper's own statement about concurrent work (discrete tokens or diffusion decoders, generation rather than representation quality) is kept."
+     },
+     {
+      "finding": "evidence gives 76.9 VQAv2 as OpenAI CLIP's score and omits the capacity mismatch",
+      "action": "fixed",
+      "why": "Table 7 gives OAI CLIP ViT-L 78.0 on VQAv2 and 76.9 for SigLIP ViT-L; I added the ViT-L versus 3B caveat."
+     },
+     {
+      "finding": "evidence attributes 40B training pairs to CLIP",
+      "action": "fixed",
+      "why": "The paper's 12B versus 40B comparison is for DFN-CLIP and SigLIP, and Table 5 lists 13B for OAI CLIP."
+     },
+     {
+      "finding": "limitations gives an unsupported reason for the zero-shot gap to SigLIP",
+      "action": "fixed",
+      "why": "The paper attributes the gap to SigLIP's longer schedule with 40B pairs."
+     },
+     {
+      "finding": "limitations says competitive performance requires high model capacity and omits the DINOv2 detection concession",
+      "action": "fixed",
+      "why": "The capacity statement concerns AIMv1 in the paper, so I removed it. The paper says AIMv2 falls slightly behind DINOv2 in Table D3, which I added."
+     },
+     {
+      "finding": "why_it_matters overstates absence of batch-size and filtering tricks and says matches or beats everywhere",
+      "action": "fixed",
+      "why": "The paper claims only that no excessively large batches are needed, it uses filtered DFN-2B and synthetic captions, and DINOv2 leads on some benchmarks."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.before / summary / why_it_matters",
+      "problem": "Check 1 and Check 4. The draft frames AIMv2 as 'a third option' beside contrastive and masked-reconstruction pretraining, and says no single objective combined generative scalability with frozen-trunk recognition. The paper's Related Works (Captioning, Sec. 6) places captioning-based generative multimodal pretraining (VirTex, SimVLM, CapPa, LEMON) as prior work, and Sec. 3.2 and Table 9b compare AIMv2 directly against captioning-only and CapPa baselines. The paper presents AIMv2 as extending captioning by adding an image-level autoregressive loss, not as a new family. The 'before' section omits captioning entirely.",
+      "suggestion": "Narrow the framing. Example: 'Captioning-only generative pretraining (VirTex, SimVLM, CapPa) already coupled text generation with visual encoders. The paper reports that adding an autoregressive image-patch objective beats captioning-only training (Fig. 4, Table 9b).' Replace 'a third pretraining family' with 'an extension of captioning-based generative pretraining that adds an image-level autoregressive loss'.",
+      "severity": "nuance"
+     },
+     {
+      "field": "limitations",
+      "problem": "Check 5 and Check 2(c). The draft says DINOv2 'remains stronger on iNaturalist and fMoW'. Table 3 shows this only for the 224px AIMv2 models (iNat 81.5 vs 83.0; fMoW 64.2 vs 65.5). The 448px AIMv2-3B beats DINOv2 on both (iNat 85.9 vs 83.0; fMoW 66.1 vs 65.5). The qualifier is dropped.",
+      "suggestion": "Qualify the concession to the resolution: 'DINOv2 is stronger on iNaturalist and fMoW for the 224px AIMv2 models (Table 3); the 448px AIMv2-3B is ahead on both.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "method",
+      "problem": "Check 3. The draft says the decoder 'regresses raw patches with an L2 loss'. The paper normalizes the image patches before regression (Sec. 2.1, following He et al.). It also computes the pixel loss only on non-prefix patches, {x_i | i > M} (Sec. 2.2, Prefix Attention). Both details change the objective and are missing.",
+      "suggestion": "Write: 'the decoder regresses normalized raw patches with an L2 loss, computed only on the non-prefix patches (x_i with i > M), since the vision encoder uses prefix attention with a randomly sampled prefix length M.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence / method",
+      "problem": "Check 2(d). The draft says 'AIMv2 trains on 12 billion pairs'. The paper's high-resolution adaptation (Sec. 2.4) adds a further 2 billion pairs for the 336px and 448px variants, and the 448px variant is the one headlined as 89.5%. The 12B-vs-40B data comparison therefore does not describe the full data budget of the cited 448px model.",
+      "suggestion": "Add the caveat: 'pre-trained on 12B image-text pairs at 224px, then adapted to 336/448px on a further 2B pairs without synthetic captions (Sec. 2.4).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.problem",
+      "problem": "Check 1. 'No single objective combined the scalability and simplicity of generative pretraining with the frozen-trunk recognition and multimodal quality that contrastive pretraining delivered' is an absolute claim the paper does not make. The paper states only that a gap remains (Sec. 1) and that 'several' prior works are partly comparable. It does not survey all objectives, and the captioning baseline it compares against is itself generative.",
+      "suggestion": "Hedge to match the paper: 'The paper argues that a gap remains between the simplicity and scalability of generative pretraining and the parameter efficiency of discriminative approaches (Sec. 1).'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked all numbers in evidence (89.5, 88.5, 86.6, Table 7 values for AIMv2-3B, OAI CLIP and SigLIP, 12B vs 40B), the limitations figures (Table 5 77.0 vs 80.4; Table D3 DINOv2 ahead on ViTDet), and the mechanisms (frozen encoder for probing and instruction tuning, fine-tuned for high-res and native-res, separate heads, alpha = 0.4, joint training, 2B high-res pairs without synthetic captions). All of these match the paper. The findings above are framing and completeness issues rather than wrong numbers or mechanisms. No unsupported facts (affiliations, release, venue) appear. The 'AIM lags because of vision-only data and capacity' claim matches Sec. 6. The 'In this atlas' cross-references were not reported, per the rules. The main fix needed is to the 'third family' framing, which omits the captioning baselines the paper itself builds on."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "explained.before / summary / why_it_matters",
+   "problem": "Check 1 and Check 4. The draft frames AIMv2 as 'a third option' beside contrastive and masked-reconstruction pretraining, and says no single objective combined generative scalability with frozen-trunk recognition. The paper's Related Works (Captioning, Sec. 6) places captioning-based generative multimodal pretraining (VirTex, SimVLM, CapPa, LEMON) as prior work, and Sec. 3.2 and Table 9b compare AIMv2 directly against captioning-only and CapPa baselines. The paper presents AIMv2 as extending captioning by adding an image-level autoregressive loss, not as a new family. The 'before' section omits captioning entirely.",
+   "suggestion": "Narrow the framing. Example: 'Captioning-only generative pretraining (VirTex, SimVLM, CapPa) already coupled text generation with visual encoders. The paper reports that adding an autoregressive image-patch objective beats captioning-only training (Fig. 4, Table 9b).' Replace 'a third pretraining family' with 'an extension of captioning-based generative pretraining that adds an image-level autoregressive loss'.",
+   "severity": "nuance"
+  },
+  {
+   "field": "limitations",
+   "problem": "Check 5 and Check 2(c). The draft says DINOv2 'remains stronger on iNaturalist and fMoW'. Table 3 shows this only for the 224px AIMv2 models (iNat 81.5 vs 83.0; fMoW 64.2 vs 65.5). The 448px AIMv2-3B beats DINOv2 on both (iNat 85.9 vs 83.0; fMoW 66.1 vs 65.5). The qualifier is dropped.",
+   "suggestion": "Qualify the concession to the resolution: 'DINOv2 is stronger on iNaturalist and fMoW for the 224px AIMv2 models (Table 3); the 448px AIMv2-3B is ahead on both.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "method",
+   "problem": "Check 3. The draft says the decoder 'regresses raw patches with an L2 loss'. The paper normalizes the image patches before regression (Sec. 2.1, following He et al.). It also computes the pixel loss only on non-prefix patches, {x_i | i > M} (Sec. 2.2, Prefix Attention). Both details change the objective and are missing.",
+   "suggestion": "Write: 'the decoder regresses normalized raw patches with an L2 loss, computed only on the non-prefix patches (x_i with i > M), since the vision encoder uses prefix attention with a randomly sampled prefix length M.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence / method",
+   "problem": "Check 2(d). The draft says 'AIMv2 trains on 12 billion pairs'. The paper's high-resolution adaptation (Sec. 2.4) adds a further 2 billion pairs for the 336px and 448px variants, and the 448px variant is the one headlined as 89.5%. The 12B-vs-40B data comparison therefore does not describe the full data budget of the cited 448px model.",
+   "suggestion": "Add the caveat: 'pre-trained on 12B image-text pairs at 224px, then adapted to 336/448px on a further 2B pairs without synthetic captions (Sec. 2.4).'",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.problem",
+   "problem": "Check 1. 'No single objective combined the scalability and simplicity of generative pretraining with the frozen-trunk recognition and multimodal quality that contrastive pretraining delivered' is an absolute claim the paper does not make. The paper states only that a gap remains (Sec. 1) and that 'several' prior works are partly comparable. It does not survey all objectives, and the captioning baseline it compares against is itself generative.",
+   "suggestion": "Hedge to match the paper: 'The paper argues that a gap remains between the simplicity and scalability of generative pretraining and the parameter efficiency of discriminative approaches (Sec. 1).'",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

@@ -1,0 +1,133 @@
+{
+ "paper": "qwen2vl-2024",
+ "tier": "core",
+ "started": "2026-12-13T04:53:26+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Processes images at their native resolution and aspect ratio rather than resizing to a fixed square, and introduces a rotary position encoding decomposed across time, height and width.",
+    "explained": {
+     "before": "Prior large vision-language models processed images at a fixed predetermined resolution, resizing or padding every input to something like a fixed square before encoding, typically through a static frozen CLIP-style vision encoder. Position encoding for multimodal sequences relied on plain 1D RoPE, designed for sequential text and not for the two spatial dimensions of an image or the added temporal dimension of video.",
+     "problem": "Fixed-resolution preprocessing loses detailed information in high-resolution images and wastes tokens on low-resolution ones, so the model perceives visual detail with less sensitivity to scale than human vision, and a 1D position scheme cannot cleanly represent the joint temporal, height, and width structure of interleaved image, video, and text sequences.",
+     "idea": "Let the vision encoder process each image at its own native resolution and aspect ratio, producing a number of visual tokens proportional to the image's actual size rather than a fixed count. The paper adopts this naive dynamic resolution support citing NaViT (Dehghani et al., 2024), and notes that the technique was previously implemented in the internal Qwen-VL Plus and Qwen-VL MAX and is further upgraded in Qwen2-VL. It pairs this with a decomposition of rotary position embeddings into separate temporal, height, and width components, so one scheme covers text, images, and video uniformly.",
+     "method": "The vision encoder is a roughly 675M-parameter ViT initialized from a DFN ViT, with absolute position embeddings removed and replaced by 2D-RoPE inside the encoder to represent patch position. After the ViT, a simple MLP layer compresses each group of 2 by 2 adjacent patch tokens into a single token, with vision start and vision end tokens placed at the beginning and end of the compressed visual tokens, before they enter the language model. The LLM backbone is Qwen2, at 1.5B, 7.6B, or 72B parameters for the 2B, 7B, and 72B model variants respectively. Training proceeds in three stages. Stage one trains only the ViT on roughly 600B tokens of image-text data while the LLM stays frozen, stage two unfreezes all parameters, vision encoder and LLM together, across a wider roughly 800B-token data mix, and stage three freezes the ViT again and instruction-tunes the LLM on dialogue, VQA, and agent-style data. M-RoPE assigns text tokens identical position ids across all three axes, equivalent to ordinary 1D RoPE, gives image tokens a constant temporal id with height and width ids that vary per patch position, and gives video frames an incrementing temporal id per frame with height and width following the image pattern, with each new modality's position numbering continuing from one past the maximum id used by the preceding modality.",
+     "evidence": "The 72B model reaches 96.5 on DocVQA against GPT-4o's 92.8 and Claude 3.5 Sonnet's 95.2, 70.5 on MathVista against GPT-4o's 63.8, and 877 on OCRBench against a prior state of the art of 852. On MMMU it scores 64.5, below GPT-4o's 69.1. On MathVision it scores 25.9, below GPT-4o's 30.4.",
+     "limitations": "The paper concedes MMMU performance still lags GPT-4o and leaves room for improvement on complex multi-discipline problems. It concedes vision-language navigation performance falls significantly behind specialized VLN models, scoring 51.7% versus a prior state of the art of 79.0% on R2R, attributing this to incomplete and unstructured map information, and states that accurately modeling maps and locations in a 3D environment remains a major challenge. Long-video evaluation was capped at 768 frames per video.",
+     "why_it_matters": "In this atlas, Qwen2-VL is read as the architectural base for its successor Qwen2.5-VL, which the atlas records as the text encoder inside Qwen-Image and as the instruction parser inside Step1X-Edit. That downstream role is not claimed anywhere in the Qwen2-VL paper itself."
+    },
+    "changes": [
+     {
+      "finding": "Summary claims the successor is the text encoder inside Qwen-Image, which the paper does not say.",
+      "action": "fixed",
+      "why": "The paper never mentions Qwen-Image, and influence claims belong only in why_it_matters. The sentence is removed from the summary."
+     },
+     {
+      "finding": "why_it_matters names Qwen2.5-VL, Qwen-Image and Step1X-Edit and calls the recipe a standard for the Qwen-VL line, none of which the paper supports.",
+      "action": "fixed",
+      "why": "The general claim that this became the standard recipe for the Qwen-VL line is removed. What remains is phrased as the atlas's view and names only papers in the atlas list, with a note that the paper does not claim the downstream role. I did not drop the atlas-labelled link to Qwen2.5-VL, because the rules allow it here."
+     },
+     {
+      "finding": "Idea presents naive dynamic resolution as new and omits the NaViT citation and the earlier internal Qwen-VL Plus/MAX use.",
+      "action": "fixed",
+      "why": "The paper cites Dehghani et al. (2024) for naive dynamic resolution and says it was previously implemented in the internal Qwen-VL Plus and MAX and further upgraded here. The idea now says so."
+     },
+     {
+      "finding": "Method's 'encoder-projector family rather than cross-attention' contrast is the atlas's own classification, not the paper's.",
+      "action": "fixed",
+      "why": "The paper only describes a simple MLP that merges 2x2 adjacent tokens, with vision start and end tokens around them. The contrast is removed and the paper's wording is used."
+     },
+     {
+      "finding": "Method narrows stage one data to image-text only, when the pre-training corpus is broader.",
+      "action": "rejected",
+      "why": "Section 2.2 says the first stage trains only the ViT on a vast corpus of image-text pairs, and that the initial pre-training focuses on image-text relationships, OCR and classification. The broader data list describes the overall pre-training corpus, not stage one alone. The paper does not say the LLM is frozen in stage one, only that the ViT is trained exclusively, which the entry's wording matches."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "evidence",
+      "problem": "Check 2(c): the MathVista comparison gives 70.5 against GPT-4o's 63.8 but omits the paper's own previous-SoTA baseline of 69.0 (X.AI, 2024b) from Table 2. The margin over the prior best is only 1.5 points, which the draft's framing hides.",
+      "suggestion": "Add the baseline: 'On MathVista (testmini) it scores 70.5, against a previous SoTA of 69.0 and GPT-4o's 63.8.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2(c): the MathVision figure 25.9 is shown only against GPT-4o (30.4). Table 2 also lists a previous SoTA of 30.3, so Qwen2-VL-72B is below both. The paper's own claim is that 25.9 is a new open-source best, which the draft does not state.",
+      "suggestion": "Report the paper's framing: 'On MathVision it scores 25.9, below GPT-4o (30.4) and the previous SoTA (30.3), and the paper reports it as the best open-source result.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "limitations",
+      "problem": "Check 5: the draft gives the 768-frame cap on Video-MME as a fact but drops the paper's caveat that this cap is 'potentially impacting performance on longer videos'. That caveat is the paper's stated limitation.",
+      "suggestion": "Quote the paper: 'we limited the maximum number of frames extracted per video to 768 during evaluation, potentially impacting performance on longer videos.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "method",
+      "problem": "Check 3 (completeness): the video mechanism is incomplete. The paper also samples video at 2 fps, uses 3D convolutions of depth two to process video as 3D tubes without lengthening the sequence, and caps total video tokens at 16384 during training. None of these appear, and the draft's video description therefore omits the components that define the video path.",
+      "suggestion": "Add: 'Videos are sampled at 2 fps; 3D convolutions with depth two turn video into 3D tubes rather than 2D patches; per-frame resolution is adjusted so each video totals at most 16384 tokens.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "method",
+      "problem": "Check 3: the paper says stage one 'focus[es] exclusively on training the ViT' and does not explicitly say the LLM is frozen. The draft states 'while the LLM stays frozen' as fact. This is a reasonable inference, but the paper does not state it. Stage one's data is also described only as image-text data, while the paper's pretraining text also names OCR and image classification as focus tasks.",
+      "suggestion": "Hedge the wording: 'Stage one trains only the ViT (the paper says it focuses exclusively on the ViT), on about 600B tokens of image-text data with an emphasis on OCR and classification.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "problem",
+      "problem": "Check 3/1: 'wastes tokens on low-resolution ones' is not stated in the paper. The paper's claim is that fixed resolution loses detail and that dynamic resolution uses fewer tokens on average (Table 7). The draft's token-waste framing is an inference presented as the paper's problem statement.",
+      "suggestion": "Rewrite as the paper states it: 'Fixed-resolution preprocessing loses detail in high-resolution images; the paper reports that dynamic resolution achieves top-tier performance while consuming fewer tokens on average.'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked all six checks. The draft's numbers (96.5 DocVQA, 92.8 GPT-4o, 95.2 Claude, 70.5 / 63.8 MathVista, 877 vs 852 OCRBench, 64.5 vs 69.1 MMMU, 25.9 vs 30.4 MathVision, 51.7 vs 79.0 R2R) match Tables 2 and 5 exactly. The model-variant assignments are correct. No novelty claims (\"first\", \"only\", \"no prior\") appear in the draft. The mechanisms (frozen vs trainable stages, 2x2 MLP compression, 2D-RoPE replacing absolute embeddings, DFN initialization, M-RoPE id assignment rules, Qwen2 LLM sizes) match the paper. The limitations are present in the paper. The why_it_matters downstream claims are the atlas's own cross-reference, which is allowed, and the draft correctly says the paper does not make them. I found no `error`-severity problems. All findings are completeness or hedging issues."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "evidence",
+   "problem": "Check 2(c): the MathVista comparison gives 70.5 against GPT-4o's 63.8 but omits the paper's own previous-SoTA baseline of 69.0 (X.AI, 2024b) from Table 2. The margin over the prior best is only 1.5 points, which the draft's framing hides.",
+   "suggestion": "Add the baseline: 'On MathVista (testmini) it scores 70.5, against a previous SoTA of 69.0 and GPT-4o's 63.8.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "Check 2(c): the MathVision figure 25.9 is shown only against GPT-4o (30.4). Table 2 also lists a previous SoTA of 30.3, so Qwen2-VL-72B is below both. The paper's own claim is that 25.9 is a new open-source best, which the draft does not state.",
+   "suggestion": "Report the paper's framing: 'On MathVision it scores 25.9, below GPT-4o (30.4) and the previous SoTA (30.3), and the paper reports it as the best open-source result.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "limitations",
+   "problem": "Check 5: the draft gives the 768-frame cap on Video-MME as a fact but drops the paper's caveat that this cap is 'potentially impacting performance on longer videos'. That caveat is the paper's stated limitation.",
+   "suggestion": "Quote the paper: 'we limited the maximum number of frames extracted per video to 768 during evaluation, potentially impacting performance on longer videos.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "method",
+   "problem": "Check 3 (completeness): the video mechanism is incomplete. The paper also samples video at 2 fps, uses 3D convolutions of depth two to process video as 3D tubes without lengthening the sequence, and caps total video tokens at 16384 during training. None of these appear, and the draft's video description therefore omits the components that define the video path.",
+   "suggestion": "Add: 'Videos are sampled at 2 fps; 3D convolutions with depth two turn video into 3D tubes rather than 2D patches; per-frame resolution is adjusted so each video totals at most 16384 tokens.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "method",
+   "problem": "Check 3: the paper says stage one 'focus[es] exclusively on training the ViT' and does not explicitly say the LLM is frozen. The draft states 'while the LLM stays frozen' as fact. This is a reasonable inference, but the paper does not state it. Stage one's data is also described only as image-text data, while the paper's pretraining text also names OCR and image classification as focus tasks.",
+   "suggestion": "Hedge the wording: 'Stage one trains only the ViT (the paper says it focuses exclusively on the ViT), on about 600B tokens of image-text data with an emphasis on OCR and classification.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "problem",
+   "problem": "Check 3/1: 'wastes tokens on low-resolution ones' is not stated in the paper. The paper's claim is that fixed resolution loses detail and that dynamic resolution uses fewer tokens on average (Table 7). The draft's token-waste framing is an inference presented as the paper's problem statement.",
+   "suggestion": "Rewrite as the paper states it: 'Fixed-resolution preprocessing loses detail in high-resolution images; the paper reports that dynamic resolution achieves top-tier performance while consuming fewer tokens on average.'",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

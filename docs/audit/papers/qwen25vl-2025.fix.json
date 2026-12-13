@@ -1,0 +1,114 @@
+{
+ "paper": "qwen25vl-2025",
+ "tier": "core",
+ "started": "2026-12-13T04:53:17+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Adds windowed attention to the native-resolution vision transformer, trained from scratch, and absolute time encoding for video, in a 3B, 7B, and 72B Qwen2.5-VL family.",
+    "explained": {
+     "before": "Qwen2-VL and other native-resolution vision-language models processed images at their original size rather than a fixed square, but a plain native-resolution ViT has quadratic attention cost in the number of patches, video temporal understanding was tied to raw frame counts rather than real elapsed time, and document or chart parsing generally required separate task-specific models rather than one unified vision-language model.",
+     "problem": "The paper targets computational inefficiency in native-resolution visual encoding at scale, frame-rate-dependent rather than time-aligned video understanding, fragmented document and structured-data parsing that needs multiple specialized models, and imprecise object grounding needed for agents that operate computers and mobile devices.",
+     "idea": "The paper's central bet is that fine-grained perception is the foundation for a general vision-language model that also works as an agent. It makes the vision transformer efficient at native resolution by restricting most of its layers to windowed attention, extends dynamic resolution to time through dynamic FPS sampling, aligns video position IDs to absolute time rather than frame index, and scales curated pretraining data from 1.2 trillion to 4.1 trillion tokens. It also trains the model to emit structured outputs, bounding boxes, points, and HTML-like markup, so one model covers document parsing and precise object grounding as well as open-ended visual question answering.",
+     "method": "The vision encoder is a 32-layer ViT trained from scratch, using 2D RoPE for spatial position and RMSNorm with SwiGLU activations, where only four of the 32 layers use full self-attention and the rest use windowed attention over 112 by 112 pixel windows, which brings attention cost from quadratic toward linear in the number of patches. A lightweight two-layer MLP merger groups four adjacent patch features, concatenates them, and projects the result into the LLM's embedding dimension, so fusion is an MLP projector feeding compressed visual tokens directly into the language model's token stream, in the encoder-projector family. The LLM backbone is Qwen2.5, at 3B, 7B, and 72B sizes. Training has three pretraining stages followed by post-training. Stage one trains only the ViT on 1.5T tokens while the LLM stays frozen; stage two unfreezes both ViT and LLM together across 2T tokens at an 8192 sequence length; stage three continues training both at a 32768 sequence length on 0.6T tokens for long-context capability. Post-training applies supervised fine-tuning and DPO with the ViT frozen and the LLM trained. Absolute time encoding is implemented by aligning the temporal component of M-RoPE with absolute time, so that the intervals between temporal IDs reflect real elapsed time and the model can learn consistent temporal alignment across videos sampled at different FPS.",
+     "evidence": "The 72B model reaches 96.4 on DocVQA against GPT-4o's 91.1 and Claude 3.5 Sonnet's 95.2, 74.8 on MathVista against GPT-4o's 63.8, and 88.4 on MMBench-EN-v1.1 against GPT-4o's 83.1. On OCRBench_v2 it scores 61.5 English and 63.7 Chinese against GPT-4o's 46.5 and 32.2. On ScreenSpot agent UI grounding it reaches 87.1 against GPT-4o's 18.1. On the long-video benchmark LVBench it reaches 47.3 against GPT-4o's 30.8; for all video benchmarks the paper capped frames at 768 and video tokens at 24,576. On the online agent benchmark OSWorld it scores 8.83, below Claude's 14.90 and above GPT-4o's 5.03 in the paper's table, and the paper describes this as comparable performance without auxiliary marks. On AndroidWorld and MobileMiniWob++, the paper applied Set-of-Mark inputs to some baselines that had difficulty with grounding, while Qwen2.5-VL-72B was run without them.",
+     "limitations": "The paper states that intermediate chain-of-thought steps may fail to adequately integrate visual information, either by ignoring relevant visual cues or misinterpreting them, and that achieving optimal modality alignment remains an ongoing challenge. The atlas notes that the absolute OSWorld score (8.83) is low for autonomous computer operation.",
+     "why_it_matters": "In this atlas, Qwen2.5-VL is treated as the model that Qwen-Image uses to encode text prompts and that Step1X-Edit uses to parse editing instructions. The technical report itself does not mention image generation and presents the model as a vision-language understanding and agent system; its own contribution is a native-resolution ViT with windowed attention in 28 of 32 layers, with strong document and grounding results."
+    },
+    "changes": [
+     {
+      "finding": "Summary asserts unsupported Qwen-Image and Step1X-Edit downstream usage and a large share of open generation work.",
+      "action": "fixed",
+      "why": "The paper does not mention these uses, so the summary now states only what the paper supports: windowed attention, from-scratch native-resolution ViT, absolute-time encoding, and the 3B/7B/72B family."
+     },
+     {
+      "finding": "why_it_matters states Qwen-Image and Step1X-Edit depend on this model, unsupported by the paper.",
+      "action": "fixed",
+      "why": "The paper does not support the claim, so it is now labelled as the atlas's view, phrased 'In this atlas', and kept limited to the two atlas papers. The 'large share of open generation' and 'load-bearing' wording is removed, and the paper's own contribution is added."
+     },
+     {
+      "finding": "Method says absolute time encoding makes the model 'frame-rate invariant'.",
+      "action": "fixed",
+      "why": "The paper says only that aligning temporal MRoPE IDs with absolute time lets the model learn consistent temporal alignment across videos with different FPS sampling rates. The invariance claim is removed."
+     },
+     {
+      "finding": "OSWorld comparison omits Claude's 14.90, the 'comparable' framing, and the Set-of-Mark caveat.",
+      "action": "fixed",
+      "why": "The paper's Table 9 shows Claude at 14.90 and some baselines run with SoM on the online benchmarks. The full comparison and caveat now sit in evidence."
+     },
+     {
+      "finding": "Limitations lists the frame cap as a limitation, has an unlabelled atlas opinion, and overstates the modality-alignment concession.",
+      "action": "fixed",
+      "why": "The frame and token cap is an evaluation setting in the paper, so it moved to evidence. The modality-alignment sentence now uses the paper's 'may fail to adequately integrate' and 'ongoing challenge' wording, and the OSWorld remark is labelled as an atlas note."
+     },
+     {
+      "finding": "Idea omits dynamic FPS sampling and the data scale-up and does not state the central bet.",
+      "action": "fixed",
+      "why": "The paper lists four contributions: window attention, dynamic FPS, absolute-time MRoPE, and data scaling from 1.2T to 4.1T tokens. The idea now covers these and the fine-grained perception foundation."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "before",
+      "problem": "Check 6 (unsupported fact, nuance). The claim that Qwen2-VL 'processed images at their original size rather than a fixed square' is not stated in this paper's text. The paper only says Qwen2.5-VL builds on Qwen2-VL's MRoPE. The reference list gives Qwen2-VL's title ('...at any resolution'), which supports the gist but not the specific 'rather than a fixed square' contrast.",
+      "suggestion": "Hedge or cite the reference directly, e.g. 'Qwen2-VL, which the paper builds on for MRoPE and which the reference title describes as handling any resolution, ...'. Or drop the contrast with a fixed square, which the paper does not make.",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2(c), framing (nuance). The OCRBench_v2 comparison uses GPT-4o (46.5/32.2) as the reference point. The paper's own text names Gemini 1.5-Pro (51.9/43.1) as the best competing model and reports margins of 9.6% and 20.6% over it. The draft's choice is numerically correct but omits the stronger baseline the paper emphasizes.",
+      "suggestion": "Add the paper's framing: 'On OCRBench_v2 it scores 61.5 (English) and 63.7 (Chinese), exceeding the best competitor Gemini 1.5-Pro by 9.6% and 20.6% respectively, per the paper; GPT-4o scores 46.5/32.2 in Table 5.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2(d), caveat completeness (nuance). The AndroidWorld and MobileMiniWob++ sentence says Qwen2.5-VL-72B was run 'without them' (without Set-of-Mark). The paper's text only states the no-marks condition explicitly for OSWorld. The table also shows the SoM-marked baseline numbers for those benchmarks, so the contrast is roughly right but is stated more firmly than the paper's wording.",
+      "suggestion": "Quote the paper: 'we apply the Set-of-Mark (SoM) to the inputs of these models' for baselines that struggle with grounding, and that Qwen2.5-VL-72B 'can outperform the baselines on AndroidWorld and MobileMiniWob++ and achieve comparable performance on OSWorld ... without auxiliary marks.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "idea",
+      "problem": "Check 4 (nuance). The first sentence states the central bet correctly, from the abstract and introduction. The rest of the field is mostly a list of method steps (windowed attention, dynamic FPS, absolute-time MRoPE, data scaling) rather than the single contribution framing.",
+      "suggestion": "Keep the central bet as the lead and cut the enumerated mechanics, which are already covered in the method field, to one clause. Example: 'Native-resolution perception, made efficient by windowed attention and time-aligned video encoding, is the foundation for a general vision-language model that also works as an agent.'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked every number in evidence against Tables 3, 5, 8 and 9: DocVQA (96.4, Claude 95.2, GPT-4o 91.1), MathVista (74.8, GPT-4o 63.8), MMBench-V1.1-EN (88.4, GPT-4o 83.1), OCRBench_v2 (61.5/63.7, GPT-4o 46.5/32.2), ScreenSpot (87.1, GPT-4o 18.1), LVBench (47.3, GPT-4o 30.8), and OSWorld (8.83, Claude 14.90, GPT-4o 5.03). All match the paper. The 768-frame and 24,576-token caps are stated. Method mechanisms check out: ViT is 32 layers, trained from scratch, with full attention only in layers 7/15/23/31 and 112x112 windows. The merger groups four patches through a two-layer MLP. Stage token counts (1.5T/2T/0.6T) and sequence lengths (8192/32768) match Table 2. The ViT is frozen in post-training. The limitations quote is in the paper's text. The why_it_matters claim of 28 of 32 windowed layers is correct. No novelty or priority claims ('first', 'only', 'no prior') appear in the draft. The atlas's own cross-reference and OSWorld observation are labelled and allowed. No error-severity findings."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "before",
+   "problem": "Check 6 (unsupported fact, nuance). The claim that Qwen2-VL 'processed images at their original size rather than a fixed square' is not stated in this paper's text. The paper only says Qwen2.5-VL builds on Qwen2-VL's MRoPE. The reference list gives Qwen2-VL's title ('...at any resolution'), which supports the gist but not the specific 'rather than a fixed square' contrast.",
+   "suggestion": "Hedge or cite the reference directly, e.g. 'Qwen2-VL, which the paper builds on for MRoPE and which the reference title describes as handling any resolution, ...'. Or drop the contrast with a fixed square, which the paper does not make.",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "Check 2(c), framing (nuance). The OCRBench_v2 comparison uses GPT-4o (46.5/32.2) as the reference point. The paper's own text names Gemini 1.5-Pro (51.9/43.1) as the best competing model and reports margins of 9.6% and 20.6% over it. The draft's choice is numerically correct but omits the stronger baseline the paper emphasizes.",
+   "suggestion": "Add the paper's framing: 'On OCRBench_v2 it scores 61.5 (English) and 63.7 (Chinese), exceeding the best competitor Gemini 1.5-Pro by 9.6% and 20.6% respectively, per the paper; GPT-4o scores 46.5/32.2 in Table 5.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "Check 2(d), caveat completeness (nuance). The AndroidWorld and MobileMiniWob++ sentence says Qwen2.5-VL-72B was run 'without them' (without Set-of-Mark). The paper's text only states the no-marks condition explicitly for OSWorld. The table also shows the SoM-marked baseline numbers for those benchmarks, so the contrast is roughly right but is stated more firmly than the paper's wording.",
+   "suggestion": "Quote the paper: 'we apply the Set-of-Mark (SoM) to the inputs of these models' for baselines that struggle with grounding, and that Qwen2.5-VL-72B 'can outperform the baselines on AndroidWorld and MobileMiniWob++ and achieve comparable performance on OSWorld ... without auxiliary marks.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "idea",
+   "problem": "Check 4 (nuance). The first sentence states the central bet correctly, from the abstract and introduction. The rest of the field is mostly a list of method steps (windowed attention, dynamic FPS, absolute-time MRoPE, data scaling) rather than the single contribution framing.",
+   "suggestion": "Keep the central bet as the lead and cut the enumerated mechanics, which are already covered in the method field, to one clause. Example: 'Native-resolution perception, made efficient by windowed attention and time-aligned video encoding, is the foundation for a general vision-language model that also works as an agent.'",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

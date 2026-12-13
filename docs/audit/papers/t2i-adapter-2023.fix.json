@@ -1,0 +1,148 @@
+{
+ "paper": "t2i-adapter-2023",
+ "tier": "core",
+ "started": "2026-12-13T05:05:57+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Concurrent with ControlNet and aimed at the same goal, T2I-Adapter uses a compact external adapter network that aligns internal T2I-model features with an external control signal while the base model stays frozen. It gives composable, generalizable spatial control. The adapter is small, at about 77M parameters for the base version, 18M for small and 5M for tiny. The paper gives no direct comparison with ControlNet.",
+    "explained": {
+     "before": "Text-only prompting could not give reliable structural control, so a prompt like a car with flying wings often failed to produce the intended structure. The paper describes PITI as providing structural guidance by closing the feature distance between other condition types and the text condition. It describes methods that modulate cross-attention maps in pre-trained T2I models as needing no individual training but still not practical in complex scenarios. ControlNet is mentioned only as concurrent work that learns a task-specific network for conditional generation with a pre-trained T2I model.",
+     "problem": "How to give a frozen, pretrained text-to-image diffusion model precise external structural control from a sketch, depth map, segmentation map, pose or color layout, without retraining or duplicating its architecture.",
+     "idea": "Train a small external adapter network that maps a control image to feature offsets added into the frozen base model's encoder features at multiple scales, treating control as digging out capability the pretrained model already has rather than teaching it new generation ability. Several trained adapters can then be combined by simple weighted summation without any joint retraining.",
+     "method": "T2I-Adapter is built on top of Stable Diffusion v1.4, so generation itself happens entirely in SD v1.4's own frozen VAE latent space, and the base model's own denoising objective, its noise-prediction training target, is completely unchanged and kept frozen. Only the adapter's conditioning pathway is newly trained. The adapter itself is four feature-extraction blocks with three downsampling stages using pixel unshuffle, taking a 512 by 512 control image down to 64 by 64 and extracting multi-scale features with convolution and residual blocks. Its outputs are added directly into the UNet encoder features at four matching scales. Model sizes are about 77M parameters for the base adapter, 18M for a small version and 5M for a tiny version, all far smaller than the frozen SD model, and the whole SD network stays frozen throughout adapter training. Training uses non-uniform, cubic timestep sampling that raises the probability of applying guidance during early denoising steps, since the authors found adapter guidance was otherwise weak late in sampling. Multiple trained adapters compose through a weighted sum of their outputs, again with no joint retraining.",
+     "evidence": "On 5,000 COCO validation images, T2I-Adapter with text plus segmentation control reaches FID 16.78 and CLIP score 0.2652, and text plus sketch control reaches FID 17.36 and CLIP score 0.2666, both improving on the unconditioned Stable Diffusion baseline's FID 24.68 and CLIP 0.2648, and both beating PITI's segmentation-conditioned FID 19.36. Each method was run once per COCO validation image (a single random inference), so these are single-run results without averaging over seeds. Training took 10 epochs at batch size 8 on four V100 GPUs for about three days, using 164K COCO images for the sketch and segmentation adapters and 600K LAION-AESTHETICS images for the keypose, depth and color adapters. No direct head-to-head FID or CLIP comparison against ControlNet is given; ControlNet is mentioned only as concurrent work.",
+     "limitations": "The authors concede that combining multiple adapters requires manually tuning each adapter's weight in the combination, and they list adaptive fusion of multi-modal guidance signals as future work rather than something this paper solves.",
+     "why_it_matters": "It shows that precise spatial and color control can be added to a large frozen text-to-image model through a small, cheaply trained side network. With a frozen SD v1.4, lightweight adapters of about 77M, 18M and 5M parameters add sketch, depth, segmentation, keypose and color control, and they can be composed by weighted addition."
+    },
+    "changes": [
+     {
+      "finding": "Summary says 'published the same month as ControlNet' and 'lower parameter cost than ControlNet's duplicated-encoder approach'.",
+      "action": "fixed",
+      "why": "The paper has neither claim. ControlNet appears only as concurrent work [45], with no parameter or compute comparison. I replaced them with the paper's framing (concurrent work, adapter sizes, frozen SD) and noted that no direct comparison is given."
+     },
+     {
+      "finding": "Before describes ControlNet as duplicating the UNet encoder and doubling cost, and says PITI needed retraining or lacked flexibility.",
+      "action": "fixed",
+      "why": "The paper says none of this about ControlNet, which it only calls concurrent work. It describes PITI as closing the feature distance between conditions and text. The 'not practical' remark refers to cross-attention-modulation methods. I rewrote the passage to match the paper's wording."
+     },
+     {
+      "finding": "Method cites SD's roughly 900M parameters.",
+      "action": "fixed",
+      "why": "The paper gives only the adapter sizes. I removed the number and kept 'far smaller than the frozen SD model'."
+     },
+     {
+      "finding": "Why_it_matters cites SD's roughly 900M parameters and claims the paper established adapter-style conditioning as a practical alternative.",
+      "action": "fixed",
+      "why": "The 900M figure is not in the paper, and the paper makes no impact claim. I removed the figure, the 'rather than a duplicated encoder' contrast and the impact sentence, and replaced them with what the paper shows."
+     },
+     {
+      "finding": "Evidence omits that each method was run only once per image.",
+      "action": "fixed",
+      "why": "Section 4.2 says each method only randomly inferences once per image. I added this single-run caveat to the Table 1 numbers."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "evidence",
+      "problem": "Check 3 (mechanism) error: the draft calls the Stable Diffusion baseline 'unconditioned'. The paper's Table 1 labels it 'SD [32] (text)', and SD is text-conditioned. Calling it unconditioned reverses the conditioning setup the comparison depends on.",
+      "suggestion": "Replace 'unconditioned Stable Diffusion baseline' with 'text-only Stable Diffusion baseline (Table 1, labelled SD (text))', giving FID 24.68 and CLIP 0.2648.",
+      "severity": "error"
+     },
+     {
+      "field": "why_it_matters",
+      "problem": "Check 2(b) framing: the 77M, 18M and 5M figures are sizes of three adapter variants (base, small, tiny), not one size per control type. The paper uses the base adapter for most conditions, the small version for colour (Sec 4.4.2), and tests the tiny version only for sketch (Fig. 12). The sentence reads as if each condition has its own size tier.",
+      "suggestion": "Say that the base adapter is about 77M parameters, the small version about 18M (used for colour) and the tiny version about 5M (tested only for sketch), with sketch, depth, segmentation and keypose using the base adapter.",
+      "severity": "nuance"
+     },
+     {
+      "field": "method",
+      "problem": "Check 6: 'all far smaller than the frozen SD model' is a size comparison the paper never gives. The paper reports no SD parameter count.",
+      "suggestion": "Drop the comparison, or say only that the adapter is much lighter than the frozen SD model, which the paper does not quantify.",
+      "severity": "nuance"
+     },
+     {
+      "field": "summary",
+      "problem": "Check 6: the paper cites the concurrent work only as [45], 'Adding conditional control to text-to-image diffusion models'. The name 'ControlNet' appears in the draft but not in the paper's text.",
+      "suggestion": "Keep the name in the atlas, but attribute it to the reference: 'concurrent work [45] (Zhang and Agrawala, Adding conditional control to text-to-image diffusion models)', or note that the name comes from the reference title, not the paper body.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked every number in evidence against Table 1 and the Sec 4.1 training details. The FID and CLIP values (16.78/0.2652, 17.36/0.2666, 24.68/0.2648, 19.36), the 5,000-image COCO validation set, single-run inference, 10 epochs at batch size 8, 4 V100s for about 3 days, and the 164K/600K dataset sizes all match. The adapter architecture, the 512 to 64 pixel-unshuffle, the four-scale encoder injection, the frozen SD v1.4, the cubic timestep sampling, and the Eq. 5 weighted sum are all correct. The limitation matches the paper's single stated limitation. The 'before' claims about PITI, cross-attention modulation and concurrent work are accurate. The only error is the 'unconditioned' label for the text-conditioned SD baseline. The rest are wording issues."
+   }
+  },
+  {
+   "revision": {
+    "summary": "Concurrent with ControlNet and aimed at the same goal, T2I-Adapter uses a compact external adapter network that aligns internal T2I-model features with an external control signal while the base model stays frozen. It gives composable, generalizable spatial control. The adapter is small, at about 77M parameters for the base version, 18M for small and 5M for tiny. The paper gives no direct comparison with ControlNet.",
+    "explained": {
+     "before": "Text-only prompting could not give reliable structural control, so a prompt like a car with flying wings often failed to produce the intended structure. The paper describes PITI as providing structural guidance by closing the feature distance between other condition types and the text condition. It describes methods that modulate cross-attention maps in pre-trained T2I models as needing no individual training but still not practical in complex scenarios. ControlNet is mentioned only as concurrent work that learns a task-specific network for conditional generation with a pre-trained T2I model.",
+     "problem": "How to give a frozen, pretrained text-to-image diffusion model precise external structural control from a sketch, depth map, segmentation map, pose or color layout, without retraining or duplicating its architecture.",
+     "idea": "Train a small external adapter network that maps a control image to feature offsets added into the frozen base model's encoder features at multiple scales, treating control as digging out capability the pretrained model already has rather than teaching it new generation ability. Several trained adapters can then be combined by simple weighted summation without any joint retraining.",
+     "method": "T2I-Adapter is built on top of Stable Diffusion v1.4, so generation itself happens entirely in SD v1.4's own frozen VAE latent space, and the base model's own denoising objective, its noise-prediction training target, is completely unchanged and kept frozen. Only the adapter's conditioning pathway is newly trained. The adapter itself is four feature-extraction blocks with three downsampling stages using pixel unshuffle, taking a 512 by 512 control image down to 64 by 64 and extracting multi-scale features with convolution and residual blocks. Its outputs are added directly into the UNet encoder features at four matching scales. Model sizes are about 77M parameters for the base adapter, 18M for a small version and 5M for a tiny version, all far smaller than the frozen SD model, and the whole SD network stays frozen throughout adapter training. Training uses non-uniform, cubic timestep sampling that raises the probability of applying guidance during early denoising steps, since the authors found adapter guidance was otherwise weak late in sampling. Multiple trained adapters compose through a weighted sum of their outputs, again with no joint retraining.",
+     "evidence": "On 5,000 COCO validation images, T2I-Adapter with text plus segmentation control reaches FID 16.78 and CLIP score 0.2652, and text plus sketch control reaches FID 17.36 and CLIP score 0.2666, both improving on the text-only Stable Diffusion baseline (Table 1, labelled SD (text)) with FID 24.68 and CLIP 0.2648, and both beating PITI's segmentation-conditioned FID 19.36. Each method was run once per COCO validation image (a single random inference), so these are single-run results without averaging over seeds. Training took 10 epochs at batch size 8 on four V100 GPUs for about three days, using 164K COCO images for the sketch and segmentation adapters and 600K LAION-AESTHETICS images for the keypose, depth and color adapters. No direct head-to-head FID or CLIP comparison against ControlNet is given; ControlNet is mentioned only as concurrent work.",
+     "limitations": "The authors concede that combining multiple adapters requires manually tuning each adapter's weight in the combination, and they list adaptive fusion of multi-modal guidance signals as future work rather than something this paper solves.",
+     "why_it_matters": "It shows that precise spatial and color control can be added to a large frozen text-to-image model through a small, cheaply trained side network. With a frozen SD v1.4, lightweight adapters of about 77M, 18M and 5M parameters add sketch, depth, segmentation, keypose and color control, and they can be composed by weighted addition."
+    },
+    "changes": [
+     {
+      "finding": "Evidence called the Stable Diffusion baseline 'unconditioned', but Table 1 labels it SD (text), i.e. text-conditioned.",
+      "action": "fixed",
+      "why": "The paper's Table 1 lists the baseline as 'SD [32] (text)', so it is a text-only baseline. I replaced 'unconditioned' with 'text-only' and cited the table label. FID 24.68 and CLIP 0.2648 match the table."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "why_it_matters",
+      "problem": "Check 3 (scope of components). The draft says lightweight adapters of about 77M, 18M and 5M parameters each add sketch, depth, segmentation, keypose and color control. The paper does not support that. The paper says the spatial color palette uses the small version and the base version is used for the other modes. The tiny (5M) version is shown only qualitatively, and only for sketch guidance (Fig. 12).",
+      "suggestion": "Say that the base (77M) adapter covers the structure conditions, the small (18M) adapter is used for the color palette, and the tiny (5M) adapter is shown only for sketch guidance. Paper: \"We can find that the tiny version still has attractive controlling capability in the sketch guidance. ... our spatial color palette uses the small version of T2I-Adapter, and the base version is applied in other modes.\"",
+      "severity": "error"
+     },
+     {
+      "field": "method",
+      "problem": "Check 6 (unsupported facts). The claim that the adapter models are \"all far smaller than the frozen SD model\" is not in the paper. The paper gives the adapter sizes (about 77M, 18M, 5M) but never gives the size of SD v1.4 to compare against.",
+      "suggestion": "Drop the comparison, or state only the paper's own figures: \"about 77M parameters (base), 18M (small) and 5M (tiny), with about 300M storage for the base adapter.\"",
+      "severity": "error"
+     },
+     {
+      "field": "method",
+      "problem": "Check 3 (objective). The draft says the base model's \"denoising objective ... is completely unchanged and kept frozen.\" The frozen part is SD's parameters, not the objective. The adapter is trained with the same noise-prediction MSE objective (Eq. 6), with the SD weights fixed.",
+      "suggestion": "Rewrite as: \"The SD weights are frozen. The adapter is trained with the same noise-prediction MSE loss as SD (Eq. 6), using the frozen SD denoiser conditioned on the adapter's features.\"",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2(c)/(d). The text-only SD baseline receives no segmentation or sketch input, so the comparison with the conditioned adapters is not like-for-like. The draft presents the SD baseline as a plain comparison without that caveat. The sketch and segmentation adapters were also trained on COCO train splits and evaluated on COCO validation, which the draft does not mention.",
+      "suggestion": "Add that the SD (text) row has no structural condition, so its FID/CLIP gap reflects the added control, and that the adapters and the COCO-based evaluation are in-domain (COCO17 training for sketch, COCO-Stuff for segmentation). Keep the single-random-inference-per-image caveat.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked the Table 1 numbers (FID 16.78/17.36, CLIP 0.2652/0.2666, SD 24.68/0.2648, PITI seg 19.36) against the paper. They match, as do the training details (10 epochs, batch 8, 4 V100s, about 3 days, 164K COCO and 600K LAION images). The limitation about manual multi-adapter weight tuning matches the paper. The idea and mechanism descriptions (four feature blocks, three pixel-unshuffle downsamples, additive injection into four encoder scales, cubic timestep sampling, weighted composition) are supported. The main problems are the 5M tiny-adapter overclaim and the unsupported size comparison with SD."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written (Opus resolved the remaining error)",
+ "left": [
+  {
+   "field": "why_it_matters",
+   "problem": "Check 3 (scope of components). The draft says lightweight adapters of about 77M, 18M and 5M parameters each add sketch, depth, segmentation, keypose and color control. The paper does not support that. The paper says the spatial color palette uses the small version and the base version is used for the other modes. The tiny (5M) version is shown only qualitatively, and only for sketch guidance (Fig. 12).",
+   "suggestion": "Say that the base (77M) adapter covers the structure conditions, the small (18M) adapter is used for the color palette, and the tiny (5M) adapter is shown only for sketch guidance. Paper: \"We can find that the tiny version still has attractive controlling capability in the sketch guidance. ... our spatial color palette uses the small version of T2I-Adapter, and the base version is applied in other modes.\"",
+   "severity": "error"
+  },
+  {
+   "field": "method",
+   "problem": "Check 6 (unsupported facts). The claim that the adapter models are \"all far smaller than the frozen SD model\" is not in the paper. The paper gives the adapter sizes (about 77M, 18M, 5M) but never gives the size of SD v1.4 to compare against.",
+   "suggestion": "Drop the comparison, or state only the paper's own figures: \"about 77M parameters (base), 18M (small) and 5M (tiny), with about 300M storage for the base adapter.\"",
+   "severity": "error"
+  }
+ ],
+ "written": true
+}

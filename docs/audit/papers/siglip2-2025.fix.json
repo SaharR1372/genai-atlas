@@ -1,0 +1,251 @@
+{
+ "paper": "siglip2-2025",
+ "tier": "core",
+ "started": "2026-12-13T05:01:03+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Extends SigLIP's sigmoid loss with decoder captioning, self-distillation and masked prediction in one staged recipe, improving localization and dense features while keeping zero-shot classification and retrieval strength.",
+    "explained": {
+     "before": "SigLIP replaced CLIP's softmax contrastive loss with a simpler sigmoid loss over image-text pairs, but like other CLIP-style encoders it still lagged specifically on localization and dense semantic feature quality. Captioning pretraining, self-distillation and masked prediction had each independently been shown to help, but open releases combined only some of them rather than folding all of them into one recipe.",
+     "problem": "Whether a single unified training recipe can close CLIP-style encoders' gap on localization and dense prediction while keeping or improving their strengths in zero-shot classification and retrieval, without training separate specialist models.",
+     "idea": "Folding the prior, independently developed CLIP-style improvements (captioning-decoder pretraining, self-distillation and masked prediction, online data curation) into one staged recipe should close the localization and dense-feature gap while keeping zero-shot and retrieval performance. The recipe also adds a variable-resolution native-aspect-ratio variant (NaFlex).",
+     "method": "Training runs in stages on WebLI (10B images, 90% English and 10% multilingual) with a multilingual Gemma tokenizer. The sigmoid loss is combined with equal weight with a transformer decoder trained on captioning, referring-expression prediction and grounded captioning, from the start of pretraining; the decoder serves only for representation learning and is not part of the released model. At 80% of training a self-distillation consistency loss, matching 8 local crops to an EMA teacher's global view, and a masked-patch prediction loss are added, both weighted by model size. For fixed-resolution variants, the 95% checkpoint is resumed with resized position embeddings at increasing resolution up to 512px. NaFlex is adapted from the 90% checkpoint with aspect-preserving resizing and sequence lengths sampled per mini-batch from {128, 256, 576, 784, 1024}, and it does not use self-distillation or masked prediction. Small B/16 and B/32 checkpoints are distilled from a curated So400m teacher via active data curation rather than trained from scratch. Model sizes span ViT-B (86M) to ViT-g (1B).",
+     "evidence": "In Table 1, zero-shot ImageNet-1k val accuracy for B/16 at 256px rises from 76.7% (SigLIP) to 79.1%. SigLIP 2 So/16 at 256px reaches 83.4% against 80.8% for mSigLIP, and g/16 at 256px reaches 84.5%; Table 1 has no SigLIP row at those sizes. Localization improves sharply: in Table 5, RefCOCO val Acc@0.5 for L at 256 rises from 67.33% to 86.04%, using a 6-layer decoder trained from scratch on frozen features, and SigLIP 2 is outperformed by LocCa, which uses the same decoder loss on English-only data. For dense prediction, probing frozen features (linear or DPT head, following the TIPS protocol with the CLS token replaced by the MAP-head output) improves ADE20k segmentation mIoU from 40.8 to 45.4 and NYUv2 depth RMSE from 0.563 to 0.466, for So/14 at 384px only. A gender-association bias probe drops from 35.5% to 7.3% for L/16 at 256px.",
+     "limitations": "The paper has no dedicated limitations section; the following are concessions made in its text and captions. From the Fig. 3 caption, the NaFlex variant interpolates fairly well between training resolutions but does not extrapolate well. NaFlex omits self-distillation and masked prediction, and on natural-image benchmarks the standard B-sized variant outperforms NaFlex. LocCa outperforms SigLIP 2 on referring expression comprehension. The authors also concede that fairness gains are uneven, since disaggregating results by geographic region or by income level on Dollar Street shows, in their words, \"very minor benefits, or no benefits\" in several breakdowns even where aggregate bias metrics improved.",
+     "why_it_matters": "In this atlas, SigLIP 2 is read as showing that independently developed improvements to CLIP-style pretraining can be combined in one recipe, yielding a single encoder that beats SigLIP on zero-shot, retrieval, VLM transfer, localization and dense tasks, although the paper does not ablate each component separately. In this atlas, it is also treated as a candidate frozen encoder for generative latents, as in Scale-RAE, a use the paper itself does not discuss."
+    },
+    "changes": [
+     {
+      "finding": "Summary refers to Scale-RAE, which the paper never mentions.",
+      "action": "fixed",
+      "why": "The paper says nothing about Scale-RAE or text-to-image use. The summary now states only what the paper reports."
+     },
+     {
+      "finding": "why_it_matters claims generative latents and says the techniques are 'compatible and additive'.",
+      "action": "fixed",
+      "why": "The paper has no per-component ablation, so 'additive' overclaims and is now hedged. The Scale-RAE link is kept only as an atlas view, which is allowed in this field because Scale-RAE is in the atlas list, and it is marked as not discussed in the paper."
+     },
+     {
+      "finding": "Drop the 'rae' section tag.",
+      "action": "rejected",
+      "why": "The entry has no sections field, so there is nothing to change."
+     },
+     {
+      "finding": "Idea lists method steps instead of the central bet.",
+      "action": "fixed",
+      "why": "The abstract frames the contribution as unifying prior, independent techniques into one recipe. The idea is rewritten that way, and NaFlex is kept as a brief addition."
+     },
+     {
+      "finding": "Method says the decoder runs for the first 80% and is then discarded.",
+      "action": "fixed",
+      "why": "The paper trains LocCa from the start with the sigmoid loss at equal weight and keeps computing it after 80%. The 80% point is where self-distillation and masked prediction are added, and the decoder is only left out of the release."
+     },
+     {
+      "finding": "Method omits that NaFlex skips self-distillation and masked prediction, starts at 90%, and uses specific sequence lengths.",
+      "action": "fixed",
+      "why": "Sec. 2.4.2 states these details. I also added that fixed-resolution variants resume at 95%, which is in Sec. 2.4.1."
+     },
+     {
+      "finding": "Dense-probe numbers lack the protocol caveat and the single setting.",
+      "action": "fixed",
+      "why": "The paper probes with a linear layer or DPT and replaces the CLS token with the MAP-head output. The numbers are for So/14 at 384px only."
+     },
+     {
+      "finding": "'Rises at every scale' is not shown for the So/16 83.4% and g/16 84.5% numbers.",
+      "action": "fixed",
+      "why": "Table 1 has no SigLIP row at those sizes, and the only So/16 comparator is mSigLIP at 80.8. I state that comparison and give a matched B/16 SigLIP versus SigLIP 2 example."
+     },
+     {
+      "finding": "RefCOCO result omits the LocCa caveat and the probe setup.",
+      "action": "fixed",
+      "why": "Sec. 3.4.1 and the Table 5 caption say a 6-layer decoder is trained from scratch on frozen features, and that LocCa, which uses the same decoder loss on English-only data, outperforms SigLIP 2."
+     },
+     {
+      "finding": "Limitations presents a selective list as the paper's and omits other concessions.",
+      "action": "fixed",
+      "why": "The paper has no limitations section. I labelled the NaFlex point as coming from the Fig. 3 caption and added the paper's own concessions: NaFlex omits self-distillation and masked prediction, the standard B variant beats NaFlex on natural-image benchmarks, and LocCa beats SigLIP 2 on RefCOCO."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.method",
+      "problem": "Check 3 (mechanism/stage). The draft says the B/16 and B/32 checkpoints are distilled 'rather than trained from scratch.' The paper says they get a short fine-tuning stage after the full pretraining recipe: 'we lower the learning rate to 1e-5, remove weight-decay, and continue training these models for an additional 4B examples' with ACID. The small models are first trained and then fine-tuned, so the contrast with training from scratch misdescribes the stage.",
+      "suggestion": "Replace with: after the standard pretraining recipe, the B/16 and B/32 models are fine-tuned for an additional 4B examples with the sigmoid loss only, using implicit distillation via active data curation (ACID) from a teacher. The teacher is the So400m model fine-tuned for 1B examples on a curated dataset.",
+      "severity": "error"
+     },
+     {
+      "field": "explained.idea",
+      "problem": "Check 4/2(d). The paper does not claim the recipe 'closes' the localization and dense-feature gap. It reports that SigLIP 2 improves on SigLIP and other CLIP-style baselines in those areas, and says the dense-feature gains come from self-distillation and masked prediction in combination with decoder pretraining. 'Should close the gap' is stronger than the text supports.",
+      "suggestion": "Use the paper's framing: the paper combines these prior techniques into one staged recipe and reports improved localization and dense-prediction results over SigLIP and other CLIP-style baselines, while keeping or improving zero-shot and retrieval results.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.problem",
+      "problem": "Check 6. The phrase 'without training separate specialist models' is not stated as a question or goal in the paper. The paper's motivation is to incorporate improvements into one model (and a single checkpoint for NaFlex), which is close but not the same.",
+      "suggestion": "Drop the clause or attribute it to the paper: the paper aims to combine these techniques into a single model family that improves localization, dense features, and CLIP-style capabilities together.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.limitations",
+      "problem": "Check 5 (completeness). The paper says SigLIP 2's XM3600 recall 'only lag[s] slightly behind mSigLIP' on multilingual retrieval (Sec. 3.1; Fig. 2 says it 'almost matches' mSigLIP). This is a stated shortfall against a stronger multilingual baseline, and the draft omits it. The fairness quote is also taken from the Sec. 3.5 results text, not a limitations or conclusion section, so it should be labelled as a results-section caveat.",
+      "suggestion": "Add: 'On XM3600 multilingual retrieval, SigLIP 2 only lags slightly behind mSigLIP (Sec. 3.1, Fig. 2).' Label the fairness caveat as coming from Sec. 3.5 (results), e.g. 'In Sec. 3.5 the authors note that for Dollar Street income-level and GeoDE region breakdowns they observe \"very minor benefits, or no benefits\".'",
+      "severity": "nuance"
+     },
+     {
+      "field": "summary",
+      "problem": "Check 2/1 framing. The paper reports SigLIP 2 improving zero-shot classification and retrieval over SigLIP at all sizes (Table 1; abstract). 'keeping ... strength' understates this and does not match the paper's claim that the recipe improves those results.",
+      "suggestion": "Change to: 'while improving zero-shot classification and retrieval over SigLIP at matched sizes.'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked every number in evidence against Tables 1, 2, 5 and 9 and the Fig. 3 and Sec. 2.x text. All of them match, including the 67.33→86.04 RefCOCO value, the 40.8→45.4 ADE20k and 0.563→0.466 NYUv2 values, and the 35.5→7.3 representation-bias values. Baselines and resolution settings are correctly identified (mSigLIP for the So/16 comparison; LocCa noted as English-only). Mechanisms (frozen encoder for VLM probing, decoder not released, EMA teacher with 8 local views, 80% start point, 95% and 90% checkpoints, NaFlex sequence lengths and no self-distillation) are correct. The 'why_it_matters' sentence naming Scale-RAE is an allowed atlas cross-reference and does not misdescribe this paper, so I did not report it. The main error is the 'rather than trained from scratch' stage description. The rest are hedges and completeness points."
+   }
+  },
+  {
+   "revision": {
+    "summary": "Extends SigLIP's sigmoid loss with decoder captioning, self-distillation and masked prediction in one staged recipe, improving localization and dense features while keeping zero-shot classification and retrieval strength.",
+    "explained": {
+     "before": "SigLIP replaced CLIP's softmax contrastive loss with a simpler sigmoid loss over image-text pairs, but like other CLIP-style encoders it still lagged specifically on localization and dense semantic feature quality. Captioning pretraining, self-distillation and masked prediction had each independently been shown to help, but open releases combined only some of them rather than folding all of them into one recipe.",
+     "problem": "Whether a single unified training recipe can close CLIP-style encoders' gap on localization and dense prediction while keeping or improving their strengths in zero-shot classification and retrieval, without training separate specialist models.",
+     "idea": "Folding the prior, independently developed CLIP-style improvements (captioning-decoder pretraining, self-distillation and masked prediction, online data curation) into one staged recipe should close the localization and dense-feature gap while keeping zero-shot and retrieval performance. The recipe also adds a variable-resolution native-aspect-ratio variant (NaFlex).",
+     "method": "Training runs in stages on WebLI (10B images, 90% English and 10% multilingual) with a multilingual Gemma tokenizer. The sigmoid loss is combined with equal weight with a transformer decoder trained on captioning, referring-expression prediction and grounded captioning, from the start of pretraining; the decoder serves only for representation learning and is not part of the released model. At 80% of training a self-distillation consistency loss, matching 8 local crops to an EMA teacher's global view, and a masked-patch prediction loss are added, both weighted by model size. For fixed-resolution variants, the 95% checkpoint is resumed with resized position embeddings at increasing resolution up to 512px. NaFlex is adapted from the 90% checkpoint with aspect-preserving resizing and sequence lengths sampled per mini-batch from {128, 256, 576, 784, 1024}, and it does not use self-distillation or masked prediction. After the standard pretraining recipe, the small B/16 and B/32 checkpoints are fine-tuned for an additional 4B examples with the sigmoid loss only, using implicit distillation via active data curation (ACID) from a So400m teacher that was itself fine-tuned for 1B examples on a curated dataset. Model sizes span ViT-B (86M) to ViT-g (1B).",
+     "evidence": "In Table 1, zero-shot ImageNet-1k val accuracy for B/16 at 256px rises from 76.7% (SigLIP) to 79.1%. SigLIP 2 So/16 at 256px reaches 83.4% against 80.8% for mSigLIP, and g/16 at 256px reaches 84.5%; Table 1 has no SigLIP row at those sizes. Localization improves sharply: in Table 5, RefCOCO val Acc@0.5 for L at 256 rises from 67.33% to 86.04%, using a 6-layer decoder trained from scratch on frozen features, and SigLIP 2 is outperformed by LocCa, which uses the same decoder loss on English-only data. For dense prediction, probing frozen features (linear or DPT head, following the TIPS protocol with the CLS token replaced by the MAP-head output) improves ADE20k segmentation mIoU from 40.8 to 45.4 and NYUv2 depth RMSE from 0.563 to 0.466, for So/14 at 384px only. A gender-association bias probe drops from 35.5% to 7.3% for L/16 at 256px.",
+     "limitations": "The paper has no dedicated limitations section; the following are concessions made in its text and captions. From the Fig. 3 caption, the NaFlex variant interpolates fairly well between training resolutions but does not extrapolate well. NaFlex omits self-distillation and masked prediction, and on natural-image benchmarks the standard B-sized variant outperforms NaFlex. LocCa outperforms SigLIP 2 on referring expression comprehension. The authors also concede that fairness gains are uneven, since disaggregating results by geographic region or by income level on Dollar Street shows, in their words, \"very minor benefits, or no benefits\" in several breakdowns even where aggregate bias metrics improved.",
+     "why_it_matters": "In this atlas, SigLIP 2 is read as showing that independently developed improvements to CLIP-style pretraining can be combined in one recipe, yielding a single encoder that beats SigLIP on zero-shot, retrieval, VLM transfer, localization and dense tasks, although the paper does not ablate each component separately. In this atlas, it is also treated as a candidate frozen encoder for generative latents, as in Scale-RAE, a use the paper itself does not discuss."
+    },
+    "changes": [
+     {
+      "finding": "Method says B/16 and B/32 are distilled 'rather than trained from scratch'; the paper describes a short fine-tuning stage after full pretraining.",
+      "action": "fixed",
+      "why": "Sec. 2.5 says these models are continued for an additional 4B examples at learning rate 1e-5 with no weight decay, using only the sigmoid loss and ACID. The teacher is the SigLIP 2 So400m model fine-tuned for 1B examples on a curated dataset. I rewrote the sentence to describe this stage and dropped the from-scratch contrast."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "evidence",
+      "problem": "Checked every number against Tables 1, 2, 5 and 9 and the text: 76.7→79.1 (B/16 256px ImageNet val), 83.4 vs 80.8 (So/16 vs mSigLIP), 84.5 (g/16), 67.33→86.04 (RefCOCO val, L 256), 40.8→45.4 and 0.563→0.466 (So/14 384px), 35.5→7.3 (L/16 256px rep. bias). All values, variants and baselines match. The draft's statement that LocCa beats SigLIP 2 because it is English-only is also faithful to the paper's own hypothesis. No error found.",
+      "suggestion": "No change required. Optionally state that the RefCOCO comparison uses a 6-layer decoder trained from scratch on frozen features, which the draft already does.",
+      "severity": "nuance"
+     },
+     {
+      "field": "idea",
+      "problem": "'should close the localization and dense-feature gap' overstates the paper. The paper reports 'significant improvements' and says it improves areas where CLIP-style models lag. It does not claim the gap is closed.",
+      "suggestion": "Replace with 'should substantially improve localization and dense features while keeping or improving zero-shot and retrieval performance', matching the paper's 'significant improvements' wording.",
+      "severity": "nuance"
+     },
+     {
+      "field": "problem",
+      "problem": "'without training separate specialist models' is not stated in the paper. The paper's framing is about combining prior techniques into one recipe and one set of checkpoints.",
+      "suggestion": "Drop the clause or attribute it to the atlas, e.g. 'as a single recipe rather than separate checkpoints per technique'.",
+      "severity": "nuance"
+     },
+     {
+      "field": "method",
+      "problem": "'both weighted by model size' is imprecise. Sec. 2.3 sets the consistency and masked-prediction weights to 1 and 0.25, then re-weights the two terms by a further factor of 0.25, 0.5, 1.0 and 0.5 for B, L, So400m and g.",
+      "suggestion": "Write: 'with weights 1 and 0.25, re-weighted by 0.25 (B), 0.5 (L), 1.0 (So400m) and 0.5 (g)'.",
+      "severity": "nuance"
+     },
+     {
+      "field": "method",
+      "problem": "The fixed-resolution resume step omits that, in some cases, the patch embedding is also changed from patch size 16 to 14 via PI-resize, and that the So400m and g models use the 14/16 patch sizes listed in Table 1. The draft describes only positional-embedding resizing.",
+      "suggestion": "Add: 'resize the positional embedding and, in some cases, the patch embedding from patch size 16 to 14 (PI-resize), then resume with all losses'.",
+      "severity": "nuance"
+     },
+     {
+      "field": "method",
+      "problem": "The distillation description gives one filtering ratio (0.5, super-batch 64k) but omits that the paper uses 0.75 for B/32. That is a per-model detail the paper states.",
+      "suggestion": "Add: 'a filtering ratio of 0.5, or 0.75 for B/32'.",
+      "severity": "nuance"
+     },
+     {
+      "field": "limitations",
+      "problem": "The fairness point is framed as the authors conceding that 'fairness gains are uneven' and that benefits are missing 'even where aggregate bias metrics improved'. The paper only observes 'very minor benefits, or no benefits' when disaggregating Dollar Street by income and GeoDE by region, and separately reports a slight reduction in disparity in Table 9. The 'even where' framing is the atlas's inference, not the paper's concession.",
+      "suggestion": "Quote the paper directly: 'in this context we only observe very minor benefits, or no benefits when comparing SigLIP and SigLIP 2 models of matching size and resolution' for the income and region breakdowns, and label the 'uneven' reading as the atlas's interpretation.",
+      "severity": "nuance"
+     },
+     {
+      "field": "limitations",
+      "problem": "NaFlex omitting self-distillation and masked prediction is presented as a concession. The paper states it as a deliberate choice 'to keep implementation and computation complexity manageable', not as a limitation.",
+      "suggestion": "Frame as: 'the paper omits self-distillation and masked prediction for NaFlex to keep implementation and compute manageable', which is the paper's own rationale.",
+      "severity": "nuance"
+     },
+     {
+      "field": "summary",
+      "problem": "'keeping zero-shot classification and retrieval strength' understates the paper's claim, which is that SigLIP 2 outperforms SigLIP at all scales in zero-shot classification and retrieval (abstract, Sec. 3.1).",
+      "suggestion": "Use 'improving zero-shot classification and retrieval over SigLIP at all model scales, alongside gains on localization and dense prediction'.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked all numbers in evidence against Tables 1, 2, 5 and 9 and found no numeric or mechanism errors. The method description of the staged recipe (decoder from the start, self-distillation and masked prediction at 80%, the 95% resume, the NaFlex 90% checkpoint and sequence-length set, and the 4B-example ACID fine-tune from a 1B-example So400m teacher) matches the paper. No novelty claims are present, the limitations are all in the paper's text, and no unsupported affiliation, release or venue facts appear. The 'In this atlas' sentences are allowed and do not misdescribe the paper, so I did not report them. The findings are wording and completeness issues, so the verdict is fix, not reject."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "evidence",
+   "problem": "Checked every number against Tables 1, 2, 5 and 9 and the text: 76.7→79.1 (B/16 256px ImageNet val), 83.4 vs 80.8 (So/16 vs mSigLIP), 84.5 (g/16), 67.33→86.04 (RefCOCO val, L 256), 40.8→45.4 and 0.563→0.466 (So/14 384px), 35.5→7.3 (L/16 256px rep. bias). All values, variants and baselines match. The draft's statement that LocCa beats SigLIP 2 because it is English-only is also faithful to the paper's own hypothesis. No error found.",
+   "suggestion": "No change required. Optionally state that the RefCOCO comparison uses a 6-layer decoder trained from scratch on frozen features, which the draft already does.",
+   "severity": "nuance"
+  },
+  {
+   "field": "idea",
+   "problem": "'should close the localization and dense-feature gap' overstates the paper. The paper reports 'significant improvements' and says it improves areas where CLIP-style models lag. It does not claim the gap is closed.",
+   "suggestion": "Replace with 'should substantially improve localization and dense features while keeping or improving zero-shot and retrieval performance', matching the paper's 'significant improvements' wording.",
+   "severity": "nuance"
+  },
+  {
+   "field": "problem",
+   "problem": "'without training separate specialist models' is not stated in the paper. The paper's framing is about combining prior techniques into one recipe and one set of checkpoints.",
+   "suggestion": "Drop the clause or attribute it to the atlas, e.g. 'as a single recipe rather than separate checkpoints per technique'.",
+   "severity": "nuance"
+  },
+  {
+   "field": "method",
+   "problem": "'both weighted by model size' is imprecise. Sec. 2.3 sets the consistency and masked-prediction weights to 1 and 0.25, then re-weights the two terms by a further factor of 0.25, 0.5, 1.0 and 0.5 for B, L, So400m and g.",
+   "suggestion": "Write: 'with weights 1 and 0.25, re-weighted by 0.25 (B), 0.5 (L), 1.0 (So400m) and 0.5 (g)'.",
+   "severity": "nuance"
+  },
+  {
+   "field": "method",
+   "problem": "The fixed-resolution resume step omits that, in some cases, the patch embedding is also changed from patch size 16 to 14 via PI-resize, and that the So400m and g models use the 14/16 patch sizes listed in Table 1. The draft describes only positional-embedding resizing.",
+   "suggestion": "Add: 'resize the positional embedding and, in some cases, the patch embedding from patch size 16 to 14 (PI-resize), then resume with all losses'.",
+   "severity": "nuance"
+  },
+  {
+   "field": "method",
+   "problem": "The distillation description gives one filtering ratio (0.5, super-batch 64k) but omits that the paper uses 0.75 for B/32. That is a per-model detail the paper states.",
+   "suggestion": "Add: 'a filtering ratio of 0.5, or 0.75 for B/32'.",
+   "severity": "nuance"
+  },
+  {
+   "field": "limitations",
+   "problem": "The fairness point is framed as the authors conceding that 'fairness gains are uneven' and that benefits are missing 'even where aggregate bias metrics improved'. The paper only observes 'very minor benefits, or no benefits' when disaggregating Dollar Street by income and GeoDE by region, and separately reports a slight reduction in disparity in Table 9. The 'even where' framing is the atlas's inference, not the paper's concession.",
+   "suggestion": "Quote the paper directly: 'in this context we only observe very minor benefits, or no benefits when comparing SigLIP and SigLIP 2 models of matching size and resolution' for the income and region breakdowns, and label the 'uneven' reading as the atlas's interpretation.",
+   "severity": "nuance"
+  },
+  {
+   "field": "limitations",
+   "problem": "NaFlex omitting self-distillation and masked prediction is presented as a concession. The paper states it as a deliberate choice 'to keep implementation and computation complexity manageable', not as a limitation.",
+   "suggestion": "Frame as: 'the paper omits self-distillation and masked prediction for NaFlex to keep implementation and compute manageable', which is the paper's own rationale.",
+   "severity": "nuance"
+  },
+  {
+   "field": "summary",
+   "problem": "'keeping zero-shot classification and retrieval strength' understates the paper's claim, which is that SigLIP 2 outperforms SigLIP at all scales in zero-shot classification and retrieval (abstract, Sec. 3.1).",
+   "suggestion": "Use 'improving zero-shot classification and retrieval over SigLIP at all model scales, alongside gains on localization and dense prediction'.",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

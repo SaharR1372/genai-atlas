@@ -96,3 +96,9 @@
   PixelFlow's 8x8 kickoff is tokens, not pixels; PixNerd overstated "no loss of detail"; ImgEdit
   pinned general pipeline criticisms on named datasets; Plug-and-Play stated an example negative
   prompt as the setting used.
+- **2026-12-13 early.** Core tier complete (66/66). Strong-followup started. Opus resolved 4 held:
+  simple diffusion trains the U-Net with an epsilon loss (not "v-prediction throughout"); SiT's
+  score singularity is numerical, not analytic, and its DiT comparison is matched in architecture
+  but the paper calls the sampler comparison not apples-to-apples; T2I-Adapter's three sizes were
+  not each used for every condition; Transition Matching's speed table is on a prompt subset with a
+  different setting.

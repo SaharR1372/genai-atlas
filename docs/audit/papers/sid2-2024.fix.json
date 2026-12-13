@@ -1,0 +1,155 @@
+{
+ "paper": "sid2-2024",
+ "tier": "core",
+ "started": "2026-12-13T04:59:03+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Reaches FID 1.48 on ImageNet 512 in pixel space at 512 steps with guidance scale 1.0 over the interval (-3, 5), and 1.50 from a 16-step distilled variant. Competitive with the best latent baseline in the paper's Table 2 but narrowly behind it, with EDM2-XXL and a guidance interval reaching 1.40 at 63 sampling steps against SiD2's 512. Appendix B.5 notes that autoguidance brings EDM-XXL to about 1.2 FID, a number the paper does not include in its main comparison. The paper concedes latent diffusion still has slightly better scaling properties. The paper reports 1.48 as the strongest pixel-space number in its Table 2, but it is not the clean parity result it is sometimes reported as.",
+    "explained": {
+     "before": "As the paper describes it, end-to-end pixel-space diffusion had improved through shifted noise schedules and loss weightings (simple diffusion and VDM++), and, given the poor performance of end-to-end models, cascaded diffusion and latent diffusion were introduced as alternatives. Even so, pixel-space models had not matched the best latent models on standard benchmarks like ImageNet512, and latent models were perceived as more efficient and as producing higher image quality at high resolution, with EDM2 the best known latent model.",
+     "problem": "Whether pixel-space diffusion, scaled correctly, can be not merely workable but competitive with latent diffusion in both quality and efficiency at 512x512 resolution, directly testing the premise that a learned latent space is required for state-of-the-art results.",
+     "idea": "Three changes let end-to-end pixel diffusion scale well: a monotonic sigmoid loss weighting defined in x-space error rather than the standard EDM weighting; a simplified, memory-efficient architecture with fewer skip connections (a residual U-ViT); and, when adding compute, doing so by processing the image at a finer effective resolution with the same parameter count (smaller patch size, termed flop-heavy scaling) rather than by adding parameters at coarser resolution. Combined with guidance intervals at sampling time, this produces a pixel-space model family, SiD2, that the paper argues rivals latent diffusion.",
+     "method": "The sigmoid loss weighting is w(lambda_t) = sigmoid(lambda_t minus b) applied in x-mse space, with a resolution-dependent bias (b = -3 at 512x512), chosen because it is monotonically increasing in x-mse, unlike the EDM weighting. The architecture, called Residual U-ViT, removes blockwise skip connections and keeps a single skip per downsampling level. Scaling is done by shrinking patch size from 4x4 to 2x2 at fixed resolution and parameter count (the Flop Heavy variant), increasing FLOPs without increasing parameters; the paper reports flop-heavy scaling without extra data augmentation beats channel scaling; distribution augmentation improves the channel-scaled 2x model from 1.9 to 1.6 FID, while the flop-heavy model reaches about 1.54 without augmentation (Section 4.2). Guidance intervals, restricting classifier-free guidance to a sub-range of the noise schedule, are applied at sampling time on top of this single end-to-end pixel-space model.",
+     "evidence": "This is the number the atlas is most exposed on, so it is reported exactly as found, including the qualification the paper itself makes. On ImageNet512, the Flop Heavy SiD2 model reaches FID 1.48 with the non-distilled sampler at 512 sampling steps, guidance scale 1.0, and guidance interval (-3, 5); a 16-step distilled version of the same model reaches FID 1.50, meaning the commonly quoted 1.5 FID headline is the fast distilled variant, essentially tied with the much slower 512-step, 1.48 FID full model. The paper gives a direct, named comparison against latent diffusion in the same results table: EDM2-S (interval) reaches 1.68 FID and EDM2-XXL (interval) reaches 1.40 FID. The largest latent EDM2 model therefore still beats SiD2 by a small margin (1.40 versus 1.48), and the paper says this itself, that its models are competitive with latent models, outperforming DiT-XL/2 and only performing slightly worse than EDM2. So SiD2 does not beat the best latent baseline at this resolution and setting; it comes close and the paper frames it as close, not as surpassing. On ImageNet128, SiD2 Flop Heavy reaches FID 1.26, reported as a new state of the art; on ImageNet256, FID 1.38, also reported as new state of the art. Table 4 reports conditional video generation on Kinetics600 at FVD 2.3 (SiD2 with sigmoid bias 0, conditioning on 5 frames and generating the next 11, samples resized to 64x64), compared with W.A.L.T 3.3 and MAGVITv2 4.3 among latent approaches; the ablations are eps-mse 5.7, sigmoid bias +2 at 3.2 and sigmoid bias -2 at 2.5. The paper notes that its pixel-space video models use much more training compute than the latent approaches.",
+     "limitations": "The paper concedes in its own words that at the time of writing, latent diffusion still has slightly better scaling properties, and that it remains to be seen whether this gap can be closed further, meaning the authors do not claim pixel space has surpassed latent diffusion's scaling behavior, only that it is competitive at the scales tested. It also concedes that end-to-end diffusion is still somewhat outperformed by latent diffusion on quality versus compute comparisons for both sampling and training, and that its pixel-space models still require more compute than latent approaches to reach this performance (Section 4.4 and Appendix B.7). Removing blockwise skip connections costs small models about 0.2 FID relative to the baseline architecture, though larger models recover or match baseline performance. Channel-scaled variants overfit on ImageNet and reach only 1.6 FID with distribution augmentation, against about 1.54 for the flop-heavy model without it.",
+     "why_it_matters": "In this atlas, the 2025-26 tokenizer-free pixel diffusion wave is framed as having rediscovered rather than discovered pixel-space competitiveness: the underlying number, FID roughly 1.48 to 1.5 on ImageNet512 in pixel space, is real, and the paper compares it directly and by name against latent EDM2 baselines in its Table 2. That comparison is not step- or compute-matched, though: SiD2 uses 512 sampling steps and EDM2 uses 63, and the paper's own compute plots (Figure 7) say EDM2 scales somewhat better. The framing also needs a correction before it is stated publicly: SiD2 does not claim to beat latent diffusion outright at this resolution. The best latent baseline in Table 2, EDM2-XXL, still edges it out, 1.40 versus 1.48, and Appendix B.5 notes that autoguidance brings EDM-XXL to about 1.2 FID, which the paper does not include in its main comparison, so the gap is larger than Table 2 alone shows. The paper also explicitly concedes latent diffusion still has slightly better scaling properties. The defensible claim is that SiD2 showed pixel-space diffusion was competitive with, not superior to, latent diffusion at ImageNet512 already in 2024. That is still strong evidence against later work presenting pixel-latent parity as newly discovered, but 'matching or beating' should be softened to 'competitive with, narrowly behind the best latent baseline, by the paper's own comparison and own concession.'"
+    },
+    "changes": [
+     {
+      "finding": "Kinetics600 described as not surfacing in the body text and abstract-only",
+      "action": "fixed",
+      "why": "Table 4 and the video section are in the paper body. Replaced the sentence with the FVD 2.3 result (sigmoid bias 0, 5 conditioning frames, 11 generated, resized to 64x64), the W.A.L.T 3.3 and MAGVITv2 4.3 comparisons, the ablations, and the paper's note that its pixel-space video models use much more training compute."
+     },
+     {
+      "finding": "EDM2 comparison called matched and not apples to oranges",
+      "action": "fixed",
+      "why": "Table 2 lists SiD2 at 512 NFE and EDM2 at 63, and Section 4.4 says EDM2 scales a little better. Removed 'matched' from the summary and 'matched guidance-interval settings' and 'not apples to oranges' from why_it_matters, and stated that the comparison is not step- or compute-matched."
+     },
+     {
+      "finding": "Best latent number understated; autoguidance reaches about 1.2 for EDM-XXL",
+      "action": "fixed",
+      "why": "Appendix B.5 says autoguidance gives 1.2 from 1.4 with guidance intervals for EDM-XXL. Added this to the summary and why_it_matters, and kept 1.40 as the Table 2 guidance-interval number."
+     },
+     {
+      "finding": "Summary dating claim 'a year before the tokenizer-free wave' and 'strongest pixel-space number in this atlas'",
+      "action": "fixed",
+      "why": "Neither claim comes from the paper. Removed the dating phrase from the summary and scoped the strongest-number claim to the paper's Table 2. The atlas-framing sentence in why_it_matters now opens with 'In this atlas' and names no papers."
+     },
+     {
+      "finding": "'before' mentions hdit-2024 and a cdm-2021 tag, which are not in the paper",
+      "action": "fixed",
+      "why": "The paper's related work cites cascaded diffusion only generically and does not mention HDiT. Rewrote 'before' using only the paper's own account: shifted noise schedules and loss weightings, cascaded and latent alternatives, and the perception that latent models are more efficient and give higher quality."
+     },
+     {
+      "finding": "Method says channel scaling only matches flop-heavy once distribution augmentation is added (1.6 versus 1.9)",
+      "action": "fixed",
+      "why": "Section 4.2 reports 2x model size at 1.9 improving to 1.6 with distribution augmentation, and flop-heavy at 1.54 without it. The paper does not say they match. Replaced the sentence with the paper's numbers. Also corrected the matching claim in limitations."
+     },
+     {
+      "finding": "Limitations omit the compute limitation and that the 1.5 headline is the distilled model",
+      "action": "fixed",
+      "why": "Added the compute limitation from Section 4.4 and Appendix B.7. Did not add that the 1.5 headline is the distilled model: the paper's introduction states 1.48 as its ImageNet512 result and the 1.50 is the distilled row in Table 2, so that part of the suggestion is not supported. The entry's evidence field already lists both numbers and was left as it was."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "evidence",
+      "problem": "Check 2/6: The draft says the commonly quoted 1.5 FID headline 'is the fast distilled variant'. The paper's abstract says only 'achieving 1.5 FID on ImageNet512', and the introduction gives 1.48 for the Flop Heavy model. Which model the headline refers to is not stated, and 'commonly quoted' is outside the provided text.",
+      "suggestion": "Replace with what the paper states: 'The abstract reports 1.5 FID on ImageNet512; Table 2 lists 1.48 for the 512-step Flop Heavy model and 1.50 for the 16-step distilled variant.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2(d): The 1.48 number is reached with guidance settings chosen by a grid search on ImageNet512 (Appendix B.4, 'Based on a grid search we found...'). The draft omits this tuning caveat while presenting the number as a clean comparison with EDM2.",
+      "suggestion": "Add: 'Guidance strength and interval were selected by grid search on ImageNet512 (Appendix B.4), and the same settings were used for the small and flop-heavy variants.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2(c)/(d): The 1.26 (ImageNet128) and 1.38 (ImageNet256) results are reported as new SOTA without noting that they also use 512 sampling steps, as in Table 2. The step-count mismatch is discussed only for the ImageNet512 comparison in why_it_matters.",
+      "suggestion": "State the NFE for these entries: 'Table 2 lists these at NFE 512, against NFE 250 or fewer for several baselines.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "idea",
+      "problem": "Check 3: 'rather than the standard EDM weighting' is imprecise. The paper's contrast is with EDM-monotonic, which VDM++ chose and which the paper says is monotonically decreasing in eps-mse but not increasing in x-mse. The original EDM weighting is not the paper's comparison point.",
+      "suggestion": "Use the paper's wording: 'rather than EDM-monotonic weighting, which is monotonically decreasing in eps-MSE but not increasing in x-MSE.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "why_it_matters",
+      "problem": "Check 1/6: The autoguidance comparison (1.2 for EDM-XXL) is raised as a reason the gap 'is larger than Table 2 alone shows'. The paper explicitly chose not to include autoguidance and compared methods on guidance intervals. The draft's framing is fair to the numbers but omits the paper's stated reason for excluding it.",
+      "suggestion": "Add the paper's stated reason: 'The paper excludes autoguidance because it adds hyperparameters that were harder to tune, and compares methods on guidance intervals (Appendix B.5).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "why_it_matters",
+      "problem": "Check 6: 'already in 2024' is a publication-date claim not stated in the provided text. The text shows arXiv:2410.19324v2 and a 22 Mar 2025 date.",
+      "suggestion": "Drop the year, or cite the arXiv identifier (2410.19324) as the source of the date.",
+      "severity": "nuance"
+     },
+     {
+      "field": "limitations",
+      "problem": "Check 5: 'Removing blockwise skip connections costs small models about 0.2 FID... though larger models recover or match baseline performance.' The paper says larger models perform on par or benefit, which is not the same as recovering. Small wording issue.",
+      "suggestion": "Use the paper's wording: 'larger models perform on par with or slightly better than the blockwise-skip baseline (Section 4.3).'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked every number in the draft against Table 1, Table 2, Table 3, Table 4, Section 4.2, Section 4.4, the Discussion, and Appendices B.4–B.7, and all match the paper (1.48, 1.50, 1.40, 1.68, 1.26, 1.38, 2.3, 3.3, 4.3, 5.7, 3.2, 2.5, 1.9→1.6, 1.54, 0.2 FID). The mechanisms (sigmoid in x-mse with b=-3 at 512, Residual U-ViT, flop-heavy as 2x2 patching at fixed parameter count, guidance (-3,5) at 1.0) are correct. The concessions in limitations are in the Discussion and Section 4.4. No error-severity findings. The findings are about hedging and missing caveats (grid-searched guidance, NFE mismatch, the unsupported 'commonly quoted' headline claim). None misstate a number or mechanism."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "evidence",
+   "problem": "Check 2/6: The draft says the commonly quoted 1.5 FID headline 'is the fast distilled variant'. The paper's abstract says only 'achieving 1.5 FID on ImageNet512', and the introduction gives 1.48 for the Flop Heavy model. Which model the headline refers to is not stated, and 'commonly quoted' is outside the provided text.",
+   "suggestion": "Replace with what the paper states: 'The abstract reports 1.5 FID on ImageNet512; Table 2 lists 1.48 for the 512-step Flop Heavy model and 1.50 for the 16-step distilled variant.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "Check 2(d): The 1.48 number is reached with guidance settings chosen by a grid search on ImageNet512 (Appendix B.4, 'Based on a grid search we found...'). The draft omits this tuning caveat while presenting the number as a clean comparison with EDM2.",
+   "suggestion": "Add: 'Guidance strength and interval were selected by grid search on ImageNet512 (Appendix B.4), and the same settings were used for the small and flop-heavy variants.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "Check 2(c)/(d): The 1.26 (ImageNet128) and 1.38 (ImageNet256) results are reported as new SOTA without noting that they also use 512 sampling steps, as in Table 2. The step-count mismatch is discussed only for the ImageNet512 comparison in why_it_matters.",
+   "suggestion": "State the NFE for these entries: 'Table 2 lists these at NFE 512, against NFE 250 or fewer for several baselines.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "idea",
+   "problem": "Check 3: 'rather than the standard EDM weighting' is imprecise. The paper's contrast is with EDM-monotonic, which VDM++ chose and which the paper says is monotonically decreasing in eps-mse but not increasing in x-mse. The original EDM weighting is not the paper's comparison point.",
+   "suggestion": "Use the paper's wording: 'rather than EDM-monotonic weighting, which is monotonically decreasing in eps-MSE but not increasing in x-MSE.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "why_it_matters",
+   "problem": "Check 1/6: The autoguidance comparison (1.2 for EDM-XXL) is raised as a reason the gap 'is larger than Table 2 alone shows'. The paper explicitly chose not to include autoguidance and compared methods on guidance intervals. The draft's framing is fair to the numbers but omits the paper's stated reason for excluding it.",
+   "suggestion": "Add the paper's stated reason: 'The paper excludes autoguidance because it adds hyperparameters that were harder to tune, and compares methods on guidance intervals (Appendix B.5).'",
+   "severity": "nuance"
+  },
+  {
+   "field": "why_it_matters",
+   "problem": "Check 6: 'already in 2024' is a publication-date claim not stated in the provided text. The text shows arXiv:2410.19324v2 and a 22 Mar 2025 date.",
+   "suggestion": "Drop the year, or cite the arXiv identifier (2410.19324) as the source of the date.",
+   "severity": "nuance"
+  },
+  {
+   "field": "limitations",
+   "problem": "Check 5: 'Removing blockwise skip connections costs small models about 0.2 FID... though larger models recover or match baseline performance.' The paper says larger models perform on par or benefit, which is not the same as recovering. Small wording issue.",
+   "suggestion": "Use the paper's wording: 'larger models perform on par with or slightly better than the blockwise-skip baseline (Section 4.3).'",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

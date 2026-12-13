@@ -1,0 +1,119 @@
+{
+ "paper": "repae-2025",
+ "tier": "core",
+ "started": "2026-12-13T04:55:48+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Shows naive end-to-end VAE+diffusion training collapses the VAE's latent space, but training through the REPA alignment loss instead (with a batch-norm bridge and a stop-gradient on the diffusion loss's path back to the VAE) makes joint end-to-end training work — 17-45x faster than REPA/vanilla training, with SOTA ImageNet FID.",
+    "explained": {
+     "before": "REPA applies the alignment loss to the diffusion model and VA-VAE applies it to the VAE, but the tokenizer and the diffusion model were still trained in separate stages, the VAE frozen before the diffusion model ever sees it.",
+     "problem": "The paper asks directly whether the VAE and the diffusion model can be trained end to end together, and shows the naive answer is no. Backpropagating the plain diffusion loss into the VAE collapses the latent space, since the denoiser can trivially lower its loss by shrinking spatial variance until the task degenerates into predicting a near-constant bias term. The paper measures this collapse directly, with spatial variance falling from 17.06 to 0.02 and total variation from 6627.35 to 89.80 under naive end-to-end training.",
+     "idea": "Diffusion loss cannot safely reach back into the VAE, but the REPA alignment loss can. Route only the REPA gradient into the VAE's encoder while stopping the diffusion loss's gradient at the latent, and joint training becomes stable and beneficial to both halves.",
+     "method": "Training jointly optimizes a VAE and a diffusion transformer (SiT-XL in the main results, Tab. 1 and 9) under three losses, an ordinary diffusion loss, a REPA loss aligning diffusion hidden states to a frozen DINOv2, and the VAE's usual reconstruction regularizers (KL, MSE, LPIPS, adversarial). A stop-gradient blocks the diffusion loss from reaching the VAE encoder, so only the REPA loss and the VAE's own reconstruction losses update it. Because the VAE's latent statistics keep shifting as it is updated, a batch-norm layer with disabled affine parameters and EMA-tracked running statistics sits between the VAE and the diffusion model to keep the diffusion model's input normalization stable. In the ablation (Tab. 6, SiT-L, 100K iterations, no classifier-free guidance), removing the stop-gradient makes gFID explode to 444.1, and removing batch-norm gives 18.1 against 16.3 for the full recipe.",
+     "evidence": "On SiT-XL without classifier-free guidance, REPA-E reaches gFID 12.83, 7.17 and 4.07 at 20, 40 and 80 epochs, against plain REPA's 19.40, 11.10 and 7.90 at the same epochs. At 800 epochs the final system reaches gFID 1.69 without guidance and 1.12 with classifier-free guidance, the paper's SOTA result, while the jointly tuned VAE itself reaches reconstruction FID 0.28. These 800-epoch numbers are computed with class-balanced sampling (50 images per class, Tab. 9 and App. C), which the paper says gives slightly better FID than the standard protocol it uses elsewhere. The paper reports a speedup of over 17x over REPA and over 45x over vanilla training (Abstract, Sec. 4.2). End-to-end tuning also improves the VAE as a standalone tokenizer. Compared with the original SD-VAE, the E2E-VAE (fine-tuned from VA-VAE) used in a frozen downstream diffusion model lowers gFID for DiT-XL from 19.82 to 6.75 and for SiT-XL from 17.20 to 5.26 (no REPA, Tab. 8). Against its own starting point VA-VAE, the DiT-XL result is 6.74 versus 6.75, which is no gain, and the SiT-XL result is 5.93 versus 5.26.",
+     "limitations": "The paper has no limitations section. The atlas notes that the mechanism is supported empirically, without a formal analysis of why REPA gradients avoid the collapse that diffusion gradients cause, and that the paper gives no systematic treatment of wall-clock or memory overhead from training VAE and diffusion model jointly. The primary experiments are ImageNet 256x256 class-conditional generation with SiT and DiT transformers. Text-to-image is tested in one MSCOCO experiment with MMDiT + REPA, which evaluates only the tuned VAE (Tab. 13), and the atlas notes that U-Net-based backbones are not tested.",
+     "why_it_matters": "It closes the loop VA-VAE opened. Instead of just constraining a VAE toward a good latent space before diffusion training starts, the diffusion model's own training signal, routed carefully, can keep reshaping that latent space throughout training and improve both the tokenizer and the generator together. It reframes the VAE from a fixed preprocessing stage into a component still worth training jointly with the model that consumes it."
+    },
+    "changes": [
+     {
+      "finding": "method: ablation numbers (444.1; 18.1 vs 16.3) presented as part of a SiT-XL recipe without caveat",
+      "action": "fixed",
+      "why": "Sec. 4.3 says ablations use SiT-L, 100K iterations, no CFG. The ablation numbers are now labelled with that setting, and SiT-XL is tied to the main results (Tab. 1, 9)."
+     },
+     {
+      "finding": "evidence: 1.69 and 1.12 gFID lack the class-balanced sampling caveat",
+      "action": "fixed",
+      "why": "Tab. 9 caption and App. C say the 800-epoch results use class-balanced sampling, which gives slightly better FID. The caveat is added."
+     },
+     {
+      "finding": "evidence: Tab. 8 compared against SD-VAE although E2E-VAE is fine-tuned from VA-VAE",
+      "action": "fixed",
+      "why": "The Tab. 8 caption says E2E-VAE comes from VA-VAE + SiT-XL. The entry now states this and adds the VA-VAE comparison: 6.74 vs 6.75 for DiT-XL, 5.93 vs 5.26 for SiT-XL."
+     },
+     {
+      "finding": "evidence: 'to reach comparable quality' qualifier on the speedup is not in the paper",
+      "action": "fixed",
+      "why": "The paper only states 'over 17x and 45x over REPA and vanilla training recipes', so the entry uses that wording."
+     },
+     {
+      "finding": "limitations: atlas observations presented as author concessions, and the claim that text-conditioned generation is not tested ignores Tab. 13",
+      "action": "fixed",
+      "why": "The paper has no limitations section. The theory and overhead remarks are now labelled as atlas notes, and the one MSCOCO T2I experiment (Tab. 13) is acknowledged."
+     },
+     {
+      "finding": "orgs: Data61 CSIRO missing from affiliations",
+      "action": "rejected",
+      "why": "The entry has no orgs field, and only summary, explained and changes are returned. The finding does not apply to the fields I can edit, so there was nothing to change."
+     },
+     {
+      "finding": "before: VA-VAE described as aligning to a frozen DINOv2, a detail the paper does not state",
+      "action": "fixed",
+      "why": "The paper only says REPA loss is applied over the LDM [54] or the VAE [50], so the sentence now says that and drops the DINOv2 detail."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "evidence",
+      "problem": "Check 2(b)/(c): The 1.69 (no CFG) and 1.12 (with CFG) headline numbers come from the Table 9 system-level row 'E2E-VAE (Ours), REPA, 800 epochs, 675M'. That system starts from VA-VAE (the paper says E2E-VAE is obtained by fine-tuning VA-VAE) and uses a class-balanced protocol. The draft only says 'the final system', which blurs this into the SD-VAE REPA-E recipe that Tables 1-7 study (gFID 4.07 at 80 epochs, no CFG).",
+      "suggestion": "Name the configuration: 'the E2E-VAE (VA-VAE initialized, fine-tuned with SiT-XL) plus REPA at 800 epochs, 675M parameters, class-balanced sampling, reaches gFID 1.69 without and 1.12 with CFG (Tab. 9).' Keep the caveat that this is a system-level comparison and not the Tab. 1 setup.",
+      "severity": "nuance"
+     },
+     {
+      "field": "summary",
+      "problem": "Check 2(d): The summary calls the result 'SOTA ImageNet FID' without the caveat that the SOTA numbers use class-balanced sampling (App. C) and a VA-VAE-initialized E2E-VAE system, both of which the evidence field notes.",
+      "suggestion": "Add the qualifier, e.g. 'with state-of-the-art ImageNet 256 FID (1.12 with CFG) under class-balanced sampling, using the jointly tuned VAE'.",
+      "severity": "nuance"
+     },
+     {
+      "field": "why_it_matters",
+      "problem": "Check 1/6: 'It closes the loop VA-VAE opened' and the framing of VA-VAE as 'constraining a VAE toward a good latent space before diffusion training' are the atlas's own characterization of prior work. The paper only cites VA-VAE [50] as applying REPA to the VAE and as an over-smoothed-latent baseline; it does not say VA-VAE opened this line.",
+      "suggestion": "Attribute the framing to the paper: 'Prior work applies REPA to the VAE separately [50]; the paper instead backpropagates the REPA loss into the VAE during joint training.' Or drop the 'closes the loop' phrasing.",
+      "severity": "nuance"
+     },
+     {
+      "field": "method",
+      "problem": "Check 3: The batch-norm rationale 'to keep the diffusion model's input normalization stable' is a paraphrase. The paper's stated reason is that precomputed latent statistics would need to be recomputed after every VAE update, which is expensive, so EMA running statistics serve as a surrogate. The draft omits this cost-based motivation.",
+      "suggestion": "State the paper's reason: 'Precomputed latent statistics (e.g., 1/0.1825 for SD-VAE) would have to be recomputed whenever the VAE updates, which is expensive; a BN layer with EMA mean/variance acts as a differentiable surrogate for dataset-level statistics.'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked every number in the draft against Tables 1, 6, 8, 9, 10 and Appendix C. All match: 19.40/11.10/7.90 vs 12.83/7.17/4.07; 17.06→0.02 and 6627.35→89.80; 444.1 and 18.1 vs 16.3; 19.82→6.75 and 17.20→5.26 (Tab. 8); 6.74 vs 6.75 for DiT-XL; the 17x/45x speedups; 1.12/1.69 and 0.28 rFID. The mechanisms (stop-gradient on the diffusion loss only, BN with disabled affine and EMA statistics, REPA loss updating θ, φ, ω) match the paper. The idea matches the paper's central claim. The limitations field is correctly labelled as the atlas's own observations, and the paper has no limitations section. No unsupported affiliation, release, or venue facts appear. The findings are all nuance-level framing and specification issues, with no numeric or mechanism errors."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "evidence",
+   "problem": "Check 2(b)/(c): The 1.69 (no CFG) and 1.12 (with CFG) headline numbers come from the Table 9 system-level row 'E2E-VAE (Ours), REPA, 800 epochs, 675M'. That system starts from VA-VAE (the paper says E2E-VAE is obtained by fine-tuning VA-VAE) and uses a class-balanced protocol. The draft only says 'the final system', which blurs this into the SD-VAE REPA-E recipe that Tables 1-7 study (gFID 4.07 at 80 epochs, no CFG).",
+   "suggestion": "Name the configuration: 'the E2E-VAE (VA-VAE initialized, fine-tuned with SiT-XL) plus REPA at 800 epochs, 675M parameters, class-balanced sampling, reaches gFID 1.69 without and 1.12 with CFG (Tab. 9).' Keep the caveat that this is a system-level comparison and not the Tab. 1 setup.",
+   "severity": "nuance"
+  },
+  {
+   "field": "summary",
+   "problem": "Check 2(d): The summary calls the result 'SOTA ImageNet FID' without the caveat that the SOTA numbers use class-balanced sampling (App. C) and a VA-VAE-initialized E2E-VAE system, both of which the evidence field notes.",
+   "suggestion": "Add the qualifier, e.g. 'with state-of-the-art ImageNet 256 FID (1.12 with CFG) under class-balanced sampling, using the jointly tuned VAE'.",
+   "severity": "nuance"
+  },
+  {
+   "field": "why_it_matters",
+   "problem": "Check 1/6: 'It closes the loop VA-VAE opened' and the framing of VA-VAE as 'constraining a VAE toward a good latent space before diffusion training' are the atlas's own characterization of prior work. The paper only cites VA-VAE [50] as applying REPA to the VAE and as an over-smoothed-latent baseline; it does not say VA-VAE opened this line.",
+   "suggestion": "Attribute the framing to the paper: 'Prior work applies REPA to the VAE separately [50]; the paper instead backpropagates the REPA loss into the VAE during joint training.' Or drop the 'closes the loop' phrasing.",
+   "severity": "nuance"
+  },
+  {
+   "field": "method",
+   "problem": "Check 3: The batch-norm rationale 'to keep the diffusion model's input normalization stable' is a paraphrase. The paper's stated reason is that precomputed latent statistics would need to be recomputed after every VAE update, which is expensive, so EMA running statistics serve as a surrogate. The draft omits this cost-based motivation.",
+   "suggestion": "State the paper's reason: 'Precomputed latent statistics (e.g., 1/0.1825 for SD-VAE) would have to be recomputed whenever the VAE updates, which is expensive; a BN layer with EMA mean/variance acts as a differentiable surrogate for dataset-level statistics.'",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

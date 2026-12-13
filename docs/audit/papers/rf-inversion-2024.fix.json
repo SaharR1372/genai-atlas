@@ -1,0 +1,146 @@
+{
+ "paper": "rf-inversion-2024",
+ "tier": "core",
+ "started": "2026-12-13T04:56:24+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Reframes inversion for rectified-flow models as an optimal-control problem, equivalent to a rectified stochastic differential equation, so the trajectory is actively steered rather than passively re-integrated.",
+    "explained": {
+     "before": "DDIM inversion and its refinements such as Null-Text Inversion are among the existing approaches to diffusion model inversion but deviate from the original image because of nonlinearities in the drift and diffusion coefficients of the diffusion SDE, as well as inexact score estimates, and fixing this at test time typically required training additional parameters or optimizing latent variables, both expensive. Rectified flow models such as Flux have a simpler, straight-line probability path, but their inversion was underexplored, and prior attention-based editing controls such as Prompt-to-Prompt do not transfer to Flux because its MM-DiT architecture entangles text and image processing unlike a UNet.",
+     "problem": "Invert a real or corrupted image into the starting noise of a rectified flow model faithfully enough to reconstruct or edit it, without the drift error that standard reverse-ODE re-integration introduces, and without training or per-image optimization.",
+     "idea": "Treat inversion as an optimal-control problem, find the controller that steers any image toward typical Gaussian noise by solving a linear quadratic regulator, and show the resulting controlled trajectory is equivalent to a rectified stochastic differential equation with a closed-form solution.",
+     "method": "Flux is used entirely frozen; nothing is trained, and there is no per-image latent optimization, only an analytical controller applied at test time, with the controlled ODEs run on the state of the frozen Flux vector field. Faithfulness versus editability is controlled by the guidance weights gamma and eta, with no attention manipulation or additional training. A forward controlled ODE with guidance weight gamma in zero to one interpolates between standard rectified-flow inversion at gamma equals zero, which stays close to the source, and the optimal controller at gamma equals one, which pushes toward typical noise; a mirrored reverse controlled ODE with guidance weight eta in zero to one similarly interpolates between faithfulness to the source image and editability during regeneration, and the paper's practical recipe holds eta constant only up to a chosen timestep and sets it to zero afterward so late-stage denoising is free to follow the edit prompt while early steps stay anchored to the source latent trajectory. In experiments gamma is fixed at 0.5; the reverse guidance schedule (starting time, stopping time, strength) is set per task (Table 4), so it is tuned per application rather than fixed.",
+     "evidence": "On LSUN Bedroom stroke-to-image synthesis, the method reaches an L2 faithfulness score of 82.65 against SDEdit-SD1.5's 86.72 and a KID realism score of 0.025 against SDEdit-SD1.5's 0.029 and Null-Text-Inversion-plus-Prompt-to-Prompt's 0.234, with users preferring it over SDEdit-Flux in 62.11% of comparisons (plus 8.00% ties). Null-Text-Inversion-plus-Prompt-to-Prompt attains much lower L2 (46.46 on Bedroom, 34.48 on Church) because it stays closer to the corrupted stroke input, but its outputs are less realistic (KID 0.234 and 0.168); the method is comparable to Null-Text Inversion in L2 (82.65 against 82.77). On LSUN Church, L2 is 80.36 against SDEdit-SD1.5's 90.72 and KID is 0.059 against 0.089, with users preferring it over SDEdit-Flux in 66.22% of comparisons (plus 5.22% ties). On SFHQ face editing for a single wearing-glasses prompt, face-reconstruction distance is 0.442 against SDEdit-Flux's 0.632, but within 0.001 of Null-Text-Inversion-plus-Prompt-to-Prompt's 0.443; DINO patch similarity is 0.951 against SDEdit-Flux's 0.892, while Null-Text-Inversion-plus-Prompt-to-Prompt is higher at 0.953; CLIP-T prompt alignment is comparable across methods (0.300 against 0.292 to 0.311); and CLIP-image similarity is 0.900 against Null-Text-Inversion-plus-Prompt-to-Prompt's 0.845, at a runtime of 39 seconds against that baseline's 85 seconds despite Flux being roughly 12 times larger. The paper's stated gains of at least 29% in face reconstruction are against optimization-free methods only. A large-scale human evaluation of 9,000 comparisons from 126 participants found the method preferred over every baseline by at least 59.67% on overall satisfaction.",
+     "limitations": "The authors note that the lack of comparison with expensive diffusion-based editing methods may be viewed as a limitation; these are either not available for Flux or not directly applicable because of Flux's distinct multi-modal architecture, and Null-Text Inversion's null-embedding strategy cannot be applied to Flux because Flux does not explicitly use a null embedding. They state that the paper's key contribution is its theoretical foundations, validated on standard benchmarks and relevant baselines.",
+     "why_it_matters": "It gives rectified-flow models a principled, training-free inversion method with a closed-form controller instead of an ad hoc re-integration of the reverse ODE, and it shows that faithfulness-versus-editability control can be implemented as a pair of scalar interpolation schedules over a frozen model's own vector field, without any spatial mask or attention manipulation."
+    },
+    "changes": [
+     {
+      "finding": "Summary claims drift is one of three residual errors isolated by 2024 flow-inversion papers",
+      "action": "fixed",
+      "why": "The paper never mentions other flow-inversion papers or a three-error taxonomy, so the sentence was removed."
+     },
+     {
+      "finding": "Method says inversion and editing take place in Flux's VAE latent space",
+      "action": "fixed",
+      "why": "The paper never mentions a VAE. It describes the controlled ODEs acting on the state of the frozen Flux vector field, so the claim was replaced."
+     },
+     {
+      "finding": "Method attributes 'region protection' to guidance schedules",
+      "action": "fixed",
+      "why": "The paper makes no region-protection claim. It describes a whole-image faithfulness versus editability trade-off set by gamma and eta, with no attention manipulation."
+     },
+     {
+      "finding": "Method omits that gamma is fixed at 0.5 and eta schedules are set per task",
+      "action": "fixed",
+      "why": "Appendix C.1 fixes gamma at 0.5 and gives per-task start, stop and strength values in Table 4, so this caveat was added."
+     },
+     {
+      "finding": "Evidence omits NTI+P2P's much lower L2 and the comparable-to-NTI L2",
+      "action": "fixed",
+      "why": "Table 1 and the text show NTI+P2P has L2 46.46 and 34.48 because it stays closer to the corrupted input, with less realistic outputs. The method is comparable to NTI in L2."
+     },
+     {
+      "finding": "SFHQ numbers cherry-picked; ties and higher DINO for NTI+P2P, single prompt, 29% only vs optimization-free",
+      "action": "fixed",
+      "why": "Table 2 shows NTI+P2P at 0.443 face reconstruction and 0.953 DINO, and CLIP-T is comparable. These are single-prompt results, and the 29% gain is against optimization-free methods only, so the caveats were added."
+     },
+     {
+      "finding": "66.22% Church preference not tied to a baseline and ties omitted",
+      "action": "fixed",
+      "why": "Table 1 gives these as preference over SDEdit-Flux, with 8.00% and 5.22% ties, so the baseline and ties were added."
+     },
+     {
+      "finding": "'Overall satisfaction' is not in the paper and Mechanical Turk is not stated",
+      "action": "rejected",
+      "why": "Section 5 says the method outperforms all baselines by at least 59.67% 'in terms of overall satisfaction', so the entry's wording is the paper's own. The study size already matches and no other change is needed."
+     },
+     {
+      "finding": "'Dominated' unsupported and inexact score estimates omitted in before",
+      "action": "fixed",
+      "why": "The paper says diffusion models dominated generative modeling, not inversion specifically, so the wording was softened. The related-work section also lists inexact score estimates as a cause of DDIM deviation, which was added."
+     },
+     {
+      "finding": "Limitations contain claims not in the paper (no public NTI Flux implementation, 'full set that would be ideal')",
+      "action": "fixed",
+      "why": "The paper's Limitation paragraph says the comparisons are not available for Flux or not directly applicable, and that NTI's null-embedding strategy cannot be applied to Flux. It also says the key contribution is theoretical, so the text now follows that."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "evidence",
+      "problem": "The 9,000-comparison user study covers only stroke-to-image outputs on LSUN Bedroom and Church (Appendix C.6). The draft places the 59.67% figure in a paragraph that does not say this, so it can be read as covering the face-editing results too. The paper also reports this as 'overall satisfaction' based on realism and faithfulness, and the draft does not say the 59.67% figure is a pairwise preference that excludes ties.",
+      "suggestion": "Scope the claim: 'In the stroke-to-image user study (9,000 responses, 126 MTurk participants, realism and faithfulness pairwise choices), the method was preferred over each baseline by at least 59.67% (excluding ties).' The paper does not run a user study on face editing.",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "'despite Flux being roughly 12 times larger' is placed next to the NTI+P2P runtime comparison. The paper says only 'a larger (~12X) model' and does not name the reference model, so the reader can't tell which baseline the 12X refers to. The paper's own framing is that the 54.11% runtime gain holds while 'staying comparable to NTI+P2P'.",
+      "suggestion": "Name the reference: 'Flux is about 12x larger than the SD-based baselines (paper: \"a larger (~12X) model\"), yet runtime is 39 s against NTI+P2P's 85 s, a 54.11% reduction, comparable to NTI+P2P's cost.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "limitations",
+      "problem": "The claim that NTI's null-embedding strategy cannot be applied to Flux because Flux does not explicitly use a null embedding comes from the Section 5 'Comparison using the same backbone' discussion, not from the paper's Limitation paragraph. Presenting it under 'limitations' attributes a comparison remark to the authors' limitations.",
+      "suggestion": "Keep the Limitation paragraph's content only: the lack of comparison with expensive diffusion-based editing methods, which are either unavailable for Flux or not directly applicable because of its multi-modal architecture; the key contribution is its theoretical foundations. Move the null-embedding remark to the evidence or method field.",
+      "severity": "nuance"
+     },
+     {
+      "field": "idea",
+      "problem": "The idea is stated as the LQR controller plus its SDE equivalence. The paper's central framing, in the abstract, introduction and conclusion, is interpolation between two objectives: consistency with the possibly corrupted input image, and consistency with the clean-image distribution, set by the controller guidance gamma/eta. The draft also says the SDE has 'a closed-form solution'. The paper gives a closed-form controller (Proposition 3.2) and an SDE equivalent, not a closed-form SDE solution.",
+      "suggestion": "Rephrase as: 'Interpolate between faithfulness to a possibly corrupted image and consistency with the clean-image distribution by optimal control; the LQR controller has a closed form (Prop. 3.2), and the controlled ODE is equivalent to a rectified SDE (Thm 3.4, 3.5).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "method",
+      "problem": "The draft says the 'closed-form controller' gives the faithfulness/editability trade-off, but the paper's gamma and eta are chosen in the experiments: gamma is fixed at 0.5 for the forward pass, and eta_t is set per task (Table 4). The draft describes this correctly elsewhere, but it does not say that these hyperparameters are hand-tuned per application, with no automatic selection rule. Its why_it_matters line implies a principled, tuning-free control.",
+      "suggestion": "State that the gamma/eta schedules are tuned per task (Table 4: starting time, stopping time, strength), and that the paper gives no automatic selection rule for them.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "Checked numbers in evidence against Tables 1 and 2 and the stated percentages (29%, 6.6%, 26.4%, 54.11%, 4.7%-style claims): all match. Mechanisms in method are correct: Flux is frozen, no training, no attention manipulation, gamma fixed at 0.5, eta_t time-varying per task. No novelty claims are present in the draft fields, so Check 1 raises nothing. No unsupported facts (affiliations, release, venue) appear. The findings are scope and framing issues, not wrong numbers or mechanisms, so the verdict is fix rather than reject."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "evidence",
+   "problem": "The 9,000-comparison user study covers only stroke-to-image outputs on LSUN Bedroom and Church (Appendix C.6). The draft places the 59.67% figure in a paragraph that does not say this, so it can be read as covering the face-editing results too. The paper also reports this as 'overall satisfaction' based on realism and faithfulness, and the draft does not say the 59.67% figure is a pairwise preference that excludes ties.",
+   "suggestion": "Scope the claim: 'In the stroke-to-image user study (9,000 responses, 126 MTurk participants, realism and faithfulness pairwise choices), the method was preferred over each baseline by at least 59.67% (excluding ties).' The paper does not run a user study on face editing.",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "'despite Flux being roughly 12 times larger' is placed next to the NTI+P2P runtime comparison. The paper says only 'a larger (~12X) model' and does not name the reference model, so the reader can't tell which baseline the 12X refers to. The paper's own framing is that the 54.11% runtime gain holds while 'staying comparable to NTI+P2P'.",
+   "suggestion": "Name the reference: 'Flux is about 12x larger than the SD-based baselines (paper: \"a larger (~12X) model\"), yet runtime is 39 s against NTI+P2P's 85 s, a 54.11% reduction, comparable to NTI+P2P's cost.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "limitations",
+   "problem": "The claim that NTI's null-embedding strategy cannot be applied to Flux because Flux does not explicitly use a null embedding comes from the Section 5 'Comparison using the same backbone' discussion, not from the paper's Limitation paragraph. Presenting it under 'limitations' attributes a comparison remark to the authors' limitations.",
+   "suggestion": "Keep the Limitation paragraph's content only: the lack of comparison with expensive diffusion-based editing methods, which are either unavailable for Flux or not directly applicable because of its multi-modal architecture; the key contribution is its theoretical foundations. Move the null-embedding remark to the evidence or method field.",
+   "severity": "nuance"
+  },
+  {
+   "field": "idea",
+   "problem": "The idea is stated as the LQR controller plus its SDE equivalence. The paper's central framing, in the abstract, introduction and conclusion, is interpolation between two objectives: consistency with the possibly corrupted input image, and consistency with the clean-image distribution, set by the controller guidance gamma/eta. The draft also says the SDE has 'a closed-form solution'. The paper gives a closed-form controller (Proposition 3.2) and an SDE equivalent, not a closed-form SDE solution.",
+   "suggestion": "Rephrase as: 'Interpolate between faithfulness to a possibly corrupted image and consistency with the clean-image distribution by optimal control; the LQR controller has a closed form (Prop. 3.2), and the controlled ODE is equivalent to a rectified SDE (Thm 3.4, 3.5).'",
+   "severity": "nuance"
+  },
+  {
+   "field": "method",
+   "problem": "The draft says the 'closed-form controller' gives the faithfulness/editability trade-off, but the paper's gamma and eta are chosen in the experiments: gamma is fixed at 0.5 for the forward pass, and eta_t is set per task (Table 4). The draft describes this correctly elsewhere, but it does not say that these hyperparameters are hand-tuned per application, with no automatic selection rule. Its why_it_matters line implies a principled, tuning-free control.",
+   "suggestion": "State that the gamma/eta schedules are tuned per task (Table 4: starting time, stopping time, strength), and that the paper gives no automatic selection rule for them.",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

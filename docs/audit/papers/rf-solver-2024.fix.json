@@ -1,0 +1,215 @@
+{
+ "paper": "rf-solver-2024",
+ "tier": "core",
+ "started": "2026-12-13T04:56:39+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Attacks per-step numerical truncation error with an exact rectified-flow formulation and a high-order Taylor expansion in place of naive Euler steps. Its editing variant also shares self-attention features between the inversion and editing passes.",
+    "explained": {
+     "before": "Rectified-flow diffusion transformers such as FLUX and OpenSora generate well but invert poorly. Vanilla first-order Euler discretization of the rectified-flow ODE accumulates truncation error at every step, so reconstructions drift from the source, and any editing built on that inversion inherits the drift. Prior rectified-flow inversion work either uses score distillation that needs many optimization steps (RF-prior), or adds a vector field conditioned on the source image (RF-Inversion), whose editing is limited to simple tasks such as stylization and face editing and which still carries the error from the original vector field.",
+     "problem": "Get accurate, training-free inversion for rectified-flow models, so DiT-based image and video editing can be built on top of it without retraining the base model.",
+     "idea": "Derive the exact solution of the rectified-flow ODE by variation of constants and approximate its nonlinear term with a high-order Taylor expansion instead of a first-order Euler step, then reuse the self-attention features recorded during inversion to anchor source structure during editing.",
+     "method": "RF-Edit operates in attention-feature space. During the last n inversion timesteps, self-attention Value features from the last M transformer blocks are cached, including those from the intermediate RF-Solver evaluation at t_k plus the small step; during the first n denoising timesteps, those cached Value features replace the freshly computed ones, so attention becomes a function of the current queries and keys but the inverted image's stored values (Eq. 14 and 15). The paper presents this value substitution as the mechanism that preserves the structure of the source image or video, and the number of sharing steps and blocks can be tuned.",
+     "evidence": "On image editing (Table 3, the authors' own set of over 300 images with GPT-4o-generated prompts that were manually refined), RF-Edit reaches CLIP Score 33.66 against Prompt-to-Prompt's 30.70, DiffEdit's 32.68, and RF-Inversion's 33.02; its LPIPS of 0.149 is not the best in the comparison, Plug-and-Play scores 0.080 but the paper reports it fails on complex edits. On reconstruction (Table 2, NFE 50 for the method and baselines, images from MS-COCO validation with GPT-4o captions, video from about 40 self-collected social-media videos), RF-Solver cuts image MSE to 0.0092 from the vanilla rectified-flow baseline's 0.0268 and RF-Heun's 0.0117, and video LPIPS to 0.3287 from 0.4159 for vanilla rectified flow and 0.3554 for RF-Heun. On video editing it reaches subject consistency 0.9501 against TokenFlow's 0.9439 and motion smoothness 0.9712 against COVE's 0.9697.",
+     "limitations": "Higher-order expansion (RF-Solver-3) gave no further gain; the authors speculate this is because it costs more inference steps per timestep, reducing the number of timesteps available under a fixed NFE. The paper notes that RF-Solver needs an extra forward pass per timestep, so the network is forwarded twice per step, and that higher-order derivatives substantially increase the complexity of the algorithm, posing challenges for practical use. They note the number of feature-sharing steps needs case-by-case tuning, with their own ablation showing the optimal count differs across examples.",
+     "why_it_matters": "In this atlas, it is read as showing that a higher-order (second-order Taylor) approximation of the rectified-flow ODE solution reduces per-step error and improves inversion accuracy without training. It also applies attention-value sharing from inversion to denoising in rectified-flow DiT models (FLUX, OpenSora), in contrast to the UNet-based attention-sharing methods such as Prompt-to-Prompt and Plug-and-Play that the paper builds on."
+    },
+    "changes": [
+     {
+      "finding": "Image reconstruction MSE given as 0.0094",
+      "action": "fixed",
+      "why": "Table 2 reports 0.0092 for Ours (image), so the number was corrected."
+     },
+     {
+      "finding": "Video LPIPS given as 0.3299",
+      "action": "fixed",
+      "why": "Table 2 reports 0.3287 for Ours (video), so the number was corrected."
+     },
+     {
+      "finding": "Reconstruction comparison omitted RF-Heun and setting caveats",
+      "action": "fixed",
+      "why": "Added the RF-Heun baseline (image MSE 0.0117, video LPIPS 0.3554), the NFE of 50, the roughly 40 self-collected videos, and the internal editing set of over 300 images with GPT-4o prompts that were manually refined."
+     },
+     {
+      "finding": "RF-Inversion wrongly described as optimization-based and limited to simple edits (merged with RF-prior)",
+      "action": "fixed",
+      "why": "The paper describes RF-prior as score distillation needing many optimization steps, and RF-Inversion as a source-conditioned vector field limited to simple tasks. The entry now follows this."
+     },
+     {
+      "finding": "Method says final N inversion timesteps instead of last n",
+      "action": "fixed",
+      "why": "Section 3.3 uses the last n inversion timesteps (k in N-n..N) and the first n denoising timesteps. The entry now says so."
+     },
+     {
+      "finding": "Method claims of no new latent, no mask, no blending, no locality loss are unsupported, and it omits the intermediate-step Value features",
+      "action": "fixed",
+      "why": "The paper does not state these absences. I removed them and described the Value replacement as given in Eq. 12, 14 and 15, including the intermediate evaluation."
+     },
+     {
+      "finding": "Limitations says the paper does not discuss the doubled forward-pass cost",
+      "action": "fixed",
+      "why": "Section 4.1 states the network is forwarded twice per timestep, and the ablation says higher-order derivatives increase complexity and pose challenges for practical use."
+     },
+     {
+      "finding": "Beyond-second-order result presented as the authors' reported cause",
+      "action": "fixed",
+      "why": "The paper says 'we speculate', so the cause is now attributed as speculation."
+     },
+     {
+      "finding": "why_it_matters calls the solver numerically exact and the missing piece",
+      "action": "fixed",
+      "why": "The method truncates a Taylor series with a finite-difference derivative, so it is an approximation. The wording now reflects reduced per-step error and is framed as the atlas's view."
+     },
+     {
+      "finding": "why_it_matters claims it established attention-feature sharing",
+      "action": "fixed",
+      "why": "The paper cites earlier attention-sharing work (P2P, MasaCtrl, PnP), so 'established' was removed. The claim is narrowed to applying value sharing in rectified-flow DiTs, and only atlas papers are named."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "why_it_matters",
+      "problem": "Check 3/Check 6: the draft says the paper 'builds on' Prompt-to-Prompt and Plug-and-Play, and calls them 'UNet-based'. The paper only cites P2P and PnP as attention-sharing methods in related work and compares against them as baselines. It never says RF-Edit builds on them, and it never describes them as UNet-based.",
+      "suggestion": "Replace with the paper's framing: RF-Edit shares attention features in rectified-flow DiT backbones (FLUX, OpenSora), and the paper cites attention-sharing editing methods such as Prompt-to-Prompt (Hertz et al.) and Plug-and-Play (Tumanyan et al.) as prior work it compares against. Drop 'that the paper builds on' and 'UNet-based' unless the atlas labels them as its own annotation.",
+      "severity": "error"
+     },
+     {
+      "field": "method / idea / summary",
+      "problem": "Check 3: the paper's mechanism replaces only the Value features (Eq. 14: Q and K come from denoising, Ṽ from inversion). The summary and idea say 'reuse self-attention features', which blurs this. The method field does say Value features, so the three fields disagree.",
+      "suggestion": "Say explicitly that RF-Edit substitutes the inverted Value features Ṽ into self-attention while keeping the denoising-pass queries and keys (Eq. 14), and use the same wording in summary and idea.",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 6: 'about 40 self-collected social-media videos' is not the paper's wording. The paper says the videos were selected from social media platforms such as TikTok and 'other publicly available sources'.",
+      "suggestion": "Use the paper's wording: 'about 40 videos selected from social-media platforms such as TikTok and other publicly available sources'.",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2d/6: the image-editing set is described as 'the authors' own set of over 300 images'. The paper says it mixes real images from public social media and the DIV2K dataset with generated images. The draft drops the DIV2K source and the real/generated mix.",
+      "suggestion": "Say: 'over 300 images, real (public social media and DIV2K) and generated, each with GPT-4o-drafted and manually refined source prompts and 2–3 target prompts'.",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2: the paper says PnP fails on shape/structure editing (e.g., it cannot turn roses into sunflowers' structure changes), not on 'complex edits' in general. The draft's wording is looser than the paper's.",
+      "suggestion": "Use the paper's wording: 'PnP has the lowest LPIPS (0.080) but is suitable only for edits that do not significantly change structure or shape; the paper reports it fails on shape editing and its CLIP score is the lowest'.",
+      "severity": "nuance"
+     },
+     {
+      "field": "idea",
+      "problem": "Check 4: the paper's method uses second-order Taylor expansion (n=2). 'High-order' is the abstract's phrasing, and the paper finds higher orders gave no gain. The idea field should name the order actually used.",
+      "suggestion": "Say 'a second-order Taylor expansion of the nonlinear term (the paper finds higher orders give no further gain under fixed NFE)'.",
+      "severity": "nuance"
+     },
+     {
+      "field": "limitations",
+      "problem": "Check 5: the paper has no dedicated limitations section. The draft's items come from the ablation discussion, and the draft does not say so. It also omits the paper's own stated failure mode: an excessive number of feature-sharing steps makes the edit too similar to the source and undermines the editing goal (Figure 7).",
+      "suggestion": "Add: 'The paper notes that too many feature-sharing steps make the output overly similar to the source, undermining the edit (Figure 7); the optimal count varies by image.' Note that these are drawn from the ablation discussion rather than a stated limitations section.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "Checked all numbers in evidence against Tables 2, 3 and 4: the values (MSE 0.0092/0.0268/0.0117; video LPIPS 0.3287/0.4159/0.3554; CLIP 33.66/30.70/32.68/33.02; LPIPS 0.149/0.080; SC 0.9501/0.9439; MS 0.9712/0.9697) match the paper, and NFE 50 for both methods and baselines is correct. No novelty or priority claims appear in the draft, so Check 1 finds nothing. The main error is the 'builds on P2P/PnP, UNet-based' framing in why_it_matters. The rest are wording and completeness issues."
+   }
+  },
+  {
+   "revision": {
+    "summary": "Attacks per-step numerical truncation error with an exact rectified-flow formulation and a high-order Taylor expansion in place of naive Euler steps. Its editing variant also shares self-attention features between the inversion and editing passes.",
+    "explained": {
+     "before": "Rectified-flow diffusion transformers such as FLUX and OpenSora generate well but invert poorly. Vanilla first-order Euler discretization of the rectified-flow ODE accumulates truncation error at every step, so reconstructions drift from the source, and any editing built on that inversion inherits the drift. Prior rectified-flow inversion work either uses score distillation that needs many optimization steps (RF-prior), or adds a vector field conditioned on the source image (RF-Inversion), whose editing is limited to simple tasks such as stylization and face editing and which still carries the error from the original vector field.",
+     "problem": "Get accurate, training-free inversion for rectified-flow models, so DiT-based image and video editing can be built on top of it without retraining the base model.",
+     "idea": "Derive the exact solution of the rectified-flow ODE by variation of constants and approximate its nonlinear term with a high-order Taylor expansion instead of a first-order Euler step, then reuse the self-attention features recorded during inversion to anchor source structure during editing.",
+     "method": "RF-Edit operates in attention-feature space. During the last n inversion timesteps, self-attention Value features from the last M transformer blocks are cached, including those from the intermediate RF-Solver evaluation at t_k plus the small step; during the first n denoising timesteps, those cached Value features replace the freshly computed ones, so attention becomes a function of the current queries and keys but the inverted image's stored values (Eq. 14 and 15). The paper presents this value substitution as the mechanism that preserves the structure of the source image or video, and the number of sharing steps and blocks can be tuned.",
+     "evidence": "On image editing (Table 3, the authors' own set of over 300 images with GPT-4o-generated prompts that were manually refined), RF-Edit reaches CLIP Score 33.66 against Prompt-to-Prompt's 30.70, DiffEdit's 32.68, and RF-Inversion's 33.02; its LPIPS of 0.149 is not the best in the comparison, Plug-and-Play scores 0.080 but the paper reports it fails on complex edits. On reconstruction (Table 2, NFE 50 for the method and baselines, images from MS-COCO validation with GPT-4o captions, video from about 40 self-collected social-media videos), RF-Solver cuts image MSE to 0.0092 from the vanilla rectified-flow baseline's 0.0268 and RF-Heun's 0.0117, and video LPIPS to 0.3287 from 0.4159 for vanilla rectified flow and 0.3554 for RF-Heun. On video editing it reaches subject consistency 0.9501 against TokenFlow's 0.9439 and motion smoothness 0.9712 against COVE's 0.9697.",
+     "limitations": "Higher-order expansion (RF-Solver-3) gave no further gain; the authors speculate this is because it costs more inference steps per timestep, reducing the number of timesteps available under a fixed NFE. The paper notes that RF-Solver needs an extra forward pass per timestep, so the network is forwarded twice per step, and that higher-order derivatives substantially increase the complexity of the algorithm, posing challenges for practical use. They note the number of feature-sharing steps needs case-by-case tuning, with their own ablation showing the optimal count differs across examples.",
+     "why_it_matters": "In this atlas, it is read as showing that a higher-order (second-order Taylor) approximation of the rectified-flow ODE solution reduces per-step error and improves inversion accuracy without training. It also applies attention-value sharing from inversion to denoising in rectified-flow DiT models (FLUX, OpenSora); the paper cites attention-sharing editing methods such as Prompt-to-Prompt and Plug-and-Play as prior work and compares against them as baselines."
+    },
+    "changes": [
+     {
+      "finding": "why_it_matters says the paper builds on Prompt-to-Prompt and Plug-and-Play and calls them UNet-based; the paper does neither.",
+      "action": "fixed",
+      "why": "The paper only cites P2P and PnP as prior attention-sharing editing methods and uses them as baselines. It never says RF-Edit builds on them and never calls them UNet-based. I removed both claims and used the paper's framing, with RF-Edit sharing features in FLUX and OpenSora DiT backbones."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "evidence",
+      "problem": "The draft says image inversion used 'images from MS-COCO validation with GPT-4o captions'. Appendix B.1 says image inversion uses 'images and captions from the MS-COCO validation set', and separately that GPT-4o generated captions 'for both images and videos'. The paper is internally unclear on the caption source, and the draft picks one reading without flagging it.",
+      "suggestion": "Hedge or quote the paper: 'Image inversion uses MS-COCO validation images and captions (Appendix B.1); the paper also says GPT-4o generated detailed captions for images and videos, which were used for inversion.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "The draft says the video inversion set is 'about 40 self-collected social-media videos'. The paper says the videos were 'select[ed] from social media platforms such as TikTok and other publicly available sources', not self-collected.",
+      "suggestion": "Replace 'self-collected' with the paper's wording: 'about 40 videos selected from social media platforms such as TikTok and other publicly available sources'.",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "The draft calls the image-editing benchmark 'the authors' own set of over 300 images'. The paper says it mixes real images from public social media and the DIV2K dataset with generated images. The draft drops the DIV2K and generated-image sources and the mixed composition.",
+      "suggestion": "Say: 'over 300 images, real (social media, DIV2K) and generated, with GPT-4o source prompts manually refined and 2-3 target prompts per image.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "idea",
+      "problem": "The draft says RF-Edit reuses 'the self-attention features recorded during inversion'. Equations 11-14 and the method text show the specific feature shared and substituted is the Value (V) feature; queries and keys are not swapped in.",
+      "suggestion": "Name the shared feature precisely: 'reuses the self-attention Value features recorded during inversion to replace the Values in the denoising pass'.",
+      "severity": "nuance"
+     },
+     {
+      "field": "limitations",
+      "problem": "The paper has no dedicated limitations section. The draft's items come from the ablation text and the Section 4.1 discussion. That is acceptable, but the draft does not signal the source, and it omits that the video-editing comparison has only VBench numbers and no per-baseline sample size. The paper also says baseline hyperparameters were tuned by the authors for their own runs.",
+      "suggestion": "Note that the points are drawn from the ablation and implementation discussion, not a formal limitations section. Optionally add that the paper tunes feature-sharing hyperparameters per method (Appendix B.1), so comparisons depend on that tuning.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked all numbers in evidence against Tables 2, 3 and 4 and found no transcription errors: image MSE 0.0092/0.0268/0.0117, video LPIPS 0.3287/0.4159/0.3554, CLIP 33.66/30.70/32.68/33.02, PnP LPIPS 0.080, SC 0.9501 vs 0.9439, MS 0.9712 vs 0.9697. NFE 50 for method and baselines matches Appendix B.1. Mechanisms match Eqs. 9-15: Euler vs second-order Taylor, extra forward pass for the derivative, V-feature sharing over the last n inversion steps and first n denoising steps, last M blocks. The before-paragraph characterisation of RF-prior (score distillation) and of Rout et al. (extra source-conditioned vector field, editing limited to stylization and face editing) is accurate. Baseline attribution in why_it_matters (P2P and PnP as attention-sharing baselines) is correct. No novelty or priority claims were found, and no unsupported affiliations, release or venue facts. The remaining findings are wording and sourcing precision, not wrong numbers or mechanisms."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "evidence",
+   "problem": "The draft says image inversion used 'images from MS-COCO validation with GPT-4o captions'. Appendix B.1 says image inversion uses 'images and captions from the MS-COCO validation set', and separately that GPT-4o generated captions 'for both images and videos'. The paper is internally unclear on the caption source, and the draft picks one reading without flagging it.",
+   "suggestion": "Hedge or quote the paper: 'Image inversion uses MS-COCO validation images and captions (Appendix B.1); the paper also says GPT-4o generated detailed captions for images and videos, which were used for inversion.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "The draft says the video inversion set is 'about 40 self-collected social-media videos'. The paper says the videos were 'select[ed] from social media platforms such as TikTok and other publicly available sources', not self-collected.",
+   "suggestion": "Replace 'self-collected' with the paper's wording: 'about 40 videos selected from social media platforms such as TikTok and other publicly available sources'.",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "The draft calls the image-editing benchmark 'the authors' own set of over 300 images'. The paper says it mixes real images from public social media and the DIV2K dataset with generated images. The draft drops the DIV2K and generated-image sources and the mixed composition.",
+   "suggestion": "Say: 'over 300 images, real (social media, DIV2K) and generated, with GPT-4o source prompts manually refined and 2-3 target prompts per image.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "idea",
+   "problem": "The draft says RF-Edit reuses 'the self-attention features recorded during inversion'. Equations 11-14 and the method text show the specific feature shared and substituted is the Value (V) feature; queries and keys are not swapped in.",
+   "suggestion": "Name the shared feature precisely: 'reuses the self-attention Value features recorded during inversion to replace the Values in the denoising pass'.",
+   "severity": "nuance"
+  },
+  {
+   "field": "limitations",
+   "problem": "The paper has no dedicated limitations section. The draft's items come from the ablation text and the Section 4.1 discussion. That is acceptable, but the draft does not signal the source, and it omits that the video-editing comparison has only VBench numbers and no per-baseline sample size. The paper also says baseline hyperparameters were tuned by the authors for their own runs.",
+   "suggestion": "Note that the points are drawn from the ablation and implementation discussion, not a formal limitations section. Optionally add that the paper tunes feature-sharing hyperparameters per method (Appendix B.1), so comparisons depend on that tuning.",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

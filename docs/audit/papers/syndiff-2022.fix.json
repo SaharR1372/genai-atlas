@@ -1,0 +1,215 @@
+{
+ "paper": "syndiff-2022",
+ "tier": "core",
+ "started": "2026-12-13T05:05:28+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Translates between imaging modalities (multi-contrast MRI, MRI to CT) with an adversarial diffusion model trained without paired data, using cycle consistency. The argument made is diffusion versus GAN fidelity, not a claim about which space to work in.",
+    "explained": {
+     "before": "Medical image translation between modalities relied on conditional GANs mapping source to target in one shot, but GANs characterize the target distribution only implicitly, with no likelihood to evaluate, and are prone to premature convergence of the discriminator before the generator is properly trained and to mode collapse, which limit sample diversity and fidelity.",
+     "problem": "Standard diffusion models offer better diversity and an explicit likelihood-based objective, but need on the order of a thousand sequential denoising steps (T=1000 in the paper's baselines), too slow for practical translation. Prior diffusion translation methods either required paired source-target images (UMM-CGSM) or, as with UNIT-DDPM, used non-adversarial unpaired training with a large number of reverse steps, while paired images may be unavailable in many medical datasets.",
+     "idea": "Combine diffusion with adversarial projections so a small number of large denoising steps can still be sampled accurately, and wrap the diffusive generator in a cycle-consistent, non-diffusive pair of modules so the whole system trains on unpaired data.",
+     "method": "The atlas classifies SynDiff as a pixel-space method: it operates on 256×256 images and does not use a latent diffusion space. The stated reason for large steps is speed, since standard diffusion needs on the order of a thousand steps and SynDiff instead takes a small number of large steps (step size 250, four steps total) for efficiency, but this breaks the Gaussian-transition assumption ordinary diffusion sampling relies on, so a dedicated adversarial projector is trained to model the resulting non-Gaussian transition probability directly. A 256-dimensional random latent from a three-layer MLP modulates the feature maps in the residual blocks of the diffusive generator via adaptive normalization. In its Discussion the paper notes that diffusion in a compact latent space is an alternative acceleration approach that could be combined with its adversarial projector.",
+     "evidence": "Evaluation is distribution and image-quality metrics only, PSNR and SSIM against a paired ground-truth target image, with no downstream clinical task or reader study reported. On multi-contrast MRI translation (IXI, T2 to T1, Table II) SynDiff reaches 30.42 dB PSNR and 94.77% SSIM against cGAN's 29.22 dB and 93.46%, and DDPM's 24.93 dB and 89.49%. On MRI-to-CT translation (pelvic dataset, T2 to CT, Table IV) SynDiff reaches 26.86 dB PSNR and 87.94% SSIM against cGAN's 25.07 dB and UNIT's 26.10 dB. The paper reports that on the pelvic MRI-CT data SynDiff outperforms diffusion models on average by 3.6 dB PSNR and 7.2% SSIM (p<0.05). The DDPM and UNIT-DDPM baselines used k=1 and 1000 diffusion steps, while SynDiff used T/k=4. The paper notes UNIT is higher for some segments near tissue boundaries, while SynDiff is generally higher across the image.",
+     "limitations": "The paper notes that training time is notably higher than GANs and moderately longer than regular diffusion models. It also says the diffusive module depends on the quality of the non-diffusive module's source estimates, and that CT-to-MRI mapping performed poorly for all methods. It states that one-to-one tasks were demonstrated and that many-to-one translation can be implemented by feeding multiple source modalities as conditioning inputs. It lists transformer-based generators and larger training sets as directions for future studies, since the diffusive generators here are convolutional.",
+     "why_it_matters": "The paper's focus is sampling efficiency and fidelity of diffusion versus GANs; it does not compare representation spaces, and mentions latent-space diffusion only as a possible complementary acceleration. In this atlas, it sits in the pixel-space part of the medical collection as a data point that even fast, high-quality diffusion translation here was validated only against image-quality metrics, not clinical downstream performance."
+    },
+    "changes": [
+     {
+      "finding": "Wrong SynDiff T2→T1 IXI numbers (30.13/94.61)",
+      "action": "fixed",
+      "why": "Table II gives 30.42 dB and 94.77%; replaced, with the cGAN and DDPM values kept since they match."
+     },
+     {
+      "finding": "Unsupported 3.56 dB / 3.80-point gain over DDPM and attribution to adversarial projection",
+      "action": "fixed",
+      "why": "The figure is not in the paper. Replaced with the stated pelvic average of 3.6 dB and 7.2% SSIM (p<0.05), added the k=1/1000-step baseline caveat, and dropped the causal attribution."
+     },
+     {
+      "finding": "Missing UNIT caveat on MRI-CT",
+      "action": "fixed",
+      "why": "The paper says UNIT is higher near some tissue boundaries while SynDiff is generally higher; added."
+     },
+     {
+      "finding": "'No learned latent involved anywhere' contradicted",
+      "action": "fixed",
+      "why": "The diffusive generator receives 256-dimensional random latents from a three-layer MLP for adaptive normalization; described this. Also changed 'hundreds of steps' to about a thousand in this field for consistency with the problem fix."
+     },
+     {
+      "finding": "'Never discusses latent space' contradicted",
+      "action": "fixed",
+      "why": "The Discussion cites latent-space diffusion as a combinable acceleration; rewrote and labelled 'pixel space' as the atlas's classification."
+     },
+     {
+      "finding": "Claim that prior work had no way to train without paired data",
+      "action": "fixed",
+      "why": "The paper describes UNIT-DDPM as allowing unsupervised training; narrowed to UMM-CGSM requiring paired data and UNIT-DDPM being non-adversarial with many steps."
+     },
+     {
+      "finding": "'Hundreds of sequential denoising steps' understates",
+      "action": "fixed",
+      "why": "The paper gives T on the order of thousands and baselines with T=1000; replaced."
+     },
+     {
+      "finding": "'Discriminator collapse' mislabelled",
+      "action": "fixed",
+      "why": "The paper describes premature convergence of the discriminator before the generator is trained; replaced and kept mode collapse."
+     },
+     {
+      "finding": "Limitations misstated and incomplete",
+      "action": "fixed",
+      "why": "The paper says multiple source modalities can be given as conditioning input; rewrote to include training cost, dependence on the non-diffusive module, poor CT-to-MRI, and convolutional generators, with transformers and larger data as future suggestions."
+     },
+     {
+      "finding": "why_it_matters depended on incorrect latent-space statement",
+      "action": "fixed",
+      "why": "Rephrased to say the paper does not compare representation spaces and mentions latent diffusion only as complementary acceleration, with the atlas's view labelled."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2/3: The draft says the evaluation is 'distribution and image-quality metrics only.' The paper says PSNR and SSIM are used for conditional synthesis tasks, and FID is used only for unconditional tasks (Sec. IV-C and Table VI). The main results in Tables II-IV are PSNR/SSIM against a paired reference, not distribution metrics.",
+      "suggestion": "Replace with: 'Main results use PSNR and SSIM against a paired reference target; FID is reported only for unconditional synthesis in the ablation (Table VI). No downstream clinical task or reader study is reported.'",
+      "severity": "error"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2(d): Caveats are missing. The paper says test volumes were spatially registered (affine, mutual-information loss in FSL) because paired ground truth is needed for metrics, and that registrations were applied to validation/test sets. The pelvic MRI-CT test set has only 4 subjects (split 9/2/4), yet the draft cites its p<0.05 significance without that caveat.",
+      "suggestion": "Add: 'Metrics require registered paired test volumes (affine, mutual-information registration). The pelvic MRI-CT test set has only 4 subjects, so the significance results are from a small sample.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.method",
+      "problem": "Check 3: The paper does not call the transition 'non-Gaussian.' It says there is no closed-form expression for q(x_{t-k}|x_t,y) and that the normality assumption 'breaks down' for large k. Calling it non-Gaussian is a stronger claim than the paper makes.",
+      "suggestion": "Use the paper's wording: 'for large step size k there is no closed-form expression for the reverse transition probability and the Gaussian normality assumption breaks down, so a source-conditional adversarial projector is trained to capture the complex transition probability directly.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.idea",
+      "problem": "Check 3/4: 'Wrap the diffusive generator in a cycle-consistent, non-diffusive pair of modules' misdescribes the architecture. The non-diffusive module supplies paired source-image estimates to the diffusive module, and a cycle-consistency loss (Eq. 22) couples both modules. The diffusive module is not wrapped inside the non-diffusive one.",
+      "suggestion": "Say: 'a cycle-consistent architecture couples the diffusive module with a non-diffusive module, which estimates paired source images from unpaired data so the diffusive module can be trained without pairs.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.limitations",
+      "problem": "Check 5: The paper says CT-to-MRI mapping gave 'notably poor performance for all examined methods (not reported).' The draft presents this as a result without noting that no numbers are given.",
+      "suggestion": "Add 'with no numbers reported' after 'CT-to-MRI mapping performed poorly for all methods'.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "Most numbers check out against Tables II, III, IV and the stated averages: T2→T1 SynDiff 30.42/94.77, cGAN 29.22/93.46, DDPM 24.93/89.49; T2→CT SynDiff 26.86/87.94, cGAN 25.07, UNIT 26.10; 3.6 dB / 7.2% vs diffusion; k=250, T/k=4, T=1000; 256-dim latent via three-layer MLP with adaptive normalization; baseline step settings (k=1, 1000 steps). The draft makes no explicit 'first' or novelty claims. The main problems are the mischaracterized metric set and missing evaluation caveats. The pixel-space classification is labelled as the atlas's own, so I did not flag it."
+   }
+  },
+  {
+   "revision": {
+    "summary": "Translates between imaging modalities (multi-contrast MRI, MRI to CT) with an adversarial diffusion model trained without paired data, using cycle consistency. The argument made is diffusion versus GAN fidelity, not a claim about which space to work in.",
+    "explained": {
+     "before": "Medical image translation between modalities relied on conditional GANs mapping source to target in one shot, but GANs characterize the target distribution only implicitly, with no likelihood to evaluate, and are prone to premature convergence of the discriminator before the generator is properly trained and to mode collapse, which limit sample diversity and fidelity.",
+     "problem": "Standard diffusion models offer better diversity and an explicit likelihood-based objective, but need on the order of a thousand sequential denoising steps (T=1000 in the paper's baselines), too slow for practical translation. Prior diffusion translation methods either required paired source-target images (UMM-CGSM) or, as with UNIT-DDPM, used non-adversarial unpaired training with a large number of reverse steps, while paired images may be unavailable in many medical datasets.",
+     "idea": "Combine diffusion with adversarial projections so a small number of large denoising steps can still be sampled accurately, and wrap the diffusive generator in a cycle-consistent, non-diffusive pair of modules so the whole system trains on unpaired data.",
+     "method": "The atlas classifies SynDiff as a pixel-space method: it operates on 256×256 images and does not use a latent diffusion space. The stated reason for large steps is speed, since standard diffusion needs on the order of a thousand steps and SynDiff instead takes a small number of large steps (step size 250, four steps total) for efficiency, but this breaks the Gaussian-transition assumption ordinary diffusion sampling relies on, so a dedicated adversarial projector is trained to model the resulting non-Gaussian transition probability directly. A 256-dimensional random latent from a three-layer MLP modulates the feature maps in the residual blocks of the diffusive generator via adaptive normalization. In its Discussion the paper notes that diffusion in a compact latent space is an alternative acceleration approach that could be combined with its adversarial projector.",
+     "evidence": "Main results use PSNR and SSIM against a paired reference target; FID is reported only for unconditional synthesis in the ablation (Table VI). No downstream clinical task or reader study is reported. On multi-contrast MRI translation (IXI, T2 to T1, Table II) SynDiff reaches 30.42 dB PSNR and 94.77% SSIM against cGAN's 29.22 dB and 93.46%, and DDPM's 24.93 dB and 89.49%. On MRI-to-CT translation (pelvic dataset, T2 to CT, Table IV) SynDiff reaches 26.86 dB PSNR and 87.94% SSIM against cGAN's 25.07 dB and UNIT's 26.10 dB. The paper reports that on the pelvic MRI-CT data SynDiff outperforms diffusion models on average by 3.6 dB PSNR and 7.2% SSIM (p<0.05). The DDPM and UNIT-DDPM baselines used k=1 and 1000 diffusion steps, while SynDiff used T/k=4. The paper notes UNIT is higher for some segments near tissue boundaries, while SynDiff is generally higher across the image.",
+     "limitations": "The paper notes that training time is notably higher than GANs and moderately longer than regular diffusion models. It also says the diffusive module depends on the quality of the non-diffusive module's source estimates, and that CT-to-MRI mapping performed poorly for all methods. It states that one-to-one tasks were demonstrated and that many-to-one translation can be implemented by feeding multiple source modalities as conditioning inputs. It lists transformer-based generators and larger training sets as directions for future studies, since the diffusive generators here are convolutional.",
+     "why_it_matters": "The paper's focus is sampling efficiency and fidelity of diffusion versus GANs; it does not compare representation spaces, and mentions latent-space diffusion only as a possible complementary acceleration. In this atlas, it sits in the pixel-space part of the medical collection as a data point that even fast, high-quality diffusion translation here was validated only against image-quality metrics, not clinical downstream performance."
+    },
+    "changes": [
+     {
+      "finding": "Evidence described the evaluation as 'distribution and image-quality metrics only'; the paper uses PSNR/SSIM for the main conditional translation results and FID only for unconditional ablation tasks.",
+      "action": "fixed",
+      "why": "Sec. IV-C says PSNR and SSIM are used for conditional synthesis with a ground-truth reference, and FID only for unconditional tasks (Table VI). Tables II-IV report only PSNR/SSIM. I rewrote the opening sentence to say this and left the rest of the field unchanged."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2(d) caveat omitted. The pelvic MRI-CT result (T2 to CT, 26.86 dB vs UNIT 26.10 dB) rests on a split of 9/2/4 train/val/test subjects (Sec. IV-A3). The draft presents the 3.6 dB average gain over diffusion models with p<0.05 but does not say the test set has only 4 subjects.",
+      "suggestion": "Add: 'The pelvic dataset has 15 subjects in total, with only 4 test subjects (split 9/2/4), so the MRI-CT comparisons rest on a very small test set.' The paper reports the p<0.05 Wilcoxon result but does not qualify it with this sample size.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2(d) caveat omitted about how the paired reference is built. The paper states that test and validation volumes were spatially registered (affine, mutual-information loss in FSL) so that paired PSNR/SSIM could be computed, and that T2 and PD (or T1 and CT) were registered onto a reference contrast. The draft says only 'against a paired reference target'.",
+      "suggestion": "Say that PSNR/SSIM are computed against a reference volume that was affinely registered to the target modality (FSL, mutual information), since the paper's data are unpaired across subjects and the metrics depend on that registration.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "FID caveat omitted. The draft says FID is reported 'only for unconditional synthesis in the ablation (Table VI)' but not that the paper computes FID 'across the training set' (Table VI caption), not the test set. Check 2(d) asks for such caveats.",
+      "suggestion": "Add: 'Table VI FID is computed over the training set, for unconditional synthesis only, so it is not a test-set perceptual metric.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "Paper's own explanation for DDPM's weaker MRI results is missing. The paper says diffusion models are less competitive against GANs on multi-contrast MRI because MRI targets are noisier than CT and the data sets are small. Without this, the reader may take the DDPM gap as a general finding.",
+      "suggestion": "Add: 'The paper attributes the weaker regular-diffusion results on MRI, relative to GANs, to higher intrinsic noise in MRI targets and the limited size and heterogeneity of the datasets; it does not claim this gap generalizes.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.limitations",
+      "problem": "Main concession from the Discussion is missing. The paper says that benefits of diffusion models in stability and sample diversity 'might be less discernible' in constrained medical translation with limited training sets, and that variability and uncertainty of translation estimates need future study (Sec. VI). The draft lists training time and the non-diffusive dependency, but not these.",
+      "suggestion": "Add the paper's concession that the diversity and stability benefits of diffusion may be less visible in constrained, small medical translation datasets, and that its variability assessment (10 samples, 50 cross-sections) is limited and needs in-depth study.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.method",
+      "problem": "Describes the atlas's own classification ('pixel-space method'), which the paper never states. It is labelled as the atlas's observation, so it is allowed, but it sits in the paper-description field.",
+      "suggestion": "Keep the statement that SynDiff operates on 256×256 images in pixel space, and attribute the 'pixel-space' label explicitly to the atlas, or move it to why_it_matters. The paper itself mentions latent diffusion only as a related acceleration approach.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked every number in the draft against Tables II, IV and the text. All match: SynDiff/cGAN/DDPM on T2→T1 (30.42/29.22/24.93 dB; 94.77/93.46/89.49%), T2→CT (26.86 vs cGAN 25.07 and UNIT 26.10; 87.94%), the 3.6 dB diffusion average, k=250 with T/k=4, the 256-dim latent via a three-layer MLP with adaptive normalization, and the DDPM/UNIT-DDPM step settings (k=1, T=1000). The mechanisms (conditional adversarial projector, non-diffusive cycle module, unpaired training) are described correctly. The draft makes no 'first' or novelty claims. The limitations it lists are supported by the paper. No error-severity findings. The remaining issues are caveats that could be stated more fully."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "explained.evidence",
+   "problem": "Check 2(d) caveat omitted. The pelvic MRI-CT result (T2 to CT, 26.86 dB vs UNIT 26.10 dB) rests on a split of 9/2/4 train/val/test subjects (Sec. IV-A3). The draft presents the 3.6 dB average gain over diffusion models with p<0.05 but does not say the test set has only 4 subjects.",
+   "suggestion": "Add: 'The pelvic dataset has 15 subjects in total, with only 4 test subjects (split 9/2/4), so the MRI-CT comparisons rest on a very small test set.' The paper reports the p<0.05 Wilcoxon result but does not qualify it with this sample size.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.evidence",
+   "problem": "Check 2(d) caveat omitted about how the paired reference is built. The paper states that test and validation volumes were spatially registered (affine, mutual-information loss in FSL) so that paired PSNR/SSIM could be computed, and that T2 and PD (or T1 and CT) were registered onto a reference contrast. The draft says only 'against a paired reference target'.",
+   "suggestion": "Say that PSNR/SSIM are computed against a reference volume that was affinely registered to the target modality (FSL, mutual information), since the paper's data are unpaired across subjects and the metrics depend on that registration.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.evidence",
+   "problem": "FID caveat omitted. The draft says FID is reported 'only for unconditional synthesis in the ablation (Table VI)' but not that the paper computes FID 'across the training set' (Table VI caption), not the test set. Check 2(d) asks for such caveats.",
+   "suggestion": "Add: 'Table VI FID is computed over the training set, for unconditional synthesis only, so it is not a test-set perceptual metric.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.evidence",
+   "problem": "Paper's own explanation for DDPM's weaker MRI results is missing. The paper says diffusion models are less competitive against GANs on multi-contrast MRI because MRI targets are noisier than CT and the data sets are small. Without this, the reader may take the DDPM gap as a general finding.",
+   "suggestion": "Add: 'The paper attributes the weaker regular-diffusion results on MRI, relative to GANs, to higher intrinsic noise in MRI targets and the limited size and heterogeneity of the datasets; it does not claim this gap generalizes.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.limitations",
+   "problem": "Main concession from the Discussion is missing. The paper says that benefits of diffusion models in stability and sample diversity 'might be less discernible' in constrained medical translation with limited training sets, and that variability and uncertainty of translation estimates need future study (Sec. VI). The draft lists training time and the non-diffusive dependency, but not these.",
+   "suggestion": "Add the paper's concession that the diversity and stability benefits of diffusion may be less visible in constrained, small medical translation datasets, and that its variability assessment (10 samples, 50 cross-sections) is limited and needs in-depth study.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.method",
+   "problem": "Describes the atlas's own classification ('pixel-space method'), which the paper never states. It is labelled as the atlas's observation, so it is allowed, but it sits in the paper-description field.",
+   "suggestion": "Keep the statement that SynDiff operates on 256×256 images in pixel space, and attribute the 'pixel-space' label explicitly to the atlas, or move it to why_it_matters. The paper itself mentions latent diffusion only as a related acceleration approach.",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

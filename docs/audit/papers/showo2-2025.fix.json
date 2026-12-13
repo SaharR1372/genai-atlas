@@ -1,0 +1,197 @@
+{
+ "paper": "showo2-2025",
+ "tier": "core",
+ "started": "2026-12-13T04:58:58+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Refines the single-transformer recipe that runs autoregressive text and diffusion image generation in one set of weights, and moves to 3D-VAE latents. Evidence the native-unified line is maturing rather than stalling.",
+    "explained": {
+     "before": "Show-o was a native unified multimodal model that combined autoregressive and diffusion modeling in a single transformer with a unified visual representation, but it did not support video. The paper describes existing unified models as focusing primarily on text and image.",
+     "problem": "How to extend the single-transformer unified recipe to high-quality continuous-latent image and video generation, and to a representation that scales across both modalities, while still keeping one shared backbone for understanding and generation.",
+     "idea": "Fuse a semantic feature path and a low-level VAE-latent path into one visual representation built in a 3D causal VAE latent space so it scales to images and video, then feed that single representation into one shared language-model backbone that carries two task-specific heads, an autoregressive language head and a flow-matching head. Train in two stages that keep language knowledge without a massive text corpus.",
+     "method": "A 3D causal VAE (Wan2.1) compresses images and video 8 times spatially and 4 times temporally into continuous latents. Two paths process these latents, SigLIP-distilled semantic layers that extract high-level features from noised and clean latents, and a projector that embeds low-level 2D patch features, and the two are concatenated and fused with RMSNorm and a two-layer MLP into one unified visual representation used for both understanding and generation. That single fused representation, not two separate tokenizers, is what is shared. The backbone itself is one Qwen2.5-1.5B or 7B transformer, one set of weights, not a mixture of experts, carrying two heads on top, a language head trained with next-token cross-entropy and a flow head trained with a flow-matching loss using its own transformer layers with adaLN-Zero time-step modulation. The combined loss is alpha times the next-token loss plus the flow-matching loss, with alpha 0.2 in stage one and 1.0 in stage two. Stage one trains only the projector, fusion module, and flow head on 66 million image-text pairs at 432 by 432 resolution, about 1.5 days on 64 H100 GPUs, while the pre-distilled semantic layers are used but not further tuned. Stage two fine-tunes the full model except the VAE on 9 million understanding, 16 million generation, and 1.6 million video understanding samples, taking around 15 hours (hardware not stated for this stage). The 7B model resumes the flow head from the 1.5B run. Its fusion module, projector, and MLP transformations are newly initialized and trained for 3K iterations with 2K warm-up steps to align the hidden size, then trained jointly with the flow head. The 7B model excludes interleaved and video data from its training stages.",
+     "evidence": "On GenEval, Show-o2 scores 0.73 overall at 1.5B and 0.76 at 7B using 66 million generation pairs, with scores obtained using rewritten prompts (Table 5 caption), against Janus-Pro-7B's 0.80 on 144 million pairs and SD3-Medium's 0.74 as a generation-only baseline. On DPG-Bench, Show-o2 reaches 85.02 at 1.5B and 86.14 at 7B, ahead of Janus-Pro-7B's 84.19 and DALL-E 3's 83.50. On understanding, MME(p) is 1450.9 at 1.5B and 1620.5 at 7B, the 7B beating Janus-Pro-7B's 1567.1; MMBench(val) is 67.4 and 79.3, matching Janus-Pro-7B's 79.2. MMMU(val) is 37.1 at 1.5B, the best among the roughly 1.5B models in Table 3, and 48.9 at 7B, ahead of Mogao-7B's 44.2. On text-to-video, the VBench total score (Table 8) is 81.34 with only 2B total parameters (base LLM plus flow head), competitive with CogVideoX-5B's 81.61 and ahead of Emu3's 80.96; the paper notes that Show-1, Emu3, and VILA-U have more than 6B parameters.",
+     "limitations": "The paper concedes that a low proportion of text-containing training images leads to poor text rendering in generated images, mitigated by training at higher resolution and adding a TextAtlas subset. It also concedes that generated images lack detail on small objects because of limited resolution. It flags the risk of unintended misuse, such as creating fake information or profiles, and notes the training data includes celebrities and copyrighted material. The atlas notes that the paper does not ablate whether joint training of the language head and flow head degrades either task relative to training each alone; Table 13 covers only text-only ability under one-stage co-training versus two-stage training.",
+     "why_it_matters": "Show-o2 shows the native-unified recipe extending past discrete image tokens to continuous video latents while keeping one backbone, evidence the line is maturing rather than stalling at Show-o's original discrete-token design. It also illustrates a different sense of \"unified\" than Janus or Emu3, one shared representation and one shared backbone, but two distinct loss heads rather than one objective."
+    },
+    "changes": [
+     {
+      "finding": "VBench 81.34 mislabeled as quality score",
+      "action": "fixed",
+      "why": "In Table 8, 81.34, CogVideoX's 81.61 and Emu3's 80.96 are Total column values, so the entry now says total score."
+     },
+     {
+      "finding": "VBench omits the 2B total-parameter caveat",
+      "action": "fixed",
+      "why": "Table 8 lists Show-o2 at 2B total parameters. The text contrasts this with Show-1, Emu3 and VILA-U at more than 6B, so I added both."
+     },
+     {
+      "finding": "GenEval missing rewritten-prompt caveat and SD3-Medium 2B",
+      "action": "fixed",
+      "why": "The Table 5 caption says results use rewritten prompts. SD3-Medium's parameter count is '-' in Table 5, so I dropped the 2B."
+     },
+     {
+      "finding": "MMMU claim of 37.1 being ahead of Mogao-7B's 44.2",
+      "action": "fixed",
+      "why": "37.1 is below 44.2. I split the claim: 48.9 at 7B beats Mogao, and 37.1 is the best among roughly 1.5B models."
+     },
+     {
+      "finding": "Unsupported VQ tokenizer reference to Show-o in method (and before)",
+      "action": "fixed",
+      "why": "The paper never describes a VQ or discrete tokenizer for Show-o. I removed it from method and rewrote before to what Table 1 and the text support: a native AR plus diffusion unified model with no video support."
+     },
+     {
+      "finding": "Stage-two 'same hardware' and omitted data",
+      "action": "fixed",
+      "why": "The paper names no hardware for stage 2 and lists 1.6M video understanding data. The entry now says so and keeps the 64 H100 figure for stage 1 only."
+     },
+     {
+      "finding": "Incomplete 7B training description",
+      "action": "fixed",
+      "why": "The paper says the fusion module, projector and MLP are newly initialized and trained for 3K iterations with 2K warm-up, then trained jointly with the flow head, and that 7B excludes interleaved and video data."
+     },
+     {
+      "finding": "Idea omits 3D VAE space and two-stage recipe",
+      "action": "fixed",
+      "why": "Both are stated core contributions in the abstract and introduction, so I added them."
+     },
+     {
+      "finding": "Unlabelled atlas observation in limitations",
+      "action": "fixed",
+      "why": "The no-ablation point is the atlas's own, so I labelled it. I also noted that Table 13 covers only text-only ability, and removed the unlabelled framing about state-of-the-art claims."
+     },
+     {
+      "finding": "Misuse wording not from the paper",
+      "action": "fixed",
+      "why": "The paper names unintended misuse such as creating fake information or profiles, so I used that phrase."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2(b)/(a): the MMBench split is mislabelled. In Table 3 the sub-labels (en) and (val) belong to different columns: MMB (en) and MMMU (val). The paper's text refers to 'MMU-val', and the draft's '(val)' on MMBench is not in the paper. The numbers themselves (67.4, 79.3, Janus-Pro-7B 79.2) match the table.",
+      "suggestion": "Write 'MMBench(en) is 67.4 and 79.3, matching Janus-Pro-7B's 79.2' and keep 'MMMU(val) is 37.1 at 1.5B ... 48.9 at 7B'.",
+      "severity": "error"
+     },
+     {
+      "field": "explained.limitations",
+      "problem": "Check 5: the paper hedges the cause of poor text rendering ('the proportion of images with rendered texts is relatively small, which potentially leads to bad text rendering'). The draft states it as a definite cause ('leads to poor text rendering').",
+      "suggestion": "Use the paper's hedge: 'The paper says the small share of images with rendered text in the generation data potentially leads to poor text rendering; it mitigates this by training at higher resolution and adding a TextAtlas subset.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2(c)/(d): the GenEval sentence lists Janus-Pro-7B's 0.80 next to Show-o2's 0.73/0.76 but never says Show-o2 trails it. Table 5 also has BAGEL (0.88) and Mogao (0.89) above Show-o2, and the paper's text says Show-o2 surpasses 'most' approaches, not all. The one-sided framing overstates the position.",
+      "suggestion": "Say explicitly: 'Show-o2 scores 0.73 (1.5B) and 0.76 (7B) on GenEval with rewritten prompts and 66M generation pairs, below Janus-Pro-7B (0.80, 144M pairs), BAGEL (0.88) and Mogao (0.89), above SD3-Medium (0.74) at 0.76.' Keep the rewritten-prompt caveat.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.before / explained.why_it_matters",
+      "problem": "Check 6: the paper's provided text never states that the original Show-o uses discrete image tokens. It only groups discrete-token work in Section 2.3. The phrase 'Show-o's original discrete-token design' is outside the provided text, though it is widely known.",
+      "suggestion": "Either attribute it ('Show-o, which the paper groups with discrete-token native unified models') or drop the discrete-token wording and say only that Show-o2 moves to continuous 3D-VAE latents.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked the draft against Tables 1-14 and the method text. The architecture and training details are accurate: 8x/4x VAE compression, the 66M/16M/9M/1.6M data counts, alpha 0.2 vs 1.0, 1.5 days on 64 H100s and 15 hours for stage 2, the 7B flow-head resume with a 3K-iteration warm-up, and the exclusion of interleaved and video data for 7B. The GenEval, DPG-Bench, MME-p, MMMU, and VBench numbers match the tables, with the rewritten-prompt caveat kept. The limitations list covers the paper's stated concessions and the misuse and copyright risks. No novelty or priority claims need correction. The findings above are the only issues. The MMBench label is the one clear error."
+   }
+  },
+  {
+   "revision": {
+    "summary": "Refines the single-transformer recipe that runs autoregressive text and diffusion image generation in one set of weights, and moves to 3D-VAE latents. Evidence the native-unified line is maturing rather than stalling.",
+    "explained": {
+     "before": "Show-o was a native unified multimodal model that combined autoregressive and diffusion modeling in a single transformer with a unified visual representation, but it did not support video. The paper describes existing unified models as focusing primarily on text and image.",
+     "problem": "How to extend the single-transformer unified recipe to high-quality continuous-latent image and video generation, and to a representation that scales across both modalities, while still keeping one shared backbone for understanding and generation.",
+     "idea": "Fuse a semantic feature path and a low-level VAE-latent path into one visual representation built in a 3D causal VAE latent space so it scales to images and video, then feed that single representation into one shared language-model backbone that carries two task-specific heads, an autoregressive language head and a flow-matching head. Train in two stages that keep language knowledge without a massive text corpus.",
+     "method": "A 3D causal VAE (Wan2.1) compresses images and video 8 times spatially and 4 times temporally into continuous latents. Two paths process these latents, SigLIP-distilled semantic layers that extract high-level features from noised and clean latents, and a projector that embeds low-level 2D patch features, and the two are concatenated and fused with RMSNorm and a two-layer MLP into one unified visual representation used for both understanding and generation. That single fused representation, not two separate tokenizers, is what is shared. The backbone itself is one Qwen2.5-1.5B or 7B transformer, one set of weights, not a mixture of experts, carrying two heads on top, a language head trained with next-token cross-entropy and a flow head trained with a flow-matching loss using its own transformer layers with adaLN-Zero time-step modulation. The combined loss is alpha times the next-token loss plus the flow-matching loss, with alpha 0.2 in stage one and 1.0 in stage two. Stage one trains only the projector, fusion module, and flow head on 66 million image-text pairs at 432 by 432 resolution, about 1.5 days on 64 H100 GPUs, while the pre-distilled semantic layers are used but not further tuned. Stage two fine-tunes the full model except the VAE on 9 million understanding, 16 million generation, and 1.6 million video understanding samples, taking around 15 hours (hardware not stated for this stage). The 7B model resumes the flow head from the 1.5B run. Its fusion module, projector, and MLP transformations are newly initialized and trained for 3K iterations with 2K warm-up steps to align the hidden size, then trained jointly with the flow head. The 7B model excludes interleaved and video data from its training stages.",
+     "evidence": "On GenEval, Show-o2 scores 0.73 overall at 1.5B and 0.76 at 7B using 66 million generation pairs, with scores obtained using rewritten prompts (Table 5 caption), against Janus-Pro-7B's 0.80 on 144 million pairs and SD3-Medium's 0.74 as a generation-only baseline. On DPG-Bench, Show-o2 reaches 85.02 at 1.5B and 86.14 at 7B, ahead of Janus-Pro-7B's 84.19 and DALL-E 3's 83.50. On understanding, MME(p) is 1450.9 at 1.5B and 1620.5 at 7B, the 7B beating Janus-Pro-7B's 1567.1; MMBench(en) is 67.4 and 79.3, matching Janus-Pro-7B's 79.2. MMMU(val) is 37.1 at 1.5B, the best among the roughly 1.5B models in Table 3, and 48.9 at 7B, ahead of Mogao-7B's 44.2. On text-to-video, the VBench total score (Table 8) is 81.34 with only 2B total parameters (base LLM plus flow head), competitive with CogVideoX-5B's 81.61 and ahead of Emu3's 80.96; the paper notes that Show-1, Emu3, and VILA-U have more than 6B parameters.",
+     "limitations": "The paper concedes that a low proportion of text-containing training images leads to poor text rendering in generated images, mitigated by training at higher resolution and adding a TextAtlas subset. It also concedes that generated images lack detail on small objects because of limited resolution. It flags the risk of unintended misuse, such as creating fake information or profiles, and notes the training data includes celebrities and copyrighted material. The atlas notes that the paper does not ablate whether joint training of the language head and flow head degrades either task relative to training each alone; Table 13 covers only text-only ability under one-stage co-training versus two-stage training.",
+     "why_it_matters": "Show-o2 shows the native-unified recipe extending past discrete image tokens to continuous video latents while keeping one backbone, evidence the line is maturing rather than stalling at Show-o's original discrete-token design. It also illustrates a different sense of \"unified\" than Janus or Emu3, one shared representation and one shared backbone, but two distinct loss heads rather than one objective."
+    },
+    "changes": [
+     {
+      "finding": "MMBench split mislabelled as (val) in evidence; in Table 3 (en) belongs to MMB and (val) to MMMU.",
+      "action": "fixed",
+      "why": "Table 3 sub-labels are MME (p), SEED (all), MMB (en), MMMU (val), so MMBench is the (en) split. Changed to MMBench(en). The numbers 67.4, 79.3 and 79.2 already matched, and MMMU(val) stays."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "summary",
+      "problem": "Check 3 (objective). The summary says the model runs 'diffusion image generation', but the paper says image and video generation use flow matching in the flow head (Sec. 3.1, Eq. 4). The method field gets this right, so the summary is inconsistent with it.",
+      "suggestion": "Replace 'diffusion image generation' with 'flow-matching image and video generation', matching the paper's Sec. 3.1 wording.",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2(d). The GenEval sentence gives Janus-Pro-7B's 0.80 next to Show-o2's 0.73/0.76 but does not say Show-o2 is below it. Table 5 also lists BAGEL at 0.88 and Mogao at 0.89, which exceed Show-o2. The paper's own framing is that it 'surpasses most approaches', so the draft should say so.",
+      "suggestion": "State that on GenEval Show-o2 (0.73 at 1.5B, 0.76 at 7B, with rewritten prompts) trails Janus-Pro-7B (0.80, 144M pairs), BAGEL (0.88) and Mogao (0.89), and that the paper claims it surpasses 'most approaches'.",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2(b,d). The VBench sentence says the paper notes Show-1, Emu3 and VILA-U have 'more than 6B parameters'. That echoes the paper's text, but Table 8 lists Show-1 at 6B, not more than 6B. The draft also omits that Show-o2's 81.34 is below several listed models (e.g. Kling 81.85, Step-Video-T2V 81.83, CogVideoX 81.61 is only slightly above).",
+      "suggestion": "Report the Table 8 parameter counts (Show-1 6B, Emu3 8B, VILA-U 7B) as listed, and say Show-o2 is 'competitive' with CogVideoX-5B and several larger models, not uniformly ahead.",
+      "severity": "nuance"
+     },
+     {
+      "field": "limitations",
+      "problem": "Check 5. Section 4.5 (Table 14) says the model underperforms LLaVA-OV-7B on ChartQA and attributes this to limited chart data in semantic-layer distillation. This is a concession the paper makes, but the draft's limitations field omits it. The draft's limitations are otherwise accurate and drawn from Section 5.",
+      "suggestion": "Add: 'The paper also reports that the model underperforms LLaVA-OV-7B on ChartQA (48.00 vs 56.24 at 729 tokens), which it attributes to limited chart-related data during semantic-layer distillation.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "why_it_matters",
+      "problem": "Check 1/Check 3. The contrast 'a different sense of unified than Janus or Emu3, one shared representation and one shared backbone' is loose. Table 1 lists Emu3 as unified (one shared representation, next-token objective), and Janus as decoupled. The Emu3 contrast rests only on the objective, not on the representation or backbone.",
+      "suggestion": "Say the difference is relative to Janus (decoupled understanding and generation representations) and, for Emu3, only in that Show-o2 uses two objectives (NTP plus flow matching) rather than one next-token objective.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "Most numbers check out against Tables 3, 5, 6 and 8 and the Section 3.2/4.1 training details (66M pairs, 1.5 days on 64 H100s, 15 hours for stage 2, alpha 0.2/1.0, 3K iterations with 2K warm-up, 8x/4x compression, Qwen2.5-1.5B/7B, 2B VBench total). Mechanisms (frozen semantic layers in stage 1, flow head with adaLN-Zero, next-token loss on language head) are correctly described. The 'before' claims about Show-o and video support agree with Table 1. Findings are caveat and framing issues plus one objective mislabel in the summary; no numeric value is wrong and no mechanism is misstated."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "summary",
+   "problem": "Check 3 (objective). The summary says the model runs 'diffusion image generation', but the paper says image and video generation use flow matching in the flow head (Sec. 3.1, Eq. 4). The method field gets this right, so the summary is inconsistent with it.",
+   "suggestion": "Replace 'diffusion image generation' with 'flow-matching image and video generation', matching the paper's Sec. 3.1 wording.",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "Check 2(d). The GenEval sentence gives Janus-Pro-7B's 0.80 next to Show-o2's 0.73/0.76 but does not say Show-o2 is below it. Table 5 also lists BAGEL at 0.88 and Mogao at 0.89, which exceed Show-o2. The paper's own framing is that it 'surpasses most approaches', so the draft should say so.",
+   "suggestion": "State that on GenEval Show-o2 (0.73 at 1.5B, 0.76 at 7B, with rewritten prompts) trails Janus-Pro-7B (0.80, 144M pairs), BAGEL (0.88) and Mogao (0.89), and that the paper claims it surpasses 'most approaches'.",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "Check 2(b,d). The VBench sentence says the paper notes Show-1, Emu3 and VILA-U have 'more than 6B parameters'. That echoes the paper's text, but Table 8 lists Show-1 at 6B, not more than 6B. The draft also omits that Show-o2's 81.34 is below several listed models (e.g. Kling 81.85, Step-Video-T2V 81.83, CogVideoX 81.61 is only slightly above).",
+   "suggestion": "Report the Table 8 parameter counts (Show-1 6B, Emu3 8B, VILA-U 7B) as listed, and say Show-o2 is 'competitive' with CogVideoX-5B and several larger models, not uniformly ahead.",
+   "severity": "nuance"
+  },
+  {
+   "field": "limitations",
+   "problem": "Check 5. Section 4.5 (Table 14) says the model underperforms LLaVA-OV-7B on ChartQA and attributes this to limited chart data in semantic-layer distillation. This is a concession the paper makes, but the draft's limitations field omits it. The draft's limitations are otherwise accurate and drawn from Section 5.",
+   "suggestion": "Add: 'The paper also reports that the model underperforms LLaVA-OV-7B on ChartQA (48.00 vs 56.24 at 729 tokens), which it attributes to limited chart-related data during semantic-layer distillation.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "why_it_matters",
+   "problem": "Check 1/Check 3. The contrast 'a different sense of unified than Janus or Emu3, one shared representation and one shared backbone' is loose. Table 1 lists Emu3 as unified (one shared representation, next-token objective), and Janus as decoupled. The Emu3 contrast rests only on the objective, not on the representation or backbone.",
+   "suggestion": "Say the difference is relative to Janus (decoupled understanding and generation representations) and, for Emu3, only in that Show-o2 uses two objectives (NTP plus flow matching) rather than one next-token objective.",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

@@ -25,54 +25,56 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
-summary: 'Independently arrives at the same core move as RAE within days: drop the VAE, generate directly
-  in a frozen DINOv3 feature space, and add a lightweight residual branch specifically to recover the
-  fine-grained pixel detail semantic features drop. The paper''s project page advertises large training
-  and inference speedups; those specific figures could not be located in the paper body on a full-text
-  read, so they are not repeated here.'
+  verified_on: '2026-12-12'
+  verified_by: 'audit 2026-12-12: sonnet revised from full text, haiku re-checked'
+summary: Drops the VAE and generates directly in a frozen DINOv3 feature space, adding a lightweight residual
+  branch specifically to recover the fine-grained pixel detail that semantic features drop. The paper
+  reports faster diffusion training, few-step sampling and improved generative quality on ImageNet 256x256;
+  the figures are given in the evidence field.
 explanation: null
 lines:
 - line-latent-hybrid
 - line-representation-latent
 explained:
-  depth: full-text
   before: Latent diffusion transformers pair the denoiser with a VAE whose latent space is trained purely
-    for pixel reconstruction. The RAE line had already argued this leaves the latent semantically weak
-    and slow to train on, but that argument was made for class-conditional ImageNet generation with DINOv2/SigLIP/MAE
-    encoders.
+    for pixel reconstruction. The paper describes recent attempts to speed up diffusion training as aligning
+    diffusion hidden states or VAE latents with vision foundation model features (REPA, REPA-E, VA-VAE),
+    regularizing the VAE latent space, or jointly generating with discriminative components. It calls
+    these ad hoc fixes that do not fundamentally alter the semantic structure of the latent space, which
+    stays weakly discriminable.
   problem: A t-SNE analysis of vanilla VAE latents shows heavy semantic entanglement, with representations
-    from different classes mixed together. The authors argue this weak structure is a root cause of the
-    VAE paradigm's slow convergence, its need for many sampling steps, and its poor transferability to
-    perception and understanding tasks.
-  idea: Drop the VAE and generate directly in a frozen DINOv3 feature space. Since DINO features discard
-    the fine-grained pixel detail needed for faithful reconstruction, add a small trained residual branch
-    whose only job is to recover that missing detail.
-  method: The frozen encoder is DINOv3-ViT-S/16+, giving 16 by 16 spatial tokens at 384 channels for a
-    256x256 image. A lightweight residual encoder, about 29M plus 11M parameters, is trained to capture
-    the fine-grained detail absent from DINO features; its output is distribution-aligned to the DINO
-    features so the decoder does not over-rely on it and distort the semantic space, then concatenated
+    from different classes mixed together. The authors argue that this entanglement is a major obstacle
+    to efficient diffusion and a key limitation for transferability to perception and understanding tasks.
+  idea: Diffusion trains more efficiently and samples in fewer steps when its latent space is semantically
+    discriminative, so train directly in a unified self-supervised (DINOv3) feature space, made reconstructible
+    by a residual encoder.
+  method: The frozen encoder is DINOv3-ViT-S/16+ (29M parameters), giving 16 by 16 spatial tokens at 384
+    channels for a 256x256 image. A lightweight residual encoder (11M parameters, per Table 3) is trained
+    to capture the fine-grained detail absent from DINO features; its output is distribution-aligned to
+    the DINO features so the decoder does not over-rely on it and distort the semantic space, then concatenated
     along the channel dimension to form the full representation. Training happens in two stages. First
     the residual encoder and decoder are trained with a reconstruction loss, then a SiT-style flow-matching
     diffusion transformer (SVG-XL) is trained directly on the resulting high-dimensional latent, using
     QK-norm and per-channel normalization to keep training stable.
   evidence: SVG-XL reaches gFID 6.57 without classifier-free guidance at 80 epochs and 25 sampling steps,
     improving to 3.94 at 500 epochs and 3.36 at 1400 epochs; with guidance these become 3.54, 2.10 and
-    1.92. At the same 80-epoch, 25-step budget it beats DiT-XL's 9.62 and LlamaGen's 9.38 gFID without
-    guidance. The advantage is sharpest under few-step sampling. At 5 steps SVG-XL reaches FID 12.26 against
-    SiT-XL with VA-VAE's 74.46, and at 10 steps 9.39 against 17.41. Reconstruction FID is 0.65. Downstream,
-    the SVG encoder preserves DINO's discriminative quality, reaching 81.80% ImageNet-1K top-1 versus
-    DINO's 81.71%, 46.51% ADE20K mIoU versus 46.37%, and 0.361 NYUv2 depth RMSE versus 0.362.
-  limitations: The authors concede that classifier-free guidance is less effective in this framework than
-    in standard VAE-based diffusion and say better alternatives are needed. They flag the added dimensionality
-    of the residual encoder as a cost worth reducing, and state that scaling to larger datasets, higher
-    resolutions, and text-to-image or text-to-video generation remains unexplored.
-  why_it_matters: It is an independent arrival at RAE's core claim from a different starting point, self-supervised
-    representation learning for perception rather than diffusion-transformer scaling, which strengthens
-    the case that semantic latents are the right target rather than an artifact of one group's setup.
-    The residual-detail branch is also a concrete answer to the fine-detail-loss problem semantic latents
-    raise.
+    1.92. In Table 1, SVG-XL at 80 epochs and 25 steps (gFID 6.57 without guidance) is lower than DiT-XL
+    (9.62, 1400 epochs, 250 steps) and LlamaGen (9.38, 300 epochs, 256 steps), which were trained and
+    sampled with much larger budgets. The advantage is sharpest under few-step sampling. Without guidance,
+    after 80 training epochs, SVG-XL reaches FID 12.26 at 5 steps versus 74.46 for the authors' reproduced
+    SiT-XL with VA-VAE, and 9.39 versus 17.41 at 10 steps. Reconstruction FID is 0.65. Downstream, the
+    SVG encoder preserves DINO's discriminative quality, reaching 81.80% ImageNet-1K top-1 versus DINO's
+    81.71%, 46.51% ADE20K mIoU versus 46.37%, and 0.361 NYUv2 depth RMSE versus 0.362.
+  limitations: The authors find that classifier-free guidance is less effective in their framework, indicating
+    the need for better alternatives. They flag reducing the dimensionality of SVG features, and refining
+    the residual encoder, as ways to improve efficiency and generative quality. They say SVG's potential
+    on larger datasets, higher resolutions, and T2I/T2V tasks is underexplored. Appendix H shows qualitative
+    512 and 1024 generation results.
+  why_it_matters: In this atlas, SVG is read as a test of the claim that semantic structure in the latent
+    itself, rather than alignment added on top of a VAE as in REPA, REPA-E or VA-VAE, is what makes diffusion
+    training efficient. The residual-detail branch is also a concrete answer to the fine-detail-loss problem
+    that semantic latents raise.
+  depth: full-text
 abstract: 'Recent progress in diffusion-based visual generation has largely relied on latent diffusion
   models with variational autoencoders (VAEs). While effective for high-fidelity synthesis, this VAE+diffusion
   paradigm suffers from limited training efficiency, slow inference, and poor transferability to broader

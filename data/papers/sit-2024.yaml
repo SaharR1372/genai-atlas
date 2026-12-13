@@ -35,55 +35,62 @@ status:
   code: released
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
-summary: Reframes diffusion and flow matching as two points in one family of stochastic interpolants,
-  isolating objective, coupling, and sampler as independent design choices on the exact DiT backbone;
-  SiT-XL beats DiT-XL at matched size and FLOPs. Becomes the standard testbed the REPA/RAE line builds
-  all its ablations on.
+  verified_on: '2026-12-13'
+  verified_by: 'audit 2026-12-13: sonnet revised from full text, haiku re-checked'
+summary: Using the stochastic interpolant framework of prior work, SiT systematically studies time discretization,
+  model prediction, interpolant, and sampler (diffusion coefficient) as separable design choices on the
+  exact DiT backbone; SiT-XL beats DiT-XL at matched size and FLOPs. SiT uses the exact DiT architecture,
+  so the two are matched in model structure and compute.
 explanation: null
 lines:
 - line-flow-matching
 explained:
-  depth: full-text
   before: DiT had shown that a plain transformer trained with the standard DDPM-style diffusion objective
-    scales well, but that objective ties together several choices, the noise schedule, the model's
-    prediction target, and the sampler, that in principle need not be linked.
-  problem: Score-based diffusion formulations couple the interpolation path between data and noise,
-    the model's prediction target, and the sampling procedure into one fixed recipe, which makes it
-    hard to tell which ingredient is responsible for a given gain in sample quality.
-  idea: Treat diffusion and flow matching as two points inside one family of stochastic interpolants,
-    x_t = alpha_t x* + sigma_t epsilon, and show that the interpolant path, the prediction target, discrete
-    versus continuous time, and the deterministic-versus-stochastic sampler can each be chosen independently
-    while keeping the exact DiT architecture unchanged, isolating which choices actually improve sample
-    quality.
-  method: SiT keeps DiT's backbone, patch size, VAE encoder and decoder, and per-scale configuration
-    (SiT-S through SiT-XL) completely fixed, changing only the objective and sampling framework, so
-    any FID difference is attributable to that change alone. The velocity and score fields are shown
-    to depend only on the interpolant path (alpha_t, sigma_t) and not on the diffusion coefficient w_t
-    used at sampling time, which lets w_t be tuned separately after training. Design axes tested include
-    the interpolant (VP, Linear, or generalized-VP), the prediction target (noise, score, or velocity),
-    discrete DDPM-style time versus continuous time, and the sampler, a deterministic probability-flow
-    ODE versus an SDE with a tunable diffusion coefficient.
-  evidence: At matched size, architecture, and 400K training steps, SiT beats DiT uniformly. SiT-XL
-    reaches FID 17.2 against DiT-XL's 19.5, and the gap holds at every scale down to SiT-S's 57.6 against
-    DiT-S's 68.4. Ablations on a DiT-B backbone isolate each choice's contribution starting from a DDPM
-    baseline of FID 44.2, switching to velocity prediction under a VP interpolant reaches 39.8, switching
-    the interpolant to generalized-VP reaches 34.6, and switching the sampler from ODE to an SDE with
-    a beta_t diffusion coefficient reaches 32.9, an 11.3-point cumulative improvement at identical compute.
-    At full training budget with classifier-free guidance at 1.5, SiT-XL reaches FID-50K 2.06 at 256x256
-    and 2.62 at 512x512, both settings ahead of DiT-XL's 2.27 at 256x256 under the same guidance scale.
-  limitations: The authors concede that the best sampler and diffusion coefficient are both model- and
-    interpolant-dependent, so there is no single rule and practitioners must validate the choice for
-    their own configuration. They note the SDE sampler needs a large step budget, 250 function evaluations
-    in their setup, to reach its lowest FID, while the ODE sampler converges faster to a slightly worse
-    score with fewer steps. The score estimate becomes singular as t approaches 0 because sigma_t vanishes,
-    which they work around by tying w_t to sigma_t but acknowledge can cause numerical instability more
-    generally. Evaluation is limited to ImageNet at 256x256 and 512x512.
+    scales well, but that objective ties together several choices, the noise schedule, the model's prediction
+    target, and the sampler, that in principle need not be linked.
+  problem: Score-based diffusion formulations couple the interpolation path between data and noise, the
+    model's prediction target, and the sampling procedure into one fixed recipe, which makes it hard to
+    tell which ingredient is responsible for a given gain in sample quality.
+  idea: Build on the stochastic interpolant framework of Albergo et al., which connects data and noise
+    more flexibly than standard diffusion through x_t = alpha_t x* + sigma_t epsilon. SiT uses it to systematically
+    study the interpolant path, the prediction target, discrete versus continuous time, and the deterministic-versus-stochastic
+    sampler as separable design choices while keeping the exact DiT architecture unchanged, isolating
+    which choices actually improve sample quality. It also shows that the best diffusion coefficient for
+    sampling depends on the prediction target and the interpolant.
+  method: SiT keeps DiT's backbone, patch size, VAE encoder and decoder, and per-scale configuration (SiT-S
+    through SiT-XL) fixed. It changes the interpolant, the prediction target, time discretization, and
+    the sampler; the ablations vary one of these at a time, while the final SiT model combines the best
+    choice from each. The velocity and score fields are shown to depend only on the interpolant path (alpha_t,
+    sigma_t) and not on the diffusion coefficient w_t used at sampling time, which lets w_t be tuned separately
+    after training. Design axes tested include the interpolant (VP, Linear, or generalized-VP), the prediction
+    target (noise, score, or velocity), discrete DDPM-style time versus continuous time, and the sampler,
+    a deterministic probability-flow ODE versus an SDE with a tunable diffusion coefficient.
+  evidence: At matched size, architecture, and 400K training steps, SiT beats DiT uniformly. SiT-XL reaches
+    FID 17.2 against DiT-XL's 19.5, and the gap holds at every scale down to SiT-S's 57.6 against DiT-S's
+    68.4. Ablations on SiT-B (same architecture as DiT-B), 400K steps, 256x256, start from a DDPM noise-prediction
+    baseline of FID 44.2 (Table 2). Under the SBDM-VP interpolant, a velocity model reaches 39.8 (Table
+    3), switching the interpolant to generalized-VP reaches 34.6 (Table 4), and switching the sampler
+    from ODE to an SDE with the KL-optimal diffusion coefficient w_t^KL reaches 32.9 on the GVP velocity
+    model (Table 5). With classifier-free guidance at 1.5 and the SDE sampler, SiT-XL reaches FID-50K
+    2.06 at 256x256 (7M steps) against DiT-XL's 2.27, and 2.62 at 512x512 (3M steps) against DiT-XL's
+    3.04.
+  limitations: The paper has no explicit limitations section; its own observations are that the best diffusion
+    coefficient is model prediction and interpolant dependent, so there is no single rule and the choice
+    must be checked for each configuration. The SDE reaches a much lower final FID given a larger computational
+    budget, while the ODE converges faster with fewer function evaluations (Fig. 5); the 250 evaluations
+    used in most experiments match DiT's sampling steps. The 1/sigma_t factor in the score-velocity conversion
+    creates a singularity at t=0 in numerical implementations and losses, although the paper notes the
+    score is analytically non-singular there for smooth data densities; they work around it by tying w_t
+    to sigma_t. For the Linear and GVP interpolants, w_t^KL diverges as t approaches 1 and makes the SDE
+    hard to integrate, and alpha_t^{-1} causes instability near t=1 in the weighted score objective (Sec.
+    2.4, Appendix 0.B). The atlas notes that evaluation is limited to ImageNet at 256x256 and 512x512.
   why_it_matters: By decoupling the objective, the interpolant, and the sampler from the architecture,
-    SiT turns diffusion-model design into a set of independently tunable choices rather than one fixed
-    recipe. Its ImageNet setup, matched exactly to DiT, becomes the standard testbed later work, including
-    REPA and RAE, uses to isolate its own contributions.
+    SiT turns diffusion-model design into a set of separable choices rather than one fixed recipe, although
+    the best sampling diffusion coefficient still depends on the prediction target and interpolant. Because
+    it uses the exact DiT configuration (SiT-S to SiT-XL, patch size 2, same VAE), it is matched to DiT
+    in architecture, parameters and GFLOPs, though the paper notes its DDIM-versus-Heun sampling comparison
+    with DiT is not apples-to-apples.
+  depth: full-text
 abstract: 'We present Scalable Interpolant Transformers (SiT), a family of generative models built on
   the backbone of Diffusion Transformers (DiT). The interpolant framework, which allows for connecting
   two distributions in a more flexible way than standard diffusion models, makes possible a modular study

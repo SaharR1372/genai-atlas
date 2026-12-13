@@ -28,14 +28,13 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
-summary: Extends SigLIP's sigmoid contrastive language-image objective with captioning, self-distillation
-  and masked-prediction losses in one recipe, improving dense/localization features specifically; the
-  frozen encoder Scale-RAE uses for text-to-image.
+  verified_on: '2026-12-12'
+  verified_by: 'audit 2026-12-12: sonnet revised from full text, haiku re-checked'
+summary: Extends SigLIP's sigmoid loss with decoder captioning, self-distillation and masked prediction
+  in one staged recipe, improving localization and dense features while keeping zero-shot classification
+  and retrieval strength.
 explanation: null
 explained:
-  depth: full-text
   before: SigLIP replaced CLIP's softmax contrastive loss with a simpler sigmoid loss over image-text
     pairs, but like other CLIP-style encoders it still lagged specifically on localization and dense semantic
     feature quality. Captioning pretraining, self-distillation and masked prediction had each independently
@@ -44,33 +43,46 @@ explained:
   problem: Whether a single unified training recipe can close CLIP-style encoders' gap on localization
     and dense prediction while keeping or improving their strengths in zero-shot classification and retrieval,
     without training separate specialist models.
-  idea: Combine the sigmoid contrastive loss with a captioning-decoder objective in the style of LocCa,
-    a self-distillation consistency loss in the style of SILC, and masked prediction in the style of TIPS
-    into one staged recipe, then add a variable-resolution native-aspect-ratio variant (NaFlex) and distill
-    the smallest checkpoints from a curated larger teacher.
+  idea: Folding the prior, independently developed CLIP-style improvements (captioning-decoder pretraining,
+    self-distillation and masked prediction, online data curation) into one staged recipe should close
+    the localization and dense-feature gap while keeping zero-shot and retrieval performance. The recipe
+    also adds a variable-resolution native-aspect-ratio variant (NaFlex).
   method: Training runs in stages on WebLI (10B images, 90% English and 10% multilingual) with a multilingual
-    Gemma tokenizer. For the first 80% of training the sigmoid loss is combined with a transformer decoder
-    trained on captioning, referring-expression prediction and grounded captioning; the decoder is discarded
-    afterward. From 80% onward a self-distillation consistency loss, matching 8 local crops to an EMA
-    teacher's global view, and a masked-patch prediction loss are added, both weighted by model size.
-    The final stage resizes position embeddings and trains at increasing resolution up to 512px, or, for
-    NaFlex, samples variable native-aspect-ratio sequence lengths directly. Small B/16 and B/32 checkpoints
-    are distilled from a curated So400m teacher via active data curation rather than trained from scratch.
-    Model sizes span ViT-B (86M) to ViT-g (1B).
-  evidence: Zero-shot ImageNet-1k accuracy rises at every scale, reaching 83.4% for So400m/16 and 84.5%
-    for ViT-g/16. Localization improves sharply, with RefCOCO referring-expression accuracy for L/16 rising
-    from 67.33% to 86.04%. Dense prediction with a frozen encoder and DPT head improves ADE20k segmentation
-    mIoU from 40.8 to 45.4 and NYUv2 depth RMSE from 0.563 to 0.466 for So400m/14 at 384px. A gender-association
-    bias probe drops from 35.5% to 7.3% for L/16 at 256px.
-  limitations: The authors concede the NaFlex variant does not extrapolate well beyond the sequence lengths
-    seen in training, though it interpolates reasonably within them. They also concede that fairness gains
-    are uneven, since disaggregating results by geographic region or by income level on Dollar Street
-    shows, in their words, "very minor benefits, or no benefits" in several breakdowns even where aggregate
-    bias metrics improved.
-  why_it_matters: It shows that the field's separate improvements to CLIP-style pretraining, captioning,
-    self-distillation, masking and variable resolution, are compatible and additive in one model rather
-    than competing design choices, producing a single encoder strong enough at dense and localization
-    tasks to serve as the frozen backbone for both VLMs and, as in Scale-RAE, generative latents.
+    Gemma tokenizer. The sigmoid loss is combined with equal weight with a transformer decoder trained
+    on captioning, referring-expression prediction and grounded captioning, from the start of pretraining;
+    the decoder serves only for representation learning and is not part of the released model. At 80%
+    of training a self-distillation consistency loss, matching 8 local crops to an EMA teacher's global
+    view, and a masked-patch prediction loss are added, both weighted by model size. For fixed-resolution
+    variants, the 95% checkpoint is resumed with resized position embeddings at increasing resolution
+    up to 512px. NaFlex is adapted from the 90% checkpoint with aspect-preserving resizing and sequence
+    lengths sampled per mini-batch from {128, 256, 576, 784, 1024}, and it does not use self-distillation
+    or masked prediction. After the standard pretraining recipe, the small B/16 and B/32 checkpoints are
+    fine-tuned for an additional 4B examples with the sigmoid loss only, using implicit distillation via
+    active data curation (ACID) from a So400m teacher that was itself fine-tuned for 1B examples on a
+    curated dataset. Model sizes span ViT-B (86M) to ViT-g (1B).
+  evidence: 'In Table 1, zero-shot ImageNet-1k val accuracy for B/16 at 256px rises from 76.7% (SigLIP)
+    to 79.1%. SigLIP 2 So/16 at 256px reaches 83.4% against 80.8% for mSigLIP, and g/16 at 256px reaches
+    84.5%; Table 1 has no SigLIP row at those sizes. Localization improves sharply: in Table 5, RefCOCO
+    val Acc@0.5 for L at 256 rises from 67.33% to 86.04%, using a 6-layer decoder trained from scratch
+    on frozen features, and SigLIP 2 is outperformed by LocCa, which uses the same decoder loss on English-only
+    data. For dense prediction, probing frozen features (linear or DPT head, following the TIPS protocol
+    with the CLS token replaced by the MAP-head output) improves ADE20k segmentation mIoU from 40.8 to
+    45.4 and NYUv2 depth RMSE from 0.563 to 0.466, for So/14 at 384px only. A gender-association bias
+    probe drops from 35.5% to 7.3% for L/16 at 256px.'
+  limitations: The paper has no dedicated limitations section; the following are concessions made in its
+    text and captions. From the Fig. 3 caption, the NaFlex variant interpolates fairly well between training
+    resolutions but does not extrapolate well. NaFlex omits self-distillation and masked prediction, and
+    on natural-image benchmarks the standard B-sized variant outperforms NaFlex. LocCa outperforms SigLIP
+    2 on referring expression comprehension. The authors also concede that fairness gains are uneven,
+    since disaggregating results by geographic region or by income level on Dollar Street shows, in their
+    words, "very minor benefits, or no benefits" in several breakdowns even where aggregate bias metrics
+    improved.
+  why_it_matters: In this atlas, SigLIP 2 is read as showing that independently developed improvements
+    to CLIP-style pretraining can be combined in one recipe, yielding a single encoder that beats SigLIP
+    on zero-shot, retrieval, VLM transfer, localization and dense tasks, although the paper does not ablate
+    each component separately. In this atlas, it is also treated as a candidate frozen encoder for generative
+    latents, as in Scale-RAE, a use the paper itself does not discuss.
+  depth: full-text
 abstract: 'We introduce SigLIP 2, a family of new multilingual vision-language encoders that build on
   the success of the original SigLIP. In this second iteration, we extend the original image-text training
   objective with several prior, independently developed techniques into a unified recipe -- this includes

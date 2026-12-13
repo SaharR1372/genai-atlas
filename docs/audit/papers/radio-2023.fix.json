@@ -1,0 +1,237 @@
+{
+ "paper": "radio-2023",
+ "tier": "core",
+ "started": "2026-12-13T04:54:24+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Distils several specialist foundation models, CLIP for semantics, DINOv2 for dense structure, SAM for segmentation, into one student backbone, on the argument that no single pretraining objective is best at everything.",
+    "explained": {
+     "before": "By 2023 several visual foundation models had emerged with distinct, complementary strengths. CLIP gave zero-shot vision-language alignment, DINOv2 gave dense structural correspondence, SAM gave class-agnostic segmentation. A practitioner who needed several of these capabilities together had to run multiple separate backbones.",
+     "problem": "Determine whether the complementary strengths of these differently-trained foundation models can be merged into a single backbone, without retraining any of them from scratch on their original objectives, and without sacrificing the individual capabilities each one offers.",
+     "idea": "Merge several teacher foundation models, CLIP, DINOv2 and SAM, into one student encoder through multi-teacher feature distillation. The student matches a summary, global feature for CLIP and DINOv2 and a spatial, per-token feature for every teacher, including SAM, which has no summary term. The paper reports that the result not only surpasses individual teacher models on many tasks but also amalgamates their distinctive features. Its full ViT-H/16 model outperforms the teachers on 6 out of 9 tasks, and the paper gives no mechanistic explanation for why the student can exceed them.",
+     "method": "This is multi-teacher agglomerative distillation. Four teachers are used, DFN CLIP ViT-H/14 at 378px, OpenAI CLIP ViT-L/14 at 336px, DINOv2 ViT-g/14 at 224px, and SAM ViTDet-H at 1024px. Training runs in two stages, first CLIP and DINOv2 at 256px for 300k steps, then CLIP and DINOv2 at 432px plus SAM at 1024px for 300k steps. The student, either a standard ViT-H/16 or a novel hybrid CNN-transformer architecture called E-RADIO with YOLOv8-style C2f blocks plus windowed attention, is trained with a summary-feature cosine loss on the CLIP and DINOv2 class tokens only (the SAM summary weight is zero), plus a spatial-feature loss on all teachers combining cosine similarity, weighted 0.9, and smooth-L1, weighted 0.1. Teachers operate at different resolutions and patch sizes, so the student and teacher spatial outputs are bilinearly interpolated to the larger of the two resolutions before the loss is computed, with the DINOv2 teacher run at 224px and its outputs upsampled. Equal loss weighting across teachers was found sufficient, with more elaborate balancing schemes giving little advantage. The student's entire supervision comes from matching frozen pretrained teachers' features rather than any label, caption, or clustering loss of its own. The paper contains no discussion of image generation, diffusion training, or representation-alignment targets for generative models; RADIO is evaluated purely as a discriminative and vision-language backbone.",
+     "evidence": "In Table 1, RADIO-ViT-H/16 reaches 82.93% zero-shot ImageNet-1K accuracy, above OpenAI CLIP-L/14 at 75.54% but below DFN CLIP-H/14 at 83.90%, both of which are teachers. It reaches 86.06% k-NN accuracy, ahead of DINOv2-g/14-reg's 83.41%. On linear-probe segmentation it reaches 51.34 mIoU on ADE20K against 48.68 for DINOv2-g/14-reg and 28.08 for SAM-H/16, and 84.71 on Pascal VOC. With the vision encoder replaced in LLaVA-1.5, it reaches 63.01 on GQA, 86.20 on POPE and 56.32 on TextVQA. On COCO instance segmentation as a drop-in SAM replacement it reaches 76.23 mIoU, just below SAM-H's 77.18. Zero-shot and COCO numbers use the teacher's decoder head without finetuning (Table 1 caption). The final model is trained on DataComp-1B, because the paper argues that training on ImageNet-1K would not fairly measure zero-shot performance. In Table 1, E-RADIO-L throughput is 468 against 158 for RADIO-ViT-H/16, measured on an A100 with TensorRT at different stated resolutions (512 versus 432), so the comparison is not at matched resolution. The paper states that E-RADIO is at least 6x faster than the teacher models at matched resolution.",
+     "limitations": "The paper concedes RADIO appears to have a latent \"low resolution\" and \"high resolution\" mode, a mode-switching artifact the authors attribute to the partitioned training between the CLIP and DINO objectives on one side and the SAM objective on the other, and state they intend to fix this in future work.",
+     "why_it_matters": "Establishes that a single student encoder, trained by distillation, can absorb multiple foundation models' complementary properties, semantic language grounding, dense correspondence, class-agnostic segmentation. The encoder is used frozen only in the paper's linear-probe and LLaVA evaluations. The paper itself makes no generative claim of its own."
+    },
+    "changes": [
+     {
+      "finding": "Evidence: 77.19% called the CLIP teacher's zero-shot score and 'exceeds its CLIP teacher'",
+      "action": "fixed",
+      "why": "77.19 is OpenCLIP-H/14, not a RADIO teacher. RADIO's 82.93 is above OpenAI CLIP-L/14 (75.54) and below DFN CLIP-H/14 (83.90)."
+     },
+     {
+      "finding": "Evidence: 84.71 given as ADE20k mIoU",
+      "action": "fixed",
+      "why": "84.71 is the VOC score in Table 1. ADE20K is 51.34, versus 48.68 for DINOv2-g/14-reg, so 'well above' was dropped."
+     },
+     {
+      "finding": "Evidence: 86.20% GQA",
+      "action": "fixed",
+      "why": "Table 1 gives GQA 63.01 and POPE 86.20. The LLaVA-1.5 encoder-replacement setup is now stated."
+     },
+     {
+      "finding": "Evidence: '468 tokens per second', 3x speedup and '6 to 7 times faster'",
+      "action": "fixed",
+      "why": "Table 1 has no tokens unit, and the two throughputs are at different resolutions (512 vs 432). The speed claim now quotes the paper's 'at least 6x faster than the teacher models at matched resolution'."
+     },
+     {
+      "finding": "Method: four teachers 'distilled simultaneously'",
+      "action": "fixed",
+      "why": "The paper trains in two stages. CLIP+DINOv2 run at 256px for 300k steps, then CLIP+DINOv2 at 432px plus SAM at 1024px for 300k steps."
+     },
+     {
+      "finding": "Method: summary and spatial matching for all teachers, and interpolation to a common grid",
+      "action": "fixed",
+      "why": "Summary loss uses CLIP and DINOv2 only (lambda_SAM=0). Spatial loss covers all teachers, and outputs are interpolated to the larger of student and teacher resolution."
+     },
+     {
+      "finding": "Idea: summary plus spatial feature per teacher, and the student exceeding 'any single teacher' for a causal reason",
+      "action": "fixed",
+      "why": "SAM has no summary term. The paper says the student often exceeds teachers, outperforming them on 6 of 9 tasks, and offers no mechanism."
+     },
+     {
+      "finding": "Method: sentence about the atlas taxonomy naming RADIO-style",
+      "action": "fixed",
+      "why": "It is not a claim in the paper, so it was removed."
+     },
+     {
+      "finding": "Why it matters: RADIO variants appear in the atlas's DINOv3 comparison tables (AM-RADIOv2.5)",
+      "action": "fixed",
+      "why": "The paper does not mention DINOv3 or AM-RADIOv2.5. The sentence and the unsupported later-adoption claim were removed."
+     },
+     {
+      "finding": "Why it matters: 'single frozen encoder' absorbs properties",
+      "action": "fixed",
+      "why": "The student is trained during distillation. It is frozen only in the linear-probe and LLaVA evaluations."
+     },
+     {
+      "finding": "Evidence: missing caveats (teacher decoder head, dataset choice, throughput resolution)",
+      "action": "fixed",
+      "why": "Added that Zero-shot and COCO use the teacher's non-finetuned decoder head, the DataComp-1B rationale, and the different throughput resolutions."
+     },
+     {
+      "finding": "Limitations: quoted phrase not verbatim",
+      "action": "fixed",
+      "why": "The paper puts quotes around 'low resolution' and 'high resolution' separately, so the quotation was corrected."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "method",
+      "problem": "Check 3 (mechanisms) and Check 2(b): the draft attaches the four-teacher, two-stage DataComp-1B recipe to the E-RADIO student and describes E-RADIO as trained under it. Section 5.1 says the backbone comparison, which includes E-RADIO, was trained 'via distillation on the ImageNet-21k dataset, using OpenCLIP ViT-H/14 and DINOv2 g/14 as teachers.' The four-teacher pipeline is stated only for 'our best student model.'",
+      "suggestion": "Separate the two setups. The best RADIO ViT-H/16 student uses DFN CLIP ViT-H/14, OpenAI CLIP ViT-L/14, DINOv2 ViT-g/14 and SAM ViTDet-H on DataComp-1B in two stages. The E-RADIO backbone study (Table 7) was trained on ImageNet-21k with OpenCLIP ViT-H/14 and DINOv2 g/14 as teachers, with no change to training hyperparameters.",
+      "severity": "error"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 1/2(d) caveat missing and rationale conflated: the paper's stated reason for choosing DataComp-1B is that it 'having the highest quality results of the web-scale datasets we had access to' (Sec. 4). The argument that ImageNet-1K does not fairly measure zero-shot performance is a separate reason for rejecting ImageNet-1K. The draft merges them into one 'because' clause.",
+      "suggestion": "Say: 'The paper chose DataComp-1B because it gave the highest quality results among the web-scale datasets available to the authors. It rejected ImageNet-1K as a training set because the student would directly learn the teacher features in the evaluation domain, which makes zero-shot numbers unfair.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2(d) caveat omitted: the paper says the LLaVA comparison is not token-matched. RADIO at 432px gives about 462 tokens on average against 576 tokens for the 336px patch-14 encoders. The paper presents this as a 20% reduction. The draft lists the LLaVA GQA/POPE/TextVQA numbers without this caveat.",
+      "suggestion": "Add: 'In the LLaVA setup, RADIO uses about 462 visual tokens on average (432px, aspect-preserving) against 576 for the 336px patch-14 encoders, so the VQA comparison is not at matched token count.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "why_it_matters",
+      "problem": "Check 3/6: 'The encoder is used frozen only in the paper's linear-probe and LLaVA evaluations' is unsupported. The paper states frozen features for linear probing (Sec. 5.3) and LLaVA (Sec. 5.4). It does not state the frozen/fine-tuned status for the SAM drop-in replacement (Table 8) or the 3D probing (Table 9). The word 'only' asserts something the text does not say.",
+      "suggestion": "Limit the claim to what the paper states: 'The paper states that the encoder features are frozen in its linear-probe and LLaVA evaluations; it does not specify this for the SAM drop-in or 3D probing experiments.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "why_it_matters",
+      "problem": "Check 2/Check 4 framing: 'Establishes that a single student encoder ... can absorb ... class-agnostic segmentation' overstates. The paper calls the SAM capability 'open vocabulary' or 'open set instance segmentation.' The student's drop-in SAM result (76.23) is below SAM-H (77.18), and its zero-shot score (82.93) is below DFN CLIP-H/14 (83.90), a teacher. The paper's own framing is that merging is 'effective' and that the student 'often' exceeds teachers.",
+      "suggestion": "Replace 'Establishes' with 'The paper finds' and use the paper's terms ('open-vocabulary segmentation'). Note that the student does not beat every teacher on every metric: zero-shot is below DFN CLIP-H/14 and COCO SAM-replacement is below SAM-H.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "Most numbers in evidence check out against Table 1, Table 8 and Table 2's setup: GQA 63.01, POPE 86.20, TextVQA 56.32, ADE20K 51.34/48.68/28.08, k-NN 86.06/83.41, zero-shot 82.93/75.54/83.90, COCO 76.23 vs 77.18, E-RADIO-L 468 vs RADIO 158 at 512px vs 432px. The four-teacher resolutions, the two-stage schedule (300k steps each, 256px then 432px+SAM 1024px), the 0.9/0.1 cosine/smooth-L1 weights, the summary-loss teacher set (CLIP and DINOv2, SAM weight 0), the bilinear interpolation to the larger resolution, and the E-RADIO description match the text. The one limitation is quoted accurately. Check 1 finds no novelty claims in the draft. The main error is the E-RADIO training setup, which the paper states differently in Section 5.1."
+   }
+  },
+  {
+   "revision": {
+    "summary": "Distils several specialist foundation models, CLIP for semantics, DINOv2 for dense structure, SAM for segmentation, into one student backbone, on the argument that no single pretraining objective is best at everything.",
+    "explained": {
+     "before": "By 2023 several visual foundation models had emerged with distinct, complementary strengths. CLIP gave zero-shot vision-language alignment, DINOv2 gave dense structural correspondence, SAM gave class-agnostic segmentation. A practitioner who needed several of these capabilities together had to run multiple separate backbones.",
+     "problem": "Determine whether the complementary strengths of these differently-trained foundation models can be merged into a single backbone, without retraining any of them from scratch on their original objectives, and without sacrificing the individual capabilities each one offers.",
+     "idea": "Merge several teacher foundation models, CLIP, DINOv2 and SAM, into one student encoder through multi-teacher feature distillation. The student matches a summary, global feature for CLIP and DINOv2 and a spatial, per-token feature for every teacher, including SAM, which has no summary term. The paper reports that the result not only surpasses individual teacher models on many tasks but also amalgamates their distinctive features. Its full ViT-H/16 model outperforms the teachers on 6 out of 9 tasks, and the paper gives no mechanistic explanation for why the student can exceed them.",
+     "method": "This is multi-teacher agglomerative distillation. The best student, a standard ViT-H/16, uses four teachers, DFN CLIP ViT-H/14 at 378px, OpenAI CLIP ViT-L/14 at 336px, DINOv2 ViT-g/14 at 224px, and SAM ViTDet-H at 1024px, and is trained on DataComp-1B in two stages, first CLIP and DINOv2 at 256px for 300k steps, then CLIP and DINOv2 at 432px plus SAM at 1024px for 300k steps. The novel hybrid CNN-transformer architecture called E-RADIO, with YOLOv8-style C2f blocks plus windowed attention, was studied separately in the backbone comparison of Table 7, where all backbones were trained on ImageNet-21k with OpenCLIP ViT-H/14 and DINOv2 g/14 as teachers and no change in training hyperparameters. The students are trained with a summary-feature cosine loss on the CLIP and DINOv2 class tokens only (the SAM summary weight is zero), plus a spatial-feature loss on all teachers combining cosine similarity, weighted 0.9, and smooth-L1, weighted 0.1. Teachers operate at different resolutions and patch sizes, so the student and teacher spatial outputs are bilinearly interpolated to the larger of the two resolutions before the loss is computed, with the DINOv2 teacher run at 224px and its outputs upsampled. Equal loss weighting across teachers was found sufficient, with more elaborate balancing schemes giving little advantage. The student's entire supervision comes from matching frozen pretrained teachers' features rather than any label, caption, or clustering loss of its own. The paper contains no discussion of image generation, diffusion training, or representation-alignment targets for generative models; RADIO is evaluated purely as a discriminative and vision-language backbone.",
+     "evidence": "In Table 1, RADIO-ViT-H/16 reaches 82.93% zero-shot ImageNet-1K accuracy, above OpenAI CLIP-L/14 at 75.54% but below DFN CLIP-H/14 at 83.90%, both of which are teachers. It reaches 86.06% k-NN accuracy, ahead of DINOv2-g/14-reg's 83.41%. On linear-probe segmentation it reaches 51.34 mIoU on ADE20K against 48.68 for DINOv2-g/14-reg and 28.08 for SAM-H/16, and 84.71 on Pascal VOC. With the vision encoder replaced in LLaVA-1.5, it reaches 63.01 on GQA, 86.20 on POPE and 56.32 on TextVQA. On COCO instance segmentation as a drop-in SAM replacement it reaches 76.23 mIoU, just below SAM-H's 77.18. Zero-shot and COCO numbers use the teacher's decoder head without finetuning (Table 1 caption). The final model is trained on DataComp-1B, because the paper argues that training on ImageNet-1K would not fairly measure zero-shot performance. In Table 1, E-RADIO-L throughput is 468 against 158 for RADIO-ViT-H/16, measured on an A100 with TensorRT at different stated resolutions (512 versus 432), so the comparison is not at matched resolution. The paper states that E-RADIO is at least 6x faster than the teacher models at matched resolution.",
+     "limitations": "The paper concedes RADIO appears to have a latent \"low resolution\" and \"high resolution\" mode, a mode-switching artifact the authors attribute to the partitioned training between the CLIP and DINO objectives on one side and the SAM objective on the other, and state they intend to fix this in future work.",
+     "why_it_matters": "Establishes that a single student encoder, trained by distillation, can absorb multiple foundation models' complementary properties, semantic language grounding, dense correspondence, class-agnostic segmentation. The encoder is used frozen only in the paper's linear-probe and LLaVA evaluations. The paper itself makes no generative claim of its own."
+    },
+    "changes": [
+     {
+      "finding": "Method attached the four-teacher, two-stage DataComp-1B recipe to the E-RADIO student; Section 5.1 says the backbone comparison including E-RADIO used ImageNet-21k with OpenCLIP ViT-H/14 and DINOv2 g/14.",
+      "action": "fixed",
+      "why": "The paper states the four-teacher pipeline only for the best ViT-H/16 student, and Section 5.1 gives a different dataset and teacher pair for the Table 7 backbone study. The method now describes the two setups separately and leaves the rest of the field unchanged."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.limitations",
+      "problem": "Check 5 (hedging). The paper says the mode switch is 'likely due to' the partitioned CLIP+DINO vs SAM training. The draft states it as the authors' attribution ('attribute to'), which is firmer than the paper's wording.",
+      "suggestion": "Paper: the 'low' and 'high' resolution modes are 'likely due to the partitioned training between CLIP+DINO and SAM objectives, which we intend to fix in future work.' Reword to 'likely due to', and optionally add the Figure 5 detail that the jump appears at 720px.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2(d). The LLaVA comparison caveat is missing. The paper says RADIO's resized input yields about 462 tokens on average, versus 576 tokens for the 336px patch-14 encoders, so the GQA/POPE/TextVQA numbers are not at equal token count.",
+      "suggestion": "Add: 'RADIO uses about 462 visual tokens on average (long edge resized to 432px), versus 576 for the 336px patch-14 encoders, so the LLaVA comparison is not at equal token count.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.why_it_matters",
+      "problem": "Check 3 / Check 6. 'The encoder is used frozen only in the paper's linear-probe and LLaVA evaluations' is stronger than the text supports. The paper says the linear probe and LLaVA use frozen features, but it does not state whether the SAM drop-in or the 3D probing setups train or freeze the encoder. 'Only' is not supported.",
+      "suggestion": "Limit the claim to what is stated: 'The paper uses frozen features for the linear-probe (5.3) and LLaVA (5.4) evaluations; the paper does not state the encoder status for the SAM drop-in (5.2) or 3D probing (5.5).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "summary / explained.before / explained.why_it_matters",
+      "problem": "Check 3 (wording vs paper). The draft calls SAM 'class-agnostic segmentation'. The paper describes SAM's capability as 'open-vocabulary instance segmentation' and 'open vocabulary segmentation'. The draft's term is an outside characterization, not the paper's framing.",
+      "suggestion": "Use the paper's term: 'SAM gave open-vocabulary instance segmentation' (Intro; Figure 1 'open set instance segmentation').",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.idea",
+      "problem": "Check 4 / Check 2 framing. 'The paper gives no mechanistic explanation for why the student can exceed them' is the atlas's observation, stated as a fact about the paper. The paper does offer partial explanations: 'better teachers yield better students' (Sec. 6), the importance of full feature distillation for dense tasks, and the DINOv2 attribution for ADE20K (App. D).",
+      "suggestion": "Label as the atlas's observation, e.g. 'The paper offers only partial explanations: better teachers yield better students (Sec. 6), and dense gains are attributed to full feature distillation and the DINOv2 teacher (App. D); it gives no formal account of why the student exceeds its teachers.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.method",
+      "problem": "Check 2(d) / completeness. The draft gives the DataComp-1B rationale as only the zero-shot argument. The paper also says DataComp-1B was chosen 'due to it having the highest quality results of the web-scale datasets we had access to', and Table 2 shows it gives the best ADE20K score (49.01), while ImageNet-1K gives the highest k-NN and zero-shot.",
+      "suggestion": "Add: 'DataComp-1B was chosen because it gave the highest quality among the web-scale datasets available; Table 2 shows ImageNet-1K gives higher k-NN and zero-shot, which the paper discounts as not a fair zero-shot measure.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.why_it_matters",
+      "problem": "Check 1 / hedging. 'Establishes that a single student encoder... can absorb multiple foundation models' complementary properties' is stronger than the evidence: one ViT-H/16 student, a single distillation recipe, and with the caveat in Table 1 that some zero-shot and COCO numbers use teacher decoder heads. The paper uses 'show' and 'demonstrate'.",
+      "suggestion": "Replace 'Establishes' with 'Shows, for one ViT-H/16 student and one recipe, that...'.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked every number in the evidence field against Table 1, Table 8, Table 7, and Section 5.2 and 5.4. All match their paper values, variants, and baselines (e.g. 82.93 zero-shot, 86.06 k-NN, 51.34 ADE20K, 63.01 GQA, 86.20 POPE, 56.32 TextVQA, 76.23 vs SAM-H 77.18 COCO, 468 vs 158 throughput at 512 vs 432px). The method section matches the paper on teachers, resolutions, the two-stage schedule (300k steps each), the 0.9/0.1 loss weights, summary tokens for CLIP and DINOv2 only, and the 224px DINOv2 upsampling. No novelty claim is contradicted by the related-work or comparison tables. I found no clear errors (no wrong numbers, mechanisms, or unsupported facts). The findings are hedging, omitted caveats, and framing issues. Most fixable with small wording changes."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "explained.limitations",
+   "problem": "Check 5 (hedging). The paper says the mode switch is 'likely due to' the partitioned CLIP+DINO vs SAM training. The draft states it as the authors' attribution ('attribute to'), which is firmer than the paper's wording.",
+   "suggestion": "Paper: the 'low' and 'high' resolution modes are 'likely due to the partitioned training between CLIP+DINO and SAM objectives, which we intend to fix in future work.' Reword to 'likely due to', and optionally add the Figure 5 detail that the jump appears at 720px.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.evidence",
+   "problem": "Check 2(d). The LLaVA comparison caveat is missing. The paper says RADIO's resized input yields about 462 tokens on average, versus 576 tokens for the 336px patch-14 encoders, so the GQA/POPE/TextVQA numbers are not at equal token count.",
+   "suggestion": "Add: 'RADIO uses about 462 visual tokens on average (long edge resized to 432px), versus 576 for the 336px patch-14 encoders, so the LLaVA comparison is not at equal token count.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.why_it_matters",
+   "problem": "Check 3 / Check 6. 'The encoder is used frozen only in the paper's linear-probe and LLaVA evaluations' is stronger than the text supports. The paper says the linear probe and LLaVA use frozen features, but it does not state whether the SAM drop-in or the 3D probing setups train or freeze the encoder. 'Only' is not supported.",
+   "suggestion": "Limit the claim to what is stated: 'The paper uses frozen features for the linear-probe (5.3) and LLaVA (5.4) evaluations; the paper does not state the encoder status for the SAM drop-in (5.2) or 3D probing (5.5).'",
+   "severity": "nuance"
+  },
+  {
+   "field": "summary / explained.before / explained.why_it_matters",
+   "problem": "Check 3 (wording vs paper). The draft calls SAM 'class-agnostic segmentation'. The paper describes SAM's capability as 'open-vocabulary instance segmentation' and 'open vocabulary segmentation'. The draft's term is an outside characterization, not the paper's framing.",
+   "suggestion": "Use the paper's term: 'SAM gave open-vocabulary instance segmentation' (Intro; Figure 1 'open set instance segmentation').",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.idea",
+   "problem": "Check 4 / Check 2 framing. 'The paper gives no mechanistic explanation for why the student can exceed them' is the atlas's observation, stated as a fact about the paper. The paper does offer partial explanations: 'better teachers yield better students' (Sec. 6), the importance of full feature distillation for dense tasks, and the DINOv2 attribution for ADE20K (App. D).",
+   "suggestion": "Label as the atlas's observation, e.g. 'The paper offers only partial explanations: better teachers yield better students (Sec. 6), and dense gains are attributed to full feature distillation and the DINOv2 teacher (App. D); it gives no formal account of why the student exceeds its teachers.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.method",
+   "problem": "Check 2(d) / completeness. The draft gives the DataComp-1B rationale as only the zero-shot argument. The paper also says DataComp-1B was chosen 'due to it having the highest quality results of the web-scale datasets we had access to', and Table 2 shows it gives the best ADE20K score (49.01), while ImageNet-1K gives the highest k-NN and zero-shot.",
+   "suggestion": "Add: 'DataComp-1B was chosen because it gave the highest quality among the web-scale datasets available; Table 2 shows ImageNet-1K gives higher k-NN and zero-shot, which the paper discounts as not a fair zero-shot measure.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.why_it_matters",
+   "problem": "Check 1 / hedging. 'Establishes that a single student encoder... can absorb multiple foundation models' complementary properties' is stronger than the evidence: one ViT-H/16 student, a single distillation recipe, and with the caveat in Table 1 that some zero-shot and COCO numbers use teacher decoder heads. The paper uses 'show' and 'demonstrate'.",
+   "suggestion": "Replace 'Establishes' with 'Shows, for one ViT-H/16 student and one recipe, that...'.",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

@@ -23,48 +23,52 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
+  verified_on: '2026-12-12'
+  verified_by: 'audit 2026-12-12: sonnet revised from full text, haiku re-checked'
 summary: Attacks per-step numerical truncation error with an exact rectified-flow formulation and a high-order
   Taylor expansion in place of naive Euler steps. Its editing variant also shares self-attention features
   between the inversion and editing passes.
 explanation: null
 explained:
-  before: Rectified-flow diffusion transformers such as FLUX and OpenSora generate well but invert
-    poorly. Vanilla first-order Euler discretization of the rectified-flow ODE accumulates truncation
-    error at every step, so reconstructions drift from the source, and any editing built on that inversion
-    inherits the drift. Prior fixes such as RF-Inversion used optimization-based corrections that only
-    handled simple edits.
-  problem: Get accurate, training-free inversion for rectified-flow models, so DiT-based image and
-    video editing can be built on top of it without retraining the base model.
+  before: Rectified-flow diffusion transformers such as FLUX and OpenSora generate well but invert poorly.
+    Vanilla first-order Euler discretization of the rectified-flow ODE accumulates truncation error at
+    every step, so reconstructions drift from the source, and any editing built on that inversion inherits
+    the drift. Prior rectified-flow inversion work either uses score distillation that needs many optimization
+    steps (RF-prior), or adds a vector field conditioned on the source image (RF-Inversion), whose editing
+    is limited to simple tasks such as stylization and face editing and which still carries the error
+    from the original vector field.
+  problem: Get accurate, training-free inversion for rectified-flow models, so DiT-based image and video
+    editing can be built on top of it without retraining the base model.
   idea: Derive the exact solution of the rectified-flow ODE by variation of constants and approximate
-    its nonlinear term with a high-order Taylor expansion instead of a first-order Euler step, then
-    reuse the self-attention features recorded during inversion to anchor source structure during editing.
-  method: RF-Edit operates entirely in attention-and-feature space; it writes no new latent. During
-    the final N inversion timesteps, self-attention Value features from the last M transformer blocks
-    are cached; during the corresponding early denoising timesteps, those cached Value matrices replace
-    the freshly computed ones, so attention becomes a function of the current queries and keys but
-    the inverted image's stored values. This value-injection is the paper's protection mechanism, and
-    it acts as a structural anchor that preserves the source image's or video's unedited content while
-    the query and key computation still lets the instruction steer the targeted region. There is no
-    mask, no latent blending, and no explicit locality loss; protection is purely an attention-level
-    substitution, tunable by how many steps and blocks share features.
-  evidence: On image editing, RF-Edit reaches CLIP Score 33.66 against Prompt-to-Prompt's 30.70, DiffEdit's
+    its nonlinear term with a high-order Taylor expansion instead of a first-order Euler step, then reuse
+    the self-attention features recorded during inversion to anchor source structure during editing.
+  method: RF-Edit operates in attention-feature space. During the last n inversion timesteps, self-attention
+    Value features from the last M transformer blocks are cached, including those from the intermediate
+    RF-Solver evaluation at t_k plus the small step; during the first n denoising timesteps, those cached
+    Value features replace the freshly computed ones, so attention becomes a function of the current queries
+    and keys but the inverted image's stored values (Eq. 14 and 15). The paper presents this value substitution
+    as the mechanism that preserves the structure of the source image or video, and the number of sharing
+    steps and blocks can be tuned.
+  evidence: On image editing (Table 3, the authors' own set of over 300 images with GPT-4o-generated prompts
+    that were manually refined), RF-Edit reaches CLIP Score 33.66 against Prompt-to-Prompt's 30.70, DiffEdit's
     32.68, and RF-Inversion's 33.02; its LPIPS of 0.149 is not the best in the comparison, Plug-and-Play
-    scores 0.080 but the paper reports it fails on complex edits. On reconstruction, RF-Solver cuts
-    image MSE to 0.0094 from the rectified-flow baseline's 0.0268 and video LPIPS to 0.3299 from 0.4159.
-    On video editing it reaches subject consistency 0.9501 against TokenFlow's 0.9439 and motion smoothness
-    0.9712 against COVE's 0.9697.
-  limitations: The authors report that pushing the Taylor expansion beyond second order gives no further
-    gain, because the extra function evaluations it costs reduce the number of timesteps available
-    under a fixed inference budget. They note the number of feature-sharing steps needs case-by-case
-    tuning, with their own ablation showing the optimal count differs across examples. The paper does
-    not discuss the roughly doubled per-timestep forward-pass cost the high-order correction adds relative
-    to a plain Euler step.
-  why_it_matters: It showed a numerically exact ODE solver, not a learned component, was the missing
-    piece for rectified-flow inversion, and it established attention-feature sharing between inversion
-    and denoising as a training-free way to protect source structure during editing, without ever writing
-    a new latent.
+    scores 0.080 but the paper reports it fails on complex edits. On reconstruction (Table 2, NFE 50 for
+    the method and baselines, images from MS-COCO validation with GPT-4o captions, video from about 40
+    self-collected social-media videos), RF-Solver cuts image MSE to 0.0092 from the vanilla rectified-flow
+    baseline's 0.0268 and RF-Heun's 0.0117, and video LPIPS to 0.3287 from 0.4159 for vanilla rectified
+    flow and 0.3554 for RF-Heun. On video editing it reaches subject consistency 0.9501 against TokenFlow's
+    0.9439 and motion smoothness 0.9712 against COVE's 0.9697.
+  limitations: Higher-order expansion (RF-Solver-3) gave no further gain; the authors speculate this is
+    because it costs more inference steps per timestep, reducing the number of timesteps available under
+    a fixed NFE. The paper notes that RF-Solver needs an extra forward pass per timestep, so the network
+    is forwarded twice per step, and that higher-order derivatives substantially increase the complexity
+    of the algorithm, posing challenges for practical use. They note the number of feature-sharing steps
+    needs case-by-case tuning, with their own ablation showing the optimal count differs across examples.
+  why_it_matters: In this atlas, it is read as showing that a higher-order (second-order Taylor) approximation
+    of the rectified-flow ODE solution reduces per-step error and improves inversion accuracy without
+    training. It also applies attention-value sharing from inversion to denoising in rectified-flow DiT
+    models (FLUX, OpenSora); the paper cites attention-sharing editing methods such as Prompt-to-Prompt
+    and Plug-and-Play as prior work and compares against them as baselines.
   depth: full-text
 abstract: Rectified-flow-based diffusion transformers like FLUX and OpenSora have demonstrated outstanding
   performance in the field of image and video generation. Despite their robust generative capabilities,
