@@ -1,0 +1,186 @@
+{
+ "paper": "dip-2026",
+ "tier": "strong-followup",
+ "started": "2026-12-13T09:51:39+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "A DiT backbone for global structure plus a lightweight patch detailer head for local refinement, aimed squarely at the efficiency gap that justified latents in the first place. ImageNet 256 FID 1.79 at 631M parameters, and claims up to 10x faster inference for 0.3 percent more parameters. Class-conditional ImageNet only so far.",
+    "explained": {
+     "before": "Latent diffusion models were computationally efficient but relied on a VAE trained separately from the diffusion model, which loses information and could not be corrected end to end. Pixel-space diffusion transformers removed the VAE but had, in the paper's telling, still not closed the efficiency gap: to preserve fine detail they needed small patches (e.g. 2x2 or 4x4), and input sequence length grows quadratically with resolution once patches are small, making high-resolution pixel diffusion computationally prohibitive.",
+     "problem": "How to get pixel-space diffusion to computational efficiency comparable to latent diffusion without shrinking patches, i.e. how to recover fine local detail from large, cheap-to-attend-over patches.",
+     "idea": "The authors first show, by overfitting a DiT to a single image in pixel space, that a large-patch DiT captures global layout and color correctly but renders blurry textures and soft edges -- it lacks local inductive bias for high-frequency detail. Their fix is to decouple the two jobs explicitly: keep a DiT backbone on large (16x16) patches for cheap global structure, and add a small, co-trained convolutional head, the Patch Detailer Head, that takes the DiT's per-patch context feature plus the noisy pixel patch and restores fine detail locally, patch by patch.",
+     "method": "The DiT backbone (a DDT variant) operates on 16x16 patches and is trained jointly, end to end, with the Patch Detailer Head -- nothing is frozen. The Detailer Head is a small convolutional U-Net (4 down- and 4 up-sampling blocks of convolution, SiLU, and pooling; kernel size 3 in the middle, 1 at the final layer) that takes each patch's global context vector (concatenated in at the bottleneck) plus the noisy 3x16x16 pixel patch. Training uses flow matching (Appendix A and C, target eps - x0), while Section 3.3 describes the head as predicting the noise component eps_i for each patch; the paper does not reconcile these two descriptions. The head is attached only after the final DiT block (tested against intermediate/hybrid placements, which were not simpler or better) and adds only 629M to 631M parameters, i.e. 0.3% overhead. Alternative head designs (plain MLP, coordinate-based MLP, intra-patch attention) were tried and the convolutional U-Net won on FID at the lowest added cost.",
+     "evidence": "On ImageNet 256x256 (Table 1, Euler solver with CFG), DiP-XL/16 at 600 epochs reaches FID 1.79 with 100x2 NFE, latency 0.92s, at 631M parameters. The paper's stated guidance setting is Interval-CFG with cfg=2.9 and guidance interval [0.11, 0.97] (Appendix C); CFG 4.0 appears only in the captions of the qualitative sample figures. At 320 epochs DiP-XL/16 reaches FID 1.98 with 75x2 NFE and latency 0.70s, and at 160 epochs it reaches FID 2.16 with 100x2 NFE. With 75-step inference, the paper says DiP (0.70s) achieves the same FID as PixelFlow-XL/4, whose Table 1 latency is 7.50s at 120x2 NFE; this is the basis for the paper's 'more than 10x faster' claim. It is the paper's own comparison across differing step settings against that one baseline, not a universal multiplier over all pixel-space methods. Figure 2 marks some baseline latencies as estimates from each method's sampling procedure (dashed), which the paper says should actually be greater than the marked values; the rest are measured on the same hardware. In the Table 2 ablation, the DiT-only 26-layer baseline (629M, 84x8 GPU hours) reaches FID 5.28, and the Convolutional U-Net head (631M, 92x8 GPU hours) reaches FID 2.16, at 0.3% more parameters; the paper does not state epochs for these ablation rows. On ImageNet 512x512 (Table 3, with CFG), DiP-XL/32 reaches FID 2.31 at the same 631M parameters.",
+     "limitations": "The paper has no dedicated limitations section. The closest the fetched text comes is acknowledging that small patches still give better raw quality than large patches with a detailer head, and that the method is validated only on class-conditional ImageNet (the authors state they plan to extend it to text-to-image and text-to-video as future work). The atlas notes that the appendix's theoretical argument rests on Gaussian data with eigenvalue decay (Assumptions A.3-A.4), which may not hold for real images; the paper states this as a modelling assumption, not as a limitation.",
+     "why_it_matters": "In this atlas, it is read as a direct empirical challenge to the argument that motivated latents in the first place, using a lightweight add-on rather than an architectural rebuild. The paper claims inference efficiency comparable to LDMs, with 0.92s against 2.09s for DiT-XL (about 2.2x), and about 10x against PixelFlow-XL/4 at 75 steps. Its training-cost comparison is only against its own DiT variants, and it is shown only on class-conditional ImageNet."
+    },
+    "changes": [
+     {
+      "finding": "Evidence: invented 320-epoch FID 1.90 with 100 NFE and CFG 4.0",
+      "action": "fixed",
+      "why": "Table 1's 320-epoch row is FID 1.98, 75x2 NFE, 0.70s; replaced and removed 1.90."
+     },
+     {
+      "finding": "Evidence: CFG 4.0 attributed to the FID results",
+      "action": "fixed",
+      "why": "Appendix C gives Interval-CFG cfg=2.9 on [0.11, 0.97]; 4.0 appears only in qualitative figure captions."
+     },
+     {
+      "finding": "Evidence: claim that v3 updates numbers from earlier arXiv versions",
+      "action": "fixed",
+      "why": "The paper text says nothing about earlier versions; removed."
+     },
+     {
+      "finding": "Evidence: 'matched epoch count' for 5.28 to 2.16",
+      "action": "fixed",
+      "why": "Table 2 gives no epochs; restated with the ablation rows, GPU hours and parameters, and noted that epochs are not stated."
+     },
+     {
+      "finding": "Evidence: 7.50s PixelFlow latency presented as a 75-step comparison",
+      "action": "fixed",
+      "why": "Table 1 lists 7.50s at 120x2 NFE; the 10x comparison spans differing step settings, now stated."
+     },
+     {
+      "finding": "Evidence: missing Figure 2 caveat on estimated latencies",
+      "action": "fixed",
+      "why": "The caption says the dashed latencies are estimates that should be greater; added."
+     },
+     {
+      "finding": "Method: head predicts epsilon with flow-matching loss Eq. 5",
+      "action": "fixed",
+      "why": "Appendices describe flow matching with target eps - x0 while Section 3.3 says noise component; now reported as the paper words it, with the unreconciled mismatch noted."
+     },
+     {
+      "finding": "Why it matters: LDM-comparable training cost and VAE argument losing force",
+      "action": "fixed",
+      "why": "The paper compares training cost only against its own DiT variants; replaced with the paper's inference numbers, phrased as the atlas's view."
+     },
+     {
+      "finding": "Limitations: unlabelled Gaussian-assumption critique",
+      "action": "fixed",
+      "why": "It is an atlas observation, not a concession by the paper; now labelled as such."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.limitations",
+      "problem": "Check 5: the draft says the closest the paper comes to a limitation is 'small patches still give better raw quality than large patches with a detailer head.' The paper (Sec. 4.4, Impact of Patch Size) says only that 'Small patch size offer superior performance but also significantly increase computational overhead,' and compares DiP against DiT-only at smaller patch sizes. It does not test small patches against a detailer head, so the attributed concession is reworded beyond what the paper says. The paper's actual concession (the computational overhead of small patches) is omitted.",
+      "suggestion": "Quote the paper: 'Small patch size offer superior performance but also significantly increase computational overhead' (Sec. 4.4). Drop 'with a detailer head', and state that the paper treats this as a trade-off it resolves with large patches, not as a stated limitation.",
+      "severity": "error"
+     },
+     {
+      "field": "explained.why_it_matters and explained.evidence",
+      "problem": "Check 2(d): the efficiency comparison '0.92s against 2.09s for DiT-XL (about 2.2x)' omits that the step counts differ. Table 1 lists DiT-XL at 250x2 NFE and DiP at 100x2 NFE. The paper's 2.2x figure therefore compares unmatched step settings, and the draft does not carry that caveat, although it does flag the step mismatch for PixelFlow.",
+      "suggestion": "Add the caveat: 'DiT-XL is measured at 250x2 NFE against DiP's 100x2 NFE (Table 1), so the ~2.2x ratio is not at matched step counts.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "summary",
+      "problem": "The 0.3% parameter overhead is relative to the DiT-only baseline (629M to 631M, Table 2). It is not the overhead relative to the 10x-faster comparator (PixelFlow-XL, 677M). Pairing '10x faster' with '0.3 percent more parameters' suggests the speedup carries that overhead against previous methods.",
+      "suggestion": "Reword: 'up to ~10x faster than PixelFlow-XL/4 at 75 steps, with the Patch Detailer Head adding 0.3% parameters over the DiT-only backbone (629M to 631M).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.method",
+      "problem": "Check 3: Appendix C says DiP 'is trained using flow matching as the objective function and regularized using representation alignment techniques.' The draft's training description mentions flow matching but omits the representation-alignment regularizer.",
+      "suggestion": "Add: 'Training uses flow matching and is regularized with representation alignment (Appendix C, following DDT).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence (alternative heads)",
+      "problem": "'The convolutional U-Net won on FID at the lowest added cost' is not fully supported by Table 2. The Standard MLP head adds fewer parameters (630M vs 631M) and has lower latency (0.91s vs 0.92s), so the U-Net is not the lowest added cost on those measures. The paper's own claim is 'lowest computational cost among all' as a training-cost statement (92 vs 93 GPU-hours).",
+      "suggestion": "Specify the metric: 'the Convolutional U-Net gives the best FID (2.16) with the lowest training cost (92x8 GPU hours, vs 93x8 for the MLP), at +0.3% parameters.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.before",
+      "problem": "Check 2 / Check 3 precision: the draft says sequence length 'grows quadratically with resolution once patches are small.' The paper says input sequence length grows quadratically with image resolution when using small patches (2x2 or 4x4), not only 'once patches are small.'",
+      "suggestion": "Quote the paper: small patches (e.g. 2x2 or 4x4) cause 'the input sequence length to grow quadratically with image resolution.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.method (placement)",
+      "problem": "The draft says intermediate and hybrid placements were 'not simpler or better.' The paper says all three placements give comparable gains over DiT-only, that Post-hoc is best, and that Hybrid clusters worse. Intermediate is described as comparable, not clearly worse, so the blanket 'not better' is slightly stronger than the paper.",
+      "suggestion": "Say: 'Intermediate and Hybrid placements gave comparable gains over DiT-only; Post-hoc gave the best FID and the simplest implementation (Sec. 3.3, 4.3).'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked all Table 1, 2 and 3 numbers, the 160/320/600-epoch rows, the 7.50s PixelFlow latency, the 2.09s DiT-XL latency, the 0.3% overhead, the cfg=2.9 and [0.11, 0.97] interval, and the flow-matching target (eps - x0). Those match the paper. The main issues are one misattributed concession in the limitations field and a few missing caveats on the efficiency comparisons. No novelty claims were found in the draft, and the idea field matches the paper's core bet."
+   }
+  },
+  {
+   "revision": {
+    "summary": "A DiT backbone for global structure plus a lightweight patch detailer head for local refinement, aimed squarely at the efficiency gap that justified latents in the first place. ImageNet 256 FID 1.79 at 631M parameters, and claims up to 10x faster inference for 0.3 percent more parameters. Class-conditional ImageNet only so far.",
+    "explained": {
+     "before": "Latent diffusion models were computationally efficient but relied on a VAE trained separately from the diffusion model, which loses information and could not be corrected end to end. Pixel-space diffusion transformers removed the VAE but had, in the paper's telling, still not closed the efficiency gap: to preserve fine detail they needed small patches (e.g. 2x2 or 4x4), and input sequence length grows quadratically with resolution once patches are small, making high-resolution pixel diffusion computationally prohibitive.",
+     "problem": "How to get pixel-space diffusion to computational efficiency comparable to latent diffusion without shrinking patches, i.e. how to recover fine local detail from large, cheap-to-attend-over patches.",
+     "idea": "The authors first show, by overfitting a DiT to a single image in pixel space, that a large-patch DiT captures global layout and color correctly but renders blurry textures and soft edges -- it lacks local inductive bias for high-frequency detail. Their fix is to decouple the two jobs explicitly: keep a DiT backbone on large (16x16) patches for cheap global structure, and add a small, co-trained convolutional head, the Patch Detailer Head, that takes the DiT's per-patch context feature plus the noisy pixel patch and restores fine detail locally, patch by patch.",
+     "method": "The DiT backbone (a DDT variant) operates on 16x16 patches and is trained jointly, end to end, with the Patch Detailer Head -- nothing is frozen. The Detailer Head is a small convolutional U-Net (4 down- and 4 up-sampling blocks of convolution, SiLU, and pooling; kernel size 3 in the middle, 1 at the final layer) that takes each patch's global context vector (concatenated in at the bottleneck) plus the noisy 3x16x16 pixel patch. Training uses flow matching (Appendix A and C, target eps - x0), while Section 3.3 describes the head as predicting the noise component eps_i for each patch; the paper does not reconcile these two descriptions. The head is attached only after the final DiT block (tested against intermediate/hybrid placements, which were not simpler or better) and adds only 629M to 631M parameters, i.e. 0.3% overhead. Alternative head designs (plain MLP, coordinate-based MLP, intra-patch attention) were tried and the convolutional U-Net won on FID at the lowest added cost.",
+     "evidence": "On ImageNet 256x256 (Table 1, Euler solver with CFG), DiP-XL/16 at 600 epochs reaches FID 1.79 with 100x2 NFE, latency 0.92s, at 631M parameters. The paper's stated guidance setting is Interval-CFG with cfg=2.9 and guidance interval [0.11, 0.97] (Appendix C); CFG 4.0 appears only in the captions of the qualitative sample figures. At 320 epochs DiP-XL/16 reaches FID 1.98 with 75x2 NFE and latency 0.70s, and at 160 epochs it reaches FID 2.16 with 100x2 NFE. With 75-step inference, the paper says DiP (0.70s) achieves the same FID as PixelFlow-XL/4, whose Table 1 latency is 7.50s at 120x2 NFE; this is the basis for the paper's 'more than 10x faster' claim. It is the paper's own comparison across differing step settings against that one baseline, not a universal multiplier over all pixel-space methods. Figure 2 marks some baseline latencies as estimates from each method's sampling procedure (dashed), which the paper says should actually be greater than the marked values; the rest are measured on the same hardware. In the Table 2 ablation, the DiT-only 26-layer baseline (629M, 84x8 GPU hours) reaches FID 5.28, and the Convolutional U-Net head (631M, 92x8 GPU hours) reaches FID 2.16, at 0.3% more parameters; the paper does not state epochs for these ablation rows. On ImageNet 512x512 (Table 3, with CFG), DiP-XL/32 reaches FID 2.31 at the same 631M parameters.",
+     "limitations": "The paper has no dedicated limitations section. The closest the fetched text comes is the statement in Sec. 4.4 that small patch size offers superior performance but also significantly increases computational overhead, which the paper treats as a trade-off its large-patch design resolves rather than as a stated limitation. The paper also validates the method only on class-conditional ImageNet (the authors state they plan to extend it to text-to-image and text-to-video as future work). The atlas notes that the appendix's theoretical argument rests on Gaussian data with eigenvalue decay (Assumptions A.3-A.4), which may not hold for real images; the paper states this as a modelling assumption, not as a limitation.",
+     "why_it_matters": "In this atlas, it is read as a direct empirical challenge to the argument that motivated latents in the first place, using a lightweight add-on rather than an architectural rebuild. The paper claims inference efficiency comparable to LDMs, with 0.92s against 2.09s for DiT-XL (about 2.2x), and about 10x against PixelFlow-XL/4 at 75 steps. Its training-cost comparison is only against its own DiT variants, and it is shown only on class-conditional ImageNet."
+    },
+    "changes": [
+     {
+      "finding": "Limitations misattributes a concession that small patches still give better raw quality than large patches with a detailer head; the paper only says small patches give superior performance at significantly higher computational overhead, and does not test small patches against a detailer head.",
+      "action": "fixed",
+      "why": "Sec. 4.4 says 'Small patch size offer superior performance but also significantly increase computational overhead' and compares DiP only to DiT-only baselines at smaller patches. I removed 'with a detailer head', added the overhead concession, and noted that the paper treats this as a trade-off its large-patch design resolves, not a stated limitation."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "why_it_matters",
+      "problem": "Check 2(c)/(d). The draft says the speedup is 'about 10x against PixelFlow-XL/4 at 75 steps'. In Table 1, PixelFlow-XL/4's 7.50s is at 120x2 NFE, not 75 steps. The paper's 10x comparison pairs DiP at 75 steps (0.70s) with PixelFlow's 7.50s from a different step setting. The unmatched-step caveat appears in 'evidence' but is dropped here.",
+      "suggestion": "Say: 'about 10x against PixelFlow-XL/4 (7.50s at 120x2 NFE in Table 1) when DiP runs 75 steps (0.70s), a comparison across unmatched step counts that the paper itself makes.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "method",
+      "problem": "Check 3. The draft says the intermediate and hybrid placements were 'not simpler or better'. Sec. 4.3 says all three placements show significant gains over DiT-only and are comparable. Post-hoc is chosen for best performance and implementation simplicity, and Hybrid clusters worse in t-SNE. 'Not better' overstates the gap between Post-hoc and Intermediate.",
+      "suggestion": "Quote the paper: 'all three strategies yield comparable performance gains over the baseline DiT'; 'Post-hoc Refinement achieves the best performance' and was chosen for its 'optimal balance between high performance and implementation simplicity'.",
+      "severity": "nuance"
+     },
+     {
+      "field": "method",
+      "problem": "Check 3/6. 'nothing is frozen' is an inference, not a stated fact. The paper says only that the head is 'co-trained' with the DiT backbone, and that the DiT backbone is a DDT variant. It does not say whether all parameters are trained from scratch or whether pre-trained checkpoints are used.",
+      "suggestion": "Replace with the paper's wording: 'the Patch Detailer Head is co-trained with the DiT backbone (DDT variant) as an integral component, not a post-processing module.'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked every number in evidence and summary against Tables 1–3 and the Sec. 4 text: FID 1.79/2.16/1.98/2.31, latencies 0.92s/0.70s/7.50s/2.09s, the 629M→631M parameter change, the 84/92 GPU-hour figures, and the Interval-CFG settings (cfg 2.9, [0.11, 0.97]). All match. The flow-matching vs eps-prediction discrepancy is correctly flagged. The limitations field correctly says the paper has no limitations section, and the atlas observation is labelled as such. No novelty claims appear in the draft. The remaining findings are about framing and wording, not wrong numbers or mechanisms."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "why_it_matters",
+   "problem": "Check 2(c)/(d). The draft says the speedup is 'about 10x against PixelFlow-XL/4 at 75 steps'. In Table 1, PixelFlow-XL/4's 7.50s is at 120x2 NFE, not 75 steps. The paper's 10x comparison pairs DiP at 75 steps (0.70s) with PixelFlow's 7.50s from a different step setting. The unmatched-step caveat appears in 'evidence' but is dropped here.",
+   "suggestion": "Say: 'about 10x against PixelFlow-XL/4 (7.50s at 120x2 NFE in Table 1) when DiP runs 75 steps (0.70s), a comparison across unmatched step counts that the paper itself makes.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "method",
+   "problem": "Check 3. The draft says the intermediate and hybrid placements were 'not simpler or better'. Sec. 4.3 says all three placements show significant gains over DiT-only and are comparable. Post-hoc is chosen for best performance and implementation simplicity, and Hybrid clusters worse in t-SNE. 'Not better' overstates the gap between Post-hoc and Intermediate.",
+   "suggestion": "Quote the paper: 'all three strategies yield comparable performance gains over the baseline DiT'; 'Post-hoc Refinement achieves the best performance' and was chosen for its 'optimal balance between high performance and implementation simplicity'.",
+   "severity": "nuance"
+  },
+  {
+   "field": "method",
+   "problem": "Check 3/6. 'nothing is frozen' is an inference, not a stated fact. The paper says only that the head is 'co-trained' with the DiT backbone, and that the DiT backbone is a DDT variant. It does not say whether all parameters are trained from scratch or whether pre-trained checkpoints are used.",
+   "suggestion": "Replace with the paper's wording: 'the Patch Detailer Head is co-trained with the DiT backbone (DDT variant) as an integral component, not a post-processing module.'",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

@@ -102,3 +102,9 @@
   but the paper calls the sampler comparison not apples-to-apples; T2I-Adapter's three sizes were
   not each used for every condition; Transition Matching's speed table is on a prompt subset with a
   different setting.
+- **2026-12-13 morning.** Strong-followup: 24 of 59 fixed. Opus resolved 5 held: GIVT (wrong beta
+  for the Large models, rejection sampling per mixture component, a false "atlas note"),
+  HunyuanImage 3.0 (the 5B training set includes added datasets, not only filtered ones),
+  ICE-Bench (metric critique misattributed to named datasets), ICEdit (GPT score is not
+  instruction-following only), Neon (unsupported "open web" premise). The 09:00 updater ran
+  unattended via launchd and published Rubric-CEPR; deploy succeeded.

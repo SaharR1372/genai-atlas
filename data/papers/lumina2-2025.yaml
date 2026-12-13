@@ -32,13 +32,13 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
-summary: An efficiency-oriented unified text-to-image framework using a Gemma-2 text encoder, reported
-  to beat SD3 and Janus-Pro on several axes at lower cost. A common open efficiency baseline.
+  verified_on: '2026-12-13'
+  verified_by: 'audit 2026-12-13: sonnet revised from full text, haiku re-checked'
+summary: An efficiency-oriented unified text-to-image framework using a Gemma-2 text encoder. At 2.6B
+  parameters it scores above SD3-medium (2B) and Janus-Pro-7B on DPG (87.20 vs 84.08 and 84.19), but not
+  above Janus-Pro-7B on GenEval (0.73 vs 0.80).
 explanation: null
 explained:
-  depth: full-text
   before: Lumina-Next and comparable DiT-based text-to-image systems injected text conditioning through
     zero-initialized gated cross-attention, treating text embeddings as a fixed external feature rather
     than letting text and image tokens interact directly. Captions used to train these systems came from
@@ -49,31 +49,50 @@ explained:
     well a model can learn prompt alignment.
   idea: Treat text and image tokens as one joint sequence processed by self-attention instead of routing
     text through a separate cross-attention branch, and pair this with a captioner purpose-built for text-to-image
-    training data rather than a generic VLM captioner.
-  method: Unified Next-DiT concatenates text tokens from a frozen Gemma-2 2B encoder with image tokens
-    and processes them jointly through single-stream self-attention, so text and image tokens attend
-    to each other directly instead of through gated cross-attention. Generation happens in VAE latent
+    training data rather than a generic VLM captioner. The paper frames this as two principles, unification
+    (Unified Next-DiT plus UniCap) and efficiency (progressive hierarchical training and inference speedups).
+    It also argues that text-image attention acts like a dynamic feed-forward network, so caption length
+    acts as a control on effective capacity.
+  method: Unified Next-DiT concatenates text tokens from a Gemma2-2b text encoder with image tokens and
+    processes them jointly through single-stream self-attention, so text and image tokens attend to each
+    other directly instead of through gated cross-attention. Lightweight text and image processors placed
+    before the single-stream blocks reduce the gap between the two modalities. Generation happens in latent
     space, and the model is trained with a flow-matching objective that regresses the velocity field between
-    noise and data rather than predicting noise or clean data directly. UniCap, a fine-tuned Qwen2-VL-7B,
-    generates multi-granularity, multi-perspective, multilingual captions for the roughly 110M-image training
-    set, and training proceeds in three progressive stages at 256px on about 100M images, 1024px on about
-    10M images, and a final high-quality tuning stage on about 1M images. The model totals 2.6B parameters,
-    trained for roughly 591 A100 GPU-days. At inference, CFG-Renormalization rescales velocity magnitude
-    to avoid over-saturation at high guidance scales and CFG-Truncation skips conditional evaluation after
-    early timesteps for about a 20% speedup.
-  evidence: 'Lumina-Image 2.0 reaches GenEval 0.73 and DPG-Bench 87.20 (best among the models it compares
-    against), and 0.8211 on T2I-CompBench color and 0.6028 on shape. In human preference arenas as of February
-    2025 it scores 982 Elo on Artificial Analysis (behind FLUX Pro at 1122, ahead of DALL-E 3 at 970) and
-    969 overall / 1031 alignment on Rapidata (second to FLUX Pro''s 1040), and its AGI-Eval score of 0.4545
-    is well above Lumina-Next''s 0.3229. All of this comes from a 2.6B-parameter model, smaller than many
-    of the systems it is compared against.'
+    noise and data rather than predicting noise or clean data directly. An auxiliary flow-matching loss
+    on latents average-pooled by a factor of 4 preserves low-frequency structure while the model learns
+    high-frequency detail at 1024px. Multi-domain system prompts (Templates A and B, plus Template C for
+    multi-image generation) are prepended to the image prompt to separate data domains. UniCap, a fine-tuned
+    Qwen2-VL-7B, generates multi-granularity, multi-perspective, multilingual captions for the roughly
+    110M-image training set, and training proceeds in three progressive stages at 256px on about 100M
+    images, 1024px on about 10M images, and a final high-quality tuning stage on about 1M images. The
+    model totals 2.6B parameters, trained for roughly 591 A100 GPU-days. At inference, CFG-Renormalization
+    rescales velocity magnitude to avoid over-saturation at high guidance scales and CFG-Truncation skips
+    conditional evaluation after early timesteps for about a 20% speedup.
+  evidence: Lumina-Image 2.0 reaches GenEval 0.73, which is second-best in several categories and below
+    Janus-Pro-7B (0.80) in the paper's Table 4. It reaches DPG-Bench 87.20, the best among the models
+    compared, and the paper attributes this to long, detailed UniCap captions that match the style of
+    DPG prompts. On T2I-CompBench it scores 0.8211 on color, the best in the table, and 0.6028 on shape,
+    which is below DALL-E 3 (0.6750), even though the paper's text claims best results on both color and
+    shape. In human preference arenas as of February 23, 2025 it scores 982 Elo on Artificial Analysis,
+    which the paper calls mid-tier (behind FLUX1.1 [pro] at 1122, ahead of DALL-E 3 at 970). On Rapidata
+    it scores 969 overall (third, behind FLUX1.1 [pro] at 1040 and Imagen 3 at 1018) and 1031 on Alignment
+    (second only to FLUX1.1 [pro] at 1036). Its AGI-Eval score of 0.4545 is well above Lumina-Next's 0.3229
+    but behind FLUX1.1 [pro] (0.4859) and FLUX.1 [dev] (0.4712). The paper notes that Janus Pro's lead
+    on academic benchmarks does not carry over to the arenas, and that academic benchmarks may not match
+    human perception. All of this comes from a 2.6B-parameter model, smaller than many of the systems
+    it is compared against.
   limitations: The authors concede the model struggles to consistently generate correct results for complex
     and diverse structures such as human bodies and for rare concepts, shows disordered details in dense
-    textures, and fails at accurately rendering long and complex text.
-  why_it_matters: It establishes joint self-attention over concatenated text-image tokens, rather than
-    cross-attention, as a cheaper and more effective way to fuse modalities in a DiT, and demonstrates that
-    a captioning system tailored to text-to-image training data measurably improves prompt alignment at
-    a fixed parameter budget.
+    textures, and still needs substantial improvements in accurately rendering long and complex text.
+    They also state that academic benchmarks are not comprehensive and may not reflect human perception
+    of image quality.
+  why_it_matters: In this atlas, it is read as an example of joint self-attention over concatenated text-image
+    tokens in a DiT. The paper argues this avoids the fixed, unidirectionally biased text features of
+    gated cross-attention, and it reports strong benchmark results with the design, though it presents
+    no direct ablation against cross-attention. It also shows that more precise and longer UniCap captions
+    speed up convergence in training loss (Fig. 4). Its captioner comparison against ShareGPT4V and Florence
+    is qualitative (Figs. 7-8), and no quantitative UniCap-only ablation on prompt alignment is reported.
+  depth: full-text
 abstract: 'We introduce Lumina-Image 2.0, an advanced text-to-image generation framework that achieves
   significant progress compared to previous work, Lumina-Next. Lumina-Image 2.0 is built upon two key
   principles: (1) Unification - it adopts a unified architecture (Unified Next-DiT) that treats text and

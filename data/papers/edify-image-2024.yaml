@@ -24,12 +24,13 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
-summary: 'An industrial-scale pixel-space system using Laplacian frequency bands, attenuating different
-  bands at different rates. Evidence that a major vendor shipped pixel-space generation while the open
-  literature treated latents as settled. Presented qualitatively: the paper reports no FID or quantitative
-  benchmark, so it cannot be placed against the numbers on this line.'
+  verified_on: '2026-12-13'
+  verified_by: 'audit 2026-12-13: sonnet revised from full text, haiku re-checked'
+summary: 'Edify Image is a cascaded pixel-space text-to-image system built on a Laplacian diffusion process,
+  which attenuates different frequency bands at different rates. The paper contrasts it with latent-space
+  models and notes that Imagen and DALLE2 are also pixel-space cascades. It is presented qualitatively:
+  the paper reports no FID or quantitative benchmark, so it cannot be placed against the numbers on this
+  line.'
 explanation: null
 abstract: We introduce Edify Image, a family of diffusion models capable of generating photorealistic
   image content with pixel-perfect accuracy. Edify Image utilizes cascaded pixel-space diffusion models
@@ -37,45 +38,55 @@ abstract: We introduce Edify Image, a family of diffusion models capable of gene
   are attenuated at varying rates. Edify Image supports a wide range of applications, including text-to-image
   synthesis, 4K upsampling, ControlNets, 360 HDR panorama generation, and finetuning for image customization.
 explained:
-  before: By late 2024, open pixel-space diffusion research (simple-diffusion-2023, hdit-2024) had shown
-    single-stage pixel diffusion and linear-cost transformers were viable at research scale, and sid2-2024
-    had shown pixel diffusion could rival latent diffusion on ImageNet benchmarks, but none of this had
-    been demonstrated at industrial, production text-to-image scale with the surrounding tooling (ControlNets,
-    panoramas, customization) that latent-diffusion-based commercial systems already offered.
-  problem: Build a production-scale, pixel-space text-to-image system that reaches photorealistic, pixel-accurate
-    quality and supports the application surface (4K upsampling, ControlNets, 360-degree HDR panoramas,
-    customization and finetuning) that commercial latent-diffusion products had already established, without
-    using a latent autoencoder.
+  before: 'The paper''s related work describes two main paradigms for text-to-image diffusion: pixel-space
+    models (Imagen, DALLE2), which use a cascade in which a base model generates low-resolution images
+    and later models upscale them, and latent-space models (Stable Diffusion, SDXL, Imagen 3, DALLE3,
+    Stable Diffusion 3), which train a diffusion model on an autoencoder''s latent representation. eDiff-I
+    trains an ensemble of expert models, each specializing in a specific noise range. The paper says existing
+    pixel-space cascades often suffer from notorious artifact accumulation. It cites Simple diffusion
+    (Hoogeboom et al., 2023) as the inspiration for its wavelet front end, and concurrent work by Chen
+    (2023) on adjusting noise levels for different resolutions.'
+  problem: Build a pixel-space text-to-image system that avoids the artifact accumulation of cascaded
+    pixel-space generators and reaches photorealistic, pixel-accurate quality. It must support 4K upsampling,
+    ControlNets, 360-degree HDR panoramas, and customization and finetuning, without using a latent autoencoder.
   idea: Instead of adding uniform Gaussian noise to the raw pixel signal, decompose the image into frequency
     bands and attenuate each band's signal at a different rate during the forward diffusion process, so
     high-frequency detail is driven into noise faster than low-frequency structure, then combine this
     Laplacian diffusion process with a cascade of pixel-space diffusion models across resolutions to reach
     high resolution efficiently.
-  method: 'A cascaded pixel-space system: a base model generates at 256x256, a first upsampler brings
-    this to 1024x1024, and a further stage extends to 4096x4096 for 4K output. The Laplacian diffusion
-    process is characterized by critical time points at which the high-frequency pyramid components are
-    shown to have effectively vanished into noise, which the authors use to justify reducing effective
-    dimensionality at those stages. Conditioning between stages passes the previous stage''s generated
-    image forward; the upsampler operates over a smaller noise range than the base model, and at inference
-    the base output is forward-diffused into that smaller range before being denoised by the upsampler,
-    a truncated re-noising scheme similar in spirit to the conditioning augmentation used in cdm-2021,
-    carried into a frequency-decomposed setting. The base model has 2.7B parameters, the 1K upsampler
-    has 1.6B parameters, trained for 2.7M iterations with batch size 4096 for the base model and 2048
-    for the upsampler.'
-  evidence: 'The fetched text contains no FID or quantitative human-preference numbers; the paper is presented
-    largely qualitatively, with generated sample galleries across applications rather than numerical benchmarks
+  method: 'A two-stage cascaded pixel-space system: a base model generates at 256x256 and a 1K upsampler
+    brings this to 1024x1024. The Laplacian diffusion process is characterized by critical time points
+    at which the high-frequency components no longer contribute to the noisy sample, which the authors
+    use to justify a more compact, low-resolution representation beyond those points. When switching to
+    a higher resolution, the noisy sample is upsampled and the high-frequency Gaussian noise components
+    are reintroduced (Sec. 2.2.4). The 1K model runs on a smaller noise range [0, sigma_max_1024] than
+    the 256 base model, and at inference the base output is forward-diffused to sigma_max_1024 and then
+    denoised by the upsampler. The U-Net operates after a 2-level Haar wavelet transform that maps 3xHxW
+    to 48x(H/4)x(W/4), reducing the number of spatial tokens in the attention layers by a factor of 16
+    (Sec. 3.1). The 4K output is produced by fine-tuning the 1K generator with a low-resolution ControlNet
+    conditioned on the clean input image, plus reconstruction guidance during sampling (Sec. 4.1). The
+    base model has 2.7B parameters and the 1K upsampler has 1.6B parameters. Both are trained for 2.7M
+    iterations, with batch size 4096 for the base model and 2048 for the upsampler, and aesthetic-weighted
+    training is applied after 1.5M iterations.'
+  evidence: 'The paper contains no FID or quantitative human-preference numbers; it is presented largely
+    qualitatively, with generated sample galleries across applications rather than numerical benchmarks
     against baselines. This is reported plainly as a gap: Edify Image''s quality claims cannot be checked
-    against a number from this source, only against qualitative material.'
-  limitations: The paper directly concedes that its 360-degree HDR panorama generation is geometrically
-    inconsistent, stating that parallax is not possible and that there is not necessarily any global consistency
-    to the lighting. It discloses training data was sourced through AI foundry partners without quantifying
-    training set size. Beyond that, the fetched text does not surface an explicit limitations section
-    covering the base cascade or upsamplers themselves, nor any acknowledgment of the absence of quantitative
-    evaluation.
-  why_it_matters: Shows that at least one major vendor chose to ship a cascaded pixel-space system, with
-    a genuinely novel forward-process modification (frequency-dependent attenuation) rather than a latent
-    autoencoder, at a time when published research consensus and most competing commercial systems treated
-    a learned latent space as effectively mandatory at production scale. This is real but weaker evidence
-    than a benchmarked comparison would provide, since the paper gives no quantitative results to check
-    the claim against.
+    against a number from this source, only against qualitative material. The paper gives no parameter
+    count for the 4K ControlNet upsampler. It reports that good-quality images at 4K or higher are less
+    than 1% of the data available to train the 4K model (Sec. 4.1).'
+  limitations: 'The paper concedes that its panorama generator shares the limitations of single-location
+    360-degree panoramas: parallax is not possible, and translating the viewpoint causes visible distortions
+    unless the translation is very small. It also says that while the generated panels are pairwise consistent,
+    there is not necessarily any global consistency to the lighting (Sec. 6.3). The atlas notes that the
+    paper does not state the training set size; data was sourced by AI foundry partners (Sec. 3.3), and
+    this is not presented in the paper as a limitation. The atlas also notes that the paper has no explicit
+    limitations section covering the base cascade or upsamplers, and does not acknowledge the absence
+    of quantitative evaluation.'
+  why_it_matters: The paper proposes frequency-dependent attenuation in the forward process (Sec. 2.2)
+    and positions the method against pixel-space cascades (DALLE2, Imagen) and latent-space models (Stable
+    Diffusion, SDXL, Stable Diffusion 3), while noting concurrent work by Chen (2023) on resolution-dependent
+    noise scheduling. In this atlas, Edify Image is read as an example of a cascaded pixel-space system
+    built without a latent autoencoder, with ControlNets, 4K upsampling, panorama generation and finetuning
+    presented in the paper as applications of the base model. This is weaker evidence than a benchmarked
+    comparison would provide, since the paper gives no quantitative results to check the claim against.
   depth: full-text

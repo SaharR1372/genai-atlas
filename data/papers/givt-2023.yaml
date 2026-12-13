@@ -27,11 +27,11 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
-summary: 'Removes the discrete codebook a different way from MAR: a linear projection in, and a Gaussian-mixture
-  head out, so the transformer predicts continuous vectors without vector quantisation and without a diffusion
-  loss. A sibling formulation that predates MAR.'
+  verified_on: '2026-12-13'
+  verified_by: 'audit 2026-12-13: sonnet revised from full text, haiku re-checked'
+summary: 'Removes the discrete codebook from transformer image generation: a linear projection at the
+  input and a Gaussian-mixture head at the output let a decoder-only transformer model the unquantized
+  latents of a beta-VAE directly, without vector quantisation.'
 explanation: null
 abstract: 'We introduce Generative Infinite-Vocabulary Transformers (GIVT) which generate vector sequences
   with real-valued entries, instead of discrete tokens from a finite vocabulary. To this end, we propose
@@ -53,58 +53,68 @@ explained:
   problem: Model a sequence of real-valued (continuous) latent vectors directly with a transformer, without
     quantizing them into a finite vocabulary first, while keeping the same causal or masked training recipes
     that made discrete-token transformers work.
-  idea: 'Replace only two components of a standard decoder-only transformer: swap the finite-vocabulary
-    embedding lookup for a linear projection of continuous input vectors, and swap the categorical output
-    head (softmax over a codebook) for the parameters of a multivariate Gaussian mixture model, so the
-    transformer can be trained by ordinary negative-log-likelihood on the unquantized latent sequence
-    of a beta-VAE instead of a VQ-VAE.'
+  idea: 'Model the unquantized, real-valued latent sequences of a beta-VAE directly with a decoder-only
+    transformer, so that no vector quantization is needed, and show that this outperforms VQ-based counterparts
+    in class-conditional image generation and representation learning. Two simple changes to a standard
+    decoder-only transformer provide the mechanism: a linear projection of continuous input vectors replaces
+    the finite-vocabulary embedding lookup, and the parameters of a multivariate Gaussian mixture model
+    replace the categorical output head, so training is ordinary negative-log-likelihood.'
   method: 'A continuous beta-VAE (Gaussian encoder and prior, reparameterized sampling, trained with a
-    mix of MSE, perceptual, and GAN losses, with the beta coefficient controlling KL regularization strength
-    on the latent) is trained first to produce a sequence of real-valued latent vectors per image (latent
-    dimension d=16 in the main experiments, beta=5e-5). A BERT-Large-sized transformer (24 layers, 16
-    heads, MLP hidden dim 4096, embedding dim 1024) is then trained on these latent sequences in two variants:
-    GIVT-Causal, which flattens the latent grid row by row and predicts each d-dimensional vector conditioned
-    on all previous vectors under a causal attention mask (mirroring VQ-GAN''s setup), and GIVT-MaskGIT,
-    which trains with random masking and gradual unmasking at inference (mirroring MaskGIT). At every
-    output position the transformer predicts the 3dk parameters of a k-component Gaussian mixture per
-    dimension (means, softplus-activated scales, softmax-activated mixture weights) rather than logits
-    over a codebook; the paper finds no clear benefit from k>1 mixture components for image generation,
-    so the default is effectively a single diagonal Gaussian per position. The whole GIVT+VAE pipeline
-    is trained by cross-entropy (equivalently, negative log-likelihood) on the continuous distribution.
-    At inference, guidance is implemented as Distribution-Based Classifier-Free Guidance (DB-CFG): the
-    model is run twice per step, once conditioned on the true class and once on a null class, and rejection
-    sampling (up to 1000 samples) draws from the resulting unnormalized CFG distribution since a closed-form
-    CFG sample is not available for a mixture output.'
-  evidence: On class-conditional ImageNet 256x256, the best GIVT-Causal configuration (temperature t=0.95
-    plus DB-CFG=0.5, 256 sequential steps since generation is one token position at a time) reaches FID
-    4.29, versus a VQGAN baseline (top-k sampling, guidance 0.05, 256 steps) at FID 5.20 and a MaskGIT
-    baseline (CFG=0.1, 16 steps) at FID 4.51; a diffusion reference (DiT-XL/2-G, CFG=1.50, 250 steps)
-    reaches FID 2.27, so GIVT-Causal beats the VQ-based non-diffusion baselines but trails the diffusion
-    baseline. Without any guidance or temperature tricks, GIVT-Causal alone scores a much weaker 12.64
-    FID, showing most of the gain comes from DB-CFG and temperature scaling rather than the base model.
-    GIVT-MaskGIT with DB-CFG=0.2 and 16 inference steps reaches FID 5.57, close to but slightly behind
-    the raw MaskGIT-with-guidance baseline's 4.51 FID at the same 16 steps. At 512x512, GIVT-MaskGIT with
-    DB-CFG=0.2 (16 steps) reaches FID 5.81, ahead of the paper's own MaskGIT baseline at that resolution
-    (7.80 FID, 16 steps). Unconditional ImageNet generation with GIVT-Causal plus beam search (4 beams/1
-    fan) and temperature 0.95 reaches 24.95 to 17.67 FID depending on configuration (17.67 with the beam+temperature
-    combination). No diffusion-style guidance interval (as opposed to a single DB-CFG weight) is reported
-    anywhere in the paper -- guidance here is a single scalar strength applied uniformly, not scheduled
-    over an interval.
-  limitations: 'The paper''s own DB-CFG mechanism needs rejection sampling because there is no closed-form
-    way to sample from the unnormalized CFG-adjusted Gaussian-mixture distribution, and it notes that
-    full covariance modeling of the GMM output would make DB-CFG intractable, so they restrict to diagonal
-    covariance. Beyond image generation, GIVT is applied to panoptic segmentation and depth estimation
-    via the UViM framework, but results are mixed: on COCO panoptic segmentation, GIVT''s inference-time
-    PQ (40.2) beats the VQ-based UViM baseline (39.0) by a small margin, while on NYU Depth v2, GIVT''s
-    inference-time RMSE (0.474) is slightly worse than the VQ baseline (0.459), so GIVT does not uniformly
-    outperform the discrete baseline outside image generation. The paper states only that GIVT can, in
-    principle, model any sequence of feature vectors but concedes it can be challenging to model sequences
-    that are prohibitively long or follow a complex distribution, and does not give a systematic account
-    of failure cases beyond that. The authors explicitly leave extension to other modalities such as audio
-    and time-series as future work rather than something demonstrated in this paper.'
-  why_it_matters: It shows a second, independent route (alongside diffusion-loss-based continuous-token
-    models) to removing vector quantization from transformer-based image generation -- a linear-projection
-    input plus Gaussian-mixture output head -- that is competitive with VQ-based discrete-token baselines
-    and reuses the same causal or masked training recipes those baselines used, predating and sitting
-    alongside the MAR line of continuous-token autoregressive models as a sibling formulation.
+    mix of MSE, perceptual, and GAN losses plus a closed-form KL term whose weight beta controls regularization
+    strength on the latent) is trained first to produce a sequence of real-valued latent vectors per image
+    (latent dimension d=16 in the main experiments; beta=5e-5 by default and 1e-5 for the Large models).
+    A BERT-Large-sized transformer (24 layers, 16 heads, MLP hidden dim 4096, embedding dim 1024) is then
+    trained on these latent sequences in two variants: GIVT-Causal, which flattens the latent grid row
+    by row and predicts each d-dimensional vector conditioned on all previous vectors under a causal attention
+    mask (mirroring VQ-GAN''s setup), and GIVT-MaskGIT, which trains with random masking and gradual unmasking
+    at inference (mirroring MaskGIT). At every output position the transformer predicts 2kd+k parameters
+    per soft token: kd means, kd softplus-activated scales, and k softmax-activated mixture weights. The
+    default is a 16-component mixture with factorized (diagonal-covariance) components; increasing k from
+    1 to 16 substantially lowers sampling FID and plateaus at k=16, while a single Gaussian (k=1) and
+    a single full-covariance Gaussian appear only as ablations. The beta-VAE and GIVT are trained as separate
+    stages with different losses: the VAE with the reconstruction and KL terms above, then GIVT by cross-entropy
+    (equivalently, negative log-likelihood) on the continuous distribution. They are not trained jointly;
+    end-to-end training is left to future work. At inference, guidance is implemented as Distribution-Based
+    Classifier-Free Guidance (DB-CFG): the model is run twice per step, once conditioned on the true class
+    and once on a null class, and, since a good proposal for the whole mixture is hard to find, the mixture
+    index is sampled first from the conditional model and the unnormalized CFG density of that single
+    diagonal-Gaussian component is sampled by rejection sampling (proposal N(mu_c, 2 sigma_c), up to 1000
+    samples).'
+  evidence: On class-conditional ImageNet 256x256 (Table 1), GIVT-Causal with temperature t=0.95 and DB-CFG=0.4
+    (256 sequential steps) reaches FID 3.35, and the larger GIVT-Causal-L+A (1.67B parameters with an
+    adapter) with the same settings reaches FID 2.59. The VQGAN baseline (top-k=600, guidance 0.05, 256
+    steps) reaches 5.20, and the diffusion reference DiT-XL/2-G (CFG=1.5, 250 steps) reaches 2.27, so
+    GIVT-Causal beats VQGAN but still trails DiT-XL/2-G. Base GIVT-Causal also trails ViT-VQGAN-L (4.17
+    unguided, 3.04 with CG=0.5, 1024 sampling steps), scoring 5.67 unguided at t=0.9 and 3.35 guided.
+    GIVT-Causal-L+A reaches 3.46 unguided (t=0.9) and 2.59 with DB-CFG, beating both ViT-VQGAN-L numbers,
+    but ViT-VQGAN-L uses a 4x longer sequence and a 10x larger VAE, per the paper. Fig. 5 shows that variance
+    scaling, beam search and DB-CFG each improve FID, with DB-CFG the most effective. GIVT-MaskGIT (t_C=60,
+    DB-CFG=0.1, 16 steps) reaches FID 4.53, ahead of MaskGIT (t_C=4.5, 16 steps) at 4.916, a number the
+    authors obtained from public code. At 512x512 (Table 2), GIVT-MaskGIT (t_C=140, 16 steps) reaches
+    FID 4.86 against 7.80 for MaskGIT, which is 38% lower. GIVT-Causal-L+A (t=0.9, DB-CFG=0.9) reaches
+    2.92, against 3.04 for DiT-XL/2-G, though with a larger model. Without guidance, GIVT-Causal-L (t=0.9)
+    reaches 8.35 against 12.03 for DiT-XL/2. For unconditional 256x256 generation (Table 7), GIVT-Causal
+    (k=16, t=0.95) reaches FID 17.70 and GIVT-Causal-L (k=16, t=0.95) reaches 11.02, against 26.2 for
+    ADM and 12.08 (ViT-B) and 9.95 (ViT-L) for MAGE. The paper notes that the MAGE Large models have considerably
+    more parameters because MAGE uses a latent encoder-decoder. Figure 7 shows low FID for DB-CFG weights
+    in [0.3, 0.8] with variance scaling t in [0.9, 1.0], and each table row uses a single chosen weight.
+  limitations: 'The paper''s DB-CFG mechanism relies on rejection sampling because finding a good proposal
+    distribution for the mixture is challenging, and it notes that modeling a full covariance matrix would
+    make DB-CFG less tractable than the diagonal case, so the default restricts to diagonal covariance.
+    Joint end-to-end training of the VAE and GIVT is left for future work because it requires balancing
+    multiple losses, and the adapter is used as a simpler alternative. The paper also reports that a lower
+    training loss does not always give a lower sampling FID, and that raising beta or k improves sampling
+    FID while a larger beta worsens reconstruction FID, which limits the best possible sampling FID, so
+    these hyperparameters need tuning. Beyond image generation, GIVT is applied to panoptic segmentation
+    and depth estimation via the UViM framework, but results are mixed: on COCO panoptic segmentation,
+    GIVT''s inference-time PQ (40.2) beats the VQ-based UViM baseline (39.0) by a small margin, while
+    on NYU Depth v2, GIVT''s inference-time RMSE (0.474) is slightly worse than the VQ baseline (0.459),
+    so GIVT does not uniformly outperform the discrete baseline outside image generation. The authors
+    explicitly leave extension to other modalities such as audio and time-series as future work rather
+    than something demonstrated in this paper.'
+  why_it_matters: It shows that quantization can be removed from transformer-based image generation by
+    using a linear-projection input and a Gaussian-mixture output head on top of a standard beta-VAE.
+    The result is competitive with VQ-based discrete-token baselines in class-conditional generation and
+    linear probing, and it reuses the same causal or masked training recipes those baselines used. In
+    this atlas, it is read as an early continuous-token alternative to VQ-based pipelines.
   depth: full-text

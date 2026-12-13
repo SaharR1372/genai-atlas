@@ -1,0 +1,178 @@
+{
+ "paper": "no-vae-2025",
+ "tier": "strong-followup",
+ "started": "2026-12-13T10:07:39+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Pretrains an encoder self-supervised and then finetunes the whole thing end to end in pixels. EPG-G/16 reaches ImageNet 256 FID 1.58 (with class-balanced sampling), and EPG-XXL/16 (FID 1.87) beats DiT-XL/2 at about 30 percent of its training compute. To the authors' knowledge, it is the first consistency model successfully trained directly on high-resolution pixels without a pre-trained VAE or diffusion model. Notable because it keeps a pretrained encoder while discarding the VAE, so it sits between this line and the representation-latent one.",
+    "explained": {
+     "before": "Prior pixel-space work such as ADM, RIN, simple diffusion and VDM++ trained diffusion models directly on pixels, but the paper says none matched VAE-based methods in training performance and inference efficiency, which it attributes to the computational cost of the backbone and slow convergence. It frames this as 'a persistent performance and efficiency gap' that its own method sets out to close.",
+     "problem": "Whether pixel-space diffusion and consistency models can be made to match or beat latent-space models in both quality and training efficiency by giving the network a better starting point than random initialization, without reintroducing a VAE.",
+     "idea": "Pretrain the model's own encoder first, self-supervised, so it already understands image semantics before diffusion training starts, then attach a freshly initialized decoder and fine-tune everything end to end as a pixel-space denoiser. The self-supervised objective aligns encoder representations of images at different points along the same deterministic (noise-to-data) sampling trajectory, so the representation the encoder learns is already suited to the trajectory the diffusion model will later have to traverse.",
+     "method": "Stage 1 pretrains a ViT encoder (16x16 patches at 256 resolution, 32x32 at 512) with a combined contrastive loss and a representation-consistency loss (an InfoNCE-style objective with a linearly interpolated temperature, τ1=0.1 to τ2=0.2, where τ2 is annealed toward τ1 by a cosine schedule) that pulls together encoder representations of points evolving along the same deterministic sampling trajectory, using a momentum encoder (EMA 0.99) and a 3-layer projector head, trained for 600K steps (480 epochs) on ImageNet-1K. Stage 2 discards the projector, attaches a randomly initialized decoder (same depth as the encoder, residual connections between them, adaLN-Zero time conditioning) to the pretrained encoder, and fine-tunes the whole encoder-decoder end to end -- the encoder is explicitly not frozen; an ablation (Table 13, XL architecture, pretrained weights at 600K steps) shows a frozen encoder gets FID 22.44 versus 12.46 when it is updated end to end. There is no VAE, no learned compression bottleneck, and no separately-trained latent space at any point: the encoder-decoder is the full diffusion denoiser operating on pixel patches, predicting the clean image (x-prediction) rather than noise or velocity. Diffusion and consistency models are each fine-tuned separately under their own training configurations from the pretrained encoder. For consistency training, an auxiliary NT-Xent loss against a frozen copy of the pretrained encoder adds supervision from clean images, since standard consistency training converged slowly and gave suboptimal quality when the supervising signal came only from clean data. The paper's introduction notes that using self-supervised learning directly as the pre-training method is ineffective because of representation collapse on strongly noised images, which motivates the trajectory-aligned objective.",
+     "evidence": "On ImageNet 256x256, the largest diffusion model, EPG-G/16 (1391M parameters, 1600 epochs), reaches FID 1.58 at 75 NFE using interval-CFG with guidance interval (0.19, 1.61] (the paper does not state the underlying scalar guidance weight, only the interval). This 1.58 is obtained with class-balanced sampling (Table 1, blue row). On ImageNet 512x512, EPG-L/32 (540M parameters, 800 epochs) reaches FID 2.35 at 75 NFE, same interval-CFG setting. The consistency model, EPG-L/16 (540M parameters, 560 epochs), reaches FID 8.82 at NFE 1 (single-step generation) -- the paper describes this, to the best of its knowledge, as the first successful training of a consistency model directly on high-resolution images without a pretrained VAE or diffusion model. IMM reports 8.05 FID at 1 NFE, which is better, but the paper notes it requires about 11x more training compute. The training-compute claim is a wall-clock comparison in Table 5: DiT-XL/2 needs 506 hours (measured by the authors with the official code on 8xH200) versus 160 hours for EPG-XXL/16, i.e. roughly 32%, which the abstract rounds to 'around 30% of its training compute.' The 160-hour figure is fine-tuning cost only; the paper reports pre-training separately (57 hours for RCM-B/16, 100 hours for RCM-L/16) and does not add it, arguing that pre-training costs less than training the sd-vae-mse VAE (160 hours).",
+     "limitations": "The paper's own Limitations subsection (Section 6) states: 'Our EPGs currently under-perform leading latent-space methods like REPA and RAE. However, the performance gap can be largely explained by a significant disparity in training compute.' It adds that performance is limited by the overall training budget rather than a fundamental limitation of the approach, and leaves for future work the use of powerful off-the-shelf backbones to accelerate scaling. It also acknowledges that the method relies on a self-supervised pre-training stage.",
+     "why_it_matters": "It complicates a clean 'tokenizer-free' story for this line. The model keeps and fine-tunes a pretrained encoder -- what is discarded is specifically the VAE's separately-trained, frozen compression bottleneck, not patchification or pretraining as such. The paper itself never calls this 'tokenizer-free'; it calls itself 'VAE-free' and 'end-to-end pixel-space,' and the fetched text shows the encoder is patch-based (ViT patchify, 16x16 or 32x32) exactly like every other model in this line, and is updated end to end rather than frozen. Calling it tokenizer-free is fair only in the narrow sense that there is no separately-trained, frozen compression network standing between the diffusion process and the pixels; it is not fair in the sense of implying no self-supervised prior or no patch tokenization is involved. This is why the atlas should place it between the pixel-space line and the representation-latent line rather than as a pure member of either."
+    },
+    "changes": [
+     {
+      "finding": "Summary: 'first working pixel-space consistency model' drops the paper's qualifiers",
+      "action": "fixed",
+      "why": "The paper says 'to the best of our knowledge' and 'without relying on pre-trained VAEs or diffusion models'. The summary now carries both qualifiers."
+     },
+     {
+      "finding": "Summary: 30% compute claim attached to FID 1.58",
+      "action": "fixed",
+      "why": "The 30% comparison (abstract, Table 5) is for EPG-XXL/16 (FID 1.87, 160 hours), not EPG-G/16. The summary now separates the two and notes class-balanced sampling for 1.58."
+     },
+     {
+      "finding": "Evidence: 1.58 FID is with class-balanced sampling",
+      "action": "fixed",
+      "why": "Section 4.1 says 1.58 is achieved 'with class-balanced sampling', and Table 1 marks that row in blue. I added the caveat."
+     },
+     {
+      "finding": "Evidence: compute comparison lacks caveats (fine-tuning only, DiT measured with official code)",
+      "action": "fixed",
+      "why": "The paper reports only fine-tuning cost against latent methods and lists pre-training separately (57 h for RCM-B/16, 100 h for RCM-L/16). The DiT cost is marked as measured with official code on 8xH200. I added these. I also changed 'GPU-hours' to 'hours', because Table 5 says 'Cost (hours)' on 8xH200, which is wall-clock time."
+     },
+     {
+      "finding": "Evidence: 'first' consistency-model claim is unhedged and IMM's better result is omitted",
+      "action": "fixed",
+      "why": "Added 'to the best of its knowledge'. Table 4 gives IMM 8.05 FID at 1 NFE, and Section 4.1 says it needs 11x more training compute. I added both."
+     },
+     {
+      "finding": "Before: PixNerd and PixelDiT 'had shown' a VAE could be removed",
+      "action": "fixed",
+      "why": "PixelDiT is not in the paper, and PixNerd appears only as a table baseline. The text now follows the paper's own description of prior pixel-space work (ADM, RIN, simple diffusion, VDM++) and its reasons for the gap."
+     },
+     {
+      "finding": "Method: 'two-stage temperature schedule' is wrong",
+      "action": "fixed",
+      "why": "Section 3.2 and Appendix B.2 describe linear interpolation between τ1=0.1 and τ2=0.2, with τ2 annealed toward τ1 by a cosine schedule."
+     },
+     {
+      "finding": "Method: auxiliary loss is 'for stability' and one backbone trains both models",
+      "action": "fixed",
+      "why": "Section 3.3 gives slow convergence and suboptimal quality, from supervision coming only from clean data, as the reason for the auxiliary loss. Diffusion and consistency models are fine-tuned separately. I did not say 'same pre-trained encoder', because the diffusion XL/XXL/G models use the Base encoder and the consistency model uses the Large one (Tables 7 and 8)."
+     },
+     {
+      "finding": "Limitations: SSL-collapse quote comes from the Introduction, not the limitations",
+      "action": "fixed",
+      "why": "The quote is motivation, not a concession, so I moved it into method with its Introduction attribution. Limitations now holds what Section 6 concedes. I also corrected the Section 6 quote to the paper's exact wording, 'can be largely explained', since the entry had 'can largely be explained'."
+     },
+     {
+      "finding": "Orgs: remove NVIDIA",
+      "action": "rejected",
+      "why": "The entry has no orgs field, so there is nothing to remove. The paper's affiliations are AMAP, Alibaba Group and Caltech, and the entry text does not name NVIDIA."
+     },
+     {
+      "finding": "Evidence: frozen vs end-to-end ablation setting missing",
+      "action": "fixed",
+      "why": "Appendix C and Table 13 give the setting: XL architecture with pretrained weights at 600K steps. The 12.46 and 22.44 figures appear in the method field, not the evidence field, so I added the setting there next to the numbers."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.limitations",
+      "problem": "Check 5. The draft says the paper 'also acknowledges that the method relies on a self-supervised pre-training stage', but that sentence does not appear in the paper's Limitations paragraph (Section 6). The paper presents SSL pre-training as its method, not as a stated limitation. This is a concession attributed to the paper that the paper does not make.",
+      "suggestion": "Delete the sentence, or label it as the atlas's own observation (e.g. 'Atlas note: the method depends on a self-supervised pre-training stage costing 57-111 hours; the paper does not list this as a limitation'). Keep the paper's quoted limitation and its statement that the gap is explained by training compute.",
+      "severity": "error"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2d. The claim that 'the paper does not state the underlying scalar guidance weight, only the interval' is true for the Table 1 and Table 2 settings, but it is too broad. Appendix F figure captions do state CFG scales for EPG-XL samples (4.5, 2.5, 3.5). The Table 1/2 results do not state a scale, so the draft should say that.",
+      "suggestion": "Replace with: 'The guidance scale used for the Table 1 and Table 2 results is not stated; Appendix F gives CFG 2.5-4.5 only for EPG-XL uncurated samples.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2d. The ~32% compute ratio (160 h vs 506 h) covers fine-tuning only. The paper reports pre-training separately (57-100 h) and says it reports only fine-tuning cost when comparing with latent-space methods. The draft's 'does not add it' is an inference about the paper's choice, and the 30% headline should carry that exclusion as a caveat.",
+      "suggestion": "Write: 'The paper reports fine-tuning cost only (160 h for EPG-XXL/16 vs 506 h for DiT-XL/2, measured by the authors on 8xH200). Pre-training (57-100 h) is reported separately, and the paper argues it is cheaper than sd-vae-mse training (160 h).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "summary",
+      "problem": "Check 2d. The headline FID 1.58 for EPG-G/16 is given without its caveats: it uses 1600 epochs and class-balanced sampling. The paper's own 600-epoch EPG-G/16 gets 1.75, and the JiT-G/16 comparison is at 600 epochs. The summary mentions class-balanced sampling but not the training length.",
+      "suggestion": "Write: 'EPG-G/16 (1391M, 1600 epochs, class-balanced sampling) reaches ImageNet-256 FID 1.58; the 600-epoch EPG-G/16 reaches 1.75.'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "Most numbers check out against Tables 1, 2, 4, 5, 13, Appendix B.4 and Section 4.1: 1.58, 2.35, 8.82, 1.87, 1391M, 540M, 560/1600/800 epochs, 12.46 vs 22.44, 506 vs 160 hours, IMM 0.77 gap and 11x compute, and the 600K steps / 480 epochs. Mechanisms are described correctly: encoder not frozen, x-prediction, residual connections and adaLN-Zero, tau schedule, and the frozen-encoder auxiliary loss for consistency. The only error is the limitations sentence that the paper does not state. The rest are nuance items about caveats and guidance-scale wording. The summary's novelty framing ('to the authors' knowledge, the first consistency model') is attributed correctly, and no unsupported facts were found."
+   }
+  },
+  {
+   "revision": {
+    "summary": "Pretrains an encoder self-supervised and then finetunes the whole thing end to end in pixels. EPG-G/16 reaches ImageNet 256 FID 1.58 (with class-balanced sampling), and EPG-XXL/16 (FID 1.87) beats DiT-XL/2 at about 30 percent of its training compute. To the authors' knowledge, it is the first consistency model successfully trained directly on high-resolution pixels without a pre-trained VAE or diffusion model. Notable because it keeps a pretrained encoder while discarding the VAE, so it sits between this line and the representation-latent one.",
+    "explained": {
+     "before": "Prior pixel-space work such as ADM, RIN, simple diffusion and VDM++ trained diffusion models directly on pixels, but the paper says none matched VAE-based methods in training performance and inference efficiency, which it attributes to the computational cost of the backbone and slow convergence. It frames this as 'a persistent performance and efficiency gap' that its own method sets out to close.",
+     "problem": "Whether pixel-space diffusion and consistency models can be made to match or beat latent-space models in both quality and training efficiency by giving the network a better starting point than random initialization, without reintroducing a VAE.",
+     "idea": "Pretrain the model's own encoder first, self-supervised, so it already understands image semantics before diffusion training starts, then attach a freshly initialized decoder and fine-tune everything end to end as a pixel-space denoiser. The self-supervised objective aligns encoder representations of images at different points along the same deterministic (noise-to-data) sampling trajectory, so the representation the encoder learns is already suited to the trajectory the diffusion model will later have to traverse.",
+     "method": "Stage 1 pretrains a ViT encoder (16x16 patches at 256 resolution, 32x32 at 512) with a combined contrastive loss and a representation-consistency loss (an InfoNCE-style objective with a linearly interpolated temperature, τ1=0.1 to τ2=0.2, where τ2 is annealed toward τ1 by a cosine schedule) that pulls together encoder representations of points evolving along the same deterministic sampling trajectory, using a momentum encoder (EMA 0.99) and a 3-layer projector head, trained for 600K steps (480 epochs) on ImageNet-1K. Stage 2 discards the projector, attaches a randomly initialized decoder (same depth as the encoder, residual connections between them, adaLN-Zero time conditioning) to the pretrained encoder, and fine-tunes the whole encoder-decoder end to end -- the encoder is explicitly not frozen; an ablation (Table 13, XL architecture, pretrained weights at 600K steps) shows a frozen encoder gets FID 22.44 versus 12.46 when it is updated end to end. There is no VAE, no learned compression bottleneck, and no separately-trained latent space at any point: the encoder-decoder is the full diffusion denoiser operating on pixel patches, predicting the clean image (x-prediction) rather than noise or velocity. Diffusion and consistency models are each fine-tuned separately under their own training configurations from the pretrained encoder. For consistency training, an auxiliary NT-Xent loss against a frozen copy of the pretrained encoder adds supervision from clean images, since standard consistency training converged slowly and gave suboptimal quality when the supervising signal came only from clean data. The paper's introduction notes that using self-supervised learning directly as the pre-training method is ineffective because of representation collapse on strongly noised images, which motivates the trajectory-aligned objective.",
+     "evidence": "On ImageNet 256x256, the largest diffusion model, EPG-G/16 (1391M parameters, 1600 epochs), reaches FID 1.58 at 75 NFE using interval-CFG with guidance interval (0.19, 1.61] (the paper does not state the underlying scalar guidance weight, only the interval). This 1.58 is obtained with class-balanced sampling (Table 1, blue row). On ImageNet 512x512, EPG-L/32 (540M parameters, 800 epochs) reaches FID 2.35 at 75 NFE, same interval-CFG setting. The consistency model, EPG-L/16 (540M parameters, 560 epochs), reaches FID 8.82 at NFE 1 (single-step generation) -- the paper describes this, to the best of its knowledge, as the first successful training of a consistency model directly on high-resolution images without a pretrained VAE or diffusion model. IMM reports 8.05 FID at 1 NFE, which is better, but the paper notes it requires about 11x more training compute. The training-compute claim is a wall-clock comparison in Table 5: DiT-XL/2 needs 506 hours (measured by the authors with the official code on 8xH200) versus 160 hours for EPG-XXL/16, i.e. roughly 32%, which the abstract rounds to 'around 30% of its training compute.' The 160-hour figure is fine-tuning cost only; the paper reports pre-training separately (57 hours for RCM-B/16, 100 hours for RCM-L/16) and does not add it, arguing that pre-training costs less than training the sd-vae-mse VAE (160 hours).",
+     "limitations": "The paper's own Limitations subsection (Section 6) states: 'Our EPGs currently under-perform leading latent-space methods like REPA and RAE. However, the performance gap can be largely explained by a significant disparity in training compute.' It adds that performance is limited by the overall training budget rather than a fundamental limitation of the approach, and leaves for future work the use of powerful off-the-shelf backbones to accelerate scaling. The atlas notes that the method depends on a self-supervised pre-training stage costing 57 to 111 hours in the paper's reports; the paper does not list this as a limitation.",
+     "why_it_matters": "It complicates a clean 'tokenizer-free' story for this line. The model keeps and fine-tunes a pretrained encoder -- what is discarded is specifically the VAE's separately-trained, frozen compression bottleneck, not patchification or pretraining as such. The paper itself never calls this 'tokenizer-free'; it calls itself 'VAE-free' and 'end-to-end pixel-space,' and the fetched text shows the encoder is patch-based (ViT patchify, 16x16 or 32x32) exactly like every other model in this line, and is updated end to end rather than frozen. Calling it tokenizer-free is fair only in the narrow sense that there is no separately-trained, frozen compression network standing between the diffusion process and the pixels; it is not fair in the sense of implying no self-supervised prior or no patch tokenization is involved. This is why the atlas should place it between the pixel-space line and the representation-latent line rather than as a pure member of either."
+    },
+    "changes": [
+     {
+      "finding": "Limitations attributes to the paper a concession that the method relies on a self-supervised pre-training stage, which the Limitations paragraph does not say.",
+      "action": "fixed",
+      "why": "The paper's Limitations paragraph (Section 6) only discusses under-performing REPA and RAE due to training compute and future use of off-the-shelf backbones. It presents SSL pre-training as the method, not a limitation. I replaced the sentence with an atlas-labelled observation. Its 57 to 111 hour pre-training cost comes from the paper's reported figures (57, 100 and 111 hours)."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "summary",
+      "problem": "Check 2d (caveats). The claim 'beats DiT-XL/2 at about 30 percent of its training compute' omits the basis of the figure. Table 5 counts only fine-tuning (160 h for EPG-XXL/16 vs 506 h for DiT-XL/2). The paper's pre-training costs (57 h, 100 h, 111 h) are excluded. The evidence field mentions this, but the summary, which is the part most readers see, does not.",
+      "suggestion": "Say the ~30% is fine-tuning wall-clock only (Table 5: 160 h vs 506 h), with pre-training (57-100 h) reported separately and not included, as the paper does in Table 5 and Appendix B.4.",
+      "severity": "nuance"
+     },
+     {
+      "field": "summary",
+      "problem": "Check 2d (caveats). The 1.58 FID is from the 1600-epoch EPG-G/16 run. The same model at 600 epochs gives 1.75 (Table 1), and the summary gives no training length. The headline is therefore sensitive to training budget, which the paper itself stresses.",
+      "suggestion": "Add 'after 1600 epochs (1.75 at 600 epochs)' next to the 1.58 figure, as Table 1 reports both.",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Table reference is inconsistent with the paper's text. The body text says training efficiency vs DiT is in Table 6, but the training-efficiency table's caption is 'Table 5' and Table 6 is the FID baselines table. The draft cites Table 5 without noting the mismatch.",
+      "suggestion": "Cite the training-efficiency table by its caption label (Table 5) and note that the paper's text refers to it as Table 6.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked every number in the draft (1.58, 2.35, 8.82, 1.87, 8.05, 506/160 h, 57/100/111 h, 12.46 vs 22.44, the 0.77 gap, 11x compute, 1391M/1600 epochs, 540M/560 epochs, 800 epochs for 512) against the paper's tables and text, and found no value that differs or is attributed to the wrong variant. The mechanism claims (encoder not frozen, x-prediction, frozen NT-Xent copy for consistency training, cosine-annealed temperature, same-depth decoder) also match the paper. The limitations quote matches Section 6 verbatim, and the atlas-observation label on the pre-training cost point is appropriate. I found no novelty claim that a listed method contradicts; the consistency \"first\" claim is hedged \"to the authors' knowledge\" and narrowed to high-resolution pixels. Remaining issues are caveat completeness, not factual errors."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "summary",
+   "problem": "Check 2d (caveats). The claim 'beats DiT-XL/2 at about 30 percent of its training compute' omits the basis of the figure. Table 5 counts only fine-tuning (160 h for EPG-XXL/16 vs 506 h for DiT-XL/2). The paper's pre-training costs (57 h, 100 h, 111 h) are excluded. The evidence field mentions this, but the summary, which is the part most readers see, does not.",
+   "suggestion": "Say the ~30% is fine-tuning wall-clock only (Table 5: 160 h vs 506 h), with pre-training (57-100 h) reported separately and not included, as the paper does in Table 5 and Appendix B.4.",
+   "severity": "nuance"
+  },
+  {
+   "field": "summary",
+   "problem": "Check 2d (caveats). The 1.58 FID is from the 1600-epoch EPG-G/16 run. The same model at 600 epochs gives 1.75 (Table 1), and the summary gives no training length. The headline is therefore sensitive to training budget, which the paper itself stresses.",
+   "suggestion": "Add 'after 1600 epochs (1.75 at 600 epochs)' next to the 1.58 figure, as Table 1 reports both.",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "Table reference is inconsistent with the paper's text. The body text says training efficiency vs DiT is in Table 6, but the training-efficiency table's caption is 'Table 5' and Table 6 is the FID baselines table. The draft cites Table 5 without noting the mismatch.",
+   "suggestion": "Cite the training-efficiency table by its caption label (Table 5) and note that the paper's text refers to it as Table 6.",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

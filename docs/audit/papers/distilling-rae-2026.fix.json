@@ -1,0 +1,207 @@
+{
+ "paper": "distilling-rae-2026",
+ "tier": "strong-followup",
+ "started": "2026-12-13T09:52:53+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Identifies that RAE latents are severely anisotropic on a per-token basis, so the standard isotropic-Gaussian-to-data coupling forces curved, hard-to-distill denoising trajectories. Proposes a 'drifting field' distillation method built for this anisotropic geometry, reaching FID 1.48 with only 16 epochs of distillation.",
+    "explained": {
+     "before": "RAE showed strong flow-matching generation with iterative ODE sampling (50 NFE in the paper's Table 4) but was reported to distill poorly into few-step samplers. Separately, Drifting Models emerged as a trajectory-free one-step distillation method that measures distributional discrepancy through a contrastive drifting field rather than matching denoising trajectories, but needed an auxiliary MAE module to stay stable on the dispersed, VAE-style latent spaces it was originally built for.",
+     "problem": "Direct trajectory-matching distillation of RAE-based flow models is unstable because RAE latents are far more anisotropic and curved than VAE latents, roughly two orders of magnitude more curved by the paper's measurements, which breaks methods that assume smooth, nearly straight teacher trajectories.",
+     "idea": "In the distillation setting, where the generator is initialized from a pretrained flow model, RAE's compact, class-clustered latents let a Drifting Model style objective, which supervises a one-step generator through a contrastive field instead of a trajectory, work directly on RAE latents without the auxiliary MAE that stabilized it on dispersed VAE-style spaces. Training from scratch in RAE space is still unsolved.",
+     "method": "The teacher is a pretrained DiT-DH flow model in RAE latent space, and the student is a one-step generator initialized from that same teacher's weights. Real-data CLS tokens used as targets come from a frozen DINO encoder. The drifting objective is defined per RAE token representation, with modifications for stability: a single rather than bidirectional softmax for theoretical consistency, input perturbation that adds tau times a random-direction vector whose norm is Laplace-distributed, partial gradient detachment on negative samples (192 of 256 detached), and a CLS token plus four register tokens, with the drifting loss computed on the CLS token. The paper also adds Internal Drifting Guidance, an extrapolation-based guided sampling pipeline usable at one step for near zero extra cost.",
+     "evidence": "On ImageNet 256x256, DiT-DH-XL reaches FID 1.48 at 1 NFE after 16 epochs (10,000 steps) of distillation, and DiT-DH-L reaches FID 1.82 under the same budget. This surpasses a prior RAE-distillation baseline, MF-RAE, at FID 2.03 for 1 NFE and 1.89 for 2 NFE, and is comparable to the original Drifting Model (1.54 for L/2 in VAE space, 1.61 for L/16 in pixel space, different spaces and model sizes) without needing that method's auxiliary MAE module. In the ablation, removing the y-softmax alone lowers FID from 2.00 to 1.90, input perturbation alone gives 1.88, and both together give 1.86 (Table 5). Adding 192 positive and 192 detached negative samples lowers FID from the 2.00 baseline to 1.74 (Table 3).",
+     "limitations": "The paper concedes that training Drifting Models from scratch without an auxiliary MAE remains an open problem. In Appendix C, from-scratch Drifting training in RAE latents, even with a decode-encode strategy (FID 7.04), still lags state-of-the-art methods, and the authors leave it for future work. Reliance on many same-class positive samples at each update may also hinder scalability, especially for text-to-image generation. The atlas notes that Theorem 1 assumes positives uniform on a sphere and negatives uniform in a cube, in the limit of large dimension.",
+     "why_it_matters": "In this atlas, it is read as closing the perceived gap between RAE's strong generation quality and its reported weakness under distillation. It also shows that a semantically concentrated latent space helps a trajectory-free one-step distillation objective, removing the need for the auxiliary MAE in the distillation setting, although from-scratch Drifting training in RAE space remains unsolved."
+    },
+    "changes": [
+     {
+      "finding": "DiT-DH-XL FID stated as 1.77",
+      "action": "fixed",
+      "why": "Paper reports 1.48 at 1 NFE after 16 epochs (Table 4); 1.77 is a Table 10 guidance-off ablation value."
+     },
+     {
+      "finding": "DiT-DH-L FID stated as 2.12",
+      "action": "fixed",
+      "why": "Table 4 and Sec. 4.2 give 1.82; 2.12 appears nowhere."
+     },
+     {
+      "finding": "Original Drifting Model range 1.61 to 1.77",
+      "action": "fixed",
+      "why": "Table 4 gives 1.54 (L/2, VAE) and 1.61 (L/16, pixel); now stated with space and size caveat and 'comparable'. Also labelled MF-RAE values by NFE."
+     },
+     {
+      "finding": "Removing single softmax causes training collapse",
+      "action": "fixed",
+      "why": "Table 5 shows removal improves FID from 2.00 to 1.90; replaced with Table 5 numbers."
+     },
+     {
+      "finding": "Full modifications lift FID from 1.94 to 1.77",
+      "action": "fixed",
+      "why": "Table 3 gives 2.00 baseline to 1.74 with extra positives and detached negatives."
+     },
+     {
+      "finding": "RAE described as generating in a single denoising pass",
+      "action": "fixed",
+      "why": "Paper says RAE uses iterative ODE sampling, 50 NFE in Table 4."
+     },
+     {
+      "finding": "Unsupported concession that theory rests on a simplified model",
+      "action": "fixed",
+      "why": "Not in paper's limitations; removed and replaced with the paper's stated limitations, plus a labelled atlas note about Theorem 1's assumptions."
+     },
+     {
+      "finding": "From-scratch decode-encode result framing",
+      "action": "fixed",
+      "why": "Attributed to Appendix C with the paper's 'lags behind state-of-the-art' and future-work statement."
+     },
+     {
+      "finding": "Claim that RAE encoder-decoder stays frozen throughout",
+      "action": "fixed",
+      "why": "Paper only states the DINO encoder is frozen for CLS targets; removed the unsupported claim."
+     },
+     {
+      "finding": "Loose Laplace perturbation description and omitted CLS/register tokens",
+      "action": "fixed",
+      "why": "Eq. 12 uses random direction with Laplace norm scaled by tau; added CLS and four register tokens, and named IDG."
+     },
+     {
+      "finding": "Idea and why_it_matters overreach on MAE removal and 'structurally different regime'",
+      "action": "fixed",
+      "why": "Narrowed MAE removal to the distillation setting, noted from-scratch failure (Table 13), and dropped the regime claim."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.before",
+      "problem": "Check 3 (mechanisms) and Check 4: the draft calls Drifting Models a 'trajectory-free one-step distillation method'. The paper says the opposite: 'Drifting Model (Deng et al., 2026) trains a one-step generator from scratch' (Sec. 3.1), and Sec. 2.2 lists it among one-step methods trained from scratch. Distillation is this paper's contribution, not the prior method's.",
+      "suggestion": "Replace with: 'Drifting Models (Deng et al., 2026) train a one-step generator from scratch, evolving the generated distribution toward the real one with a contrastive drifting field instead of matching denoising trajectories.'",
+      "severity": "error"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2(c)/(d): the draft attributes the drop from 2.00 to 1.74 to 'adding 192 positive and 192 detached negative samples'. Table 3 is cumulative: config C is B (input perturbation and no y-softmax, FID 1.86) plus the sample-count changes. The count change alone, relative to B, is 1.86 to 1.74. The 2.00 baseline is not an isolated effect of the sample additions.",
+      "suggestion": "Report the cumulative chain from Table 3: baseline 2.00; plus input perturbation and removing y-softmax 1.86; plus 192 positive and 192 detached negatives 1.74. Make clear the 1.74 step is relative to 1.86.",
+      "severity": "error"
+     },
+     {
+      "field": "summary",
+      "problem": "Check 4 and Check 3: the summary says the drifting field is 'built for this anisotropic geometry'. The paper's argument is that anisotropy and curvature break trajectory-based distillation, and that drifting is chosen because it does not use trajectories. It also argues that RAE's concentrated, well-clustered features suit drifting. The method is not designed around anisotropy.",
+      "suggestion": "Say: 'Uses a drifting-field objective that avoids trajectory matching, so the highly curved RAE trajectories do not hurt it, and that works well because RAE latents are concentrated and semantically clustered.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.before",
+      "problem": "Check 2/Check 6: 'needed an auxiliary MAE module to stay stable on the dispersed, VAE-style latent spaces it was originally built for' overstates the paper. The paper says the original Drifting Model 'heavily relies on an auxiliary MAE' and reports Drifting L/16 in pixel space and L/2 in VAE space. It does not say the model was originally built for VAE latents.",
+      "suggestion": "Drop 'originally built for' VAE-style spaces. Say: the original Drifting Model uses an auxiliary MAE as feature extractor to concentrate features; the paper argues dispersed latents such as SD-VAE's make the drifting attraction term vanish (Theorem 1).",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2(d): the draft equates the 16 epochs with 10,000 steps ('16 epochs (10,000 steps)'). The paper gives 10,000 training steps in its configuration and 16 epochs in Table 4, but does not state that these are the same budget.",
+      "suggestion": "Report the two figures separately: 10,000 training steps (Sec. 4.1) and 16 epochs (Table 4), without asserting they are equivalent.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2(d): the comparison to the original Drifting Model is framed only as 'comparable' FID. The paper's introduction also claims Drift-RAE 'achieves improved FD_DINOv2 without requiring any auxiliary module'. That claim is omitted, so the comparison is incomplete.",
+      "suggestion": "Add: 'The paper also reports improved FD_DINOv2 over the original Drifting Model without the auxiliary MAE (Sec. 1).'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "Most numbers check out against Tables 4 and 5 (1.48, 1.82, 2.03, 1.89, 1.54, 1.61, 2.00/1.90/1.88/1.86). The limitations match Sec. 4.4 and Appendix C. The method description matches Sec. 3.3 and B.2 on the detached negatives, the single softmax, the Laplace-norm perturbation, and the CLS plus register tokens. The main problems are a factual mischaracterization of Drifting Models as a distillation method in the 'before' field, and a cumulative ablation (Table 3) presented as the effect of one change. Fix these before use."
+   }
+  },
+  {
+   "revision": {
+    "summary": "Identifies that RAE latents are severely anisotropic on a per-token basis, so the standard isotropic-Gaussian-to-data coupling forces curved, hard-to-distill denoising trajectories. Proposes a 'drifting field' distillation method built for this anisotropic geometry, reaching FID 1.48 with only 16 epochs of distillation.",
+    "explained": {
+     "before": "RAE showed strong flow-matching generation with iterative ODE sampling (50 NFE in the paper's Table 4) but was reported to distill poorly into few-step samplers. Separately, Drifting Models train a one-step generator from scratch, evolving the generated distribution toward the real one with a contrastive drifting field instead of matching denoising trajectories, but needed an auxiliary MAE module to stay stable on the dispersed, VAE-style latent spaces it was originally built for.",
+     "problem": "Direct trajectory-matching distillation of RAE-based flow models is unstable because RAE latents are far more anisotropic and curved than VAE latents, roughly two orders of magnitude more curved by the paper's measurements, which breaks methods that assume smooth, nearly straight teacher trajectories.",
+     "idea": "In the distillation setting, where the generator is initialized from a pretrained flow model, RAE's compact, class-clustered latents let a Drifting Model style objective, which supervises a one-step generator through a contrastive field instead of a trajectory, work directly on RAE latents without the auxiliary MAE that stabilized it on dispersed VAE-style spaces. Training from scratch in RAE space is still unsolved.",
+     "method": "The teacher is a pretrained DiT-DH flow model in RAE latent space, and the student is a one-step generator initialized from that same teacher's weights. Real-data CLS tokens used as targets come from a frozen DINO encoder. The drifting objective is defined per RAE token representation, with modifications for stability: a single rather than bidirectional softmax for theoretical consistency, input perturbation that adds tau times a random-direction vector whose norm is Laplace-distributed, partial gradient detachment on negative samples (192 of 256 detached), and a CLS token plus four register tokens, with the drifting loss computed on the CLS token. The paper also adds Internal Drifting Guidance, an extrapolation-based guided sampling pipeline usable at one step for near zero extra cost.",
+     "evidence": "On ImageNet 256x256, DiT-DH-XL reaches FID 1.48 at 1 NFE after 16 epochs (10,000 steps) of distillation, and DiT-DH-L reaches FID 1.82 under the same budget. This surpasses a prior RAE-distillation baseline, MF-RAE, at FID 2.03 for 1 NFE and 1.89 for 2 NFE, and is comparable to the original Drifting Model (1.54 for L/2 in VAE space, 1.61 for L/16 in pixel space, different spaces and model sizes) without needing that method's auxiliary MAE module. In the ablation, removing the y-softmax alone lowers FID from 2.00 to 1.90, input perturbation alone gives 1.88, and both together give 1.86 (Table 5). Table 3 is cumulative: the baseline is 2.00, adding input perturbation and removing the y-softmax gives 1.86, and further adding 192 positive and 192 detached negative samples gives 1.74, so the sample-count change accounts for the step from 1.86 to 1.74.",
+     "limitations": "The paper concedes that training Drifting Models from scratch without an auxiliary MAE remains an open problem. In Appendix C, from-scratch Drifting training in RAE latents, even with a decode-encode strategy (FID 7.04), still lags state-of-the-art methods, and the authors leave it for future work. Reliance on many same-class positive samples at each update may also hinder scalability, especially for text-to-image generation. The atlas notes that Theorem 1 assumes positives uniform on a sphere and negatives uniform in a cube, in the limit of large dimension.",
+     "why_it_matters": "In this atlas, it is read as closing the perceived gap between RAE's strong generation quality and its reported weakness under distillation. It also shows that a semantically concentrated latent space helps a trajectory-free one-step distillation objective, removing the need for the auxiliary MAE in the distillation setting, although from-scratch Drifting training in RAE space remains unsolved."
+    },
+    "changes": [
+     {
+      "finding": "before called Drifting Models a trajectory-free one-step distillation method",
+      "action": "fixed",
+      "why": "The paper says (Sec. 3.1, 2.2) Drifting Models train a one-step generator from scratch; distillation is this paper's contribution. Rewrote the sentence accordingly."
+     },
+     {
+      "finding": "evidence attributed the 2.00 to 1.74 drop to adding 192 positive and 192 detached negative samples",
+      "action": "fixed",
+      "why": "Table 3 is cumulative: 2.00, then 1.86 with input perturbation and no y-softmax, then 1.74 with the added samples. The sample change alone is 1.86 to 1.74, so the entry now gives the chain."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "evidence",
+      "problem": "Check 2d (caveat dropped). The 1.48 headline is reached with Internal Drifting Guidance at omega=1.4. Table 10 gives 1.74 for CLS+extra tokens at lambda=1.0 (no guidance) and 1.48 at lambda=1.4. The draft presents 1.48 as the result of the distillation objective and never says it depends on IDG.",
+      "suggestion": "State that 1.48 uses IDG with omega=1.4 (intermediate layers 8 and 14). Without guidance the same model gives 1.74 (Table 10, lambda=1.0). Keep the 1.86 to 1.74 attribution to the sample-count change in Table 3 (config C has no guidance).",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2d (unmatched compute). The comparison to the original Drifting Model (FID 1.54 for L/2, 1280 epochs, trained from scratch) omits the training budget. Drift-RAE uses 16 epochs of distillation. The draft lists space and model size differences but not this roughly 80x epoch gap or the from-scratch versus distillation difference, which weakens the word 'comparable'.",
+      "suggestion": "Add that the original Drifting L/2 result uses 1280 epochs of from-scratch training (Table 4), versus 16 epochs of distillation for Drift-RAE, in addition to the space and model-size differences.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.before",
+      "problem": "Check 3/Check 6 (framing beyond the paper). The draft says the original Drifting Model was 'built for' dispersed VAE-style latent spaces. The paper only says the original needs an MAE to concentrate features and that SD-VAE latents are dispersed (Table 2). It does not say the original was designed for VAE latents. Table 4 lists the original Drifting Model in both pixel (L/16) and VAE (L/2) spaces.",
+      "suggestion": "Replace with: 'needed an auxiliary MAE feature extractor to concentrate features, because the dispersed SD-VAE-style latent spaces it was evaluated on are otherwise unstable (Theorem 1; Table 2).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.method",
+      "problem": "Check 3 (mechanism stated inconsistently). The draft says the drifting objective is 'defined per RAE token' and also that 'the drifting loss [is] computed on the CLS token.' The paper's Eq. 10 sums over all C patch tokens, while Section 3.3 says the CLS token is the one used to compute the drifting loss. The draft does not say which one is used or that the paper is ambiguous.",
+      "suggestion": "State what the paper specifies: Eq. 10 sums over patch tokens, and Section 3.3 says the CLS token is taken for the drifting loss with the four register tokens carrying no target. Note that the paper does not fully reconcile these two descriptions.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked every number against Tables 3, 4, 5 and 10 and the text. All the draft's values match: 1.48, 1.82, 2.03 (MF-RAE 1 NFE), 1.89 (MF-RAE 2 NFE), 1.54 and 1.61, 2.00/1.90/1.88/1.86 in Table 5, 1.86 and 1.74 in Table 3, 10,000 steps, 16 epochs, and the 192 detached and 256 positive settings. The mechanisms are described correctly: the frozen DINO CLS targets, the single softmax, Laplace-norm perturbation with tau scale, the student initialized from the teacher, and the continuous per-token objective. The limitations match Section 4.4 and Appendix C, and the atlas's Theorem 1 note is labelled. The draft makes no novelty claim that the paper's related work contradicts. The findings are about caveat completeness and framing, not wrong numbers. No error-severity findings."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "evidence",
+   "problem": "Check 2d (caveat dropped). The 1.48 headline is reached with Internal Drifting Guidance at omega=1.4. Table 10 gives 1.74 for CLS+extra tokens at lambda=1.0 (no guidance) and 1.48 at lambda=1.4. The draft presents 1.48 as the result of the distillation objective and never says it depends on IDG.",
+   "suggestion": "State that 1.48 uses IDG with omega=1.4 (intermediate layers 8 and 14). Without guidance the same model gives 1.74 (Table 10, lambda=1.0). Keep the 1.86 to 1.74 attribution to the sample-count change in Table 3 (config C has no guidance).",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "Check 2d (unmatched compute). The comparison to the original Drifting Model (FID 1.54 for L/2, 1280 epochs, trained from scratch) omits the training budget. Drift-RAE uses 16 epochs of distillation. The draft lists space and model size differences but not this roughly 80x epoch gap or the from-scratch versus distillation difference, which weakens the word 'comparable'.",
+   "suggestion": "Add that the original Drifting L/2 result uses 1280 epochs of from-scratch training (Table 4), versus 16 epochs of distillation for Drift-RAE, in addition to the space and model-size differences.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.before",
+   "problem": "Check 3/Check 6 (framing beyond the paper). The draft says the original Drifting Model was 'built for' dispersed VAE-style latent spaces. The paper only says the original needs an MAE to concentrate features and that SD-VAE latents are dispersed (Table 2). It does not say the original was designed for VAE latents. Table 4 lists the original Drifting Model in both pixel (L/16) and VAE (L/2) spaces.",
+   "suggestion": "Replace with: 'needed an auxiliary MAE feature extractor to concentrate features, because the dispersed SD-VAE-style latent spaces it was evaluated on are otherwise unstable (Theorem 1; Table 2).'",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.method",
+   "problem": "Check 3 (mechanism stated inconsistently). The draft says the drifting objective is 'defined per RAE token' and also that 'the drifting loss [is] computed on the CLS token.' The paper's Eq. 10 sums over all C patch tokens, while Section 3.3 says the CLS token is the one used to compute the drifting loss. The draft does not say which one is used or that the paper is ambiguous.",
+   "suggestion": "State what the paper specifies: Eq. 10 sums over patch tokens, and Section 3.3 says the CLS token is taken for the drifting loss with the four register tokens carrying no target. Note that the paper does not fully reconcile these two descriptions.",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

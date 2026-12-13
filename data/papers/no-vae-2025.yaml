@@ -27,12 +27,14 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
-summary: Pretrains an encoder self-supervised and then finetunes the whole thing end to end in pixels,
-  reaching ImageNet 256 FID 1.58 at roughly 30 percent of DiT's training compute, and producing the first
-  working pixel-space consistency model. Notable because it keeps a pretrained encoder while discarding
-  the VAE, so it sits between this line and the representation-latent one.
+  verified_on: '2026-12-13'
+  verified_by: 'audit 2026-12-13: sonnet revised from full text, haiku re-checked'
+summary: Pretrains an encoder self-supervised and then finetunes the whole thing end to end in pixels.
+  EPG-G/16 reaches ImageNet 256 FID 1.58 (with class-balanced sampling), and EPG-XXL/16 (FID 1.87) beats
+  DiT-XL/2 at about 30 percent of its training compute. To the authors' knowledge, it is the first consistency
+  model successfully trained directly on high-resolution pixels without a pre-trained VAE or diffusion
+  model. Notable because it keeps a pretrained encoder while discarding the VAE, so it sits between this
+  line and the representation-latent one.
 explanation: null
 abstract: 'Pixel-space generative models are often more difficult to train and generally underperform
   compared to their latent-space counterparts, leaving a persistent performance and efficiency gap. In
@@ -50,10 +52,10 @@ abstract: 'Pixel-space generative models are often more difficult to train and g
   This marks the first successful training of a consistency model directly on high-resolution images without
   relying on pre-trained VAEs or diffusion models. Our codes are available at: \href{https://github.com/AMAP-ML/EPG}{https://github.com/AMAP-ML/EPG}'
 explained:
-  before: By this point in the line, PixNerd and PixelDiT had shown a VAE could be removed entirely and
-    training done from a random initialization, but pixel-space models still lagged latent-space ones
-    in training efficiency and final quality -- the paper frames this as 'a persistent performance and
-    efficiency gap' that plain from-scratch pixel training had not closed.
+  before: Prior pixel-space work such as ADM, RIN, simple diffusion and VDM++ trained diffusion models
+    directly on pixels, but the paper says none matched VAE-based methods in training performance and
+    inference efficiency, which it attributes to the computational cost of the backbone and slow convergence.
+    It frames this as 'a persistent performance and efficiency gap' that its own method sets out to close.
   problem: Whether pixel-space diffusion and consistency models can be made to match or beat latent-space
     models in both quality and training efficiency by giving the network a better starting point than
     random initialization, without reintroducing a VAE.
@@ -64,34 +66,45 @@ explained:
     the representation the encoder learns is already suited to the trajectory the diffusion model will
     later have to traverse.
   method: 'Stage 1 pretrains a ViT encoder (16x16 patches at 256 resolution, 32x32 at 512) with a combined
-    contrastive loss and a representation-consistency loss (an InfoNCE-style objective with a two-stage
-    temperature schedule) that pulls together encoder representations of points evolving along the same
-    deterministic sampling trajectory, using a momentum encoder (EMA 0.99) and a 3-layer projector head,
-    trained for 600K steps (480 epochs) on ImageNet-1K. Stage 2 discards the projector, attaches a randomly
-    initialized decoder (same depth as the encoder, residual connections between them, adaLN-Zero time
-    conditioning) to the pretrained encoder, and fine-tunes the whole encoder-decoder end to end -- the
-    encoder is explicitly not frozen; an ablation shows a frozen encoder gets FID 22.44 versus 12.46 when
-    it is updated end to end. There is no VAE, no learned compression bottleneck, and no separately-trained
-    latent space at any point: the encoder-decoder is the full diffusion denoiser operating on pixel patches,
-    predicting the clean image (x-prediction) rather than noise or velocity. The same fine-tuned backbone
-    is used to train both a diffusion model and, separately, a consistency model (the latter adds an auxiliary
-    contrastive loss against a frozen copy of the pretrained encoder for stability).'
+    contrastive loss and a representation-consistency loss (an InfoNCE-style objective with a linearly
+    interpolated temperature, τ1=0.1 to τ2=0.2, where τ2 is annealed toward τ1 by a cosine schedule) that
+    pulls together encoder representations of points evolving along the same deterministic sampling trajectory,
+    using a momentum encoder (EMA 0.99) and a 3-layer projector head, trained for 600K steps (480 epochs)
+    on ImageNet-1K. Stage 2 discards the projector, attaches a randomly initialized decoder (same depth
+    as the encoder, residual connections between them, adaLN-Zero time conditioning) to the pretrained
+    encoder, and fine-tunes the whole encoder-decoder end to end -- the encoder is explicitly not frozen;
+    an ablation (Table 13, XL architecture, pretrained weights at 600K steps) shows a frozen encoder gets
+    FID 22.44 versus 12.46 when it is updated end to end. There is no VAE, no learned compression bottleneck,
+    and no separately-trained latent space at any point: the encoder-decoder is the full diffusion denoiser
+    operating on pixel patches, predicting the clean image (x-prediction) rather than noise or velocity.
+    Diffusion and consistency models are each fine-tuned separately under their own training configurations
+    from the pretrained encoder. For consistency training, an auxiliary NT-Xent loss against a frozen
+    copy of the pretrained encoder adds supervision from clean images, since standard consistency training
+    converged slowly and gave suboptimal quality when the supervising signal came only from clean data.
+    The paper''s introduction notes that using self-supervised learning directly as the pre-training method
+    is ineffective because of representation collapse on strongly noised images, which motivates the trajectory-aligned
+    objective.'
   evidence: 'On ImageNet 256x256, the largest diffusion model, EPG-G/16 (1391M parameters, 1600 epochs),
     reaches FID 1.58 at 75 NFE using interval-CFG with guidance interval (0.19, 1.61] (the paper does
-    not state the underlying scalar guidance weight, only the interval). On ImageNet 512x512, EPG-L/32
-    (540M parameters, 800 epochs) reaches FID 2.35 at 75 NFE, same interval-CFG setting. The consistency
-    model, EPG-L/16 (540M parameters, 560 epochs), reaches FID 8.82 at NFE 1 (single-step generation)
-    -- the paper describes this as the first successful training of a consistency model directly on high-resolution
-    pixels without a pretrained VAE or diffusion teacher. The training-compute claim is a wall-clock comparison
-    in Table 5: DiT-XL/2 needs 506 GPU-hours on their hardware versus 160 GPU-hours for EPG-XXL/16, i.e.
-    roughly 32%, which the abstract rounds to ''around 30% of its training compute.'''
+    not state the underlying scalar guidance weight, only the interval). This 1.58 is obtained with class-balanced
+    sampling (Table 1, blue row). On ImageNet 512x512, EPG-L/32 (540M parameters, 800 epochs) reaches
+    FID 2.35 at 75 NFE, same interval-CFG setting. The consistency model, EPG-L/16 (540M parameters, 560
+    epochs), reaches FID 8.82 at NFE 1 (single-step generation) -- the paper describes this, to the best
+    of its knowledge, as the first successful training of a consistency model directly on high-resolution
+    images without a pretrained VAE or diffusion model. IMM reports 8.05 FID at 1 NFE, which is better,
+    but the paper notes it requires about 11x more training compute. The training-compute claim is a wall-clock
+    comparison in Table 5: DiT-XL/2 needs 506 hours (measured by the authors with the official code on
+    8xH200) versus 160 hours for EPG-XXL/16, i.e. roughly 32%, which the abstract rounds to ''around 30%
+    of its training compute.'' The 160-hour figure is fine-tuning cost only; the paper reports pre-training
+    separately (57 hours for RCM-B/16, 100 hours for RCM-L/16) and does not add it, arguing that pre-training
+    costs less than training the sd-vae-mse VAE (160 hours).'
   limitations: 'The paper''s own Limitations subsection (Section 6) states: ''Our EPGs currently under-perform
-    leading latent-space methods like REPA and RAE. However, the performance gap can largely be explained
-    by a significant disparity in training compute.'' It also concedes that using self-supervised pretraining
-    directly as a diffusion pretraining method is ''ineffective, due to its representation collapse on
-    images of strong noise,'' which is why the two-stage recipe (pretrain a clean-and-trajectory-aware
-    encoder, then fine-tune with a fresh decoder) is needed rather than simply reusing an off-the-shelf
-    SSL encoder.'
+    leading latent-space methods like REPA and RAE. However, the performance gap can be largely explained
+    by a significant disparity in training compute.'' It adds that performance is limited by the overall
+    training budget rather than a fundamental limitation of the approach, and leaves for future work the
+    use of powerful off-the-shelf backbones to accelerate scaling. The atlas notes that the method depends
+    on a self-supervised pre-training stage costing 57 to 111 hours in the paper''s reports; the paper
+    does not list this as a limitation.'
   why_it_matters: It complicates a clean 'tokenizer-free' story for this line. The model keeps and fine-tunes
     a pretrained encoder -- what is discarded is specifically the VAE's separately-trained, frozen compression
     bottleneck, not patchification or pretraining as such. The paper itself never calls this 'tokenizer-free';

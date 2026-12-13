@@ -1,0 +1,224 @@
+{
+ "paper": "editscore-2025",
+ "tier": "strong-followup",
+ "started": "2026-12-13T09:54:26+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Scores an edit as the geometric mean of semantic consistency, covering both instruction following and region preservation, and perceptual quality, validated against a companion benchmark and used to train a policy with Flow-GRPO.",
+    "explained": {
+     "before": "RL had already improved text-to-image generation, through methods such as Flow-GRPO and DanceGRPO, but had barely been applied to image editing because no reliable reward signal for editing existed. Proprietary VLMs such as GPT-5 were too expensive to call at RL scale, and open-source VLMs were not accurate enough, and Qwen2.5-VL-72B reached only 0.621 overall accuracy on the paper's own benchmark (Table 2; the text says it falls short of 0.612) and scored worse than chance, 0.435, on consistency judgments.",
+     "problem": "Image-editing RL needs a reliable, efficient, and scalable reward oracle that accurately scores the quality of an edit given an instruction, and no such model or public benchmark for it existed.",
+     "idea": "Build a benchmark of expert-annotated edit preferences, then train a family of specialized reward models that score every edit as the geometric mean of a semantic-consistency score, covering instruction following and region preservation together, and a perceptual-quality score, and show that this specialized signal, not raw model scale, is what makes online RL for editing work.",
+     "method": "EditReward-Bench pairs 3,072 preference pairs across four categories (Subject, Appearance, Scene, Advanced) and three axes (Prompt Following, Consistency, Overall Quality), drawn from the outputs of 11 editing models and annotated by expert pairs who discuss to a joint consensus, with tiered rankings decomposed into pairwise preferences. EditScore fine-tunes Qwen2.5-VL (7B, 32B, 72B) with LoRA rank 32 on 70,000 GPT-4.1-annotated samples, curated by k-center greedy sampling and filtered to remove unachievable or low-discriminability cases; each model outputs chain-of-thought reasoning plus a scalar score, and the final score is the geometric mean of the semantic-consistency and perceptual-quality scores. A self-ensemble strategy averages several independent stochastic forward passes per input triplet. The resulting reward trains OmniGen2 with Flow-GRPO adapted to OmniGen2's SDE formulation, using 20 sampling timesteps, a group size of 12, and a KL penalty of 0.04. This is a reward-model and benchmark contribution, not an editing method.",
+     "evidence": "EditScore-72B with a 4-pass ensemble reaches 0.763 overall accuracy on EditReward-Bench, close to GPT-5's 0.755 and above GPT-4.1's 0.705; EditScore-7B single-pass already reaches 0.659 overall, above Qwen2.5-VL-72B's 0.621 (Table 2). Using EditScore-7B (Avg@4), the 4-pass ensemble, as the RL reward, OmniGen2's GEdit-Bench-EN overall score rises from 6.28 to 6.68 and its semantic-consistency (SC) score from 6.72 to 7.20; its ImgEdit-Bench overall score rises from 3.40 to 3.63. Using Qwen2.5-VL-72B as the reward instead gives unstable optimization and only a small overall gain (6.28 to 6.42, Table 4).",
+     "limitations": "EditScore is weakest on subjective tasks (Portrait Beautification, 0.284 base accuracy for EditScore-7B, 0.569 with Avg@4) and compositional Hybrid Edits (0.519 base, 0.571 with Avg@4), where it can over-reward partial success; the authors attribute this to base-VLM pixel-level limits, high human disagreement on subjective data, and rare compositional training samples (Appendix L). The atlas notes that the RL run used 32 H100 GPUs and that EditReward-Bench covers 13 tasks, with downstream RL evaluated on GEdit-Bench and ImgEdit-Bench; the authors do not frame these as limitations. The authors suggest reward variance, rather than annotator accuracy, can be the dominant factor, based on one comparison of GPT-4.1 and GPT-5 labels: reward models trained on each had near-identical accuracy (0.637 versus 0.638), but the GPT-4.1-trained one had higher score standard deviation (2.868 versus 2.533) and gave a better policy (6.375 versus 6.292 under GPT-4.1 scoring, Section 6.5).",
+     "why_it_matters": "It shows the bottleneck blocking RL for image editing was reward fidelity rather than the RL algorithm itself. The authors state that code, models, data and benchmark will be released publicly, as an alternative to expensive proprietary VLM calls."
+    },
+    "changes": [
+     {
+      "finding": "before: Qwen2.5-VL-72B numbers 0.563 and 0.376 are the 32B values",
+      "action": "fixed",
+      "why": "Table 2 gives the 72B base as O=0.621 and C=0.435; 0.563 and 0.376 are 32B. The text's 0.612 conflicts with the table, so both are noted."
+     },
+     {
+      "finding": "evidence: 0.563 as Qwen2.5-VL-72B baseline",
+      "action": "fixed",
+      "why": "The 72B overall accuracy is 0.621 in Table 2, so the comparison now uses it."
+     },
+     {
+      "finding": "evidence: RL result omits that EditScore-7B (Avg@4) was used",
+      "action": "fixed",
+      "why": "Table 4 lists the RL reward as EditScore-7B (Avg@4), the 4-pass ensemble, so this is now stated."
+     },
+     {
+      "finding": "evidence: 'semantic-control score' is not the paper's term",
+      "action": "fixed",
+      "why": "The paper's SC is Semantic Consistency, so it is renamed. The 6.72 to 7.20 numbers are unchanged."
+     },
+     {
+      "finding": "evidence: Qwen2.5-VL-72B reward 'causes RL training to collapse'",
+      "action": "fixed",
+      "why": "Section 6.3.1 reports unstable optimization, and Table 4 shows overall rising from 6.28 to 6.42. Collapse is only the Introduction's general statement."
+     },
+     {
+      "finding": "method: 'keeping only pairs with full annotator agreement'",
+      "action": "fixed",
+      "why": "The paper describes two-annotator discussion to a consensus and tiered rankings decomposed into pairs, with no filtering by full agreement."
+     },
+     {
+      "finding": "method: meta-commentary about the space/protection-mechanism axis",
+      "action": "fixed",
+      "why": "It refers to a template axis the paper does not have. It is replaced with a plain statement that this is a reward-model and benchmark contribution."
+     },
+     {
+      "finding": "limitations: paper's stated limitations missing",
+      "action": "fixed",
+      "why": "Appendix L concedes weakness on Portrait Beautification and Hybrid Edit, over-rewarding of partial success, and its causes. The numbers are the EditScore-7B values from Table 14."
+     },
+     {
+      "finding": "limitations: 32 H100 GPUs and 13 tasks presented as limitations without a label",
+      "action": "fixed",
+      "why": "The paper does not frame these as limitations, so they are now labelled as the atlas's observation."
+     },
+     {
+      "finding": "limitations: reward variance claim stated as firm",
+      "action": "fixed",
+      "why": "Section 6.5 says variance 'can be' the dominant factor, from one GPT-4.1 versus GPT-5 comparison. The wording is hedged and the numbers carry their setting. I also dropped the unsupported 'they note complicates accuracy-based reward selection'."
+     },
+     {
+      "finding": "why_it_matters: FID and CLIP score comparison",
+      "action": "fixed",
+      "why": "The comparison is the atlas's own and is not in the paper, so it is removed."
+     },
+     {
+      "finding": "why_it_matters: open reward model and public benchmark stated as fact",
+      "action": "fixed",
+      "why": "The paper only says code, models, data and benchmark 'will be released publicly', so the sentence now says the authors state this."
+     },
+     {
+      "finding": "problem: 'not to be gamed by the policy' framing",
+      "action": "fixed",
+      "why": "The paper frames the need as a reliable, efficient, and scalable oracle that accurately scores edit quality, and the field now uses that wording."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "problem",
+      "problem": "Check 1/6: The claim that 'no such model or public benchmark for it existed' is contradicted by the paper. Related Work cites existing editing reward models (Zhang et al. 2024a/HIVE, which fine-tunes BLIP; Chen et al. 2025/ADIEE, which trains LLaVA-Next-8B) and Table 1 lists public benchmarks ImagenHub and GenAI-Bench. The paper's actual point is that these are narrow in task coverage, use outdated editors, or are not open-source.",
+      "suggestion": "Narrow the claim to the paper's wording: no open-source reward model specialized for instruction-guided editing covered the 13 task types and recent SOTA editors. Prior reward models (HIVE, ADIEE) were not open-source and used outdated editors or CLIP-based labels; existing benchmarks (ImagenHub, GenAI-Bench) have narrower task coverage and no multi-dimensional proprietary-model data.",
+      "severity": "error"
+     },
+     {
+      "field": "before",
+      "problem": "Check 1: 'had barely been applied to image editing' overstates the paper. The paper says RL for editing 'remains largely underexplored' and cites prior RL-for-editing work (Wei et al. 2025/Skywork UniPic 2.0, Ahmadi et al. 2025, Wu et al. 2025a). Also the parenthetical about the 0.612 vs 0.621 discrepancy is an atlas note placed inside a paper-facing field; the paper's text says 'falls short of 0.612' while Table 2 gives 0.621.",
+      "suggestion": "Use the paper's wording: RL for image editing 'remains largely underexplored', with recent attempts (e.g. UniPic 2.0, autoregressive editing RL) limited by the reward signal. Move the 0.612/0.621 discrepancy to the notes, and cite Table 2 (0.621) as the table value.",
+      "severity": "nuance"
+     },
+     {
+      "field": "method",
+      "problem": "Check 3: The reward description omits two mechanisms the paper treats as part of EditScore: the score range expanded from [0,10] to [0,25] (chosen by ablation, Table 3) and the reasoning-before-scoring output format. Both are needed to reproduce the reward.",
+      "suggestion": "Add: 'the VIEScore prompt is modified to require reasoning before scoring and to use a 0–25 range per sub-score (SC and PQ), chosen because [0,25] peaked in the Table 3 ablation and reasoning-first improved accuracy (0.621 to 0.659 for EditScore-7B).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2(d): The headline comparison 'EditScore-72B with a 4-pass ensemble reaches 0.763 ... close to GPT-5's 0.755' is compute-unmatched: GPT-5 is a single zero-shot pass, while EditScore uses K=4 forward passes. The paper itself frames compute matching via Figure 2 and Table 9. The draft names the 4-pass ensemble but does not note the asymmetry.",
+      "suggestion": "Add the caveat: 'GPT-5 is scored once; the 0.763 figure uses four stochastic passes, so the comparison is not compute-matched (single-pass EditScore-72B gets 0.703, Table 2).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "why_it_matters",
+      "problem": "Check 2(d) / Check 5: The RL gains are reported on GEdit-Bench, the same benchmark used for the RL hyperparameter ablations (Appendix E, 'all results ... based on GEdit-Bench') and for the best-of-N experiment. The draft omits this tuning-and-evaluation overlap. The claim that the bottleneck was 'reward fidelity rather than the RL algorithm itself' is also an inference the paper does not test directly; the paper reports only that reward is the key lever and that TempFlow-GRPO adds gains on top.",
+      "suggestion": "Note that hyperparameters (T=20, G=12) were selected via ablations on GEdit-Bench, the same benchmark reporting the RL gains. Reword the bottleneck claim to: 'the paper argues reward fidelity is the key bottleneck; it does not ablate alternative RL algorithms against a fixed reward to isolate this.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "limitations",
+      "problem": "Check 5: The field mixes non-limitations into the limitations field. The GPU count and 13-task count are the atlas's own observations (labelled, but irrelevant to limitations). The reward-variance finding is a result, not a limitation. Meanwhile, the paper's Appendix L failure mode that EditScore 'may be overly conservative' (scoring a subtle skin-smoothing edit 0/25) is omitted.",
+      "suggestion": "Remove the GPU and task-count observations, or move them to notes. Move the reward-variance point to the results. Add Appendix L's overly-conservative failure: 'EditScore may be overly conservative or lack the visual acuity to detect subtle aesthetic enhancements (Figure 7).'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked every number against Tables 2, 4, 6, 10, 12, and Appendix L. The numbers themselves are correct: 0.763, 0.755, 0.705, 0.659, 0.621, 0.435, 0.284/0.569, 0.519/0.571, 6.28→6.68, 6.72→7.20, 3.40→3.63, 6.28→6.42, 0.637 vs 0.638, 2.868 vs 2.533, 6.375 vs 6.292. Mechanisms are right: LoRA r=32, Qwen2.5-VL base, geometric mean of SC and PQ, arithmetic-mean K-pass ensemble, Flow-GRPO with T=20, G=12, KL 0.04. The one error is the 'no such model or public benchmark existed' claim, which the paper's related work and Table 1 contradict. The rest are hedges and completeness points. The 0.612/0.621 discrepancy is in the paper itself; the draft handles it reasonably but the note belongs outside the paper-facing field."
+   }
+  },
+  {
+   "revision": {
+    "summary": "Scores an edit as the geometric mean of semantic consistency, covering both instruction following and region preservation, and perceptual quality, validated against a companion benchmark and used to train a policy with Flow-GRPO.",
+    "explained": {
+     "before": "RL had already improved text-to-image generation, through methods such as Flow-GRPO and DanceGRPO, but had barely been applied to image editing because no reliable reward signal for editing existed. Proprietary VLMs such as GPT-5 were too expensive to call at RL scale, and open-source VLMs were not accurate enough, and Qwen2.5-VL-72B reached only 0.621 overall accuracy on the paper's own benchmark (Table 2; the text says it falls short of 0.612) and scored worse than chance, 0.435, on consistency judgments.",
+     "problem": "Image-editing RL needs a reliable, efficient, and scalable reward oracle that accurately scores the quality of an edit given an instruction, and the community lacked a powerful open-source reward model for it. Earlier editing reward models were not open-source and relied on outdated editors, CLIP-based labels, or limited task categories, and existing benchmarks such as ImagenHub and GenAI-Bench cover fewer tasks and include no proprietary-model outputs.",
+     "idea": "Build a benchmark of expert-annotated edit preferences, then train a family of specialized reward models that score every edit as the geometric mean of a semantic-consistency score, covering instruction following and region preservation together, and a perceptual-quality score, and show that this specialized signal, not raw model scale, is what makes online RL for editing work.",
+     "method": "EditReward-Bench pairs 3,072 preference pairs across four categories (Subject, Appearance, Scene, Advanced) and three axes (Prompt Following, Consistency, Overall Quality), drawn from the outputs of 11 editing models and annotated by expert pairs who discuss to a joint consensus, with tiered rankings decomposed into pairwise preferences. EditScore fine-tunes Qwen2.5-VL (7B, 32B, 72B) with LoRA rank 32 on 70,000 GPT-4.1-annotated samples, curated by k-center greedy sampling and filtered to remove unachievable or low-discriminability cases; each model outputs chain-of-thought reasoning plus a scalar score, and the final score is the geometric mean of the semantic-consistency and perceptual-quality scores. A self-ensemble strategy averages several independent stochastic forward passes per input triplet. The resulting reward trains OmniGen2 with Flow-GRPO adapted to OmniGen2's SDE formulation, using 20 sampling timesteps, a group size of 12, and a KL penalty of 0.04. This is a reward-model and benchmark contribution, not an editing method.",
+     "evidence": "EditScore-72B with a 4-pass ensemble reaches 0.763 overall accuracy on EditReward-Bench, close to GPT-5's 0.755 and above GPT-4.1's 0.705; EditScore-7B single-pass already reaches 0.659 overall, above Qwen2.5-VL-72B's 0.621 (Table 2). Using EditScore-7B (Avg@4), the 4-pass ensemble, as the RL reward, OmniGen2's GEdit-Bench-EN overall score rises from 6.28 to 6.68 and its semantic-consistency (SC) score from 6.72 to 7.20; its ImgEdit-Bench overall score rises from 3.40 to 3.63. Using Qwen2.5-VL-72B as the reward instead gives unstable optimization and only a small overall gain (6.28 to 6.42, Table 4).",
+     "limitations": "EditScore is weakest on subjective tasks (Portrait Beautification, 0.284 base accuracy for EditScore-7B, 0.569 with Avg@4) and compositional Hybrid Edits (0.519 base, 0.571 with Avg@4), where it can over-reward partial success; the authors attribute this to base-VLM pixel-level limits, high human disagreement on subjective data, and rare compositional training samples (Appendix L). The atlas notes that the RL run used 32 H100 GPUs and that EditReward-Bench covers 13 tasks, with downstream RL evaluated on GEdit-Bench and ImgEdit-Bench; the authors do not frame these as limitations. The authors suggest reward variance, rather than annotator accuracy, can be the dominant factor, based on one comparison of GPT-4.1 and GPT-5 labels: reward models trained on each had near-identical accuracy (0.637 versus 0.638), but the GPT-4.1-trained one had higher score standard deviation (2.868 versus 2.533) and gave a better policy (6.375 versus 6.292 under GPT-4.1 scoring, Section 6.5).",
+     "why_it_matters": "It shows the bottleneck blocking RL for image editing was reward fidelity rather than the RL algorithm itself. The authors state that code, models, data and benchmark will be released publicly, as an alternative to expensive proprietary VLM calls."
+    },
+    "changes": [
+     {
+      "finding": "The problem field claimed no such model or public benchmark existed, but the paper cites prior editing reward models (HIVE, ADIEE) and public benchmarks (ImagenHub, GenAI-Bench).",
+      "action": "fixed",
+      "why": "The paper says the community lacks a powerful open-source option. It says earlier reward models were not open-source, used outdated editors or CLIP labels, and had limited task categories. Table 1 shows the existing benchmarks cover fewer tasks and have no proprietary-model data. I rewrote the problem sentence to say this."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "limitations",
+      "problem": "The annotator-source / reward-variance paragraph (Table 6, Section 6.5) is not a limitation. The paper presents it as a key insight, not a concession. Its numbers are correct (0.637 vs 0.638 accuracy, 2.868 vs 2.533 std, 6.375 vs 6.292 under GPT-4.1 scoring), but placing it under limitations misfiles it. The paper's actual stated limitations are only the Appendix L failure analysis.",
+      "suggestion": "Move the reward-variance finding to `idea` or `evidence`, or keep it in a separate field. Keep `limitations` to the paper's Appendix L concessions: weak on Portrait Beautification (0.284 base / 0.569 Avg@4) and Hybrid Edit (0.519 base / 0.571 Avg@4), with the authors' attributed causes (base-VLM pixel-level limits, subjective-label disagreement, rare compositional samples). Also state the paper's own future-work item (more granular multi-step data, stronger base models).",
+      "severity": "nuance"
+     },
+     {
+      "field": "limitations",
+      "problem": "The draft attaches 'where it can over-reward partial success' to both Beautification and Hybrid Edit. Appendix L says the opposite for Beautification: EditScore is overly conservative and gives 0/25 for subtle skin smoothing. Over-reward is the failure mode for Hybrid Edit only.",
+      "suggestion": "Separate the two failure modes. Beautification: 'overly conservative, failing to detect subtle improvements' (Appendix L, Figure 7 left). Hybrid Edit: 'over-rewards partial success, e.g. correct object removal but unfulfilled color change' (Appendix L, Figure 7 right).",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "The paper says the 72B 4-pass ensemble 'surpasses GPT-5 in the benchmark' (abstract; 0.763 vs 0.755 in Table 2). The draft says 'close to GPT-5's 0.755', which understates a result the paper states outright. The draft also omits the paper's own significance evidence for the RL gain (Appendix D, Table 11: p≈0.0002 across SC, PQ, O).",
+      "suggestion": "Write: 'EditScore-72B (Avg@4) reaches 0.763 overall, above GPT-5's 0.755 and GPT-4.1's 0.705 (Table 2; the paper says it surpasses GPT-5).' For RL, add: 'the EditScore-7B vs Qwen2.5-VL-72B reward gap on GEdit-Bench is significant (paired bootstrap, p≈0.0002–0.0003; Appendix D.3, Table 11).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.before",
+      "problem": "The paper contradicts itself on the Qwen2.5-VL-72B overall number. The body text says 0.612, and Table 2 gives 0.621 (the 'O' column, not a general 'overall accuracy'). Appendix Table 13, with the same caption, gives different values for every model (e.g., Qwen-72B base O 0.670, EditScore-7B base O 0.664, GPT-5 O 0.748). The draft cites Table 2 as if it were the only version, and does not mention that the paper reports two conflicting tables.",
+      "suggestion": "Say which table is used and flag the conflict: 'Qwen2.5-VL-72B reaches 0.621 overall in Table 2 (the body text says 0.612; Appendix Table 13 reports different values for the same setting).' Also say 0.621 is the Overall (O) column, not 'overall accuracy' across dimensions.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.why_it_matters",
+      "problem": "'It shows the bottleneck ... was reward fidelity rather than the RL algorithm itself' goes beyond the paper. The paper states that a high-fidelity reward is 'the key to unlocking online RL' and shows Flow-GRPO vs TempFlow-GRPO compatibility (Table 5b). It never tests whether the RL algorithm was the bottleneck.",
+      "suggestion": "Use the paper's wording: 'The authors argue a high-fidelity, domain-specialized reward model is the key to unlocking online RL for image editing; with a non-proprietary reward they report consistent gains on OmniGen2 and Flux-Kontext-dev.' Drop the 'rather than the RL algorithm itself' comparison.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked the draft's numbers against Table 2, Table 3, Table 4, Table 6, Table 11, Appendix L and Section 6.5. The numeric values in evidence and limitations match the paper (0.763/0.755/0.705; 0.659 vs 0.621; GEdit SC 6.72→7.20, O 6.28→6.68; ImgEdit 3.40→3.63; Qwen-72B GEdit O 6.42; Beautification and Hybrid values; Table 6 values). The mechanisms in `method` are correctly described: LoRA r=32, geometric mean of SC and PQ, arithmetic-mean self-ensemble, Flow-GRPO with T=20, G=12, KL 0.04, 70k GPT-4.1-annotated samples. The draft's `idea` matches the paper's central claim. I found no fabricated facts and no reversed mechanisms, so the findings are all nuance-level. The main fixes are the misfiled limitation paragraph, the failure-mode attribution, the understated GPT-5 comparison, and the unflagged conflict between Table 2 and Table 13."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "limitations",
+   "problem": "The annotator-source / reward-variance paragraph (Table 6, Section 6.5) is not a limitation. The paper presents it as a key insight, not a concession. Its numbers are correct (0.637 vs 0.638 accuracy, 2.868 vs 2.533 std, 6.375 vs 6.292 under GPT-4.1 scoring), but placing it under limitations misfiles it. The paper's actual stated limitations are only the Appendix L failure analysis.",
+   "suggestion": "Move the reward-variance finding to `idea` or `evidence`, or keep it in a separate field. Keep `limitations` to the paper's Appendix L concessions: weak on Portrait Beautification (0.284 base / 0.569 Avg@4) and Hybrid Edit (0.519 base / 0.571 Avg@4), with the authors' attributed causes (base-VLM pixel-level limits, subjective-label disagreement, rare compositional samples). Also state the paper's own future-work item (more granular multi-step data, stronger base models).",
+   "severity": "nuance"
+  },
+  {
+   "field": "limitations",
+   "problem": "The draft attaches 'where it can over-reward partial success' to both Beautification and Hybrid Edit. Appendix L says the opposite for Beautification: EditScore is overly conservative and gives 0/25 for subtle skin smoothing. Over-reward is the failure mode for Hybrid Edit only.",
+   "suggestion": "Separate the two failure modes. Beautification: 'overly conservative, failing to detect subtle improvements' (Appendix L, Figure 7 left). Hybrid Edit: 'over-rewards partial success, e.g. correct object removal but unfulfilled color change' (Appendix L, Figure 7 right).",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "The paper says the 72B 4-pass ensemble 'surpasses GPT-5 in the benchmark' (abstract; 0.763 vs 0.755 in Table 2). The draft says 'close to GPT-5's 0.755', which understates a result the paper states outright. The draft also omits the paper's own significance evidence for the RL gain (Appendix D, Table 11: p≈0.0002 across SC, PQ, O).",
+   "suggestion": "Write: 'EditScore-72B (Avg@4) reaches 0.763 overall, above GPT-5's 0.755 and GPT-4.1's 0.705 (Table 2; the paper says it surpasses GPT-5).' For RL, add: 'the EditScore-7B vs Qwen2.5-VL-72B reward gap on GEdit-Bench is significant (paired bootstrap, p≈0.0002–0.0003; Appendix D.3, Table 11).'",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.before",
+   "problem": "The paper contradicts itself on the Qwen2.5-VL-72B overall number. The body text says 0.612, and Table 2 gives 0.621 (the 'O' column, not a general 'overall accuracy'). Appendix Table 13, with the same caption, gives different values for every model (e.g., Qwen-72B base O 0.670, EditScore-7B base O 0.664, GPT-5 O 0.748). The draft cites Table 2 as if it were the only version, and does not mention that the paper reports two conflicting tables.",
+   "suggestion": "Say which table is used and flag the conflict: 'Qwen2.5-VL-72B reaches 0.621 overall in Table 2 (the body text says 0.612; Appendix Table 13 reports different values for the same setting).' Also say 0.621 is the Overall (O) column, not 'overall accuracy' across dimensions.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.why_it_matters",
+   "problem": "'It shows the bottleneck ... was reward fidelity rather than the RL algorithm itself' goes beyond the paper. The paper states that a high-fidelity reward is 'the key to unlocking online RL' and shows Flow-GRPO vs TempFlow-GRPO compatibility (Table 5b). It never tests whether the RL algorithm was the bottleneck.",
+   "suggestion": "Use the paper's wording: 'The authors argue a high-fidelity, domain-specialized reward model is the key to unlocking online RL for image editing; with a non-proprietary reward they report consistent gains on OmniGen2 and Flux-Kontext-dev.' Drop the 'rather than the RL algorithm itself' comparison.",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

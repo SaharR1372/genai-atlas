@@ -1,0 +1,198 @@
+{
+ "paper": "icedit-2025",
+ "tier": "strong-followup",
+ "started": "2026-12-13T10:02:05+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Shows in-context conditioning can replace heavy editing fine-tunes: SOTA-comparable instruction editing with about 0.05M training samples and about 0.2B trainable parameters. The abstract frames these as 0.1% of prior training data and 1% of trainable parameters, but the paper's own Table 1 and section 4.1 give about 0.5% for data (0.05M against EmuEdit's 10M), and 0.2B is about 1.8% of the 12B backbone.",
+    "explained": {
+     "before": "Instruction editing split into two camps. Fine-tuned editors reached good instruction compliance but needed 450K to 10M training pairs and heavy compute. Training-free approaches, built on inversion and attention manipulation, avoided that cost but struggled to interpret complex instructions, giving weaker precision.",
+     "problem": "Close the precision-efficiency tradeoff, reaching fine-tuned-level instruction compliance without fine-tuned-level training data or trainable parameters.",
+     "idea": "A large pretrained DiT already has the contextual ability to relate two images placed side by side. Pose editing as in-context generation, an original image on the left and a generated edit on the right of one diptych, and only a small adapter needs to be trained to make this reliable.",
+     "method": "The edit happens inside a pretrained Flux inpainting DiT (FLUX.1 Fill), via sequence concatenation rather than a new architecture. The source image occupies the left half of a diptych canvas, the right half is masked, and the in-context prompt \"A diptych with two side-by-side images of the same scene. On the right, the scene is exactly the same as on the left but {instruction}.\" conditions generation of the right half in the same sequence. LoRA of rank 32 is applied to the multi-modal DiT blocks, with a mixture of four LoRA experts, top-1 routing, in the attention output projection; a routing classifier selects experts from visual tokens and text embeddings. The trainable total is about 0.2B parameters (214M in Table 3), roughly 1.8% of the 12B backbone although the abstract claims 1%, trained on roughly 0.05M edit examples. The paper only describes applying LoRA, so the atlas infers that the base Flux weights stay frozen. The protection mechanism is the inpainting mask, since the left half is never denoised, so the reference stays intact by construction, and the right half is generated conditioned on attending back to that intact reference. Training uses the reconstruction loss following OminiControl, and no load-balancing loss is added to the router (Appendix B.3). Early Filter Inference-Time Scaling adds a selection step, where several candidate initial noise seeds are each run for a small number of denoising steps, Qwen-VL-72B scores the partial outputs for instruction alignment by pairwise comparison, and only the winning seed is carried through full denoising.",
+     "evidence": "On the MagicBrush benchmark (Table 2) ICEdit reaches L1 distance 0.060 against UltraEdit's 0.066, CLIP-I 0.928 against MagicBrush's own 0.908, and DINO 0.853 against UltraEdit's 0.852. ICEdit's training set includes 9K MagicBrush samples, so these results are in-domain for that dataset. On the Emu Edit benchmark (Table 1) it reaches CLIP-I 0.907 against EmuEdit's 0.877 and DINO 0.866 against 0.844, though its GPT-4o instruction-following score of 0.68 trails EmuEdit's 0.72 and its CLIP-Out of 0.305 is just under EmuEdit's 0.306; section 4.1 describes the result as SOTA-comparable. With inference-time scaling applied, VIEScore reaches 78.2 overall against SeedEdit's 75.7. SeedEdit was scored on a randomly chosen 50-image subset (Emu test plus in-the-wild samples) run manually through its web interface (Appendix B.4.1), and with a fixed seed the paper says ICEdit only nears SeedEdit. The abstract claims 0.1% of the training data and 1% of the trainable parameters of prior methods, but Table 1 gives 0.05M against EmuEdit's 10M, about 0.5%, which is also what section 4.1 says, and 0.2B trainable parameters is about 1.8% of the 12B backbone.",
+     "limitations": "The paper lists three limitations in Appendix C. Instructions that require moving objects, such as moving a chair to the corner, can fail. The T5 text encoder has limited semantic disambiguation, for example confusing mouse the device with mouse the animal. Inference-time scaling relies on Qwen-VL 72B because 7B VLMs often misjudge edit quality. The paper also notes that its 50K training set was not rigorously curated and still contains problematic samples (Appendix B.1).",
+     "why_it_matters": "It shows precise instruction editing does not require massive paired datasets or architectural changes if the base model's own in-context ability is exploited, shifting the design question from how much data to collect toward how to prompt and lightly adapt a strong pretrained generator."
+    },
+    "changes": [
+     {
+      "finding": "Headline 0.1% training data repeated as a plain result (summary, evidence, why_it_matters)",
+      "action": "fixed",
+      "why": "Table 1 lists 0.05M against EmuEdit's 10M, about 0.5%, and section 4.1 says 0.5%. The 0.1% appears in the abstract and intro. Summary and evidence now attribute 0.1% to the abstract and give the table figure. why_it_matters had no such number, so it is unchanged."
+     },
+     {
+      "finding": "State-of-the-art stated too strongly",
+      "action": "fixed",
+      "why": "Section 4.1 says SOTA-comparable. On Emu, GPT 0.68 is below EmuEdit's 0.72 and CLIP-Out 0.305 is below 0.306. Summary now says SOTA-comparable, and evidence keeps the specific wins and losses."
+     },
+     {
+      "finding": "1% trainable parameters unsupported by the paper's numbers",
+      "action": "fixed",
+      "why": "Table 1 gives 0.2B and Table 3 gives 214M against a 12B backbone, about 1.8%. The 1% is now attributed to the abstract."
+     },
+     {
+      "finding": "Trained components and per-input routing",
+      "action": "fixed",
+      "why": "The paper puts the MoE only in the attention output projection, with standard LoRA elsewhere (rank 32, 4 experts, top-1). The router acts on visual tokens and text embeddings, so the per-input wording is removed."
+     },
+     {
+      "finding": "Prompt template not in the paper",
+      "action": "fixed",
+      "why": "Replaced with the IC prompt quoted from Appendix B.3 (section 3.1 differs by one word, identical vs exactly the same)."
+     },
+     {
+      "finding": "VAE latent space, no locality loss, frozen backbone are unstated",
+      "action": "fixed",
+      "why": "Removed VAE latent space. Replaced the locality-loss sentence with the reconstruction loss following OminiControl and no router load-balancing loss (B.3). The frozen backbone is kept only as an atlas inference, labelled as such."
+     },
+     {
+      "finding": "SeedEdit VIEScore comparison missing caveats",
+      "action": "fixed",
+      "why": "Appendix B.4.1 says SeedEdit was run manually via its web interface on a 50-image subset. Section 4.1 says that with random seeds ICEdit only nears SeedEdit and surpasses it with inference scaling. Both are now stated."
+     },
+     {
+      "finding": "MagicBrush comparison missing training-data overlap",
+      "action": "fixed",
+      "why": "Training uses 9K MagicBrush samples (section 4, B.1), so the MagicBrush test numbers are in-domain. Added to evidence."
+     },
+     {
+      "finding": "Limitations misattributed and incomplete",
+      "action": "fixed",
+      "why": "The single-LoRA point is method motivation from section 3.2, and Appendix B.1 says the dataset was not rigorously curated, so the curated-dataset claim was wrong. Rewrote with the Appendix C limitations (object movement, T5 polysemy, 72B VLM dependence) and the uncurated data note."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.method",
+      "problem": "Check 3 (mechanism) fails. The draft says the left half is 'never denoised' and that the reference 'stays intact by construction.' The paper only says M is a fixed binary mask 'to reconstruct I_s' (Eq. 1). It does not describe how the reference is protected. The paper also reports that the inpainting framework can inadvertently perform outpainting and that training-free versions alter unedited regions, so 'by construction' overstates what the paper shows. Preservation of unedited regions is supported only empirically (CLIP-I/DINO in Table 1, identity-preservation discussion around Fig. 8).",
+      "suggestion": "Replace with: 'A fixed binary mask M is used to reconstruct the source image I_s (Eq. 1). Preservation of unedited regions is shown empirically (e.g. CLIP-I 0.907 on Emu, Table 1; the paper says ICEdit excels at preserving unedited regions in the VIE evaluation, Sec. 4.1).' Drop 'never denoised' and 'by construction' unless the paper states them.",
+      "severity": "error"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2(d) caveat is missing. Section 4 says 'All models use a single default noise input, excluding our Early Filter Inference Time Scaling for fair comparison.' The Table 1 and Table 2 numbers are therefore single-noise runs. The draft never says this, while it does attach caveats to the VIE result.",
+      "suggestion": "Add: 'Tables 1 and 2 use a single default noise input per model; the inference-time-scaling gains are reported separately (fig. 8, Sec. 4.1).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2(b/d) wording. The paper says 'Random seed testing shows performance nearing SeedEdit.' The draft says 'with a fixed seed the paper says ICEdit only nears SeedEdit.' The paper uses 'fixed seed' only for the default baseline in the Fig. 9 caption, so the draft mislabels the condition.",
+      "suggestion": "Say: 'Under a single random-seed run, the paper reports performance nearing SeedEdit; with Early Filter scaling it surpasses SeedEdit (78.2 vs 75.7).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.summary / explained.evidence",
+      "problem": "Check 2 comparison. The 0.5% data figure is relative to EmuEdit's 10M only. Against UltraEdit (3M) the 0.05M set is about 1.7%, and against the 1.2M FluxEdit set it is about 4%. The abstract's '0.1%' is the paper's framing for 'previous SOTA' and is not reproduced by any single row. Likewise the '1%' trainable-parameter claim is compared in the draft only against the 12B backbone. The paper's comparison is against prior trainable counts (EmuEdit 2.8B, UltraEdit 2.5B), and 0.2B is about 7–8% of those, so the 1% claim fails on any reading.",
+      "suggestion": "State the ratio's baseline explicitly: 'about 0.5% of EmuEdit's 10M samples (Table 1, Sec. 4.1); about 1.7% of UltraEdit's 3M.' For parameters: '0.2B trainable (Table 1), about 1.8% of the 12B backbone and about 7–8% of EmuEdit/UltraEdit trainable counts; the abstract's 1% is not reproduced.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.why_it_matters",
+      "problem": "Check 3 framing. The paper's in-context paradigm is 'without architectural modifications' (contribution 1). The final model still adds a routing classifier and four LoRA experts with top-1 routing in the attention output projection (Sec. 3.2, App. B.3). The draft's 'does not require ... architectural changes' blurs this.",
+      "suggestion": "Say: 'The in-context paradigm itself needs no architectural modification; the fine-tuned model adds a LoRA mixture-of-experts with a learned router.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.idea",
+      "problem": "Check 4. The paper's first named insight is that direct editing commands must be converted into a descriptive in-context prompt (the IC prompt). It reports about a 70% GPT-score gain from this, and the method depends on it. The draft's idea omits the prompt entirely and frames the contribution as the diptych plus an adapter.",
+      "suggestion": "Add the IC prompt as a core part of the bet: 'Rewriting the edit command as a diptych caption ('On the right, the scene is identical to the left but {instruction}') lets the DiT's existing contextual ability interpret it; light LoRA-MoE fine-tuning then improves quality.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.summary",
+      "problem": "Framing overreach. 'can replace heavy editing fine-tunes' suggests fine-tuning is unnecessary. The paper's own ablation shows the training-free variant at GPT 0.24 against 0.68 for the fine-tuned model (Table 3a), and the paper says lightweight fine-tuning is needed for quality and for the 'unlearned editing priors'.",
+      "suggestion": "Say: 'shows in-context conditioning reduces the fine-tuning needed for SOTA-comparable instruction editing, with only 0.05M samples and about 0.2B trainable parameters; training-free use alone scores much lower (Table 3a).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.limitations",
+      "problem": "Check 5 incompleteness. The paper states, in Sec. 3.2, that tasks such as style transfer and object removal remain challenging because a single LoRA struggles with diverse editing tasks. The MoE design is the response to that. The draft's limitations omit it. The paper also says the no-load-balancing choice may not hold for more complex MoE (App. B.3).",
+      "suggestion": "Add: 'The paper states that a single LoRA struggles with style transfer and object removal (Sec. 3.2), and that omitting a load-balancing loss may not hold for more complex MoE designs (App. B.3).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2(b). The Table 1 GPT column is described in the paper as GPT-4o assessing 'editing success' (Sec. 4 and App. B.4.2). The draft calls it an 'instruction-following score', which is a different construct.",
+      "suggestion": "Use 'GPT-4o editing-success score (Table 1)'.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "Checks run in order. Numbers in Table 1 (CLIP-I 0.907/0.877, DINO 0.866/0.844, GPT 0.68/0.72, CLIP-Out 0.305/0.306), Table 2 (L1 0.060/0.066, CLIP-I 0.928/0.908, DINO 0.853/0.852), VIE 78.2 vs 75.7, 9K+40K data split, 50K samples, rank 32, four experts, top-1, 214M params, and the reconstruction loss following [27] all match the paper. No priority claims (\"first\", \"only\", \"novel\") appear in the draft, so Check 1 passes. The main problem is one unsupported mechanism claim (left half 'never denoised', 'by construction'). The rest are caveat, framing and completeness issues. The limitations are correctly sourced to Appendix C and the main one is included."
+   }
+  },
+  {
+   "revision": {
+    "summary": "Shows in-context conditioning can replace heavy editing fine-tunes: SOTA-comparable instruction editing with about 0.05M training samples and about 0.2B trainable parameters. The abstract frames these as 0.1% of prior training data and 1% of trainable parameters, but the paper's own Table 1 and section 4.1 give about 0.5% for data (0.05M against EmuEdit's 10M), and 0.2B is about 1.8% of the 12B backbone.",
+    "explained": {
+     "before": "Instruction editing split into two camps. Fine-tuned editors reached good instruction compliance but needed 450K to 10M training pairs and heavy compute. Training-free approaches, built on inversion and attention manipulation, avoided that cost but struggled to interpret complex instructions, giving weaker precision.",
+     "problem": "Close the precision-efficiency tradeoff, reaching fine-tuned-level instruction compliance without fine-tuned-level training data or trainable parameters.",
+     "idea": "A large pretrained DiT already has the contextual ability to relate two images placed side by side. Pose editing as in-context generation, an original image on the left and a generated edit on the right of one diptych, and only a small adapter needs to be trained to make this reliable.",
+     "method": "The edit happens inside a pretrained Flux inpainting DiT (FLUX.1 Fill), via sequence concatenation rather than a new architecture. The source image occupies the left half of a diptych canvas, the right half is masked, and the in-context prompt \"A diptych with two side-by-side images of the same scene. On the right, the scene is exactly the same as on the left but {instruction}.\" conditions generation of the right half in the same sequence. LoRA of rank 32 is applied to the multi-modal DiT blocks, with a mixture of four LoRA experts, top-1 routing, in the attention output projection; a routing classifier selects experts from visual tokens and text embeddings. The trainable total is about 0.2B parameters (214M in Table 3), roughly 1.8% of the 12B backbone although the abstract claims 1%, trained on roughly 0.05M edit examples. The paper only describes applying LoRA, so the atlas infers that the base Flux weights stay frozen. A fixed binary mask M is used to reconstruct the source image I_s (Eq. 1). The paper does not describe a mechanism that protects the reference; preservation of unedited regions is shown empirically, for example CLIP-I 0.907 on Emu (Table 1), and section 4.1 says ICEdit excels at maintaining fidelity in unedited regions in the VIE-Score evaluation. Training uses the reconstruction loss following OminiControl, and no load-balancing loss is added to the router (Appendix B.3). Early Filter Inference-Time Scaling adds a selection step, where several candidate initial noise seeds are each run for a small number of denoising steps, Qwen-VL-72B scores the partial outputs for instruction alignment by pairwise comparison, and only the winning seed is carried through full denoising.",
+     "evidence": "On the MagicBrush benchmark (Table 2) ICEdit reaches L1 distance 0.060 against UltraEdit's 0.066, CLIP-I 0.928 against MagicBrush's own 0.908, and DINO 0.853 against UltraEdit's 0.852. ICEdit's training set includes 9K MagicBrush samples, so these results are in-domain for that dataset. On the Emu Edit benchmark (Table 1) it reaches CLIP-I 0.907 against EmuEdit's 0.877 and DINO 0.866 against 0.844, though its GPT-4o instruction-following score of 0.68 trails EmuEdit's 0.72 and its CLIP-Out of 0.305 is just under EmuEdit's 0.306; section 4.1 describes the result as SOTA-comparable. With inference-time scaling applied, VIEScore reaches 78.2 overall against SeedEdit's 75.7. SeedEdit was scored on a randomly chosen 50-image subset (Emu test plus in-the-wild samples) run manually through its web interface (Appendix B.4.1), and with a fixed seed the paper says ICEdit only nears SeedEdit. The abstract claims 0.1% of the training data and 1% of the trainable parameters of prior methods, but Table 1 gives 0.05M against EmuEdit's 10M, about 0.5%, which is also what section 4.1 says, and 0.2B trainable parameters is about 1.8% of the 12B backbone.",
+     "limitations": "The paper lists three limitations in Appendix C. Instructions that require moving objects, such as moving a chair to the corner, can fail. The T5 text encoder has limited semantic disambiguation, for example confusing mouse the device with mouse the animal. Inference-time scaling relies on Qwen-VL 72B because 7B VLMs often misjudge edit quality. The paper also notes that its 50K training set was not rigorously curated and still contains problematic samples (Appendix B.1).",
+     "why_it_matters": "It shows precise instruction editing does not require massive paired datasets or architectural changes if the base model's own in-context ability is exploited, shifting the design question from how much data to collect toward how to prompt and lightly adapt a strong pretrained generator."
+    },
+    "changes": [
+     {
+      "finding": "Method claims the left half is never denoised and the reference stays intact by construction via the inpainting mask; the paper only says M is a fixed binary mask to reconstruct I_s and reports unedited-region preservation only empirically.",
+      "action": "fixed",
+      "why": "The paper (Eq. 1) says only that M reconstructs I_s and does not describe a protection mechanism. Its training-free inpainting variant alters unedited regions and may outpaint. I replaced the claim with the mask's stated role plus the empirical evidence (CLIP-I 0.907 in Table 1, and the section 4.1 statement on fidelity in unedited regions)."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2(b)/(d): the draft calls the Table 1 GPT score an 'instruction-following score'. The paper defines the GPT evaluation as a VIE-style score: SC (instruction adherence and unedited-region preservation), binarized as a weight, applied to PQ (perceptual quality) to give the final GPT score (Appendix B.4.2). It is not an instruction-following-only metric.",
+      "suggestion": "Replace 'its GPT-4o instruction-following score of 0.68' with something like 'its GPT-4o VIE-style score of 0.68 (SC-weighted PQ, per Appendix B.4.2)'. Keep the comparison to EmuEdit's 0.72.",
+      "severity": "error"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2: the paper says 'Random seed testing shows performance nearing SeedEdit'. The draft rewrites this as 'with a fixed seed the paper says ICEdit only nears SeedEdit', which is not the paper's wording. The paper's evaluation settings say all models use a single default noise input, which is a different point.",
+      "suggestion": "Quote the paper: 'Random seed testing shows performance nearing SeedEdit; with our inference scaling strategy, it surpasses SeedEdit in overall VIE-Score.' Mention separately that the evaluation uses a single default noise input for all models, excluding the scaling strategy.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "Check 5/2(d): 'so these results are in-domain for that dataset' is the atlas's own inference, not a paper claim. It is stated without a label. The paper only says 9K of the 50K training samples come from MagicBrush.",
+      "suggestion": "Label it as the atlas's observation, e.g. 'Atlas note: 9K of the 50K training samples come from MagicBrush (paper §3.2 / B.1), so the MagicBrush comparison is partly in-domain.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.method",
+      "problem": "Check 6: 'via sequence concatenation' is not stated for the diptych. The paper describes a side-by-side diptych image, a fixed mask, and multi-modal attention over concatenated text and image tokens (Appendix A, Eq. 3). Applying 'sequence concatenation' to the diptych is a reasonable reading, but it is not the paper's wording.",
+      "suggestion": "Say instead: 'The source and a masked target share one side-by-side diptych canvas, processed by the DiT's multi-modal attention (Eq. 3 concatenates text and image tokens).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.limitations",
+      "problem": "Check 5: the 50K-sample 'not rigorously curated / still contains problematic samples' point is in Appendix B.1 (dataset section, with Fig. 11), not in the Limitations paragraph in Appendix C. The draft places it under the paper's limitations without saying where it comes from.",
+      "suggestion": "Say: 'Appendix B.1 (not the Limitations section) notes the 50K training set was not rigorously curated and contains problematic samples (Fig. 11).' Also note the paper's Appendix C limitations are the three listed.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "Most numbers check out against the paper: Table 1 (CLIP-I 0.907 vs 0.877, DINO 0.866 vs 0.844, GPT 0.68 vs 0.72, CLIP-Out 0.305 vs 0.306), Table 2 (L1 0.060 vs 0.066, CLIP-I 0.928 vs 0.908, DINO 0.853 vs 0.852), 214M and rank 32 / 4 experts / top-1, the 50K dataset, 0.05M vs 10M = 0.5%, and the abstract's 0.1% / 1% claims. The draft correctly flags the abstract-vs-table inconsistency and the SeedEdit 50-image subset caveat. The idea matches the paper's core bet. No novelty claims in the draft conflict with related work. Limitations cover all three Appendix C items. The one error is the mischaracterized GPT metric. The rest are wording and labeling nuances."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written (Opus resolved the remaining error)",
+ "left": [
+  {
+   "field": "explained.evidence",
+   "problem": "Check 2(b)/(d): the draft calls the Table 1 GPT score an 'instruction-following score'. The paper defines the GPT evaluation as a VIE-style score: SC (instruction adherence and unedited-region preservation), binarized as a weight, applied to PQ (perceptual quality) to give the final GPT score (Appendix B.4.2). It is not an instruction-following-only metric.",
+   "suggestion": "Replace 'its GPT-4o instruction-following score of 0.68' with something like 'its GPT-4o VIE-style score of 0.68 (SC-weighted PQ, per Appendix B.4.2)'. Keep the comparison to EmuEdit's 0.72.",
+   "severity": "error"
+  }
+ ],
+ "written": true
+}

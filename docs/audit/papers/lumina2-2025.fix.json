@@ -1,0 +1,144 @@
+{
+ "paper": "lumina2-2025",
+ "tier": "strong-followup",
+ "started": "2026-12-13T10:05:34+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "An efficiency-oriented unified text-to-image framework using a Gemma-2 text encoder. At 2.6B parameters it scores above SD3-medium (2B) and Janus-Pro-7B on DPG (87.20 vs 84.08 and 84.19), but not above Janus-Pro-7B on GenEval (0.73 vs 0.80).",
+    "explained": {
+     "before": "Lumina-Next and comparable DiT-based text-to-image systems injected text conditioning through zero-initialized gated cross-attention, treating text embeddings as a fixed external feature rather than letting text and image tokens interact directly. Captions used to train these systems came from generic vision-language models not tailored to text-to-image data, producing captions that were inaccurate or insufficiently detailed.",
+     "problem": "Cross-attention conditioning limits the efficiency of multimodal fusion and constrains task expansion, while the lack of a captioning system built specifically for text-to-image data caps how well a model can learn prompt alignment.",
+     "idea": "Treat text and image tokens as one joint sequence processed by self-attention instead of routing text through a separate cross-attention branch, and pair this with a captioner purpose-built for text-to-image training data rather than a generic VLM captioner. The paper frames this as two principles, unification (Unified Next-DiT plus UniCap) and efficiency (progressive hierarchical training and inference speedups). It also argues that text-image attention acts like a dynamic feed-forward network, so caption length acts as a control on effective capacity.",
+     "method": "Unified Next-DiT concatenates text tokens from a Gemma2-2b text encoder with image tokens and processes them jointly through single-stream self-attention, so text and image tokens attend to each other directly instead of through gated cross-attention. Lightweight text and image processors placed before the single-stream blocks reduce the gap between the two modalities. Generation happens in latent space, and the model is trained with a flow-matching objective that regresses the velocity field between noise and data rather than predicting noise or clean data directly. An auxiliary flow-matching loss on latents average-pooled by a factor of 4 preserves low-frequency structure while the model learns high-frequency detail at 1024px. Multi-domain system prompts (Templates A and B, plus Template C for multi-image generation) are prepended to the image prompt to separate data domains. UniCap, a fine-tuned Qwen2-VL-7B, generates multi-granularity, multi-perspective, multilingual captions for the roughly 110M-image training set, and training proceeds in three progressive stages at 256px on about 100M images, 1024px on about 10M images, and a final high-quality tuning stage on about 1M images. The model totals 2.6B parameters, trained for roughly 591 A100 GPU-days. At inference, CFG-Renormalization rescales velocity magnitude to avoid over-saturation at high guidance scales and CFG-Truncation skips conditional evaluation after early timesteps for about a 20% speedup.",
+     "evidence": "Lumina-Image 2.0 reaches GenEval 0.73, which is second-best in several categories and below Janus-Pro-7B (0.80) in the paper's Table 4. It reaches DPG-Bench 87.20, the best among the models compared, and the paper attributes this to long, detailed UniCap captions that match the style of DPG prompts. On T2I-CompBench it scores 0.8211 on color, the best in the table, and 0.6028 on shape, which is below DALL-E 3 (0.6750), even though the paper's text claims best results on both color and shape. In human preference arenas as of February 23, 2025 it scores 982 Elo on Artificial Analysis, which the paper calls mid-tier (behind FLUX1.1 [pro] at 1122, ahead of DALL-E 3 at 970). On Rapidata it scores 969 overall (third, behind FLUX1.1 [pro] at 1040 and Imagen 3 at 1018) and 1031 on Alignment (second only to FLUX1.1 [pro] at 1036). Its AGI-Eval score of 0.4545 is well above Lumina-Next's 0.3229 but behind FLUX1.1 [pro] (0.4859) and FLUX.1 [dev] (0.4712). The paper notes that Janus Pro's lead on academic benchmarks does not carry over to the arenas, and that academic benchmarks may not match human perception. All of this comes from a 2.6B-parameter model, smaller than many of the systems it is compared against.",
+     "limitations": "The authors concede the model struggles to consistently generate correct results for complex and diverse structures such as human bodies and for rare concepts, shows disordered details in dense textures, and still needs substantial improvements in accurately rendering long and complex text. They also state that academic benchmarks are not comprehensive and may not reflect human perception of image quality.",
+     "why_it_matters": "In this atlas, it is read as an example of joint self-attention over concatenated text-image tokens in a DiT. The paper argues this avoids the fixed, unidirectionally biased text features of gated cross-attention, and it reports strong benchmark results with the design, though it presents no direct ablation against cross-attention. It also shows that more precise and longer UniCap captions speed up convergence in training loss (Fig. 4). Its captioner comparison against ShareGPT4V and Florence is qualitative (Figs. 7-8), and no quantitative UniCap-only ablation on prompt alignment is reported."
+    },
+    "changes": [
+     {
+      "finding": "Summary: 'at lower cost' and 'A common open efficiency baseline' are unsupported; 2.6B is larger than SD3-medium",
+      "action": "fixed",
+      "why": "The paper gives no cost comparison and does not call itself a baseline. I replaced both with the reported DPG numbers (87.20 vs 84.08 and 84.19) and the GenEval gap to Janus-Pro-7B (0.73 vs 0.80)."
+     },
+     {
+      "finding": "Method: 'frozen Gemma-2 2B encoder' is not stated in the paper",
+      "action": "fixed",
+      "why": "The paper only says Gemma2-2b is the text encoder and never says it is frozen, so I removed 'frozen'."
+     },
+     {
+      "finding": "Method: 'VAE latent space' names a VAE the paper never mentions",
+      "action": "fixed",
+      "why": "The paper refers only to latent features z, so the entry now says 'latent space' and mentions the pooled-latent auxiliary loss."
+     },
+     {
+      "finding": "Method omits system prompts, auxiliary loss and text/image processors",
+      "action": "fixed",
+      "why": "All three are described in Secs. 4.2 and 4.4, so I added a sentence each."
+     },
+     {
+      "finding": "Evidence: Rapidata ranking wrong; 969 overall is third, second only on Alignment",
+      "action": "fixed",
+      "why": "Table 6 shows 969 overall behind FLUX1.1 (1040) and Imagen 3 (1018), and 1031 on Alignment behind FLUX1.1 (1036). The entry now says so."
+     },
+     {
+      "finding": "Evidence: T2I-CompBench shape lacks context; DALL-E 3 is higher",
+      "action": "fixed",
+      "why": "Table 4 gives DALL-E 3 0.6750 on shape against 0.6028, so the paper's best-on-shape claim contradicts its own table. I noted this and added the benchmark caveat from Sec. 6."
+     },
+     {
+      "finding": "Evidence: DPG cause and GenEval rank omitted",
+      "action": "fixed",
+      "why": "The paper attributes the DPG gain to long UniCap captions matching DPG prompts, and Table 4 shows Janus-Pro-7B at 0.80 on GenEval. I added both."
+     },
+     {
+      "finding": "Evidence: arena results cherry-picked",
+      "action": "fixed",
+      "why": "The paper calls the Artificial Analysis result mid-tier, and the AGI-Eval table has FLUX1.1 [pro] (0.4859) and FLUX.1 [dev] (0.4712) above Lumina. I added both, the Feb 23, 2025 date, and the Janus Pro remark."
+     },
+     {
+      "finding": "Why_it_matters: 'cheaper and more effective' fusion is unsupported",
+      "action": "fixed",
+      "why": "The paper has no ablation against cross-attention and no cost comparison. I replaced the claim with the paper's own argument, phrased as the atlas's view, and noted the missing ablation."
+     },
+     {
+      "finding": "Why_it_matters: captioner 'measurably improves prompt alignment at fixed budget' overstated",
+      "action": "fixed",
+      "why": "Fig. 4 shows only convergence-loss curves and Figs. 7-8 are qualitative, so I rewrote the claim to match."
+     },
+     {
+      "finding": "Idea omits the efficiency principle and the caption-length capacity view",
+      "action": "fixed",
+      "why": "The abstract and Sec. 4.3 give both, so I added them."
+     },
+     {
+      "finding": "Limitations: 'fails at' long text overstated; benchmark caveat omitted",
+      "action": "fixed",
+      "why": "The paper says the model 'still needs substantial improvements' in rendering long and complex text. Sec. 6 also says academic benchmarks are not comprehensive, so I added that."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.method",
+      "problem": "Check 3 (objective). The paper states flow matching for the auxiliary loss (Eq. 4, u_t = x - eps) and calls Next-DiT a flow-based model. It never states the main loss as regressing velocity 'rather than predicting noise or clean data'. That contrast is the draft's own addition, not the paper's.",
+      "suggestion": "Drop the contrast and keep the paper's wording: 'the model is a flow-based DiT trained with a flow-matching objective; the auxiliary loss applies flow matching to latents average-pooled by 4 (Eq. 4).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.method",
+      "problem": "Check 2 (number provenance). The 591 A100 GPU-days figure is not stated in the paper. It is the sum of the per-stage values in Table 3 (191 + 176 + 224). The arithmetic is correct, but the draft presents it as the paper's reported total.",
+      "suggestion": "Say 'Table 3 lists 191, 176 and 224 A100 GPU-days for the three stages (about 591 in total)' so the derived sum is clearly marked.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.before",
+      "problem": "Check 1 (scope of generalization). The paper says 'text-conditional DiTs continue to rely on cross-attention' and names PixArt and Lumina-Next as examples. The draft extends this to 'Lumina-Next and comparable DiT-based systems' without naming which systems the paper contrasts.",
+      "suggestion": "Narrow to what the paper says: 'Lumina-Next (and PixArt), which inject text through cross-attention blocks.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.method",
+      "problem": "Completeness. The paper's Multi-Stage section says the 512 stage is skipped and that the hierarchical dataset is built by aesthetic-based filtering per stage. The method field mentions the stage sizes but omits the skipped 512 stage and the stage-wise quality filtering, which the paper presents as part of its training contribution.",
+      "suggestion": "Add: 'the 512-px stage is skipped; each stage draws from a progressively higher-quality subset filtered by aesthetic criteria (110M -> 100M/10M/1M).'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked every number in the draft against Tables 4-7, Table 3 and the text. GenEval 0.73 vs Janus-Pro-7B 0.80, DPG 87.20 vs 84.08/84.19, T2I color 0.8211 (best) and shape 0.6028 vs DALL-E 3 0.6750, Artificial Analysis 982, Rapidata 969 (third) and alignment 1031 (second), AGI-Eval 0.4545 vs 0.4859/0.4712/0.3229, the 2.6B parameter count, 110M/100M/10M/1M data, and the 20% CFG-Trunc speedup all match the paper. The draft correctly notes that the paper's text claims best shape results, which the table does not support. The idea, limitations and why_it_matters fields match the paper, and the draft contains no novelty claims that need narrowing. No errors were found. The remaining findings are nuance-level: one unsupported contrast, one derived sum presented without attribution, one generalization, and one omitted training detail."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "explained.method",
+   "problem": "Check 3 (objective). The paper states flow matching for the auxiliary loss (Eq. 4, u_t = x - eps) and calls Next-DiT a flow-based model. It never states the main loss as regressing velocity 'rather than predicting noise or clean data'. That contrast is the draft's own addition, not the paper's.",
+   "suggestion": "Drop the contrast and keep the paper's wording: 'the model is a flow-based DiT trained with a flow-matching objective; the auxiliary loss applies flow matching to latents average-pooled by 4 (Eq. 4).'",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.method",
+   "problem": "Check 2 (number provenance). The 591 A100 GPU-days figure is not stated in the paper. It is the sum of the per-stage values in Table 3 (191 + 176 + 224). The arithmetic is correct, but the draft presents it as the paper's reported total.",
+   "suggestion": "Say 'Table 3 lists 191, 176 and 224 A100 GPU-days for the three stages (about 591 in total)' so the derived sum is clearly marked.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.before",
+   "problem": "Check 1 (scope of generalization). The paper says 'text-conditional DiTs continue to rely on cross-attention' and names PixArt and Lumina-Next as examples. The draft extends this to 'Lumina-Next and comparable DiT-based systems' without naming which systems the paper contrasts.",
+   "suggestion": "Narrow to what the paper says: 'Lumina-Next (and PixArt), which inject text through cross-attention blocks.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.method",
+   "problem": "Completeness. The paper's Multi-Stage section says the 512 stage is skipped and that the hierarchical dataset is built by aesthetic-based filtering per stage. The method field mentions the stage sizes but omits the skipped 512 stage and the stage-wise quality filtering, which the paper presents as part of its training contribution.",
+   "suggestion": "Add: 'the 512-px stage is skipped; each stage draws from a progressively higher-quality subset filtered by aesthetic criteria (110M -> 100M/10M/1M).'",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

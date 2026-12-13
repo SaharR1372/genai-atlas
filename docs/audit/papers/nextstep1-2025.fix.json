@@ -1,0 +1,198 @@
+{
+ "paper": "nextstep1-2025",
+ "tier": "strong-followup",
+ "started": "2026-12-13T10:06:38+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Scales MAR's continuous-token idea to a 14B autoregressive model with a 157M flow-matching head. The authors report state-of-the-art results among autoregressive text-to-image models and performance competitive with some diffusion models such as Stable Diffusion 3.5 Large and BAGEL.",
+    "explained": {
+     "before": "Autoregressive image models faced a choice between two unsatisfying options. Vector-quantized tokenizers gave discrete tokens compatible with standard next-token prediction but introduced quantization loss and exposure bias, while approaches with continuous tokens typically relied on heavy diffusion models: the autoregressive model produced a semantic embedding that conditioned a diffusion model generating the entire image in a single denoising process. A significant performance gap persisted against state-of-the-art diffusion text-to-image models.",
+     "problem": "Build an autoregressive model that consumes continuous image tokens directly under a single next-token objective, without paying for a heavy per-token diffusion process and without the quantization loss of discrete tokens.",
+     "idea": "Treat continuous image tokens the same way as discrete text tokens inside one autoregressive factorization p(x) = product of p(x_i given x_less_than_i), and give the model a lightweight flow-matching head instead of vector quantization to turn each predicted continuous vector into a token.",
+     "method": "Generation happens in a continuous VAE latent space, not pixels or discrete tokens. A tokenizer fine-tuned from the Flux VAE produces 16-channel latents at 8x spatial downsampling with channel-wise normalization and stochastic noise perturbation; a 2x2 space-to-depth step turns the 32x32x16 latent into a 16x16 grid of 64-channel tokens (256 tokens for a 256x256 image), flattened to a 1D sequence. A 14B decoder-only Transformer backbone, initialized from Qwen2.5-14B, predicts a hidden state at each position; text tokens are scored with standard cross-entropy, while image tokens are handed to a small 157M-parameter, 12-layer MLP flow-matching head with 1536 hidden dimensions that regresses the velocity vector mapping a noised patch to its clean target. The total loss is a weighted sum of the text cross-entropy loss and this image flow-matching loss. Pretraining uses 550M image-text pairs, an 80M-sample video-interleaved dataset, and 400B text-only tokens, run across a 1.23T-token first stage, a 0.61T-token second stage, and a 40B-token annealing phase. Of 3.5M collected image-editing samples, about 1M were kept after filtering for instruction-editing training; image-to-image data is 10% of the annealing and SFT mixes, and NextStep-1-Edit is fine-tuned on it.",
+     "evidence": "On text-to-image benchmarks the paper reports GenEval 0.63 (0.73 with a Self-CoT rewriting step), DPG-Bench 85.28, GenAI-Bench advanced 0.67 (0.74 with Self-CoT), WISE 0.54 (0.67 with Self-CoT, 0.79 with prompt rewriting), and OneIG-Bench English 0.417. The editing variant NextStep-1-Edit scores 6.58 on GEdit-Bench-EN (the G_O score, judged by GPT-4.1) and 3.71 on ImgEdit-Bench, evaluated with 1:1 aspect ratio. On ImageNet-1K reconstruction the tokenizer reaches PSNR 30.60, close to Flux.1-dev's 31.64 and well above discrete tokenizers such as VAR (22.12 PSNR) and TiTok-S-128 (17.52 PSNR). In a head-size ablation (40M, 157M, and 528M heads, each newly initialized and trained for 10k steps from the baseline), GenEval was 0.55 to 0.56 against the baseline's 0.59, GenAI-Bench 0.75 to 0.77 against 0.77, and DPG-Bench 83.46 to 85.50 against 85.15. The authors read the similar results as evidence that the AR backbone, not the head, does the core generative modeling and the head is mainly a lightweight sampler.",
+     "limitations": "The authors concede several open problems. Moving to higher-dimensional latent spaces produces failure modes including local block-shaped artifacts, global noise, and grid-like artifacts. Inference is bottlenecked by strictly serial LLM decoding; a theoretical latency analysis (H100 assumed at 983 TFLOP/s and 3.36 TB/s, batch size 1) gives 7.23 ms per token for the LLM decoder and 3.40 ms for the flow-matching head at a 1024-token sequence, or 11.31 s accumulated for the whole sequence. Because generation is sequential rather than the parallel iterative refinement diffusion allows, higher-resolution training requires substantially more steps to converge. Supervised fine-tuning on small, high-quality datasets is unstable and only reliably improves the model once fine-tuning data reaches roughly a million samples.",
+     "why_it_matters": "The paper argues that continuous-token autoregression with a lightweight flow-matching head reaches state-of-the-art results among autoregressive text-to-image models and is competitive with some diffusion models at 14B scale. In this atlas, it is read as a large-scale data point for continuous-token autoregression, building on MAR and Fluid."
+    },
+    "changes": [
+     {
+      "finding": "Summary claims an ICLR 2026 oral.",
+      "action": "fixed",
+      "why": "The paper text gives no venue or award, so the claim was removed."
+     },
+     {
+      "finding": "Summary calls it the strongest evidence that continuous-token AR is a real competitor to diffusion.",
+      "action": "fixed",
+      "why": "That was the atlas's framing. The summary now uses the paper's claim of state of the art among AR models and competitiveness with some diffusion models (SD3.5 Large, BAGEL)."
+     },
+     {
+      "finding": "Before says a diffusion process models each token.",
+      "action": "fixed",
+      "why": "Sec. 6.1 says prior AR models pass a semantic embedding to a diffusion model that denoises the whole image in one process. The text now says this."
+     },
+     {
+      "finding": "Method lists 3.5M editing samples as part of pretraining.",
+      "action": "fixed",
+      "why": "The paper collected 3.5M and kept about 1M after filtering. Table 1 gives image-to-image data a 0.0 ratio in Stages 1 and 2 and 0.1 in annealing and SFT, and NextStep-1-Edit is fine-tuned on it. The pretraining data list no longer includes it."
+     },
+     {
+      "finding": "Space-to-depth description is garbled (16x16 grid of patches).",
+      "action": "fixed",
+      "why": "The paper says a 2x2 space-to-depth step turns a 256x256 image's latent into a 16x16 grid of 64-channel tokens, flattened to 256 tokens."
+     },
+     {
+      "finding": "Head-size ablation lacks caveats (re-initialized head, 10k steps, below baseline).",
+      "action": "fixed",
+      "why": "Added the caveats and the Table 7 numbers. The suggestion said all variants were below baseline on DPG-Bench, but the Large head scores 85.50 against 85.15. The text reports that range instead."
+     },
+     {
+      "finding": "Editing numbers lack GPT-4.1 judge and 1:1 aspect-ratio caveats.",
+      "action": "fixed",
+      "why": "Table 5 says G_SC, G_PQ and G_O come from GPT-4.1 and that NextStep-1-Edit is evaluated at 1:1 aspect ratio. Both caveats are added. The paper names no judge for ImgEdit, so none is attached to that number."
+     },
+     {
+      "finding": "11.31 ms per token is described as measured; the suggestion made it a theoretical per-token figure.",
+      "action": "fixed",
+      "why": "Sec. 6.3 calls the analysis theoretical. The Table 9 rows show that 11.31 is accumulated latency in seconds, not milliseconds per token. At 1024 tokens, 7.23 + 0.40 + 3.40 is about 11.03 ms per token, and 11.03 ms times 1024 is about 11.3 s. The text now gives the per-token components and the accumulated figure, and does not use the suggested 11.31 ms per token."
+     },
+     {
+      "finding": "why_it_matters says strongest evidence to date.",
+      "action": "fixed",
+      "why": "The text now states the paper's claim and gives the atlas's view as such. It names only MAR and Fluid, which are in the atlas list."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "summary",
+      "problem": "Check 1/2: The draft repeats the paper's claim of state-of-the-art results among autoregressive text-to-image models, but the paper's own Table 2 contradicts it on several benchmarks. Infinity (listed under AutoRegressive) scores 0.79 on GenEval and 86.60 on DPG-Bench, above NextStep-1's 0.63/0.73 and 85.28. Janus-Pro-7B scores 0.80 on GenEval. SEED-X scores 0.70 on GenAI-Bench advanced, above NextStep-1's 0.67 (0.74 with Self-CoT). NextStep-1 leads among AR models on WISE (0.54) and OneIG (0.417) in the paper's tables.",
+      "suggestion": "Narrow the claim to what the tables support, e.g. 'reports the best results among autoregressive models on WISE and OneIG-Bench, and competitive results on GenEval and DPG-Bench, where Infinity and Janus-Pro-7B score higher in the paper's Table 2'. Apply the same narrowing to any 'state-of-the-art' wording elsewhere in the entry.",
+      "severity": "error"
+     },
+     {
+      "field": "explained.before",
+      "problem": "Check 4/1: The draft says approaches with continuous tokens 'typically relied on heavy diffusion models'. The paper says prior AR models that rely on diffusion exist, but it also cites continuous-token AR work (Fluid, GIVT, JetFormer, MAR) that does not use a diffusion model over the whole image, and it describes these as 'recent efforts with continuous latent representations [that] have shown promise'. The 'typically' framing overstates the paper's description.",
+      "suggestion": "Say that continuous-token AR models include diffusion-headed designs (the paper's Section 6.1 examples), and that the paper's gap is with diffusion-based or VQ-based AR models; cite the paper's list of continuous-latent efforts (Li et al. 2024c; Fan et al. 2024; Sun et al. 2024c; Tschannen et al. 2024/2025).",
+      "severity": "nuance"
+     },
+     {
+      "field": "method",
+      "problem": "Check 3: The draft does not state the training status of the tokenizer in the backbone stage. The paper says all model parameters are trained end-to-end except the pre-trained image tokenizer, which is frozen while the backbone trains. Without this, a reader may assume the tokenizer is trained jointly.",
+      "suggestion": "Add: 'The tokenizer is fine-tuned from Flux VAE in a separate stage (Sec. 4.1), then kept frozen while the backbone and FM head are trained end-to-end (Sec. 4.2).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2(d): The head-size ablation is a single 10k-step run per head, each with a newly initialized head, and the paper gives no seed variation. The small and base heads score below the 0.59 baseline on GenEval (0.55), and the DPG-Bench spread (83.46 to 85.50) is not monotonic in head size. The draft reports these numbers accurately but presents the 'insensitivity' result without these caveats. The insensitivity reading is also the authors' interpretation, so it should be marked as such.",
+      "suggestion": "Keep the numbers and add: 'single run per head, 10k steps, newly initialized heads; the small and base heads trail the baseline on GenEval (0.55 vs 0.59); the authors interpret the similar scores as evidence that the AR backbone does most of the generative modeling.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.limitations",
+      "problem": "Check 5: The paper's high-resolution limitation also says timestep-shift techniques from diffusion are hard to adapt, because the FM head is only a lightweight sampler. The draft leaves this out and keeps only the step-count point. The paper's stated limitations are only partly covered.",
+      "suggestion": "Add the paper's point that timestep-shift and similar sampler modifications have only a marginal effect here, and that designing high-resolution strategies for patch-wise AR models remains open.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "Most numbers check out against the paper: GenEval 0.63/0.73, DPG 85.28, GenAI advanced 0.67/0.74, WISE 0.54/0.67/0.79, OneIG 0.417, GEdit-EN G_O 6.58, ImgEdit 3.71, PSNR 30.60 vs 31.64, the head-ablation numbers, and the latency figures (7.23 ms LLM, 3.40 ms FM, 11.31 s total at 1024 tokens). Mechanisms (Qwen2.5-14B init, 16-channel latents, 2x2 space-to-depth to 16x16x64, 157M 12-layer 1536-dim MLP FM head, CE plus MSE loss weighting, 550M pairs, 80M video-interleaved, 400B text tokens, stage token counts, 1M of 3.5M edit samples, 10% image-to-image in annealing and SFT) match the paper. The one clear error is the state-of-the-art-among-AR wording, which Table 2 contradicts on GenEval, DPG, and GenAI-advanced. No unsupported facts (affiliations, release, venue) were found. No novelty claims with \"first\" or \"only\" appear in the draft."
+   }
+  },
+  {
+   "revision": {
+    "summary": "Scales MAR's continuous-token idea to a 14B autoregressive model with a 157M flow-matching head. The authors report the best results among autoregressive models on WISE and OneIG-Bench, and results competitive with some diffusion models such as Stable Diffusion 3.5 Large and BAGEL. In the paper's Table 2, the autoregressive models Infinity and Janus-Pro-7B score higher on GenEval, Infinity scores higher on DPG-Bench, and SEED-X scores higher on GenAI-Bench advanced prompts.",
+    "explained": {
+     "before": "Autoregressive image models faced a choice between two unsatisfying options. Vector-quantized tokenizers gave discrete tokens compatible with standard next-token prediction but introduced quantization loss and exposure bias, while approaches with continuous tokens typically relied on heavy diffusion models: the autoregressive model produced a semantic embedding that conditioned a diffusion model generating the entire image in a single denoising process. A significant performance gap persisted against state-of-the-art diffusion text-to-image models.",
+     "problem": "Build an autoregressive model that consumes continuous image tokens directly under a single next-token objective, without paying for a heavy per-token diffusion process and without the quantization loss of discrete tokens.",
+     "idea": "Treat continuous image tokens the same way as discrete text tokens inside one autoregressive factorization p(x) = product of p(x_i given x_less_than_i), and give the model a lightweight flow-matching head instead of vector quantization to turn each predicted continuous vector into a token.",
+     "method": "Generation happens in a continuous VAE latent space, not pixels or discrete tokens. A tokenizer fine-tuned from the Flux VAE produces 16-channel latents at 8x spatial downsampling with channel-wise normalization and stochastic noise perturbation; a 2x2 space-to-depth step turns the 32x32x16 latent into a 16x16 grid of 64-channel tokens (256 tokens for a 256x256 image), flattened to a 1D sequence. A 14B decoder-only Transformer backbone, initialized from Qwen2.5-14B, predicts a hidden state at each position; text tokens are scored with standard cross-entropy, while image tokens are handed to a small 157M-parameter, 12-layer MLP flow-matching head with 1536 hidden dimensions that regresses the velocity vector mapping a noised patch to its clean target. The total loss is a weighted sum of the text cross-entropy loss and this image flow-matching loss. Pretraining uses 550M image-text pairs, an 80M-sample video-interleaved dataset, and 400B text-only tokens, run across a 1.23T-token first stage, a 0.61T-token second stage, and a 40B-token annealing phase. Of 3.5M collected image-editing samples, about 1M were kept after filtering for instruction-editing training; image-to-image data is 10% of the annealing and SFT mixes, and NextStep-1-Edit is fine-tuned on it.",
+     "evidence": "On text-to-image benchmarks the paper reports GenEval 0.63 (0.73 with a Self-CoT rewriting step), DPG-Bench 85.28, GenAI-Bench advanced 0.67 (0.74 with Self-CoT), WISE 0.54 (0.67 with Self-CoT, 0.79 with prompt rewriting), and OneIG-Bench English 0.417. The editing variant NextStep-1-Edit scores 6.58 on GEdit-Bench-EN (the G_O score, judged by GPT-4.1) and 3.71 on ImgEdit-Bench, evaluated with 1:1 aspect ratio. On ImageNet-1K reconstruction the tokenizer reaches PSNR 30.60, close to Flux.1-dev's 31.64 and well above discrete tokenizers such as VAR (22.12 PSNR) and TiTok-S-128 (17.52 PSNR). In a head-size ablation (40M, 157M, and 528M heads, each newly initialized and trained for 10k steps from the baseline), GenEval was 0.55 to 0.56 against the baseline's 0.59, GenAI-Bench 0.75 to 0.77 against 0.77, and DPG-Bench 83.46 to 85.50 against 85.15. The authors read the similar results as evidence that the AR backbone, not the head, does the core generative modeling and the head is mainly a lightweight sampler.",
+     "limitations": "The authors concede several open problems. Moving to higher-dimensional latent spaces produces failure modes including local block-shaped artifacts, global noise, and grid-like artifacts. Inference is bottlenecked by strictly serial LLM decoding; a theoretical latency analysis (H100 assumed at 983 TFLOP/s and 3.36 TB/s, batch size 1) gives 7.23 ms per token for the LLM decoder and 3.40 ms for the flow-matching head at a 1024-token sequence, or 11.31 s accumulated for the whole sequence. Because generation is sequential rather than the parallel iterative refinement diffusion allows, higher-resolution training requires substantially more steps to converge. Supervised fine-tuning on small, high-quality datasets is unstable and only reliably improves the model once fine-tuning data reaches roughly a million samples.",
+     "why_it_matters": "The paper argues that continuous-token autoregression with a lightweight flow-matching head gives the best autoregressive results on WISE and OneIG-Bench and is competitive with some diffusion models at 14B scale. In this atlas, it is read as a large-scale data point for continuous-token autoregression, building on MAR and Fluid."
+    },
+    "changes": [
+     {
+      "finding": "Summary and elsewhere repeat a blanket state-of-the-art claim among autoregressive models that the paper's Table 2 contradicts.",
+      "action": "fixed",
+      "why": "Table 2 shows Infinity (GenEval 0.79, DPG-Bench 86.60), Janus-Pro-7B (GenEval 0.80) and SEED-X (GenAI-Bench advanced 0.70) above NextStep-1 on those columns, while NextStep-1 leads autoregressive models only on WISE (0.54) and OneIG-Bench (0.417). I narrowed the summary to those two benchmarks and named the exceptions. I applied the same narrowing to the state-of-the-art wording in why_it_matters. No other field contained the claim."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "evidence",
+      "problem": "Head-size ablation numbers are correct, but the draft does not flag that the ablation baseline (GenEval 0.59, DPG 85.15) differs from NextStep-1's headline numbers (GenEval 0.63, DPG 85.28). It also omits that all three heads score below the baseline on GenEval (0.55 to 0.56) and that the paper reports no seed count for this single 10k-step run.",
+      "suggestion": "Add: 'This ablation uses its own baseline (GenEval 0.59, DPG-Bench 85.15), not the headline model numbers; all three head variants score below that baseline on GenEval, and the paper reports no repeated runs.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "why_it_matters",
+      "problem": "'best autoregressive results on WISE and OneIG-Bench' is broader than the paper's comparison. For OneIG-Bench, Table 3 lists only Emu3 and Janus-Pro as autoregressive peers, and the paper says only that NextStep-1 'significantly outperforms its autoregressive peers' there. The best-AR claim on WISE is supported (Table 4).",
+      "suggestion": "Narrow to: 'best among the autoregressive models compared on WISE, and well ahead of Emu3 and Janus-Pro on OneIG-Bench (0.417 vs 0.311 and 0.267).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "The PSNR comparison names only VAR (22.12) and TiTok-S-128 (17.52) as discrete tokenizers, which are the weakest in Table 8. SBER-MoVQGAN (27.04) and Sefltok (26.30) are also discrete and higher, and the paper's point is that VQ models have struggled to pass about 30 PSNR. The selection makes the gap look larger than the table shows.",
+      "suggestion": "Cite the range of discrete tokenizers in Table 8 (17.52 to 27.04 PSNR) and note NextStep-1's 30.60 is above all of them, with Flux.1-dev at 31.64 higher.",
+      "severity": "nuance"
+     },
+     {
+      "field": "limitations",
+      "problem": "The draft omits two limitations the paper states. First, the flow-matching head's multi-step sampling is a 'substantial portion' of per-token cost, not only the LLM decoder. Second, techniques like timestep shift are hard to adapt, so high-resolution gains are limited. The draft mentions neither.",
+      "suggestion": "Add: 'The paper also notes the FM head's multi-step sampling is a substantial share of per-token cost (3.40 ms vs 7.23 ms for the LLM decoder at 1024 tokens), and that timestep-shift techniques from diffusion have only marginal effect because the head is a lightweight sampler.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "idea",
+      "problem": "The idea describes the factorization and the FM head, but the paper names tokenizer regularization (channel-wise normalization plus noise perturbation, with gamma=0.5 chosen) as a key finding and a precondition for stable 16-channel training. The idea leaves this out.",
+      "suggestion": "Mention that the paper's central bet also depends on a regularized tokenizer latent space: 'a noise-perturbed, channel-normalized 16-channel VAE latent is what makes continuous AR training stable at high dimensionality.'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked every number in summary, evidence, and method against Tables 1–9 and the text; all headline values (GenEval 0.63/0.73, DPG 85.28, GenAI advanced 0.67/0.74, WISE 0.54/0.67/0.79, OneIG 0.417, GEdit-EN G_O 6.58, ImgEdit 3.71, PSNR 30.60, latency rows) match, and the summary's Table 2 comparisons are correct. Mechanisms (157M, 12-layer MLP head, 1536 dims, velocity regression, end-to-end training except the tokenizer, 2x2 space-to-depth to 16x16x64, Qwen2.5-14B init, CE plus FM weighted loss) are correct. No novelty claims (\"first\", \"only\", etc.) appear. No unsupported facts were found. The findings are calibration and completeness issues, not factual errors."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "evidence",
+   "problem": "Head-size ablation numbers are correct, but the draft does not flag that the ablation baseline (GenEval 0.59, DPG 85.15) differs from NextStep-1's headline numbers (GenEval 0.63, DPG 85.28). It also omits that all three heads score below the baseline on GenEval (0.55 to 0.56) and that the paper reports no seed count for this single 10k-step run.",
+   "suggestion": "Add: 'This ablation uses its own baseline (GenEval 0.59, DPG-Bench 85.15), not the headline model numbers; all three head variants score below that baseline on GenEval, and the paper reports no repeated runs.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "why_it_matters",
+   "problem": "'best autoregressive results on WISE and OneIG-Bench' is broader than the paper's comparison. For OneIG-Bench, Table 3 lists only Emu3 and Janus-Pro as autoregressive peers, and the paper says only that NextStep-1 'significantly outperforms its autoregressive peers' there. The best-AR claim on WISE is supported (Table 4).",
+   "suggestion": "Narrow to: 'best among the autoregressive models compared on WISE, and well ahead of Emu3 and Janus-Pro on OneIG-Bench (0.417 vs 0.311 and 0.267).'",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "The PSNR comparison names only VAR (22.12) and TiTok-S-128 (17.52) as discrete tokenizers, which are the weakest in Table 8. SBER-MoVQGAN (27.04) and Sefltok (26.30) are also discrete and higher, and the paper's point is that VQ models have struggled to pass about 30 PSNR. The selection makes the gap look larger than the table shows.",
+   "suggestion": "Cite the range of discrete tokenizers in Table 8 (17.52 to 27.04 PSNR) and note NextStep-1's 30.60 is above all of them, with Flux.1-dev at 31.64 higher.",
+   "severity": "nuance"
+  },
+  {
+   "field": "limitations",
+   "problem": "The draft omits two limitations the paper states. First, the flow-matching head's multi-step sampling is a 'substantial portion' of per-token cost, not only the LLM decoder. Second, techniques like timestep shift are hard to adapt, so high-resolution gains are limited. The draft mentions neither.",
+   "suggestion": "Add: 'The paper also notes the FM head's multi-step sampling is a substantial share of per-token cost (3.40 ms vs 7.23 ms for the LLM decoder at 1024 tokens), and that timestep-shift techniques from diffusion have only marginal effect because the head is a lightweight sampler.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "idea",
+   "problem": "The idea describes the factorization and the FM head, but the paper names tokenizer regularization (channel-wise normalization plus noise perturbation, with gamma=0.5 chosen) as a key finding and a precondition for stable 16-channel training. The idea leaves this out.",
+   "suggestion": "Mention that the paper's central bet also depends on a regularized tokenizer latent space: 'a noise-perturbed, channel-normalized 16-channel VAE latent is what makes continuous AR training stable at high dimensionality.'",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

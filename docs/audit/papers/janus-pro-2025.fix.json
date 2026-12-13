@@ -1,0 +1,124 @@
+{
+ "paper": "janus-pro-2025",
+ "tier": "strong-followup",
+ "started": "2026-12-13T10:03:02+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Decouples the visual encoder used for understanding from the one used for generation while keeping a single shared language backbone, then improves the training schedule, data and model size. Code and models are publicly released.",
+    "explained": {
+     "before": "The original Janus model had already shown that decoupling the visual encoder used for understanding from the one used for generation, while sharing a single autoregressive backbone, reduces the conflict between the two tasks compared to routing both through one visual encoder. But Janus was validated only at the 1B scale (a 1.5B LLM), trained on limited data, and produced unstable text-to-image generation, especially on short prompts.",
+     "problem": "Whether scaling the decoupled-encoder recipe with more training data, a re-balanced training schedule, and a larger 7B backbone closes the remaining gap to specialized generation models and larger single-encoder understanding models.",
+     "idea": "Keep Janus's decoupled-encoder architecture unchanged and improve it along three axes: the training schedule, the data (understanding data and synthetic aesthetic generation data), and the model size (1B and 7B).",
+     "method": "Understanding and generation use two different encoders, not one. A SigLIP-Large-Patch16-384 encoder extracts continuous semantic features for understanding, and a separate VQ tokenizer with a 16,384-entry codebook and downsampling factor 16 produces discrete image token ids for generation. Both feed, through separate adaptors, into a single shared autoregressive transformer backbone, in Janus-Pro-1B (1.5B LLM) and Janus-Pro-7B (7B LLM), and generation uses a randomly initialized prediction head in addition to the model's built-in language-model head. The entire model follows an autoregressive framework; the paper does not specify the image loss in detail. Relative to Janus, training stage two drops ImageNet pretraining data entirely in favor of dense-caption text-to-image data, stage one is extended, and the stage-three data ratio shifts from 7:3:10 to 5:1:4 to reduce over-weighting of text-to-image data. For understanding, the paper attributes the gains to decoupling the visual encoding (Sec. 3.3). For generation and overall gains, it credits the optimized training strategy, expanded data and larger model size (Abstract, Sec. 2.2 to 2.4).",
+     "evidence": "Janus-Pro-7B reaches GenEval 0.80, ahead of Janus's 0.61, DALL-E 3's 0.67, SD3-Medium's 0.74 and Emu3's 0.54, and DPG-Bench 84.19 against Janus's 79.68. On understanding it reaches MMBench 79.2, up 9.8 points from Janus's 69.4, and MMMU 41.0 against Janus's 30.5. Janus-Pro-1B improves GenEval from Janus's 0.61 to 0.73 at a fraction of the 7B model's parameters. These deltas compare Janus-Pro against Janus with different training data, schedule and (for 7B) model size; they are not a controlled ablation of decoupling.",
+     "limitations": "The paper concedes input resolution is capped at 384x384, which hurts fine-grained tasks such as OCR, that the vision tokenizer's reconstruction loss combined with this low resolution leaves generated images short on fine detail, and that small facial regions in particular come out under-detailed. It states that increasing resolution would likely mitigate these issues but did not do so in this work.",
+     "why_it_matters": "The paper argues that decoupling the visual encoding mitigates the conflict between understanding and generation (Sec. 3.3), and it reports gains on both tasks after scaling data and model size. It has no ablation isolating decoupling, so in this atlas it is read as a strong demonstration of the decoupled-encoder recipe at scale rather than a controlled test of that one choice."
+    },
+    "changes": [
+     {
+      "finding": "Unsupported claim that Janus-Pro is one of the most reused open baselines (summary and why_it_matters)",
+      "action": "fixed",
+      "why": "The paper says nothing about reuse. The summary now states only the open release (code and models are publicly available), and why_it_matters no longer mentions reuse."
+     },
+     {
+      "finding": "Method asserts a single next-token cross-entropy loss and no diffusion loss",
+      "action": "fixed",
+      "why": "The paper says only that the model is autoregressive and uses a randomly initialized prediction head for images. The loss claims were inference, so they are removed and the paper's silence on the image loss is stated."
+     },
+     {
+      "finding": "Paper said to attribute its gains explicitly to decoupling",
+      "action": "fixed",
+      "why": "Sec. 3.3 attributes only the understanding gains to decoupling. Generation and overall gains are credited to training strategy, data and scale, and the entry now says so."
+     },
+     {
+      "finding": "Idea claims the shortfall was a data-and-scale problem and omits the training strategy",
+      "action": "fixed",
+      "why": "The paper lists three improvements (training strategy, data, model size) with an unchanged architecture. It never makes the 'data-and-scale rather than architectural' conclusion."
+     },
+     {
+      "finding": "Evidence lacks caveat that Janus comparisons are unmatched",
+      "action": "fixed",
+      "why": "Janus-Pro uses more data, a changed schedule and, at 7B, a larger model. The numbers match Tables 3 to 5, so I only added the caveat."
+     },
+     {
+      "finding": "why_it_matters overclaims 'cleanest argument in the open literature'",
+      "action": "fixed",
+      "why": "The paper has no ablation isolating decoupling and does not characterize other designs' tradeoffs. I narrowed the claim to what the paper argues and marked the atlas's own reading as such."
+     },
+     {
+      "finding": "'Capped at 1.5B parameters' for Janus in before",
+      "action": "fixed",
+      "why": "The paper says Janus was validated at the 1B scale and, in Sec. 2.4, with a 1.5B LLM. 'Capped' is not its wording."
+     },
+     {
+      "finding": "Backbone described as 1.5B or 7B scale instead of paper's model names",
+      "action": "fixed",
+      "why": "The models are Janus-Pro-1B and Janus-Pro-7B. The 1.5B figure is the LLM size of the 1B model (Table 3, Sec. 2.4)."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.method",
+      "problem": "Check 3 (mechanism): the draft says the SigLIP encoder 'extracts continuous semantic features'. The paper says only 'high-dimensional semantic features' that are flattened from a 2-D grid into a 1-D sequence and mapped by an understanding adaptor. 'Continuous' is an inference the paper does not state.",
+      "suggestion": "Say 'extracts high-dimensional semantic features (flattened to a 1-D sequence) that an understanding adaptor maps into the LLM input space.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.method",
+      "problem": "Check 2/4 (attribution): the draft says 'For understanding, the paper attributes the gains to decoupling the visual encoding (Sec. 3.3)'. Sec. 3.3 hedges with 'This can be attributed to decoupling'. Sec. 2.2 also credits the changed stage-three data ratio with 'improved multimodal understanding performance', and Sec. 2.3 credits expanded understanding data. The paper does not attribute understanding gains to decoupling alone.",
+      "suggestion": "Write: 'Sec. 3.3 says the understanding results can be attributed to decoupling; Sec. 2.2 and 2.3 also credit the re-weighted stage-three ratio and the expanded understanding data.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.method",
+      "problem": "Check 3 (framing): 'to reduce over-weighting of text-to-image data' goes beyond the paper. The paper says it reduced the text-to-image proportion 'slightly' to keep strong visual generation while improving understanding.",
+      "suggestion": "Use the paper's wording: 'shifts the stage-three ratio from 7:3:10 to 5:1:4, slightly reducing text-to-image data to keep generation strong while improving understanding.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.method",
+      "problem": "Check 2 (completeness): the draft omits the scale of the data changes that the paper reports and that the draft's idea relies on: about 90M added understanding samples in Stage II, about 72M synthetic aesthetic generation samples, and a 1:1 real-to-synthetic ratio in unified pretraining. Those figures are in the paper and make the 'expanded data' claim checkable.",
+      "suggestion": "Add: 'Stage II adds about 90M understanding samples (e.g. YFCC, Docmatix) and about 72M synthetic aesthetic generation samples, at a 1:1 real-to-synthetic ratio in unified pretraining.'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked every number in evidence and method against Tables 1-5 and the text. All match: GenEval 0.80/0.61/0.67/0.74/0.54, DPG 84.19 vs 79.68, MMBench 79.2 vs 69.4 (delta 9.8), MMMU 41.0 vs 30.5, Janus-Pro-1B GenEval 0.73, codebook 16,384, downsampling 16, and the 7:3:10 to 5:1:4 ratio change. The architecture (shared autoregressive backbone, separate SigLIP and VQ paths, randomly initialised generation head) and the limitations section match the paper's conclusion. The idea matches the abstract's three axes. I found no novelty-claim violations and no unsupported facts. The findings are wording and completeness nuances, not factual errors."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "explained.method",
+   "problem": "Check 3 (mechanism): the draft says the SigLIP encoder 'extracts continuous semantic features'. The paper says only 'high-dimensional semantic features' that are flattened from a 2-D grid into a 1-D sequence and mapped by an understanding adaptor. 'Continuous' is an inference the paper does not state.",
+   "suggestion": "Say 'extracts high-dimensional semantic features (flattened to a 1-D sequence) that an understanding adaptor maps into the LLM input space.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.method",
+   "problem": "Check 2/4 (attribution): the draft says 'For understanding, the paper attributes the gains to decoupling the visual encoding (Sec. 3.3)'. Sec. 3.3 hedges with 'This can be attributed to decoupling'. Sec. 2.2 also credits the changed stage-three data ratio with 'improved multimodal understanding performance', and Sec. 2.3 credits expanded understanding data. The paper does not attribute understanding gains to decoupling alone.",
+   "suggestion": "Write: 'Sec. 3.3 says the understanding results can be attributed to decoupling; Sec. 2.2 and 2.3 also credit the re-weighted stage-three ratio and the expanded understanding data.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.method",
+   "problem": "Check 3 (framing): 'to reduce over-weighting of text-to-image data' goes beyond the paper. The paper says it reduced the text-to-image proportion 'slightly' to keep strong visual generation while improving understanding.",
+   "suggestion": "Use the paper's wording: 'shifts the stage-three ratio from 7:3:10 to 5:1:4, slightly reducing text-to-image data to keep generation strong while improving understanding.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.method",
+   "problem": "Check 2 (completeness): the draft omits the scale of the data changes that the paper reports and that the draft's idea relies on: about 90M added understanding samples in Stage II, about 72M synthetic aesthetic generation samples, and a 1:1 real-to-synthetic ratio in unified pretraining. Those figures are in the paper and make the 'expanded data' claim checkable.",
+   "suggestion": "Add: 'Stage II adds about 90M understanding samples (e.g. YFCC, Docmatix) and about 72M synthetic aesthetic generation samples, at a 1:1 real-to-synthetic ratio in unified pretraining.'",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}
