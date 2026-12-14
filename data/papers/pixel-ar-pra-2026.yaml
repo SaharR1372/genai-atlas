@@ -25,12 +25,12 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
-summary: 'Pixel-space autoregression rather than diffusion, reaching FID 1.94 at 511M parameters against
-  a prior billion-scale pixel autoregressive FID of 3.60. Included because it tests this line''s bet under
-  a different generative objective: if the tokenizer is unnecessary, that should not depend on whether
-  the model diffuses or predicts the next token.'
+  verified_on: '2026-12-13'
+  verified_by: 'audit 2026-12-13: sonnet revised from full text, haiku re-checked'
+summary: Pixel-space autoregression in which each token is sampled by a small rectified-flow head, reaching
+  FID 1.94 at 511M parameters against FARMER-1.9B/8 at 3.60, the prior best pixel-space autoregressive
+  result. Included because it tests this line's bet that a pretrained tokenizer is unnecessary in an autoregressive
+  setting, where generated patches are fed back as context.
 explanation: null
 abstract: 'Pixel-space continuous-token autoregressive (AR) generation directly models images as sequences
   of raw pixel patches, avoiding discrete tokenization or a separately pretrained tokenizer. However,
@@ -56,7 +56,8 @@ explained:
     error is large; and teacher-forced training conditions on clean ground-truth prefixes while inference
     conditions on the model's own imperfect generated patches, so inference-time errors compound in a
     way training never sees. Prior fixes such as x-prediction and input noise injection only mitigate
-    this, and exact-rollout training would fix it but needs impractical sequential sampling.
+    this, and exact rollout training better matches inference-time conditions but needs prohibitively
+    slow sequential sampling.
   problem: Build a pixel-in, pixel-out autoregressive generator whose training conditions actually resemble
     its inference conditions, without giving up parallel teacher-forced training.
   idea: Generate a low-dimensional intermediate state per patch instead of a full pixel patch, decode
@@ -75,18 +76,23 @@ explained:
     matching, L1 plus LPIPS reconstruction on decoded pixels, and an auxiliary pixel-prediction loss from
     autoregressive hidden states, equally weighted.
   evidence: Class-conditional ImageNet-1K at 256 by 256, 400 epochs, batch size 512, AdamW with peak learning
-    rate 3e-4, sampled with a 100-step Euler-Maruyama solver. Classifier-free guidance is applied on a
-    linear schedule across autoregressive positions rather than as a single scalar, so no fixed guidance
-    value or interval is available. PRA-S at 135M parameters reaches FID 2.58, PRA-B at 250M reaches 2.21,
-    and PRA-L at 511M reaches 1.94. The paper compares against FARMER-1.9B/8, the prior best pixel-space
-    autoregressive model at roughly 1.9B parameters and FID 3.60, and cites JiT-L/16 at 459M and FID 2.36
-    alongside SphereAR-L at 479M and FID 1.54.
-  limitations: 'The paper concedes PRA adds real complexity: an internal intermediate state, a separate
-    pixel decoder, and an extra parallel autoregressive forward pass during training. It names simplifying
-    the framework and testing on broader data and tasks as future work. It does not address autoregression''s
-    underlying sequential-inference speed disadvantage against parallel diffusion sampling.'
-  why_it_matters: Shows this line's no-pretrained-tokenizer bet is not specific to diffusion. A purely
-    autoregressive pixel-space model, with the train/inference mismatch engineered away, beats a much
-    larger prior pixel-space autoregressive model and approaches pixel diffusion baselines, which strengthens
-    the claim that tokenizer-freedom is a property of raw pixel space rather than of one generative objective.
+    rate 3e-4, sampled with 100 Euler-Maruyama steps followed by one deterministic Euler step. Classifier-free
+    guidance uses a linear schedule across autoregressive positions, and the guidance scale is tuned per
+    model in steps of 0.1 with the best result reported (Sec. 6.2). PRA-S at 135M parameters reaches FID
+    2.58, PRA-B at 250M reaches 2.21, and PRA-L at 511M reaches 1.94. The paper compares against FARMER-1.9B/8,
+    the prior best pixel-space autoregressive model at roughly 1.9B parameters and FID 3.60, and cites
+    JiT-L/16 at 459M and FID 2.36 alongside SphereAR-L at 479M autoregressive parameters plus a 49M tokenizer
+    and FID 1.54, which is lower than PRA-L's 1.94 (Table 2). PRA-L is therefore best on FID only among
+    pixel-space autoregressive models, not across the whole table.
+  limitations: The paper states that PRA introduces several additional components, and it lists simplifying
+    the framework and validating it on broader data domains and generation tasks as future work. The atlas
+    notes that training needs an extra parallel autoregressive forward pass (Sec. 5.2), and that generation
+    is still sequential over positions, although the paper's Table 7 reports 4.79 times and 3.66 times
+    the throughput of the matching JiT models for PRA-S and PRA-L on a single RTX 4090.
+  why_it_matters: In this atlas, PRA is read as evidence that the no-pretrained-tokenizer bet extends
+    to autoregressive pixel-space models. It reduces the train-inference gap (Table 9) by constructing
+    decoded pixel inputs through the same intermediate-state decoding path used at inference. The autoregressive
+    model generates low-dimensional learned intermediate states, with a pixel-in, pixel-out external interface.
+    It beats a much larger prior pixel-space autoregressive model and is competitive with pixel diffusion
+    baselines.
   depth: full-text

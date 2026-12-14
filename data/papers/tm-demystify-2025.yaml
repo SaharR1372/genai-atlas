@@ -23,11 +23,12 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
-summary: Independent theoretical analysis proving transition matching achieves strictly lower KL divergence
-  than flow matching at finite step counts. Valuable to this atlas specifically because it is external
-  validation rather than the originating lab assessing its own idea.
+  verified_on: '2026-12-13'
+  verified_by: 'audit 2026-12-13: sonnet revised from full text, haiku re-checked'
+summary: Theoretical analysis proving that for a unimodal Gaussian target, transition matching attains
+  strictly lower KL divergence than flow matching for any finite N>1 and S>1 (Thm. 1), and extending this
+  to Gaussian mixtures under a local good-region condition (Thm. 2). The authors are from KAIST and Amazon
+  Web Services and cite Shaul et al. (2025) for transition matching.
 explanation: null
 abstract: Flow Matching (FM) underpins many state-of-the-art generative models, yet recent results indicate
   that Transition Matching (TM) can achieve higher quality with fewer sampling steps. This work answers
@@ -53,59 +54,65 @@ explained:
     benchmark artifact of the specific models it was first shown on.'
   problem: Give a precise, provable account of when and why Transition Matching outperforms Flow Matching,
     rather than relying on empirical comparisons alone.
-  idea: For a unimodal Gaussian target, FM's deterministic Euler updates provably under-shoot the target
-    covariance at any finite step count, while TM's stochastic difference-latent updates add back exactly
-    the variance needed to track the target covariance, so TM attains strictly lower KL divergence to
-    the true target at every finite step budget; this unimodal result is then extended to Gaussian mixtures
-    by showing it holds locally whenever a sample's trajectory stays close to one well-separated mode.
+  idea: For a unimodal Gaussian target, FM's deterministic Euler updates contract the variance below the
+    target at any finite step count, while TM's stochastic difference-latent updates inject extra variance
+    so that its final covariance lies strictly between FM's covariance and the target covariance. This
+    gives TM strictly lower KL divergence to the true target for any N>1 and S>1 (Thm. 1). The unimodal
+    result is then extended to Gaussian mixtures by showing it holds locally whenever a sample's trajectory
+    stays close to one well-separated mode.
   method: 'This is a theory paper for its core contribution: no model is trained to derive Theorem 1 (the
     unimodal Gaussian KL comparison) or Theorem 2 / Proposition 1 (the Gaussian-mixture local-unimodality
     extension). The authors derive closed-form recursions for the variance ratio of the FM sampler (which
     contracts geometrically below the target variance) and the TM sampler (which adds a stochastic term
-    at each inner step that lets the ratio converge toward but not exceed 1), then show the KL functional
+    at each outer step, because the difference latent is sampled from p(V|X_tn) by an inner ODE solve
+    with S steps, and which lets the ratio converge toward but not exceed 1), then show the KL functional
     is monotonic in that ratio, giving strictly lower KL for TM at any finite outer step count N and inner
     step count S, with asymptotic rates O(1/N^2) for FM versus O(1/(N^2 S^2)) for TM. For the mixture
     case they bound the total-variation distance between the true difference-latent posterior and its
     single-component approximation, showing the error shrinks exponentially in the squared minimum separation
     between mixture means, and define a ''good region'' condition on the sampling trajectory under which
     the unimodal advantage transfers. Separately, to validate the theory on real data, the authors train
-    actual generative models: a DiT backbone with an MLP flow head, trained by both FM and TM objectives
-    on ImageNet-10K at 256x256 (KL-16 VAE latents, 400 epochs) for class-conditional image generation,
-    and on Kinect-600 at 128x128 for frame-conditioned video generation (360k training steps), comparing
-    against History-Guided Diffusion as the FM baseline.'
-  evidence: 'The paper''s authors are Jaihoon Kim (KAIST, work done during an internship at Amazon Web
-    Services), Rajarshi Saha (Amazon Web Services, corresponding author), Minhyuk Sung (KAIST), and Youngsuk
-    Park (Amazon Web Services) -- KAIST and Amazon Web Services only, with no Meta or Meta AI/FAIR affiliation
-    listed anywhere in the paper. This confirms the atlas''s framing: it is genuinely independent third-party
-    validation of transition matching, not an assessment by the originating lab. Empirically, on a synthetic
-    bimodal Gaussian-mixture target, TM attains lower KL than FM in the low-step, low-wall-clock-time
-    regime (under about 0.002 seconds), with the TM advantage growing as the mixture components are placed
-    farther apart, matching the theory. On ImageNet-10K 256x256 class-conditional generation (Inception
-    Score and FID over 50,000 samples), FM was run at N in {16, 32, 64, 96} steps while TM was run at
-    a fixed N=16 outer steps with inner steps S in {2, 4, 8, 16}; TM sits on a Pareto frontier above FM,
-    and TM with S=2 reaches an Inception Score comparable to FM at N=64, a reported 2.3x wall-clock speedup.
-    On Kinect-600 128x128 frame-conditioned video generation (Fréchet Video Distance), TM at fixed N=16
-    with S in {12, 16, 20} again dominates the FM/History-Guided-Diffusion Pareto front at matched compute;
-    the authors note this is the first application of TM to video generation. No classifier-free-guidance
-    scale or guidance interval is reported for either the image or video experiments, and no comparable
-    guidance settings are given for the FM baselines beyond step count, so guidance is not a controlled
-    variable in this paper''s empirical section.'
-  limitations: 'The paper is explicit about scope: the core theorems are proved only for Gaussian and
-    Gaussian-mixture targets, and the authors state real, high-dimensional data distributions are not
-    directly covered by the analysis. The TM advantage vanishes as the target variance approaches zero,
-    since the difference-latent distribution collapses to a Dirac delta and TM''s update reduces to the
-    FM update; the authors call this limiting regime ''of little interest.'' The mixture-case result requires
-    sample trajectories to stay inside a defined ''good region'' of sufficient separation from other modes,
-    which need not hold for closely spaced modes. For the real image and video experiments, the authors
-    explicitly flag that the link to their theory is a hypothesis, not a proven claim: ''we hypothesize
-    that conditional inputs (e.g., class labels, reference frames) reshape the target into well separated
-    modes with non-negligible component variance,'' with no theoretical guarantee that real conditional
-    distributions actually have this structure. They also note their compute-cost comparison assumes the
-    backbone evaluation cost is the same for FM and TM, which may not hold when architectures differ.
-    The paper makes no claims about autoregressive, VAE-based, language-model, or non-image/video domains.'
-  why_it_matters: It converts transition matching's step-efficiency advantage from an empirical claim
-    made by its originating group into a provable, mechanistically explained property (stochastic variance-preserving
-    updates versus deterministic variance-contracting ones) that a fully independent group outside Meta
-    could derive and verify on its own generative models, which is exactly the kind of validation this
-    atlas treats as strengthening a claim beyond a single lab's self-report.
+    actual generative models. TM uses a DiT backbone plus a 6-layer MLP flow head, with the backbone features
+    injected via AdaLN, trained with the TM loss. The FM baseline has no separate head: for images it
+    is a DiT trained with the CFM loss, and for video it is History-Guided Diffusion, a 3D-DiT variant
+    of FM that uses a variance-preserving interpolation path. Image models are trained on ImageNet-10K
+    at 256x256 (KL-16 VAE latents, 400 epochs) for class-conditional generation, and video models on Kinect-600
+    at 128x128 for frame-conditioned generation (360k training steps).'
+  evidence: The paper's authors are Jaihoon Kim (KAIST, work done during an internship at Amazon Web Services),
+    Rajarshi Saha (Amazon Web Services, corresponding author), Minhyuk Sung (KAIST), and Youngsuk Park
+    (Amazon Web Services). The paper cites Shaul et al. (2025) for TM. Empirically, on a synthetic bimodal
+    Gaussian-mixture target, TM attains lower KL than FM in the low-step, low-wall-clock-time regime (under
+    about 0.002 seconds), with the TM advantage growing as the mixture components are placed farther apart,
+    matching the theory. On ImageNet-10K 256x256 class-conditional generation (Inception Score and FID
+    over 50,000 samples), FM was run at N in {16, 32, 64, 96} steps while TM was run at a fixed N=16 outer
+    steps with inner steps S in {2, 4, 8, 16}; TM achieves a Pareto front over FM, and TM with S=2 reaches
+    an Inception Score comparable to FM at N=64, a reported 2.3x wall-clock speedup. On Kinect-600 128x128
+    frame-conditioned video generation (Fréchet Video Distance), TM at fixed N=16 with S in {12, 16, 20}
+    achieves a more favorable quality-compute Pareto front than FM at matched compute (FVD). The FM baseline
+    here is History-Guided Diffusion, which the paper describes as a variant of FM that differs only in
+    using a variance-preserving interpolation path. The authors note this is the first application of
+    TM to video generation. No classifier-free-guidance scale or guidance interval is reported for either
+    the image or video experiments, and no comparable guidance settings are given for the FM baselines
+    beyond step count, so guidance is not a controlled variable in this paper's empirical section.
+  limitations: 'The core theorems are proved only for Gaussian and Gaussian-mixture targets. The atlas
+    notes that the paper does not state that real, high-dimensional data distributions are covered by
+    the analysis. The TM advantage vanishes as the target variance approaches zero, since the difference-latent
+    distribution collapses to a Dirac delta and TM''s update reduces to the FM update; the authors call
+    this limiting regime ''of little interest.'' The mixture-case result requires sample trajectories
+    to stay inside a defined ''good region'' of sufficient separation from other modes, which need not
+    hold for closely spaced modes. For the real image and video experiments, the authors explicitly flag
+    that the link to their theory is a hypothesis, not a proven claim: ''we hypothesize that conditional
+    inputs (e.g., class labels, reference frames) reshape the target into well separated modes with non-negligible
+    component variance,'' with no theoretical guarantee that real conditional distributions actually have
+    this structure. The atlas notes that the paper treats the backbone evaluation cost C_B as the same
+    for FM and TM, while its Table 2 shows the image backbones differ (231.15M vs 204.49M parameters).
+    Experiments are limited to class-conditional image generation (ImageNet-10K, KL-16 VAE latents) and
+    frame-conditioned video generation (Kinect-600, VAE latents); no other domains are evaluated.'
+  why_it_matters: In this atlas, it supplies a proof that transition matching's step-efficiency advantage
+    holds for Gaussian and Gaussian-mixture targets, with a mechanistic explanation (stochastic variance-preserving
+    updates versus deterministic variance-contracting ones). The gains on real image and video generation
+    are shown empirically, and the paper's hypothesis about why they occur, that conditioning yields well-separated
+    modes with non-negligible variance, is left unproven. The work comes from a KAIST and Amazon Web Services
+    group that is not the author group of the TM paper (Shaul et al., 2025), which the atlas treats as
+    independent support for the empirical advantage beyond a single paper's own results.
   depth: full-text

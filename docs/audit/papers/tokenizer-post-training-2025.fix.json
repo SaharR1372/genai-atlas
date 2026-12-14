@@ -1,0 +1,143 @@
+{
+ "paper": "tokenizer-post-training-2025",
+ "tier": "emerging",
+ "started": "2026-12-14T03:21:07+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Argues tokenizers are trained on the wrong distribution: they see real images but must later decode *generated* latents. Post-training the tokenizer on the generative distribution closes that train/test gap and improves final sample quality.",
+    "explained": {
+     "before": "Tokenizers were optimized primarily for reconstruction, and their quality was judged by reconstruction FID (rFID), on the assumption that better reconstruction fidelity would transfer to better downstream generation quality.",
+     "problem": "At inference a generative model's decoder must reconstruct from latents the generator itself produced, which carry sampling errors and out-of-distribution token patterns never seen during tokenizer training on ground-truth tokens, and reconstruction FID does not measure robustness to this mismatch and correlates only weakly with actual generation quality.",
+     "idea": "Close the train-test gap in two stages. During main training, perturb a fraction of tokens toward their nearest codebook neighbors to simulate the noise a generator will later introduce, producing a more robust latent space, and during post-training, once the generator already exists, fine-tune only the decoder on a mix of real reconstructed latents and the generator's own sampled latents so it adapts to what it will actually see at inference.",
+     "method": "Main training adds a latent perturbation strategy in which a fraction beta of images in a batch, beta equal to 0.1, have a fraction alpha of their tokens replaced by a random one of their top-delta nearest codebook neighbors. For the perturbed samples alpha starts at 1.0 and delta at 100, and the perturbation is gradually annealed to half over training (annealing to 0.5 in Table 5). Post-training then freezes the encoder and quantizer and fine-tunes only the decoder, using a preservation ratio sigma that interpolates between tokens taken from real reconstructed latents at sigma equal to 1 and tokens taken from the trained generator's own sampled output at sigma equal to 0; for diffusion-based generators sigma is set from the noise level as sigma equal to 1 minus t over T. The paper also introduces pFID, the FID between images reconstructed from perturbed latents and real images, as a tokenizer-only metric that tracks downstream generation quality where reconstruction FID does not.",
+     "evidence": "With the RAR generator under the same training recipe on ImageNet 256x256, main training alone reaches gFID 1.60 against RAR's 1.70, and adding post-training improves this to gFID 1.36 (Table 2). The abstract describes a ~400M generator, while Table 2 lists 461M parameters for the RAR-based model. The approach is validated on discrete tokenizers, including LlamaGen and GigaTok, paired with autoregressive generators, and on the continuous tokenizer MAETok paired with a diffusion-based generator.",
+     "limitations": "The paper notes that pFID results in the LlamaGen-L setting contain some outliers, though pFID still correlates more strongly with gFID than rFID does (Appendix A.4). It reports that the benefit of post-training is larger for RobusTok because its decoder is already more robust from main training, and that the preservation ratio sigma needs per-tokenizer selection since other tokenizers show noticeable performance variation under it. Several sigma settings worsen gFID, for example LlamaGen at sigma 0.7 and 10 epochs goes from 3.80 to 4.60 (Table 9a). The post-training ablations use 200,000 randomly selected ImageNet training images. The paper has no explicit limitations section.",
+     "why_it_matters": "It operates on the boundary between tokenizer training and generator training, arguing that a tokenizer's evaluation and final tuning should not stop at reconstruction fidelity but must account for the distribution the generator actually produces at sampling time. The paper validates the technique on discrete VQ-style tokenizers with autoregressive generators and on a continuous tokenizer, MAETok, with a diffusion generator."
+    },
+    "changes": [
+     {
+      "finding": "Evidence compared 1.60/1.36 gFID to LlamaGen-L 3.80, the wrong baseline.",
+      "action": "fixed",
+      "why": "Table 2 and the text tie these numbers to the RAR generator (RAR 1.70, a 0.10 gain from main training), so the baseline is now RAR; the LlamaGen-L comparison was dropped."
+     },
+     {
+      "finding": "Evidence said roughly 400M without noting Table 2 lists 461M.",
+      "action": "fixed",
+      "why": "The abstract says ~400M but Table 2 gives 461M for the RAR-based model; both are now reported."
+     },
+     {
+      "finding": "Method said delta is annealed from 100 to 50.",
+      "action": "fixed",
+      "why": "The paper only says alpha=1.0 and delta=100 and the perturbation is annealed to half (Table 5: annealing to 0.5); it never says delta goes to 50."
+     },
+     {
+      "finding": "Limitations misstated the pFID result in LlamaGen-L as weaker correlation.",
+      "action": "fixed",
+      "why": "Appendix A.4 says there are some outliers but pFID still correlates more strongly with gFID than rFID; the entry now says that and notes the paper has no limitations section."
+     },
+     {
+      "finding": "Limitations omitted that some sigma values hurt gFID and that ablations use a 200k subset.",
+      "action": "fixed",
+      "why": "Table 9a shows LlamaGen sigma=0.7 at 10 epochs going 3.80 to 4.60, and the Table 9 and 10 captions state 200,000 randomly selected training images."
+     },
+     {
+      "finding": "Why_it_matters claimed applicability to frozen-encoder RAE-style tokenizers.",
+      "action": "fixed",
+      "why": "The paper never mentions RAE or tests a frozen foundation-model encoder, so the extrapolation was removed and only the validated settings remain. The 'rae' section tag is not a field in this output and should be reconsidered in the atlas metadata."
+     },
+     {
+      "finding": "Before said tokenizers were trained purely as autoencoders.",
+      "action": "fixed",
+      "why": "That wording is not in the paper, which says tokenizers were optimized for reconstruction and judged by rFID; the entry now says that."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "summary",
+      "problem": "Check 1/Check 4: 'closes that train/test gap' overstates the paper. The paper says post-training is meant to 'mitigate the distribution difference' and that a gap 'still remains' between generated and training latents.",
+      "suggestion": "Replace 'closes that train/test gap' with 'mitigates the train/test gap', matching the paper's wording in Section 4.3 and the Conclusion.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.before",
+      "problem": "Check 4: the claim that tokenizers were judged by rFID 'on the assumption that better reconstruction fidelity would transfer' is an inference. The paper states the observation (strong-rFID tokenizers do not necessarily generate well) and does not state this assumption.",
+      "suggestion": "Say that tokenizers were evaluated mainly by rFID, and that the paper observes strong reconstruction does not necessarily give good generation (Introduction).",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.problem",
+      "problem": "Check 2: 'correlates only weakly' is softer than the paper, which reports 'no clear correlation' between rFID and gFID (Fig. 5a, Section 5.2).",
+      "suggestion": "Use the paper's wording: rFID shows no clear correlation with gFID, with or without CFG.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.method",
+      "problem": "Check 2(d): the pFID description omits its caveats. pFID is averaged over alpha in {0.9,...,0.5} and delta in {200,280,360} with beta=1, delta is rescaled per codebook size, and the paper shows the pFID-gFID correlation only within each codebook size K (Section 5.1, 5.2). The draft says it 'tracks downstream generation quality' without this scope.",
+      "suggestion": "Add: 'pFID averages perturbed-reconstruction FID over a grid of alpha and delta; the paper reports a strong pFID-gFID correlation only within each codebook size K.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2(c)/(d): the 1.60 vs 1.70 comparison is stated without the paper's qualifier that it uses the same training recipe as RAR (Section 5.2 'with the same training recipe'). The draft also does not note that the reported 1.36 uses a preservation ratio chosen by ablation on the same gFID numbers (Appendix A.6 'find the optimal result'), which is a selection caveat.",
+      "suggestion": "Add: 'under the same RAR training recipe' and 'the preservation ratio was chosen per tokenizer by sweeping sigma against gFID (Appendix A.6).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.limitations",
+      "problem": "Check 5: the limitations field mixes the paper's statements with the atlas's own observations without labelling them. 'Several sigma settings worsen gFID' is the atlas's reading of Table 9a. The paper gives the RobusTok-vs-others post-training gain as an explanation (Section 5.3, 'This also explains why...') and does not test it, but the draft reports it as 'the paper reports'.",
+      "suggestion": "Label the atlas's table reading as the atlas's observation, and describe the RobusTok explanation as the paper's untested hypothesis.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked the draft against Tables 2, 3, 5, 9, the Section 4 mechanism descriptions, and Appendices A.4–A.6. The numbers are correct: beta 0.1, alpha 1.0, delta 100, annealed to 0.5, gFID 1.60/1.70/1.36, the LlamaGen 3.80→4.60 entry in Table 9a, 200k images, and sigma = 1 - t/T. The mechanisms are also described correctly: the encoder and quantizer are frozen, only the decoder is fine-tuned, and sigma is defined with 1 as reconstruction. I found no fact-level errors. Every finding is a hedging, completeness, or wording issue. The paper has no explicit limitations section, and the draft says so. No novelty claims appear in the draft, so Check 1 finds nothing. The draft's flag of the 400M abstract figure against the 461M table entry is accurate and does not need correction."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "summary",
+   "problem": "Check 1/Check 4: 'closes that train/test gap' overstates the paper. The paper says post-training is meant to 'mitigate the distribution difference' and that a gap 'still remains' between generated and training latents.",
+   "suggestion": "Replace 'closes that train/test gap' with 'mitigates the train/test gap', matching the paper's wording in Section 4.3 and the Conclusion.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.before",
+   "problem": "Check 4: the claim that tokenizers were judged by rFID 'on the assumption that better reconstruction fidelity would transfer' is an inference. The paper states the observation (strong-rFID tokenizers do not necessarily generate well) and does not state this assumption.",
+   "suggestion": "Say that tokenizers were evaluated mainly by rFID, and that the paper observes strong reconstruction does not necessarily give good generation (Introduction).",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.problem",
+   "problem": "Check 2: 'correlates only weakly' is softer than the paper, which reports 'no clear correlation' between rFID and gFID (Fig. 5a, Section 5.2).",
+   "suggestion": "Use the paper's wording: rFID shows no clear correlation with gFID, with or without CFG.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.method",
+   "problem": "Check 2(d): the pFID description omits its caveats. pFID is averaged over alpha in {0.9,...,0.5} and delta in {200,280,360} with beta=1, delta is rescaled per codebook size, and the paper shows the pFID-gFID correlation only within each codebook size K (Section 5.1, 5.2). The draft says it 'tracks downstream generation quality' without this scope.",
+   "suggestion": "Add: 'pFID averages perturbed-reconstruction FID over a grid of alpha and delta; the paper reports a strong pFID-gFID correlation only within each codebook size K.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.evidence",
+   "problem": "Check 2(c)/(d): the 1.60 vs 1.70 comparison is stated without the paper's qualifier that it uses the same training recipe as RAR (Section 5.2 'with the same training recipe'). The draft also does not note that the reported 1.36 uses a preservation ratio chosen by ablation on the same gFID numbers (Appendix A.6 'find the optimal result'), which is a selection caveat.",
+   "suggestion": "Add: 'under the same RAR training recipe' and 'the preservation ratio was chosen per tokenizer by sweeping sigma against gFID (Appendix A.6).'",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.limitations",
+   "problem": "Check 5: the limitations field mixes the paper's statements with the atlas's own observations without labelling them. 'Several sigma settings worsen gFID' is the atlas's reading of Table 9a. The paper gives the RobusTok-vs-others post-training gain as an explanation (Section 5.3, 'This also explains why...') and does not test it, but the draft reports it as 'the paper reports'.",
+   "suggestion": "Label the atlas's table reading as the atlas's observation, and describe the RobusTok explanation as the paper's untested hypothesis.",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

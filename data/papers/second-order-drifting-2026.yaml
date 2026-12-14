@@ -23,62 +23,78 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
+  verified_on: '2026-12-13'
+  verified_by: 'audit 2026-12-13: sonnet revised from full text, haiku re-checked'
 summary: 'Diagnoses spectrally stiff convergence in Drifting Models, where fine detail resolves far more
   slowly than coarse structure, and lifts the dynamics into phase space with an auxiliary velocity term.
-  Important caveat on scope: it is validated on MNIST, synthetic two-dimensional data and dynamical systems,
-  never on a natural-image benchmark, and on MNIST it trails a consistency-model baseline. Treat it as
-  a theoretical contribution to the drifting objective rather than as evidence about image generation.'
+  Important caveat on scope: it is validated on MNIST, synthetic two-dimensional data, dynamical systems
+  and robotic control, never on a natural-image benchmark, and on MNIST it trails a consistency-model
+  baseline. Treat it as a theoretical contribution to the drifting objective rather than as evidence about
+  image generation.'
 explanation: null
 explained:
-  depth: full-text
   before: First-order Drifting Models train a one-step generator by iteratively nudging the current output
     samples toward the data distribution using a kernel-based, non-neural drift field, avoiding the multi-step
     ODE integration of diffusion or flow matching. But convergence to that fixed point is markedly uneven
-    across scales. The paper shows each Fourier mode of the density residual decays at a rate set purely
-    by the kernel spectrum, so high-frequency, fine-detail content resolves far more slowly than coarse
-    structure.
+    across scales. The paper shows that, in the linearized regime near the equilibrium p, each Fourier
+    mode of the density residual decays at a rate set purely by the kernel spectrum, so high-frequency,
+    fine-detail content resolves far more slowly than coarse structure.
   problem: The paper asks whether this spectral stiffness, the frequency-dependent decay that leaves fine
     detail lagging behind coarse structure during drifting-model training, can be fixed without giving
     up one-step inference at deployment time.
   idea: Lift the first-order drift dynamics into phase space by attaching an auxiliary, artificial velocity
-    variable to every training sample. The resulting second-order ODE, position driven by velocity and
-    velocity driven by the drift field minus a time-decaying damping term, is shown to be the continuous-time
-    limit of Nesterov's accelerated gradient method, which gives every Fourier mode accelerated convergence
-    instead of a rate fixed purely by the kernel spectrum.
+    variable to every training sample. The resulting second-order ODE has position driven by velocity
+    and velocity driven by the drift field minus a time-decaying damping term. In the linearized regime,
+    with a locally flat prior, the Fourier modes obey a Nesterov-type second-order ODE with alpha over
+    t damping, which the paper argues reduces the dependence on the kernel spectrum. The paper does not
+    prove uniform acceleration across all frequencies.
   method: The generator itself keeps the same form as first-order drifting, a single network f_theta maps
     noise directly to a sample and is trained with a stop-gradient regression loss against a drifted target.
     What changes is how that target is produced. Training samples are advanced through N steps of a semi-implicit
     phase-space integrator, v_(n+1) equals (1 minus alpha over (n+1)) times v_n plus eta_1 times the drift
-    field at x_n, and x_(n+1) equals x_n plus eta_2 times v_(n+1), with damping coefficient alpha of at
-    least 3, step sizes eta_1 and eta_2 set to 0.25 or 0.125 depending on the task, and initial velocity
-    zero. The network still regresses the resulting position directly, so it predicts a clean sample rather
-    than noise or a velocity field; only the kernel-side target generation is made second-order. On MNIST
-    the generator is a DiT backbone operating in pixel space at 28 by 28 resolution, trained 200 epochs
-    at batch size 256 with learning rate 2e-4. On the Swiss-roll and dynamical-systems experiments it
-    operates directly on raw low-dimensional coordinates, and on robotic control it outputs action sequences,
-    so the paper is never evaluated in a VAE latent or token space.
-  evidence: 'At matched single-step (1-NFE) inference with no guidance mechanism reported, second-order
-    drifting reaches FID 48.2 on MNIST against 59.5 for first-order drifting at the same 1-NFE budget;
-    both remain behind a consistency-model baseline at FID 33.0, while comfortably beating a 128-NFE diffusion
-    baseline (FID 99.0) and a 22-NFE rectified-flow baseline (FID 99.0). On synthetic Swiss-roll data,
-    KL divergence to the target distribution falls from 0.0127 to 0.0089, a 30% reduction, with MMD roughly
-    unchanged. On the Lorenz and FitzHugh-Nagumo dynamical systems with event conditioning, KL divergence
-    falls from 0.3659 to 0.3118 and from 0.4115 to 0.3788, 12 to 15% reductions. On robotic control (Robomimic-style
-    tasks), second-order drifting matches or exceeds Diffusion Policy and first-order drifting success
-    rates while needing far fewer training epochs: Tool Hang success rises from 38% (first-order, 50 epochs)
-    to 71% (second-order, 30 epochs) against Diffusion Policy''s 30% at 5000 epochs, and the Can task
-    reaches 99% success in 16 epochs versus 3050 epochs for Diffusion Policy.'
+    field at x_n, and x_(n+1) equals x_n plus eta_2 times v_(n+1). The continuous-time analysis uses alpha
+    of at least 3, and the Swiss-roll, MNIST and dynamical-systems runs use alpha of 3, while the robotic
+    experiments use alpha between 1.0 and 6.0 depending on the task (Table 8). The step sizes eta_1 and
+    eta_2 are task-dependent, with values in 0.25, 0.125 and 0.0625 (Tables 5 to 8), and eta_2 can differ
+    from eta_1. Zero initial velocity is the default; a learned initial velocity gave the best success
+    rates but doubled training time (Section 5.4, Appendix D.5.1). The network still regresses the resulting
+    position directly, so it predicts a clean sample rather than noise or a velocity field; only the kernel-side
+    target generation is made second-order. On MNIST the data are 28 by 28 images and the DiT backbone
+    is configured for 32 by 32 by 1 inputs (Figure 6), trained for 200 (the paper does not state the unit)
+    at batch size 256 with learning rate 2e-4. On the Swiss-roll experiment it operates directly on raw
+    two-dimensional coordinates, on the Lorenz and FitzHugh-Nagumo tasks it generates whole discretized
+    trajectories, a sequence of M states concatenated into R^{Md}, using a convolutional U-Net backbone
+    (Section 5.3, Appendix D.3), and on robotic control it outputs action sequences. The paper describes
+    no VAE or latent encoder for any experiment.
+  evidence: 'On MNIST (Table 2), second-order drifting at 1 NFE reaches FID 48.2 with spread 3.0, against
+    59.5 with spread 3.0 for first-order drifting at 1 NFE. The flow-based baselines in the table, cited
+    to [15], are at 2 NFE: Rectified Flow 99.0, VRFM 61.0 and the Consistency Model 33.0. The second-order
+    model beats Rectified Flow and VRFM but trails the 2-NFE consistency model. On synthetic Swiss-roll
+    data (Table 1), with KL computed on histogram density estimates, KL to the target distribution goes
+    from 0.0127 with spread .004 to 0.0089 with spread .003, a 30% reduction, but the spreads overlap,
+    so the reduction is not clearly separated from run-to-run variance; MMD is roughly unchanged (.000731
+    to .000719). On the Lorenz and FitzHugh-Nagumo dynamical systems (Table 3), KL between event-value
+    distributions with event conditioning (w/ E) falls from 0.3659 to 0.3118 on Lorenz, about 15%, and
+    from 0.4115 to 0.3788 on FitzHugh-Nagumo, about 8%; without event conditioning (w/o E) it falls from
+    0.0101 to 0.0089 and from 0.0328 to 0.0292. The one-step second-order model beats first-order drifting
+    but trails the 128-NFE Diffusion and flow matching baselines in all four KL columns. On robotic manipulation
+    tasks (Can, Tool Hang, Lift, PushT, BlockPush, Kitchen) following the protocol of Drifting Policy
+    and Diffusion Policy [10, 9], second-order drifting matches or exceeds Diffusion Policy and first-order
+    drifting success rates on most tasks while needing far fewer training epochs: Tool Hang State success
+    rises from 38% (first-order, 50 epochs) to 71% (second-order, 30 epochs) against Diffusion Policy''s
+    30% at 5000 epochs, and Can Visual reaches 99% success in 16 epochs versus 3050 epochs for Diffusion
+    Policy. It trails on BlockPush Phase 1 (0.372 versus 0.56 for first-order drifting), PushT State (0.872
+    versus 0.91 for Diffusion Policy) and Kitchen Phase 4 (0.97 versus 0.99 for Diffusion Policy).'
   limitations: The authors concede several bounds on the claim. The method is presented as an acceleration
-    specific to drifting-model training dynamics, not shown to generalize to other generative frameworks.
-    They do not prove the frequency dependence is fully removed, only accelerated, since a constant damping
-    coefficient cannot optimally damp every frequency simultaneously, so some spectral inefficiency remains.
-    The step sizes, damping coefficient and step count N require task-specific tuning with no principled
-    selection method beyond empirical search. Naive historical-velocity warm-starting is unstable because
-    the optimization is non-stationary. Convergence is slower on contact-rich robotic tasks such as BlockPush
-    and PushT, which the authors attribute to multimodality. For images the method is validated only on
-    MNIST at 28 by 28 resolution, with no CIFAR-10, CelebA, or ImageNet results.
+    specific to drifting-model training dynamics, and its applicability to broader classes of generative
+    frameworks is left to future work. The paper does not show that the alpha over t schedule is optimal
+    across frequencies; designing better time-dependent damping schedules is noted as an important and
+    challenging open problem. Historical velocity warm-starting was unstable in the ablation, which the
+    paper hypothesizes is due to non-stationarity of the optimization. Convergence is slower on contact-rich
+    robotic tasks such as BlockPush and PushT, which the authors attribute to their contact-rich and highly
+    multimodal nature. The atlas notes that the hyperparameters (Tables 5 to 8) vary by task and no selection
+    rule is given. The atlas also notes that for images the method is validated only on MNIST at 28 by
+    28 resolution, with no CIFAR-10, CelebA, or ImageNet results.
   why_it_matters: It is a concrete mechanistic fix to the drifting paradigm rather than a purely empirical
     tweak. It names a specific cause, spectral stiffness from the kernel's frequency response, and repairs
     it with a classical acceleration technique while preserving the one-step inference that makes drifting
@@ -86,6 +102,7 @@ explained:
     trajectories and robot action sequences rather than natural images at scale, it reads as a methodological
     advance on drifting dynamics rather than evidence that drifting can yet compete with diffusion or
     flow matching on realistic image generation.
+  depth: full-text
 abstract: 'Drifting models are a recent class of one-step generative models that evolve the model distribution
   during training using a predefined sample-based drift field. Although they avoid iterative inference,
   their kernel-based drift fields induce frequency-dependent training dynamics: In the linearized regime,

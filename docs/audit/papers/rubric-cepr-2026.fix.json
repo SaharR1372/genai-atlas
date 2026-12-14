@@ -1,0 +1,160 @@
+{
+ "paper": "rubric-cepr-2026",
+ "tier": "emerging",
+ "started": "2026-12-14T03:11:53+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Rubric-CEPR improves a pretrained image editor using only unlabeled images. A Planner proposes edits, the Editor samples candidates, and a fixed internal Critic keeps only candidates that pass its checks. The Critic is built from the editor's own Qwen-VL (vision-language model) features, VAE latents and simple image statistics, with programmatic background-purity and completeness checks for object isolation. The best passing candidate is distilled into a LoRA adapter, which raises Qwen-Image-Edit-2509 (an image-editing model) from 4.36 to 4.60 on ImgEdit (an editing benchmark scored 0 to 5). Training uses no human-edited targets and no external reward model, and external judges are used only for evaluation.",
+    "explained": {
+     "before": "Pretrained instruction-following editors such as Qwen-Image-Edit (an image-editing model) still sometimes miss the requested change or alter the rest of the image. For example, an instruction to isolate a shirt can produce a realistic photo of the person wearing it. Improving them relied on curated source/edit pairs, or on reward models and multimodal judges trained or run separately. A scalar score from such a signal can still favor an unchanged source, a partial edit, or a plausible but wrong output.",
+     "problem": "Naive self-training on a pretrained editor's own candidates is risky. Plausible failures that pass a lenient score become the next round's supervision. The open question the paper asks is whether an editor can verify its own edits with its own internal representations, so that it improves without human-edited targets or an external reward model.",
+     "idea": "A self-evolving propose, edit, verify, distill loop. A Planner proposes structured edit specifications, the Editor samples several candidate edits, and a fixed internal Critic, built from the editor's own Qwen-VL features and VAE latents, accepts only candidates that pass separate checks for the new state, removal of the old state and preservation of everything else. A candidate that fails any applicable check is excluded from training, however good its overall score. Only the best passing candidate is distilled back into the editor, with no human-edited targets and no external reward model. Because the Critic stays fixed, the selection criterion does not drift as the editor adapts.",
+     "method": "A Planner (Qwen2.5-VL, a vision-language model, with a LoRA adapter) emits an instruction and a structured specification for each unlabeled image. The specification lists the edit type, entities, region, required and forbidden after-states, and content to preserve. The Editor samples four candidates per proposal. The frozen Critic scores each candidate on whether it matches the requested edit, using Qwen-VL image and text features, and on whether the parts that should stay the same are preserved, using VAE latent checks. For object isolation it also checks background purity and object completeness programmatically. The final score is a gate multiplied by the square root of the edit score times the preserve score. The thresholds are non-compensatory: each applicable check must pass on its own, so a strong score elsewhere cannot offset a failure. The best candidate that passes the gate trains an attention-only rank-16 LoRA on the editor with the editor's native flow-matching denoising loss, for 400 steps at learning rate 0.0001. Identity or reconstruction replay pairs are mixed in, and the adapter is anchored to a warm-start adapter. The Planner is trained with reward-weighted token SFT on band-pass traces, meaning proposals where neither every candidate failed nor every candidate passed. The main version targets object isolation, called extraction in the ImgEdit results, the base editor's weakest family. A broader verifier-bank variant, analysed separately, adds an editor-side VLM yes/no check and, for the addition variant only, an open-vocabulary detector. The primary model stays internal-only.",
+     "evidence": "On Qwen-Image-Edit-2509, the ImgEdit overall score (0 to 5, GPT-4o ratings) rises from 4.36 to 4.60, a 5.5% gain. Across three training seeds it was 4.58, 4.60 and 4.62. Extraction rises from 3.41 to 4.26, a 24.9% gain, and every family improves. GEdit-Bench (an image-editing benchmark, 0 to 10, GPT-4.1 VIEScore) goes from 7.39 to 8.31, a 12.4% gain, and all eleven tasks improve. The paper notes that the GEdit-Bench background task was also used when choosing reward types. Complex-Edit (a compound-edit benchmark, 0 to 10) goes from 8.77 to 8.97, a 2.3% gain. The same procedure on Step1X-Edit, with its own VLM and VAE, takes GEdit-Bench from 6.69 to 7.24 (+0.55 plus or minus 0.05 SD over three seeds) and ImgEdit from 3.86 to 4.16 (+0.30 plus or minus 0.06 bootstrap standard error over test items). An ungated naive self-training loop gains 2.0% on ImgEdit and 10.5% on GEdit-Bench, though its GEdit base score differs (7.33) because of a different scorer. Pairwise DPO (a preference-tuning method) gains about 0.7% on a smaller diagnostic split of ImgEdit. UniWorld (a model post-trained with an external multimodal-LLM reward) reports a 3.0% gain over its own base, but the protocols differ and the numbers are not directly comparable. On a fixed probe of 210 edit pairs, the verifier-bank reward picks the stronger edit 84.8% of the time. The verifier bank is the analysis variant that adds the editor-side VLM yes/no check, plus a detector for the addition variant, so it is not the primary internal-only setting, although the paper's Table 4 labels the pooled 0.85 as the reward used for target selection. Its gate accepts 50.5% of valid edits and accepts 0% of the no-op, corrupted and wrong-edit controls on that probe. Removing the editor-side VLM check admits 4.8% of corrupted candidates. Reward-best selection from base samples raises extraction from 3.41 to 3.89, 4.22 and 4.45 for 2, 4 and 8 samples. The single-shot distilled checkpoint reaches 4.26, about the same as best-of-4 (the best of four samples chosen by the reward), and does not reach best-of-8. Training the Planner raises the feasible-source rate, the share of source images with at least one gate-passing candidate, from 12.5% to 20.3%. A broader four-type verifier-bank model reaches +5.3% overall versus +5.5%, with a smaller composition gain (+3.2% versus +8.4%). Its results section says the large extraction gain largely reflects large headroom: the method closes 53% of the gap between the base score and the 5.0 ceiling, and between 22% and 53% across families.",
+     "limitations": "The paper says the method only amplifies behavior that already has nonzero support in the editor's sampling distribution, so more candidates cannot recover an edit the editor never produces. Gains concentrate where success can be checked internally. On adjustment edits, the best tested internal signal recovers at most 30% of the oracle headroom. This comes from a controlled probe of 12 instances with six candidates each. The paper says the probe does not show that a family is universally unverifiable. The paper also says the feature similarity behind the check permits a similarity calculation but does not guarantee calibrated edit correctness, which it examines with selection probes. The approach needs access to the editor's multimodal features and latents, and the evidence covers two multimodal diffusion editors. Evaluation relies on automatic judges, and published results from other papers use their own protocols. The primary result is a single adaptation pass over one source pool. The paper says independent human assessment, matched random, scalar and learned-reward controls at the primary training budget, and multi-round learning curves would further strengthen its claims. The atlas notes that the zero false acceptance of invalid controls was measured for the verifier-bank analysis variant, not the primary internal-only model, on the fixed 210-pair probe, and the paper does not claim it holds in general.",
+     "why_it_matters": "For this atlas it is an entry on editor post-training that updates the editor by reward-weighted denoising SFT on its own verified candidates, with no external reward model and no policy-gradient loop. Compare it with the external-reward entries when deciding which route a new editor needs. The evidence is promising but comes from one adaptation pass judged by automatic judges."
+    },
+    "changes": [
+     {
+      "finding": "Limitations: zero false-acceptance sentence presented as something the paper says",
+      "action": "fixed",
+      "why": "The paper's limitations section does not raise it. It is now labelled as an atlas observation and scoped to the verifier-bank analysis variant (Table A7). I also added the paper's own calibration caveat from Sec. 3.2 as a paper-stated limitation."
+     },
+     {
+      "finding": "Idea omits the propose-edit-verify-distill loop and fixed Critic, and holds a limitation caveat",
+      "action": "fixed",
+      "why": "The paper's contribution is the Planner/Editor/fixed-Critic loop with no human targets or external reward model, and the fixed Critic avoids drift. The idea now says this. The calibration caveat moved to limitations."
+     },
+     {
+      "finding": "GEdit-Bench caveat not attached to the 7.39 to 8.31 headline",
+      "action": "fixed",
+      "why": "Sec. 4.2 says the background task was also used when choosing reward types. I placed the caveat next to the GEdit number in the paper's wording and did not add the suggested inference that the result is not held-out, which the paper does not state."
+     },
+     {
+      "finding": "Method contrast with policy-gradient is the atlas's own",
+      "action": "fixed",
+      "why": "The paper makes no policy-gradient comparison, so the sentence was removed. The method already states the native flow-matching denoising SFT."
+     },
+     {
+      "finding": "84.8% pairwise-selection figure scope unclear between primary and analysis settings",
+      "action": "fixed",
+      "why": "The sentence now states that the figure comes from the verifier-bank analysis reward, which is not the primary internal-only setting. It also notes that Table 4 labels the pooled 0.85 as the reward used for target selection."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "evidence",
+      "problem": "Check 2b (variant attribution). The sentence 'Its results section says the large extraction gain largely reflects large headroom' follows the sentence about the four-type verifier-bank model, so 'Its' reads as that variant. The headroom statement (closes 53% of the gap, 22% to 53% across families) is from Section 5.1 and Figure 3c, which describe the primary object-isolation checkpoint.",
+      "suggestion": "Attribute the headroom claim to the primary Rubric-CEPR checkpoint, for example: 'The paper's Section 5.1 and Figure 3c say the large extraction gain largely reflects its large headroom: the primary checkpoint closes 53% of the gap to the 5.0 ceiling on extraction, and 22% to 53% across families.'",
+      "severity": "error"
+     },
+     {
+      "field": "summary",
+      "problem": "Check 6 and Check 3 (what is external). The summary says 'external judges are used only for evaluation'. Table A5 lists the open-vocabulary detector (addition variant only) and the editor-side VLM yes/no check as analysis-stage signals, not evaluation. The primary model does not use them, but the sentence as written is broader than the paper's table.",
+      "suggestion": "Say: 'The primary model trains without any external model; external judges are used for benchmark evaluation, and a broader verifier-bank analysis variant uses an editor-side VLM check and, for addition only, a detector.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2d (missing caveat). The 84.8% selection accuracy comes from the authors' own 210-pair probe (30 held-out pairs per family), not a public benchmark, and it is the analysis-variant reward. The draft explains the variant point but does not say the probe is author-built, and it does not say that Table 4 labels the same 0.85 as the target-selection reward. The paper itself is inconsistent on this.",
+      "suggestion": "Add: 'This is measured on the authors' own 210-pair probe of contrastive edit pairs, not a public benchmark. Table 4 labels the 0.85 pooled accuracy as the target-selection reward, while the text (Appendix C.2) attributes 84.8% to the verifier-bank reward, so the paper is inconsistent about which reward it is.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "idea",
+      "problem": "Check 3 (mechanism completeness). The idea says the Critic is 'built from the editor's own Qwen-VL features and VAE latents'. The paper (Section 3.2) says the primary object-isolation reward is supplemented by programmatic background-purity and object-completeness checks, and the verifier-bank variant adds an editor-side VLM check. The idea omits the first.",
+      "suggestion": "Add: 'For the primary object-isolation reward, these features are supplemented by programmatic background-purity and object-completeness checks.'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked the draft against the paper in the order given. The headline numbers are correct: ImgEdit 4.36 to 4.60, the seed values 4.58/4.60/4.62, extraction 3.41 to 4.26 (+24.9%), GEdit 7.39 to 8.31 (+12.4%), Complex-Edit 8.77 to 8.97, Step1X 6.69 to 7.24 and 3.86 to 4.16 with the correct SD and s.e. labels, the naive-loop (+2.0%, +10.5%, base 7.33) and DPO (+0.7%) figures, the best-of-K values, the 12.5% to 20.3% feasible-source rate, and the verifier-bank 5.3% vs 5.5% and 3.2% vs 8.4% comparisons. The mechanisms (frozen Critic, attention-only rank-16 LoRA, 400 steps at 1e-4, flow-matching native loss, non-compensatory gate, K=4) match the paper. The idea matches the paper's core contribution. The limitations are drawn from the paper and the atlas note is labelled as the atlas's own. The draft has no unqualified novelty claims. The main defect is one misattributed headroom sentence. The other items are caveat and completeness nuances."
+   }
+  },
+  {
+   "revision": {
+    "summary": "Rubric-CEPR improves a pretrained image editor using only unlabeled images. A Planner proposes edits, the Editor samples candidates, and a fixed internal Critic keeps only candidates that pass its checks. The Critic is built from the editor's own Qwen-VL (vision-language model) features, VAE latents and simple image statistics, with programmatic background-purity and completeness checks for object isolation. The best passing candidate is distilled into a LoRA adapter, which raises Qwen-Image-Edit-2509 (an image-editing model) from 4.36 to 4.60 on ImgEdit (an editing benchmark scored 0 to 5). Training uses no human-edited targets and no external reward model, and external judges are used only for evaluation.",
+    "explained": {
+     "before": "Pretrained instruction-following editors such as Qwen-Image-Edit (an image-editing model) still sometimes miss the requested change or alter the rest of the image. For example, an instruction to isolate a shirt can produce a realistic photo of the person wearing it. Improving them relied on curated source/edit pairs, or on reward models and multimodal judges trained or run separately. A scalar score from such a signal can still favor an unchanged source, a partial edit, or a plausible but wrong output.",
+     "problem": "Naive self-training on a pretrained editor's own candidates is risky. Plausible failures that pass a lenient score become the next round's supervision. The open question the paper asks is whether an editor can verify its own edits with its own internal representations, so that it improves without human-edited targets or an external reward model.",
+     "idea": "A self-evolving propose, edit, verify, distill loop. A Planner proposes structured edit specifications, the Editor samples several candidate edits, and a fixed internal Critic, built from the editor's own Qwen-VL features and VAE latents, accepts only candidates that pass separate checks for the new state, removal of the old state and preservation of everything else. A candidate that fails any applicable check is excluded from training, however good its overall score. Only the best passing candidate is distilled back into the editor, with no human-edited targets and no external reward model. Because the Critic stays fixed, the selection criterion does not drift as the editor adapts.",
+     "method": "A Planner (Qwen2.5-VL, a vision-language model, with a LoRA adapter) emits an instruction and a structured specification for each unlabeled image. The specification lists the edit type, entities, region, required and forbidden after-states, and content to preserve. The Editor samples four candidates per proposal. The frozen Critic scores each candidate on whether it matches the requested edit, using Qwen-VL image and text features, and on whether the parts that should stay the same are preserved, using VAE latent checks. For object isolation it also checks background purity and object completeness programmatically. The final score is a gate multiplied by the square root of the edit score times the preserve score. The thresholds are non-compensatory: each applicable check must pass on its own, so a strong score elsewhere cannot offset a failure. The best candidate that passes the gate trains an attention-only rank-16 LoRA on the editor with the editor's native flow-matching denoising loss, for 400 steps at learning rate 0.0001. Identity or reconstruction replay pairs are mixed in, and the adapter is anchored to a warm-start adapter. The Planner is trained with reward-weighted token SFT on band-pass traces, meaning proposals where neither every candidate failed nor every candidate passed. The main version targets object isolation, called extraction in the ImgEdit results, the base editor's weakest family. A broader verifier-bank variant, analysed separately, adds an editor-side VLM yes/no check and, for the addition variant only, an open-vocabulary detector. The primary model stays internal-only.",
+     "evidence": "On Qwen-Image-Edit-2509, the ImgEdit overall score (0 to 5, GPT-4o ratings) rises from 4.36 to 4.60, a 5.5% gain. Across three training seeds it was 4.58, 4.60 and 4.62. Extraction rises from 3.41 to 4.26, a 24.9% gain, and every family improves. GEdit-Bench (an image-editing benchmark, 0 to 10, GPT-4.1 VIEScore) goes from 7.39 to 8.31, a 12.4% gain, and all eleven tasks improve. The paper notes that the GEdit-Bench background task was also used when choosing reward types. Complex-Edit (a compound-edit benchmark, 0 to 10) goes from 8.77 to 8.97, a 2.3% gain. The same procedure on Step1X-Edit, with its own VLM and VAE, takes GEdit-Bench from 6.69 to 7.24 (+0.55 plus or minus 0.05 SD over three seeds) and ImgEdit from 3.86 to 4.16 (+0.30 plus or minus 0.06 bootstrap standard error over test items). An ungated naive self-training loop gains 2.0% on ImgEdit and 10.5% on GEdit-Bench, though its GEdit base score differs (7.33) because of a different scorer. Pairwise DPO (a preference-tuning method) gains about 0.7% on a smaller diagnostic split of ImgEdit. UniWorld (a model post-trained with an external multimodal-LLM reward) reports a 3.0% gain over its own base, but the protocols differ and the numbers are not directly comparable. On a fixed probe of 210 edit pairs, the verifier-bank reward picks the stronger edit 84.8% of the time. The verifier bank is the analysis variant that adds the editor-side VLM yes/no check, plus a detector for the addition variant, so it is not the primary internal-only setting, although the paper's Table 4 labels the pooled 0.85 as the reward used for target selection. Its gate accepts 50.5% of valid edits and accepts 0% of the no-op, corrupted and wrong-edit controls on that probe. Removing the editor-side VLM check admits 4.8% of corrupted candidates. Reward-best selection from base samples raises extraction from 3.41 to 3.89, 4.22 and 4.45 for 2, 4 and 8 samples. The single-shot distilled checkpoint reaches 4.26, about the same as best-of-4 (the best of four samples chosen by the reward), and does not reach best-of-8. Training the Planner raises the feasible-source rate, the share of source images with at least one gate-passing candidate, from 12.5% to 20.3%. A broader four-type verifier-bank model reaches +5.3% overall versus +5.5%, with a smaller composition gain (+3.2% versus +8.4%). The paper's Section 5.1 and Figure 3c say the large extraction gain of the primary checkpoint largely reflects its large headroom: it closes 53% of the gap between the base score and the 5.0 ceiling on extraction, and between 22% and 53% across families.",
+     "limitations": "The paper says the method only amplifies behavior that already has nonzero support in the editor's sampling distribution, so more candidates cannot recover an edit the editor never produces. Gains concentrate where success can be checked internally. On adjustment edits, the best tested internal signal recovers at most 30% of the oracle headroom. This comes from a controlled probe of 12 instances with six candidates each. The paper says the probe does not show that a family is universally unverifiable. The paper also says the feature similarity behind the check permits a similarity calculation but does not guarantee calibrated edit correctness, which it examines with selection probes. The approach needs access to the editor's multimodal features and latents, and the evidence covers two multimodal diffusion editors. Evaluation relies on automatic judges, and published results from other papers use their own protocols. The primary result is a single adaptation pass over one source pool. The paper says independent human assessment, matched random, scalar and learned-reward controls at the primary training budget, and multi-round learning curves would further strengthen its claims. The atlas notes that the zero false acceptance of invalid controls was measured for the verifier-bank analysis variant, not the primary internal-only model, on the fixed 210-pair probe, and the paper does not claim it holds in general.",
+     "why_it_matters": "For this atlas it is an entry on editor post-training that updates the editor by reward-weighted denoising SFT on its own verified candidates, with no external reward model and no policy-gradient loop. Compare it with the external-reward entries when deciding which route a new editor needs. The evidence is promising but comes from one adaptation pass judged by automatic judges."
+    },
+    "changes": [
+     {
+      "finding": "Evidence: the headroom sentence ('Its results section says...') followed the four-type verifier-bank sentence, so it read as describing that variant, though it comes from Section 5.1 and Figure 3c on the primary checkpoint.",
+      "action": "fixed",
+      "why": "The paper's Section 5.1 and Figure 3c give the 53% and 22%-53% gap-closure figures for the primary Rubric-CEPR checkpoint, computed from Table 1. I rewrote the sentence to name those sources and the primary checkpoint, and left the numbers as they were."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2b/2c: the 84.8% pair-selection accuracy, the 50.5% valid-edit acceptance, and the 4.8% corrupted-candidate figure all come from the broader verifier-bank variant (Sec. 3.2, Table A7, Appendix C.2). The paper itself is inconsistent here. Table 4 labels the 0.85 pooled accuracy as 'the reward used for target selection', and Sec. 5.2 presents the same numbers as the gate for the main result. The draft says the verifier bank 'is not the primary internal-only setting' and flags Table 4, but it does not state the conflict plainly. A reader cannot tell which reward the headline selection numbers describe.",
+      "suggestion": "State the conflict directly. For example: 'The paper's Sec. 3.2 says the primary object-isolation reward uses only editor-exposed features, VAE latents and programmatic checks, and that the verifier bank adds an editor-side VLM yes/no check. Yet Table 4 and Sec. 5.2 attribute the 84.8% pair accuracy, the 50.5% gate acceptance and the zero false-accept result to the reward used for target selection. The paper does not say which gate produced the primary checkpoint.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.limitations",
+      "problem": "Check 5: the caveat that 'the feature similarity ... does not guarantee calibrated edit correctness' is stated in Sec. 3.2 (Method), not in the paper's Limitations, Discussion or Conclusion. The draft introduces it with 'The paper also says' inside the limitations field, which implies it is a conceded limitation. It is not listed as one.",
+      "suggestion": "Either move it to the method description, or attribute it correctly: 'Sec. 3.2 notes that the cosine-similarity check permits a similarity calculation but does not guarantee calibrated edit correctness; the authors examine this with selection probes.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.limitations",
+      "problem": "Check 2d: the adjustment-edit probe is described as '12 instances with six candidates each'. Appendix C.3 and Table A2 state that the capture fraction is computed over 12 instances × six seeds, and the 12-instance subset is part of the caveat. The seed count is dropped, which understates how the small sample was built.",
+      "suggestion": "Write: 'a controlled 12-instance subset, with six candidates per instance and six seeds (Table A2)', and keep the statement that the probe does not establish that a family is universally unverifiable.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.idea",
+      "problem": "Check 3: the idea says the Critic is built from 'the editor's own Qwen-VL features and VAE latents'. For the primary object-isolation result, the paper (Sec. 3.2, Intro contribution list) also uses programmatic background-purity and object-completeness checks and simple image statistics. The primary mechanism is therefore not fully described in the idea field, though method does mention the programmatic checks.",
+      "suggestion": "Add: 'For the primary object-isolation reward, these features are supplemented by programmatic background-purity and object-completeness checks and simple image statistics.'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked the main numbers against the paper and they match: 4.36→4.60 (+5.5%), seeds 4.58/4.60/4.62, extraction 3.41→4.26 (+24.9%), GEdit 7.39→8.31 (+12.4%), Complex-Edit 8.77→8.97 (+2.3%), Step1X GEdit 6.69→7.24 and ImgEdit 3.86→4.16 with the correct SD/s.e. labels, naive loop 2.0%/10.5% with the 7.33 scorer caveat, DPO 0.7%, UniWorld 3.0%, best-of-K 3.89/4.22/4.45, feasible-source rate 12.5%→20.3%, verifier-bank +5.3% vs +5.5%, and the headroom 22–53%. Mechanisms are correct: frozen Critic, attention-only rank-16 LoRA, 400 steps at 1e-4, flow-matching loss, reward-weighted token SFT for the Planner, and the Planner trained on band-pass traces. The draft makes no novelty claims that the paper's related work contradicts. The limitations match Section 6 and Appendix C. The 'In this atlas' cross-reference and the atlas-labelled observation about zero false acceptance are allowed. No unsupported affiliation, release or venue facts appear. The findings are all nuance-level. None rises to an error that needs rejection."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "explained.evidence",
+   "problem": "Check 2b/2c: the 84.8% pair-selection accuracy, the 50.5% valid-edit acceptance, and the 4.8% corrupted-candidate figure all come from the broader verifier-bank variant (Sec. 3.2, Table A7, Appendix C.2). The paper itself is inconsistent here. Table 4 labels the 0.85 pooled accuracy as 'the reward used for target selection', and Sec. 5.2 presents the same numbers as the gate for the main result. The draft says the verifier bank 'is not the primary internal-only setting' and flags Table 4, but it does not state the conflict plainly. A reader cannot tell which reward the headline selection numbers describe.",
+   "suggestion": "State the conflict directly. For example: 'The paper's Sec. 3.2 says the primary object-isolation reward uses only editor-exposed features, VAE latents and programmatic checks, and that the verifier bank adds an editor-side VLM yes/no check. Yet Table 4 and Sec. 5.2 attribute the 84.8% pair accuracy, the 50.5% gate acceptance and the zero false-accept result to the reward used for target selection. The paper does not say which gate produced the primary checkpoint.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.limitations",
+   "problem": "Check 5: the caveat that 'the feature similarity ... does not guarantee calibrated edit correctness' is stated in Sec. 3.2 (Method), not in the paper's Limitations, Discussion or Conclusion. The draft introduces it with 'The paper also says' inside the limitations field, which implies it is a conceded limitation. It is not listed as one.",
+   "suggestion": "Either move it to the method description, or attribute it correctly: 'Sec. 3.2 notes that the cosine-similarity check permits a similarity calculation but does not guarantee calibrated edit correctness; the authors examine this with selection probes.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.limitations",
+   "problem": "Check 2d: the adjustment-edit probe is described as '12 instances with six candidates each'. Appendix C.3 and Table A2 state that the capture fraction is computed over 12 instances × six seeds, and the 12-instance subset is part of the caveat. The seed count is dropped, which understates how the small sample was built.",
+   "suggestion": "Write: 'a controlled 12-instance subset, with six candidates per instance and six seeds (Table A2)', and keep the statement that the probe does not establish that a family is universally unverifiable.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.idea",
+   "problem": "Check 3: the idea says the Critic is built from 'the editor's own Qwen-VL features and VAE latents'. For the primary object-isolation result, the paper (Sec. 3.2, Intro contribution list) also uses programmatic background-purity and object-completeness checks and simple image statistics. The primary mechanism is therefore not fully described in the idea field, though method does mention the programmatic checks.",
+   "suggestion": "Add: 'For the primary object-isolation reward, these features are supplemented by programmatic background-purity and object-completeness checks and simple image statistics.'",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

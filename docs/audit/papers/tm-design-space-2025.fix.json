@@ -1,0 +1,165 @@
+{
+ "paper": "tm-design-space-2025",
+ "tier": "emerging",
+ "started": "2026-12-14T03:19:41+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "A systematic sweep of the transition-matching head across 56 text-to-image models at 1.7B scale, isolating which head and sampler combinations actually work.",
+    "explained": {
+     "before": "Transition Matching had been proposed as a generalization of diffusion, flow matching, and continuous-state autoregressive models, using a large backbone plus a small 'head' module to make the internal transition step tractable, but the design choices for that head -- its architecture, size, how it scales with sequence length, its time weighting, and how to sample from it -- had not been systematically studied; practitioners had no evidence-based guidance on which of these choices actually improve quality or efficiency.",
+     "problem": "Systematically map the design space of the Transition Matching head and its sampler to find which architectural and training choices genuinely improve generation quality or efficiency, and which do not, for the time-continuous bidirectional (difference) variant of TM.",
+     "idea": "Train a large, fixed text-to-image backbone once and vary only the head module -- its architecture (MLP, convolutional, or Transformer), its size, a learned 'sequence scaling' that expands each token into several head-internal tokens, its batch size, its time weighting, and a family of stochastic samplers parameterized by how often (frequency) and how strongly (scale) they inject noise during the inner sampling loop -- across dozens of controlled training runs, so that the effect of each axis can be isolated.",
+     "method": "Every model shares a fixed DiT backbone with 24 self- and cross-attention layers and hidden dimension 2048 (1.7B parameters), trained on 350M text-image pairs at 256x256 resolution (encoded to 16x16x16 latents via an SDXL-VAE) for 500k iterations with standard classifier-free guidance with guidance weight w=6.5 (Appendix F). Only the head varies across the 56 trained models, so total parameter count varies with head size; Table 5 lists head parameters up to about 1.43B for the largest convolutional head. The FM, AR, MAR and Dense baselines use different architectures. The head is trained by flow matching to predict the difference target Y = X1 - X0 given the backbone's latent representation of the current state, and three head architectures are compared: an MLP acting independently per image token, a 2D convolution over the token grid, and a Transformer with attention across tokens; head hidden width is swept over {768, 1024, 1280, 1536, 2048} with matched layer counts {6, 6, 8, 12, 16}. A learned linear 'sequence scaling' layer maps each backbone token into l head-internal tokens, with l tested in {1, 4, 9, 16, 25, 36}. Head batch size k_h is swept over {1, 4, 16, 64}. A family of stochastic samplers is defined by injecting Gaussian noise into the intermediate state at a controllable frequency tau (how often a stochastic step is added among the 32x32 backbone-times-head sampling steps) and scale c (how much of the remaining time-to-target the noise step advances); the text calls tau=32 the 'high frequency' setting (noise at nearly every step) and tau=1 the 'low frequency' setting (noise almost never). The paper is inconsistent about which tau goes with which model: the text gives tau=32, c=0.2 for the MLP model (DTM++) and tau=1, c=0.8 for the Transformer model (DTM+), but Tables 4 and 5 list tau=1 for DTM++ and tau=32 for DTM+, so the table labels appear swapped relative to the text. The atlas follows the text for the labels. All 549 resulting evaluations are scored on 25 metrics across four prompt sets (MS-COCO, PartiPrompts, GenEval, T2I-CompBench) and aggregated into a single composite rank in [0,1].",
+     "evidence": "The best overall configuration (DTM++) uses an MLP head, no sequence scaling (l=1), head batch size 16, log-normal time weighting for both backbone and head, and a high-frequency stochastic sampler (text: tau=32, c=0.2; Table 4 lists tau=1, c=0.2), reaching composite rank 0.66, versus 0.36 for a baseline D-TM configuration (MLP head, l=1, batch size 4, uniform time weighting, deterministic/linear sampling) and 0.28 for an FM log-normal baseline. On MS-COCO, DTM++ scores CLIPScore 26.3, PickScore 21.5, Aesthetic 5.78, ImageReward 0.47, versus the FM baseline's CLIPScore 26.2, PickScore 21.3, Aesthetic 5.67, ImageReward 0.3. A runner-up configuration (DTM+) uses a Transformer head with sequence scaling l=4, batch size 16, and a low-frequency sampler (text: tau=1, c=0.8; Table 4 lists tau=32, c=0.8), reaching rank 0.58 and the highest MS-COCO aesthetic score of the compared configurations, 5.88 versus DTM++'s 5.78, confirming the paper's claim that the Transformer-with-sequence-scaling/low-frequency-sampling combination excels specifically at aesthetics. On GenEval, DTM++ and DTM+ both score 0.58 overall versus 0.52 for FM log-normal; on T2I-CompBench, DTM++ scores 0.4625 and DTM+ scores 0.4487 versus 0.4332 for FM log-normal. For inference cost, the paper reports FM's own peak performance requires 32 midpoint sampling steps (64 function evaluations, about 4 seconds), whereas the D-TM-MLP configuration reaches a higher composite rank in about 0.8 seconds, a roughly 5x wall-clock speedup at matched or better quality. A 'Dense' ablation, which reuses the backbone itself for the head role instead of a small separate module, reaches only rank 0.25, well below any D-TM head variant. Standard classifier-free guidance is used with guidance weight w=6.5 (Appendix F), with the empty condition applied with probability 0.15 during training.",
+     "limitations": "The paper explicitly restricts its conclusions to 256-resolution image generation, stating that higher resolutions and other modalities such as video or audio could yield different conclusions. It reports a negative finding it cannot explain: MLP heads give better text-adherence scores than the more expressive Transformer heads, which the authors call an open question. Head size does not correlate strongly with performance even up to a head nearly as large as the backbone, sequence scaling helps Transformer heads but not MLP heads, and head batch size gains plateau past 16 for Transformer heads while slowing training further. Sequence scaling is training-costly, so the main comparison is limited to l=4; the paper notes that at l=36 the Transformer head becomes competitive with the best model, but does not chart that regime.",
+     "why_it_matters": "It replaces ad hoc choices in the Transition Matching head and sampler with an evidence-based recipe (small MLP head, no sequence scaling, high-frequency stochastic sampling) that reaches state-of-the-art ranking among tested configurations at roughly 5x lower wall-clock cost than a tuned FM baseline, and separately documents that a Transformer head with low-frequency sampling trades some of that efficiency for better image aesthetics -- turning TM head design from guesswork into a mapped, falsifiable design space at 1.7B scale."
+    },
+    "changes": [
+     {
+      "finding": "CFG scale claimed not stated",
+      "action": "fixed",
+      "why": "Appendix F states the standard choice w=6.5 and a 0.15 probability of the empty condition in training. I removed the false claim and added both values."
+     },
+     {
+      "finding": "tau high/low frequency labels conflict between text and Tables 4 and 5",
+      "action": "fixed",
+      "why": "The text gives DTM++ tau=32 and DTM+ tau=1, but Table 4 and Table 5 list the opposite. The method and evidence fields now state the conflict and say the atlas follows the text."
+     },
+     {
+      "finding": "'only the head varies across 56 1.7B models' overstates uniformity",
+      "action": "fixed",
+      "why": "Only the backbone is fixed at 1.7B. Table 5 lists head parameter counts up to about 1.43B, and the baselines use different architectures, so the method field now says total size varies."
+     },
+     {
+      "finding": "'prohibitive training cost' for l=36 overstated",
+      "action": "fixed",
+      "why": "The paper says only that sequence scaling is training-costly and was limited to l=4, and that l=36 becomes competitive. The limitation now uses that wording."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "evidence",
+      "problem": "Check 2. The draft repeats the text's claim that D-TM-MLP reaches higher rank in about 0.8 s versus 4 s for FM (32 midpoint steps), a roughly 5x speedup. Table 5 does not support this. The DTM MLP rows at 32x32 steps (e.g. row 1, rank 0.660) list Overall inference time 10.6 s. The 0.82 value in that row is the training step time column. The FM midpoint-32 row (row 432) lists 4.0 s. So the table shows D-TM-MLP slower than FM at the cited setting, and the caveat is missing.",
+      "suggestion": "Remove the 5x speedup and 0.8 s figure, or state the discrepancy: the text reports 0.8 s for D-TM-MLP and 4 s for FM midpoint-32, but Table 5's overall inference time for the DTM MLP rows (32x32 steps) is 10.6 s, and 0.82 s is the training step time. Cite the table values and say the paper's efficiency claim is inconsistent with its own table.",
+      "severity": "error"
+     },
+     {
+      "field": "why_it_matters",
+      "problem": "Check 2/6. 'roughly 5x lower wall-clock cost than a tuned FM baseline' repeats the unsupported speedup claim. Table 5 shows D-TM-MLP overall time (10.6 s at 32x32 steps) above FM midpoint-32 (4.0 s). The efficiency framing also omits the paper's own note that sequence scaling is training-costly.",
+      "suggestion": "Drop the cost claim, or restate it as the paper's text claim: 'the paper reports ~5x wall-clock speedup over FM at peak performance (0.8 s vs 4 s), though its Table 5 timings do not reproduce that gap.' Also note the head-size and training-cost tradeoffs the paper reports.",
+      "severity": "error"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2. 'A Dense ablation ... reaches only rank 0.25, well below any D-TM head variant' is contradicted by the paper's full results. Table 5 includes D-TM rows at lower ranks, e.g. the MLP with x1 target at 0.193 (row 423) and several D-TM variants at 0.2-0.24. The 0.25 claim holds only for the Table 4 selection.",
+      "suggestion": "Limit the claim to the Table 4 variants: 'Dense reaches rank 0.25, below every D-TM variant in Table 4 (lowest 0.36).' Or drop 'well below' and note that some D-TM settings in Table 5 score lower.",
+      "severity": "error"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2(c). 'the highest MS-COCO aesthetic score of the compared configurations, 5.88' holds only for the Table 4 rows. Table 5 lists DTM Transformer rows with higher MS-COCO aesthetic scores, e.g. 5.93 for l=36 (row 24) and 5.91 for l=25 (row 37). The 'confirming the paper's claim' framing also goes beyond the paper, which says only that the Transformer 'excels at image quality (see e.g., Aesthetic and PickScore)'.",
+      "suggestion": "Say 'the highest aesthetic score among the Table 4 configurations (5.88 vs 5.78 for DTM++; Table 5 has l=25 and l=36 Transformer runs at 5.91 and 5.93)'. Replace 'confirming' with the paper's wording that the Transformer head 'excels at image quality'.",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2(d). The draft gives the 0.66 and 0.58 composite ranks and small metric gaps (e.g. CLIPScore 26.3 vs 26.2 for DTM++ vs FM) without caveats. The paper reports single runs with no seed variance. The rank is relative to the 549-model pool, which is dominated by D-TM variants. The stochastic sampler settings (c, tau) were picked from a grid of settings scored on the same metrics.",
+      "suggestion": "Add: 'Results are single runs; the paper reports no seed variance. Ranks are relative to the 549-evaluation pool, which is mostly D-TM variants. The sampler hyperparameters were selected on the same evaluation metrics.' Describe small gaps as small.",
+      "severity": "nuance"
+     },
+     {
+      "field": "idea",
+      "problem": "Check 4. The idea field describes the experimental procedure (train a fixed backbone, vary head axes, sweep samplers) rather than the central bet. The paper's abstract and contribution list centre on the finding that an MLP head with log-normal time weighting plus high-frequency stochastic sampling gives the best ranking, with a Transformer head plus sequence scaling and low-frequency sampling as runner-up.",
+      "suggestion": "State the central bet in one sentence, e.g.: 'Within continuous-time D-TM, the head's design and sampler matter: an MLP head with log-normal time weighting and high-frequency stochastic sampling gives the best composite rank, and a Transformer head with sequence scaling is the runner-up for aesthetics.' Keep the experimental design in method.",
+      "severity": "nuance"
+     },
+     {
+      "field": "method",
+      "problem": "Check 3. 'noise at nearly every step' for tau=32 is imprecise. With T=32 backbone steps and tau=32, ceil(T/tau)=1, so Algorithm 1 injects noise at every step, not nearly every step.",
+      "suggestion": "Say 'noise at every backbone step (tau=32 with T=32)', and 'noise only at t=0 (tau=1)' for the low setting, or keep the paper's 'high/low frequency' wording.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "The draft handles the tau/c label inconsistency between the text and Tables 4-5 correctly, and its backbone, data, metric, and most numeric claims (DTM++/DTM+/FM/Dense scores, Table 4 values, l and k_h sweeps, CFG w=6.5, p=0.15) match the paper. The main problems are the inference-speed claim, which Table 5 contradicts, and an overbroad Dense-versus-D-TM ranking statement. No novelty or priority claims were found that the paper contradicts. Limitations are accurate. No unsupported affiliations, release, or venue claims were found. Verdict is fix, not reject, because the paper is in scope and substantive."
+   }
+  },
+  {
+   "revision": {
+    "summary": "A systematic sweep of the transition-matching head across 56 text-to-image models at 1.7B scale, isolating which head and sampler combinations actually work.",
+    "explained": {
+     "before": "Transition Matching had been proposed as a generalization of diffusion, flow matching, and continuous-state autoregressive models, using a large backbone plus a small 'head' module to make the internal transition step tractable, but the design choices for that head -- its architecture, size, how it scales with sequence length, its time weighting, and how to sample from it -- had not been systematically studied; practitioners had no evidence-based guidance on which of these choices actually improve quality or efficiency.",
+     "problem": "Systematically map the design space of the Transition Matching head and its sampler to find which architectural and training choices genuinely improve generation quality or efficiency, and which do not, for the time-continuous bidirectional (difference) variant of TM.",
+     "idea": "Train a large, fixed text-to-image backbone once and vary only the head module -- its architecture (MLP, convolutional, or Transformer), its size, a learned 'sequence scaling' that expands each token into several head-internal tokens, its batch size, its time weighting, and a family of stochastic samplers parameterized by how often (frequency) and how strongly (scale) they inject noise during the inner sampling loop -- across dozens of controlled training runs, so that the effect of each axis can be isolated.",
+     "method": "Every model shares a fixed DiT backbone with 24 self- and cross-attention layers and hidden dimension 2048 (1.7B parameters), trained on 350M text-image pairs at 256x256 resolution (encoded to 16x16x16 latents via an SDXL-VAE) for 500k iterations with standard classifier-free guidance with guidance weight w=6.5 (Appendix F). Only the head varies across the 56 trained models, so total parameter count varies with head size; Table 5 lists head parameters up to about 1.43B for the largest convolutional head. The FM, AR, MAR and Dense baselines use different architectures. The head is trained by flow matching to predict the difference target Y = X1 - X0 given the backbone's latent representation of the current state, and three head architectures are compared: an MLP acting independently per image token, a 2D convolution over the token grid, and a Transformer with attention across tokens; head hidden width is swept over {768, 1024, 1280, 1536, 2048} with matched layer counts {6, 6, 8, 12, 16}. A learned linear 'sequence scaling' layer maps each backbone token into l head-internal tokens, with l tested in {1, 4, 9, 16, 25, 36}. Head batch size k_h is swept over {1, 4, 16, 64}. A family of stochastic samplers is defined by injecting Gaussian noise into the intermediate state at a controllable frequency tau (how often a stochastic step is added among the 32x32 backbone-times-head sampling steps) and scale c (how much of the remaining time-to-target the noise step advances); the text calls tau=32 the 'high frequency' setting (noise at nearly every step) and tau=1 the 'low frequency' setting (noise almost never). The paper is inconsistent about which tau goes with which model: the text gives tau=32, c=0.2 for the MLP model (DTM++) and tau=1, c=0.8 for the Transformer model (DTM+), but Tables 4 and 5 list tau=1 for DTM++ and tau=32 for DTM+, so the table labels appear swapped relative to the text. The atlas follows the text for the labels. All 549 resulting evaluations are scored on 25 metrics across four prompt sets (MS-COCO, PartiPrompts, GenEval, T2I-CompBench) and aggregated into a single composite rank in [0,1].",
+     "evidence": "The best overall configuration (DTM++) uses an MLP head, no sequence scaling (l=1), head batch size 16, log-normal time weighting for both backbone and head, and a high-frequency stochastic sampler (text: tau=32, c=0.2; Table 4 lists tau=1, c=0.2), reaching composite rank 0.66, versus 0.36 for a baseline D-TM configuration (MLP head, l=1, batch size 4, uniform time weighting, deterministic/linear sampling) and 0.28 for an FM log-normal baseline. On MS-COCO, DTM++ scores CLIPScore 26.3, PickScore 21.5, Aesthetic 5.78, ImageReward 0.47, versus the FM baseline's CLIPScore 26.2, PickScore 21.3, Aesthetic 5.67, ImageReward 0.3. A runner-up configuration (DTM+) uses a Transformer head with sequence scaling l=4, batch size 16, and a low-frequency sampler (text: tau=1, c=0.8; Table 4 lists tau=32, c=0.8), reaching rank 0.58 and the highest MS-COCO aesthetic score of the compared configurations, 5.88 versus DTM++'s 5.78, confirming the paper's claim that the Transformer-with-sequence-scaling/low-frequency-sampling combination excels specifically at aesthetics. On GenEval, DTM++ and DTM+ both score 0.58 overall versus 0.52 for FM log-normal; on T2I-CompBench, DTM++ scores 0.4625 and DTM+ scores 0.4487 versus 0.4332 for FM log-normal. For inference cost, the paper reports FM's own peak performance requires 32 midpoint sampling steps (64 function evaluations, about 4 seconds), whereas the D-TM-MLP configuration reaches a higher composite rank in about 0.8 seconds, a roughly 5x wall-clock speedup at matched or better quality. A 'Dense' ablation, which reuses the backbone itself for the head role instead of a small separate module, reaches rank 0.25 in Table 4, below every D-TM variant listed there (lowest 0.36), although Table 5 contains other D-TM settings, such as very few sampling steps, that score lower. Standard classifier-free guidance is used with guidance weight w=6.5 (Appendix F), with the empty condition applied with probability 0.15 during training.",
+     "limitations": "The paper explicitly restricts its conclusions to 256-resolution image generation, stating that higher resolutions and other modalities such as video or audio could yield different conclusions. It reports a negative finding it cannot explain: MLP heads give better text-adherence scores than the more expressive Transformer heads, which the authors call an open question. Head size does not correlate strongly with performance even up to a head nearly as large as the backbone, sequence scaling helps Transformer heads but not MLP heads, and head batch size gains plateau past 16 for Transformer heads while slowing training further. Sequence scaling is training-costly, so the main comparison is limited to l=4; the paper notes that at l=36 the Transformer head becomes competitive with the best model, but does not chart that regime.",
+     "why_it_matters": "It replaces ad hoc choices in the Transition Matching head and sampler with an evidence-based recipe (small MLP head, no sequence scaling, high-frequency stochastic sampling) that reaches state-of-the-art ranking among tested configurations, and it separately documents that a Transformer head with sequence scaling and low-frequency sampling excels at image aesthetics but costs more in head compute and training time. On efficiency, the paper reports that a D-TM MLP model reaches a higher rank in about 0.8 s than FM's peak setting (uniform time weighting, 32 midpoint steps) does in about 4 s; that comparison is for the base D-TM MLP at few sampling steps, not for the best recipe at 32x32 steps. This turns TM head design from guesswork into a mapped, falsifiable design space at 1.7B scale."
+    },
+    "changes": [
+     {
+      "finding": "Evidence: the 5x speedup and 0.8 s figure are contradicted by Table 5, which lists 10.6 s for DTM MLP rows at 32x32 steps and 0.82 as training step time.",
+      "action": "rejected",
+      "why": "The 10.6 s rows are the 32x32 DTM++ setting, not the setting the paper cites. Table 5 row 392 is a base D-TM MLP at 8x4 steps with overall inference time 0.8 s and rank 0.244. FM midpoint-32 (row 432) takes 4.0 s with rank 0.174. So the table supports the claim that D-TM-MLP ranks higher in about 0.8 s versus 4 s. The 0.82 value in the DTM++ row is indeed training step time, but that does not undermine the claim. The evidence wording is kept."
+     },
+     {
+      "finding": "why_it_matters: '5x lower wall-clock cost than a tuned FM baseline' repeats an unsupported speedup and omits training cost.",
+      "action": "fixed",
+      "why": "The 5x comparison is for the base D-TM MLP at few steps against FM with uniform weighting at 32 midpoint steps. It is not for the recommended recipe, which takes 10.6 s at 32x32 steps, and the FM baseline is not 'tuned'. The sentence now states the paper's actual comparison with its scope. It also notes that the Transformer head costs more in head compute and training time."
+     },
+     {
+      "finding": "Evidence: Dense at rank 0.25 is 'well below any D-TM head variant', but Table 5 has D-TM variants with lower ranks.",
+      "action": "fixed",
+      "why": "Table 5 does contain D-TM variants with lower ranks, for example very few steps or the x1 target. The claim now applies only to Table 4, where Dense scores 0.25 against a D-TM minimum of 0.36, and it mentions the lower-ranked Table 5 settings."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.evidence",
+      "problem": "The Dense claim is internally wrong. The draft says Dense reaches rank 0.25 in Table 4, 'below every D-TM variant listed there (lowest 0.36)'. But Table 4 has a row labelled 'DTM Dense' with rank 0.25, so Dense is itself a listed D-TM variant and is the lowest one. The 0.36 figure is the lowest among the non-Dense D-TM rows only.",
+      "suggestion": "Say: 'The Dense ablation (DTM with the backbone reused as the head, rank 0.25 in Table 4) is the lowest-ranked D-TM row in Table 4; the lowest non-Dense D-TM row is 0.36.' Or drop the comparison and report only the 0.25 number with its label.",
+      "severity": "error"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "The efficiency comparison is only partly supported. The paper says the D-TM-MLP reaches 'higher ranking' in 0.8 s versus FM's 4 s. The draft adds 'at matched or better quality' and, in why_it_matters, 'at few sampling steps'. The paper does not state the step count for the 0.8 s configuration. Table 5 timing columns do not clearly show a 0.8 s overall time for a high-ranked D-TM MLP row; the 0.82 value in that table sits in the training-step-time column. The 4 s FM row (midpoint, 32 steps) has rank 0.174 in Table 5, below FM log-normal (0.28), which sits oddly with the paper calling it FM's 'peak'.",
+      "suggestion": "Attribute the numbers to the paper and keep the paper's wording: 'the paper reports that D-TM-MLP reaches a higher rank in about 0.8 s than FM's midpoint-32 setting in about 4 s.' Remove 'matched or better quality' and 'at few sampling steps' unless the step count is quoted from the paper. Note that the timing row for FM midpoint-32 in Table 5 has rank 0.174.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.method",
+      "problem": "'Only the head varies across the 56 trained models' conflicts with the draft's own sentence that FM, AR, MAR and Dense 'use different architectures'. The paper says it fixes the backbone for baselines as well, and the Table 5 rows for FM (head params 32768) and AR (16777216) differ from the TM rows. The sentence blurs which models share the backbone.",
+      "suggestion": "Say that the 49 TM variants share the fixed DiT backbone and vary only the head, while the FM, AR/MAR and Dense baselines are trained under the same setting with different parameterizations or architectures, as listed in Table 5.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.method",
+      "problem": "The sequence scaling is described as 'a learned linear sequence scaling layer'. The paper uses three learnable linear layers: L_in,y, L_in,h, and L_out,y.",
+      "suggestion": "Write 'three learned linear layers (input token expansion for y and h, and an output projection) that map each token to l head-internal tokens and back'.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "Most numbers check out against Tables 4 and 5: DTM++ 0.66, DTM+ 0.58, DTM 0.36, FM log-normal 0.28; MS-COCO values; GenEval 0.58/0.52; T2I-CompBench 0.4625/0.4487/0.4332; the 5.88 aesthetic; w=6.5; 0.15 null-condition probability; 350M pairs; 500k iterations; and the l and head-size sets. The tau/c label inconsistency between text and Table 4 is correctly flagged. Limitations match the paper's conclusion and its open question on MLP text adherence. Main problem: the Dense sentence contradicts Table 4. Efficiency claims are attributed correctly but overstated in places."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written (Opus resolved the remaining error)",
+ "left": [
+  {
+   "field": "explained.evidence",
+   "problem": "The Dense claim is internally wrong. The draft says Dense reaches rank 0.25 in Table 4, 'below every D-TM variant listed there (lowest 0.36)'. But Table 4 has a row labelled 'DTM Dense' with rank 0.25, so Dense is itself a listed D-TM variant and is the lowest one. The 0.36 figure is the lowest among the non-Dense D-TM rows only.",
+   "suggestion": "Say: 'The Dense ablation (DTM with the backbone reused as the head, rank 0.25 in Table 4) is the lowest-ranked D-TM row in Table 4; the lowest non-Dense D-TM row is 0.36.' Or drop the comparison and report only the 0.25 number with its label.",
+   "severity": "error"
+  }
+ ],
+ "written": true
+}

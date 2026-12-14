@@ -24,54 +24,67 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
+  verified_on: '2026-12-13'
+  verified_by: 'audit 2026-12-13: sonnet revised from full text, haiku re-checked'
 summary: 'Isolates a specific unsolved failure: when a scene has several similar objects, instruction
   editors cannot reliably pick the one the referring expression names.'
 explanation: null
 explained:
-  depth: full-text
-  before: Instruction editors such as InstructPix2Pix, UltraEdit and OmniEdit performed well when a
-    scene had one prominent editable object, but training data and benchmarks for instruction editing
-    contained essentially no referring-expression cases, so nothing measured or trained for scenes
-    with several similar entities.
-  problem: When a scene contains multiple similar objects, instruction editors have no reliable way
-    to identify which one a referring expression such as "the cat on the left" names, and no benchmark
-    rigorously isolated this failure from ordinary single-object editing.
-  idea: Build a benchmark grounded in RefCOCO that separates easy, single-object edits from hard,
-    multi-entity edits, and show that a comparatively small amount of training data built specifically
-    around referring expressions closes most of the gap that massive generic editing datasets leave
-    open.
+  before: Instruction editors such as InstructPix2Pix, UltraEdit and OmniEdit performed well when a scene
+    had one prominent editable object, but the paper says existing instruction-editing datasets rarely
+    address multi-object scenes with referring expressions (Table 1), so little was measured or trained
+    for scenes with several similar entities.
+  problem: When a scene contains multiple similar objects, instruction editors have no reliable way to
+    identify which one a referring expression such as "the cat on the left" names. The paper calls the
+    referring-expression problem largely neglected in generative editing. It notes that ReferDiffusion
+    addresses it but, per the paper, has no public benchmark and a mostly manual data pipeline built from
+    400 initial images.
+  idea: Build a benchmark grounded in RefCOCO that separates easy, single-object edits from hard, multi-entity
+    edits, and show that a small, high-quality synthetic referring-expression dataset (about 20K triplets)
+    outperforms baselines trained on millions of samples, with the caveats given in the evidence field.
   method: This paper contributes both a benchmark and a fine-tuned editing model, not a new architecture.
-    RefEdit-Bench draws 100 easy and 100 hard images from RefCOCO, each carrying a human-written
-    instruction spanning five edit types, namely color change, object replacement, object addition,
-    object removal and texture modification. Training data for RefEdit is built by a synthetic pipeline.
-    GPT-4o generates image prompts, editing instructions, referring expressions and expanded descriptions;
-    Flux renders the corresponding 1024x1024 source images; Grounded Segment Anything converts each
-    referring expression into an object mask; FlowChef performs inversion-free, mask-guided edits and
-    Inpaint Anything handles removals, yielding over 20,000 paired examples with multiple similar
-    entities per image. RefEdit itself fine-tunes existing UNet-based diffusion editors, Stable
-    Diffusion v1.5 and v3, using the InstructPix2Pix training recipe with MagicBrush's configuration,
-    so edits happen in VAE latent space through a standard denoising UNet rather than any new
-    mechanism. The masks and inversion-free editing used by Grounded SAM and FlowChef only build the
-    training pairs; the deployed RefEdit model has no mask, attention injection or locality loss at
-    inference, it must localize edits to the referred object purely from having been trained on
-    mask-guided synthetic data.
-  evidence: On the hard split of RefEdit-Bench, measured with a modified VIEScore for semantic
-    consistency, RefEdit reaches 4.51 against 2.93 for UltraEdit, despite UltraEdit training on far
-    more data. On PIE-Bench, RefEdit-SD3 reaches an overall score of 5.70 against 5.12 for OmniEdit,
-    which trained on 1.2M pairs, while RefEdit trained on only 20,000 triplets. A human A/B evaluation
-    over 400 image pairs shows RefEdit-SD3 winning consistently against the compared baselines.
-  limitations: The paper concedes every method tested, RefEdit included, shows a significant score
-    drop on RefEdit-Bench relative to PIE-Bench, meaning the hard, multi-entity split remains genuinely
-    difficult rather than solved. It also observes that larger baseline models such as CosXLEdit and
-    UltraEdit underperform smaller ones on the hard split, which the authors attribute to overfitting
-    on training data that lacks complex multi-object examples, offered as a hypothesis rather than a
-    confirmed cause.
-  why_it_matters: It isolates referring-expression localization as a distinct, previously unmeasured
-    failure mode in instruction editing, and it shows that a small, targeted synthetic dataset can
-    outperform baselines trained on datasets one to two orders of magnitude larger, arguing for
-    data specificity over raw scale for this class of failure.
+    RefEdit-Bench draws 100 easy and 100 hard images from RefCOCO, each carrying a human-written instruction
+    spanning five edit types, namely color change, object replacement, object addition, object removal
+    and texture modification. Training data for RefEdit is built by a synthetic pipeline. GPT-4o generates
+    image prompts, editing instructions, referring expressions and expanded descriptions; Flux renders
+    the corresponding 1024x1024 source images; Grounded Segment Anything converts each referring expression
+    into an object mask; FlowChef performs inversion-free, mask-guided edits and Inpaint Anything handles
+    removals, yielding over 20,000 paired examples with multiple similar entities per image. RefEdit fine-tunes
+    two existing editors. The Stable Diffusion v1.5 variant starts from the pre-trained InstructPix2Pix
+    model and follows MagicBrush's fine-tuning configuration with the standard noise-prediction objective
+    (Eq. 1), for 24 epochs on 2 80 GB A100 GPUs. Its training set is a combined 30K mix of MagicBrush
+    data and the roughly 20K RefEdit-Data pairs, mixed to avoid overfitting to the new data. The Stable
+    Diffusion 3 variant is trained similarly on the UltraEdit setup, for 6000 iterations on 8 80 GB A100
+    GPUs. Grounded SAM and FlowChef only build the training pairs. The atlas reads the method as adding
+    no mask, attention injection or locality loss at inference, so the model would have to localize edits
+    from training alone, though the paper does not state this.
+  evidence: 'RefEdit-Bench is the authors'' own benchmark. It is scored with their Modified VIEScore (Table
+    3; GPT-4o as judge, ground-truth mask used to extract the region of interest) and with PIE-style structure,
+    background-preservation and CLIP metrics (Table 5). The paper reports single values without seeds
+    or variance. On the hard split (Table 3), the SD3-based RefEdit reaches a semantic consistency of
+    4.47 against 2.93 for UltraEdit, which is also SD3-based and trained on about 4M samples; the SD1.5
+    variant reaches 4.51, and the overall scores are 3.98 and 3.93 against 2.59 for UltraEdit. RefEdit
+    is trained on about 20K synthetic triplets plus MagicBrush data (30K in total for the SD1.5 variant).
+    Table 5 is mixed rather than uniformly in RefEdit''s favour. RefEdit-SD1.5 is not best on every background
+    metric: UltraEdit has lower structure distance (0.0120 vs 0.0199 on Easy, 0.0144 vs 0.0206 on Hard),
+    higher PSNR (26.23 vs 24.81 on Easy, 23.64 vs 21.56 on Hard) and higher SSIM (0.8358 vs 0.8145 on
+    Easy, 0.7743 vs 0.7531 on Hard), while RefEdit-SD1.5 has better LPIPS and edited-region CLIP on both
+    splits. On PIE-Bench (Table 4), scored with VIEScore using GPT-4o rather than PIE-Bench''s standard
+    metrics, the SD1.5 variant reaches an overall 5.21 against 5.12 for OmniEdit trained on 1.2M pairs,
+    with both on SD1.5. The SD3 variant reaches 5.70, but that figure crosses base models. A human A/B
+    evaluation on 400 pairs sampled from RefEdit-Bench is reported for RefEdit-SD3 against all baselines
+    (Figure 6). The text says only that the model is preferred consistently, with no per-baseline numbers.'
+  limitations: The paper has no limitations section. The atlas notes that all methods score lower on RefEdit-Bench
+    than on PIE-Bench, which the paper reads as showing the difficulty of its tasks. The two benchmarks
+    use different metric variants, so the drop is not directly comparable. The paper attributes the weaker
+    performance of larger models such as CosXLEdit and UltraEdit to possible overfitting, because existing
+    training data lacks complex referring-expression edits. It offers this as a hypothesis rather than
+    a confirmed cause.
+  why_it_matters: In this atlas, the paper is read as arguing that for referring-expression editing, a
+    small targeted synthetic dataset can match or beat baselines trained on datasets of 1.2M to 4M samples
+    (Table 1). The comparison is confounded by different base models, so the atlas treats the case for
+    data specificity over raw scale as suggestive rather than established.
+  depth: full-text
 abstract: Despite recent advances in inversion and instruction-based image editing, existing approaches
   primarily excel at editing single, prominent objects but significantly struggle when applied to complex
   scenes containing multiple entities. To quantify this gap, we first introduce RefEdit-Bench, a rigorous

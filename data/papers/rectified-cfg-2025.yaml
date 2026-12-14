@@ -28,49 +28,66 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
+  verified_on: '2026-12-14'
+  verified_by: 'audit 2026-12-14: sonnet revised from full text, haiku re-checked'
 summary: Reworks classifier-free guidance specifically for rectified-flow models, where the original diffusion-era
   formulation is mismatched to straight-path transport and degrades samples at high guidance scales.
 explanation: null
 explained:
-  depth: full-text
-  before: Classifier-free guidance was carried over unchanged from diffusion models to rectified-flow
-    models, linearly extrapolating the unconditional velocity toward the conditional velocity the same
-    way it extrapolates score functions in diffusion.
+  before: Classifier-free guidance was applied to rectified-flow models by linearly extrapolating the
+    unconditional velocity toward the conditional velocity, the same way it extrapolates score functions
+    in diffusion. Variants such as dynamic thresholding, characteristic guidance, CFG++ and APG were aimed
+    at diffusion models, and the paper says a principled flow-specific solution remained missing. It also
+    compares against CFG-Zero*, a guidance method for flow-matching models, and reports that it offers
+    only partial improvements and compromises on detail or geometric accuracy.
   problem: That extrapolation is mismatched to deterministic rectified flows. Diffusion's stochastic sampling
     regularizes the trajectory back toward the data manifold, while a rectified flow's deterministic ODE
     integration provides no such correction, so standard CFG pushes samples off the manifold and produces
     color blow-outs, warped geometry and text misalignment at high guidance scales.
   idea: Replace linear extrapolation with a predictor-corrector scheme. First take a conditional rectified-flow
-    step to keep the sample anchored on the learned transport path, then apply a scheduled, decaying interpolation
-    between conditional and unconditional velocities rather than an unbounded extrapolation.
-  method: This is a training-free, inference-time sampling algorithm, not a new base generator. Each step
-    first computes a predictor update using only the conditional velocity field, moving the sample halfway
-    toward the next timestep to anchor it near the transport path. A corrector then evaluates conditional
-    and unconditional velocities at that predicted point and adds a time-scheduled correction term, decaying
-    as sampling approaches the data, built from the difference between those two velocities rather than
-    a full linear mix of them. The authors prove the resulting velocity field is marginally consistent
-    and that trajectories stay within a bounded tubular neighborhood of the data manifold, with the bound
-    scaling with training error and numerical step size. It was applied unmodified, with no retraining,
-    to four already-trained flow models, Flux, Stable Diffusion 3, Stable Diffusion 3.5 and Lumina-Next.
-  evidence: On MS-COCO 10K, Rectified-CFG++ improves FID over standard CFG for all three models tested
-    at matched settings, Flux from 37.86 to 32.23, Lumina from 26.93 to 22.49, and SD3 from 23.89 to 23.39,
-    while also improving or holding HPSv2 and CLIP scores. On T2I-CompBench, it improves compositional
-    attribute binding, texture rises from 0.7413 to 0.7627 and shape from 0.5792 to 0.6014. Standard CFG
-    degrades sharply once guidance scale exceeds about 7.5, while Rectified-CFG++ stays stable across a
-    wide range of scales in the paper's sweep. At 512x512 with 20 function evaluations, Rectified-CFG++
-    reaches FID 74.47 against CFG's 85.82 at 28 function evaluations, matching or beating quality with
-    fewer sampling steps.
-  limitations: The authors concede the method is scoped to flow-based models, with applicability to diffusion
-    models left unclear, and that failure cases are only briefly catalogued rather than analyzed in depth
-    at extreme guidance scales. The correction schedule still carries its own hyperparameters, a maximum
-    weight and a decay exponent, even though the paper frames the method as adding no tuning beyond the
-    guidance scale itself.
-  why_it_matters: Guidance strength is the main lever practitioners use to trade fidelity for prompt adherence,
-    and this work removes the specific failure mode, off-manifold drift, that made pushing that lever hard
-    on the rectified-flow models now used by most leading text-to-image systems, without retraining any
-    of them.
+    step to keep the sample anchored on the learned transport path, then add a time-scheduled correction
+    built from the conditional-minus-unconditional velocity difference evaluated at the intermediate point.
+    The paper calls this interpolation, but the weight can exceed 1, so it can also act as a mild extrapolation.
+  method: 'This is a training-free, inference-time sampling algorithm, not a new base generator. Each
+    step first computes a predictor update using only the conditional velocity field, moving the sample
+    halfway toward the next timestep to anchor it near the transport path. A corrector then evaluates
+    conditional and unconditional velocities at that predicted point and adds a time-scheduled correction
+    term, built from the difference between those two velocities rather than a full linear mix of them.
+    The weight is alpha(t) = lambda_max (1 - t)^gamma, with t = 1 at noise; the paper''s Appendix B.3
+    describes the schedule as decaying toward the data, which does not match this formula, and the atlas
+    notes this inconsistency. The paper states that the velocity field is marginally consistent and that
+    trajectories stay in a bounded tubular neighborhood of the data manifold, but the proofs given are
+    per-step bounds under stated assumptions (uniform Lipschitz continuity, bounded guidance and velocity
+    fields, an epsilon-accurate network): a single-step deviation from the conditional Euler step of at
+    most alpha(t) B dt, and a distance from the manifold of at most C epsilon dt. It was applied without
+    retraining to four already-trained flow models, Flux-dev, Stable Diffusion 3, Stable Diffusion 3.5
+    and Lumina-Image 2.0; lambda_max is tuned per model (Appendix B.3) and gamma is also a hyperparameter.'
+  evidence: On MS-COCO 10K (Table 1, no error bars or significance tests reported), FID with Rectified-CFG++
+    against standard CFG changes from 37.86 to 32.23 for Flux-dev, 26.93 to 22.49 for Lumina, 23.89 to
+    23.39 for SD3 and 20.29 to 20.22 for SD3.5. HPSv2 rises for all four backbones, but CLIP falls for
+    Lumina (0.3511 to 0.3464) and SD3.5 (0.3506 to 0.3497), and ImageReward falls for Flux (1.0528 to
+    0.9480) and Lumina (1.0924 to 0.9611). On T2I-CompBench (Table 2), SD3.5 texture rises from 0.7413
+    to 0.7627 and shape from 0.5792 to 0.6014, but Lumina texture falls from 0.7365 to 0.6856, despite
+    the paper's claim of consistent improvement. In the Flux guidance-scale sweep on MS-COCO 1K (Table
+    9), CFG FID rises from 73.73 at omega 1.5 to 146.97 at omega 10, while Rectified-CFG++ stays between
+    74.27 and 76.18 across its lambda settings. On Flux with MS-COCO 1K (Table 11), at a matched 15 NFEs
+    Rectified-CFG++ reaches FID 74.47 against standard CFG's 114.94; the paper's headline instead sets
+    the 74.47 against CFG's 85.82 at 28 NFEs, an unmatched step count it does not flag. Table 4 reports
+    equal FLOPs for both methods despite 20 versus 28 NFEs, and a higher runtime for Rectified-CFG++ at
+    1024x1024 (17.88 s versus 16.26 s), so the paper's lower-cost claim is not borne out by its own table.
+  limitations: The paper concedes failures on prompts with multiple interacting objects, where secondary
+    elements are misplaced or relative scale is wrong; it says these come from the underlying model and
+    occur for all guidance methods. Because the method is training-free, it inherits dependence on pretrained
+    velocity accuracy, and any systematic bias in the velocity field may propagate (Appendix E). The paper
+    reports no error bars or significance tests (checklist answer No) and describes its results as exploratory
+    and preliminary. The atlas notes that the correction schedule still carries its own hyperparameters,
+    a maximum weight and a decay exponent, even though the paper describes the method as parameter-free
+    beyond the guidance scale.
+  why_it_matters: In this atlas, guidance strength is seen as the main lever practitioners use to trade
+    fidelity for prompt adherence, and this work greatly reduces off-manifold artifacts, the failure mode
+    that made pushing that lever hard on rectified-flow models. It applies to four flow-based backbones
+    (Flux, SD3, SD3.5, Lumina-Image 2.0) without retraining any of them.
+  depth: full-text
 abstract: 'Classifier-free guidance (CFG) is the workhorse for steering large diffusion models toward
   text-conditioned targets, yet its native application to rectified flow (RF) based models provokes severe
   off-manifold drift, yielding visual artifacts, text misalignment, and brittle behaviour. We present

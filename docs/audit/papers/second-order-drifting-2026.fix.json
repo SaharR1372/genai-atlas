@@ -1,0 +1,220 @@
+{
+ "paper": "second-order-drifting-2026",
+ "tier": "emerging",
+ "started": "2026-12-14T03:14:07+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Diagnoses spectrally stiff convergence in Drifting Models, where fine detail resolves far more slowly than coarse structure, and lifts the dynamics into phase space with an auxiliary velocity term. Important caveat on scope: it is validated on MNIST, synthetic two-dimensional data, dynamical systems and robotic control, never on a natural-image benchmark, and on MNIST it trails a consistency-model baseline. Treat it as a theoretical contribution to the drifting objective rather than as evidence about image generation.",
+    "explained": {
+     "before": "First-order Drifting Models train a one-step generator by iteratively nudging the current output samples toward the data distribution using a kernel-based, non-neural drift field, avoiding the multi-step ODE integration of diffusion or flow matching. But convergence to that fixed point is markedly uneven across scales. The paper shows that, in the linearized regime near the equilibrium p, each Fourier mode of the density residual decays at a rate set purely by the kernel spectrum, so high-frequency, fine-detail content resolves far more slowly than coarse structure.",
+     "problem": "The paper asks whether this spectral stiffness, the frequency-dependent decay that leaves fine detail lagging behind coarse structure during drifting-model training, can be fixed without giving up one-step inference at deployment time.",
+     "idea": "Lift the first-order drift dynamics into phase space by attaching an auxiliary, artificial velocity variable to every training sample. The resulting second-order ODE has position driven by velocity and velocity driven by the drift field minus a time-decaying damping term. In the linearized regime, with a locally flat prior, the Fourier modes obey a Nesterov-type second-order ODE with alpha over t damping, which the paper argues reduces the dependence on the kernel spectrum. The paper does not prove uniform acceleration across all frequencies.",
+     "method": "The generator itself keeps the same form as first-order drifting, a single network f_theta maps noise directly to a sample and is trained with a stop-gradient regression loss against a drifted target. What changes is how that target is produced. Training samples are advanced through N steps of a semi-implicit phase-space integrator, v_(n+1) equals (1 minus alpha over (n+1)) times v_n plus eta_1 times the drift field at x_n, and x_(n+1) equals x_n plus eta_2 times v_(n+1). The continuous-time analysis uses alpha of at least 3, and the Swiss-roll, MNIST and dynamical-systems runs use alpha of 3, while the robotic experiments use alpha between 1.0 and 6.0 depending on the task (Table 8). The step sizes eta_1 and eta_2 are task-dependent, with values in 0.25, 0.125 and 0.0625 (Tables 5 to 8), and eta_2 can differ from eta_1. Zero initial velocity is the default; a learned initial velocity gave the best success rates but doubled training time (Section 5.4, Appendix D.5.1). The network still regresses the resulting position directly, so it predicts a clean sample rather than noise or a velocity field; only the kernel-side target generation is made second-order. On MNIST the data are 28 by 28 images and the DiT backbone is configured for 32 by 32 by 1 inputs (Figure 6), trained for 200 (the paper does not state the unit) at batch size 256 with learning rate 2e-4. On the Swiss-roll and dynamical-systems experiments it operates directly on raw low-dimensional coordinates, and on robotic control it outputs action sequences. The paper describes no VAE or latent encoder for any experiment.",
+     "evidence": "On MNIST (Table 2), second-order drifting at 1 NFE reaches FID 48.2 with spread 3.0, against 59.5 with spread 3.0 for first-order drifting at 1 NFE. The flow-based baselines in the table, cited to [15], are at 2 NFE: Rectified Flow 99.0, VRFM 61.0 and the Consistency Model 33.0. The second-order model beats Rectified Flow and VRFM but trails the 2-NFE consistency model. On synthetic Swiss-roll data (Table 1), with KL computed on histogram density estimates, KL to the target distribution goes from 0.0127 with spread .004 to 0.0089 with spread .003, a 30% reduction, but the spreads overlap, so the reduction is not clearly separated from run-to-run variance; MMD is roughly unchanged (.000731 to .000719). On the Lorenz and FitzHugh-Nagumo dynamical systems (Table 3), KL between event-value distributions with event conditioning (w/ E) falls from 0.3659 to 0.3118 on Lorenz, about 15%, and from 0.4115 to 0.3788 on FitzHugh-Nagumo, about 8%; without event conditioning (w/o E) it falls from 0.0101 to 0.0089 and from 0.0328 to 0.0292. The one-step second-order model beats first-order drifting but trails the 128-NFE Diffusion and flow matching baselines in all four KL columns. On robotic manipulation tasks (Can, Tool Hang, Lift, PushT, BlockPush, Kitchen) following the protocol of Drifting Policy and Diffusion Policy [10, 9], second-order drifting matches or exceeds Diffusion Policy and first-order drifting success rates on most tasks while needing far fewer training epochs: Tool Hang State success rises from 38% (first-order, 50 epochs) to 71% (second-order, 30 epochs) against Diffusion Policy's 30% at 5000 epochs, and Can Visual reaches 99% success in 16 epochs versus 3050 epochs for Diffusion Policy. It trails on BlockPush Phase 1 (0.372 versus 0.56 for first-order drifting), PushT State (0.872 versus 0.91 for Diffusion Policy) and Kitchen Phase 4 (0.97 versus 0.99 for Diffusion Policy).",
+     "limitations": "The authors concede several bounds on the claim. The method is presented as an acceleration specific to drifting-model training dynamics, and its applicability to broader classes of generative frameworks is left to future work. The paper does not show that the alpha over t schedule is optimal across frequencies; designing better time-dependent damping schedules is noted as an important and challenging open problem. Historical velocity warm-starting was unstable in the ablation, which the paper hypothesizes is due to non-stationarity of the optimization. Convergence is slower on contact-rich robotic tasks such as BlockPush and PushT, which the authors attribute to their contact-rich and highly multimodal nature. The atlas notes that the hyperparameters (Tables 5 to 8) vary by task and no selection rule is given. The atlas also notes that for images the method is validated only on MNIST at 28 by 28 resolution, with no CIFAR-10, CelebA, or ImageNet results.",
+     "why_it_matters": "It is a concrete mechanistic fix to the drifting paradigm rather than a purely empirical tweak. It names a specific cause, spectral stiffness from the kernel's frequency response, and repairs it with a classical acceleration technique while preserving the one-step inference that makes drifting models attractive. Because the demonstrated gains are on MNIST, synthetic manifolds, dynamical-system trajectories and robot action sequences rather than natural images at scale, it reads as a methodological advance on drifting dynamics rather than evidence that drifting can yet compete with diffusion or flow matching on realistic image generation."
+    },
+    "changes": [
+     {
+      "finding": "MNIST baselines mislabeled as 22-NFE and 128-NFE and 'matched 1-NFE'",
+      "action": "fixed",
+      "why": "Table 2 lists all flow baselines at 2 NFE and has no diffusion baseline. Rewrote with 48.2 vs 59.5 at 1 NFE and the 2-NFE baselines, noting that the model trails the consistency model."
+     },
+     {
+      "finding": "Swiss roll 30% reduction ignores overlapping spreads and histogram-based KL",
+      "action": "fixed",
+      "why": "Table 1 spreads (.004, .003) overlap and KL is histogram-based; added both caveats."
+     },
+     {
+      "finding": "Lorenz/FitzHugh-Nagumo percentages wrong, columns unnamed, baselines omitted",
+      "action": "fixed",
+      "why": "Recomputed to about 15% and 8% for w/ E, named the columns, added w/o E values, and stated that the 128-NFE baselines are better in all four columns."
+     },
+     {
+      "finding": "Robotics claim of matching or exceeding on all tasks, settings unnamed",
+      "action": "fixed",
+      "why": "Table 4 shows trailing results on BlockPush Phase 1, PushT State and Kitchen Phase 4; named the Tool Hang State and Can Visual settings."
+     },
+     {
+      "finding": "'Robomimic-style tasks' not in paper",
+      "action": "fixed",
+      "why": "Replaced with the task list and the protocol of [10, 9] as the paper states."
+     },
+     {
+      "finding": "Step sizes said to be 0.25 or 0.125",
+      "action": "fixed",
+      "why": "Table 8 also uses 0.0625, and Table 7 has eta_2 different from eta_1."
+     },
+     {
+      "finding": "alpha of at least 3 stated as a general setting",
+      "action": "fixed",
+      "why": "The bound is from the continuous-time analysis; robotics uses alpha 1.0 to 6.0 (Table 8), and the other runs use 3."
+     },
+     {
+      "finding": "MNIST 'pixel space', 28 by 28 and '200 epochs'",
+      "action": "fixed",
+      "why": "Figure 6 configures the DiT for 32 by 32 by 1, the paper never says pixel space, and the unit of 200 is unstated."
+     },
+     {
+      "finding": "Claim that the paper is never evaluated in a VAE latent or token space",
+      "action": "fixed",
+      "why": "Unsupported; replaced with the narrower statement that the paper describes no VAE or latent encoder."
+     },
+     {
+      "finding": "Initial velocity zero stated without the learned-initialization caveat",
+      "action": "fixed",
+      "why": "Added that zero is the default and learned initialization gave the best success rates at double training time."
+     },
+     {
+      "finding": "Idea overclaims acceleration for every Fourier mode",
+      "action": "fixed",
+      "why": "The paper derives a Nesterov-type ODE only in the linearized, locally flat case and does not prove uniform acceleration."
+     },
+     {
+      "finding": "Before omits the linearized-regime qualifier",
+      "action": "fixed",
+      "why": "The kernel-spectrum decay is derived only near equilibrium under the flat-prior assumption."
+     },
+     {
+      "finding": "Summary omits robotic control from validation",
+      "action": "fixed",
+      "why": "Section 5.4 presents robotic control as validation; added it."
+     },
+     {
+      "finding": "Limitations attributes the constant-damping argument to the method",
+      "action": "fixed",
+      "why": "That argument concerns the rejected constant-damping alternative; replaced with the paper's stated open problem on damping schedules."
+     },
+     {
+      "finding": "No principled hyperparameter selection presented as a concession",
+      "action": "fixed",
+      "why": "The paper does not say this; relabeled as an atlas observation."
+     },
+     {
+      "finding": "MNIST-only image validation presented as an author concession",
+      "action": "fixed",
+      "why": "Relabeled as an atlas observation, not a paper concession."
+     },
+     {
+      "finding": "Warm-starting instability stated as fact",
+      "action": "fixed",
+      "why": "The paper only hypothesizes non-stationarity; reworded accordingly and placed as an ablation result."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.method",
+      "problem": "Check 3 (mechanism). The draft says the dynamical-systems experiments 'operate directly on raw low-dimensional coordinates'. The paper (Sec. 5.3, Appendix D.3) models whole trajectories x_data = [x(tau_m)] in R^{Md} with a convolutional U-Net backbone from [12], not individual low-dimensional state coordinates.",
+      "suggestion": "Replace with: on the Lorenz and FitzHugh-Nagumo tasks the model generates whole discretized trajectories, a sequence of M states concatenated into R^{Md}, using a convolutional U-Net backbone (Sec. 5.3, App. D.3).",
+      "severity": "error"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2(d). The Swiss-roll Table 1 gives ± values, but the paper never says what they are (std over runs, or something else). Figure 2 says results are averaged over five runs, and the draft omits this. The draft's conclusion that the KL gain is 'not clearly separated from run-to-run variance' rests on an undefined spread, and the paper itself says the model 'consistently outperforms the baseline'.",
+      "suggestion": "Say that the ± is not defined in the paper, that Figure 2 averages five runs, and that the paper reports the KL gain as consistent. Then state that the overlap of the reported spreads makes the gain's significance unclear.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2(c,d). In the robotics comparison, the baseline rows (Diffusion Policy, first-order Drifting) have no ± values. Epoch counts are not compute-matched (per-epoch cost differs across methods, and BlockPush and Kitchen use different budgets). The draft presents 'Can Visual reaches 99% in 16 epochs versus 3050' without noting this. It also omits that first-order drifting already reaches 0.99 on Can Visual at 50 epochs.",
+      "suggestion": "Add that the baselines are reported without spreads, that epochs are not a compute-matched measure, and that first-order drifting also reaches 0.99 on Can Visual, at 50 epochs. Then state the efficiency gain as an epoch-count difference only.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.limitations",
+      "problem": "Check 5. The draft lists the paper's conceded limitations but omits the assumptions the theory depends on, which the paper states explicitly: the linearization around equilibrium p (Sec. 3, App. A), the locally flat prior / approximately constant p(x)/D_p(x) (Remark A.1), and the low-temperature assumption in the momentum balance (App. C.2). The spectral and acceleration claims hold only under these.",
+      "suggestion": "Add: the acceleration analysis is derived under linearization near the equilibrium p, a locally flat prior with p(x)/D_p(x) approximately constant, and a low-temperature/pressure assumption for the momentum balance (Sec. 3, App. A, App. C.2). The paper's empirical gains are not shown to depend on these holding.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked every number in evidence and method against Tables 1 to 8 and the appendix hyperparameter tables. All of them match, including the percent reductions (30% Swiss roll KL, about 15% and about 8% on Lorenz and FitzHugh-Nagumo with E) and the \"trails in all four KL columns\" claim. The alpha and eta values in method match Tables 5 to 8. The Table 2 baselines are correctly labelled 2 NFE and cited to [15]. The idea field matches the paper's core contribution (phase-space lift yielding Nesterov-type Fourier dynamics). No novelty claims (\"first\", \"only\", etc.) appear in the draft. Affiliations, code release and venue are not asserted. The single error is the description of the dynamical-systems input representation. The rest are caveat and completeness points."
+   }
+  },
+  {
+   "revision": {
+    "summary": "Diagnoses spectrally stiff convergence in Drifting Models, where fine detail resolves far more slowly than coarse structure, and lifts the dynamics into phase space with an auxiliary velocity term. Important caveat on scope: it is validated on MNIST, synthetic two-dimensional data, dynamical systems and robotic control, never on a natural-image benchmark, and on MNIST it trails a consistency-model baseline. Treat it as a theoretical contribution to the drifting objective rather than as evidence about image generation.",
+    "explained": {
+     "before": "First-order Drifting Models train a one-step generator by iteratively nudging the current output samples toward the data distribution using a kernel-based, non-neural drift field, avoiding the multi-step ODE integration of diffusion or flow matching. But convergence to that fixed point is markedly uneven across scales. The paper shows that, in the linearized regime near the equilibrium p, each Fourier mode of the density residual decays at a rate set purely by the kernel spectrum, so high-frequency, fine-detail content resolves far more slowly than coarse structure.",
+     "problem": "The paper asks whether this spectral stiffness, the frequency-dependent decay that leaves fine detail lagging behind coarse structure during drifting-model training, can be fixed without giving up one-step inference at deployment time.",
+     "idea": "Lift the first-order drift dynamics into phase space by attaching an auxiliary, artificial velocity variable to every training sample. The resulting second-order ODE has position driven by velocity and velocity driven by the drift field minus a time-decaying damping term. In the linearized regime, with a locally flat prior, the Fourier modes obey a Nesterov-type second-order ODE with alpha over t damping, which the paper argues reduces the dependence on the kernel spectrum. The paper does not prove uniform acceleration across all frequencies.",
+     "method": "The generator itself keeps the same form as first-order drifting, a single network f_theta maps noise directly to a sample and is trained with a stop-gradient regression loss against a drifted target. What changes is how that target is produced. Training samples are advanced through N steps of a semi-implicit phase-space integrator, v_(n+1) equals (1 minus alpha over (n+1)) times v_n plus eta_1 times the drift field at x_n, and x_(n+1) equals x_n plus eta_2 times v_(n+1). The continuous-time analysis uses alpha of at least 3, and the Swiss-roll, MNIST and dynamical-systems runs use alpha of 3, while the robotic experiments use alpha between 1.0 and 6.0 depending on the task (Table 8). The step sizes eta_1 and eta_2 are task-dependent, with values in 0.25, 0.125 and 0.0625 (Tables 5 to 8), and eta_2 can differ from eta_1. Zero initial velocity is the default; a learned initial velocity gave the best success rates but doubled training time (Section 5.4, Appendix D.5.1). The network still regresses the resulting position directly, so it predicts a clean sample rather than noise or a velocity field; only the kernel-side target generation is made second-order. On MNIST the data are 28 by 28 images and the DiT backbone is configured for 32 by 32 by 1 inputs (Figure 6), trained for 200 (the paper does not state the unit) at batch size 256 with learning rate 2e-4. On the Swiss-roll experiment it operates directly on raw two-dimensional coordinates, on the Lorenz and FitzHugh-Nagumo tasks it generates whole discretized trajectories, a sequence of M states concatenated into R^{Md}, using a convolutional U-Net backbone (Section 5.3, Appendix D.3), and on robotic control it outputs action sequences. The paper describes no VAE or latent encoder for any experiment.",
+     "evidence": "On MNIST (Table 2), second-order drifting at 1 NFE reaches FID 48.2 with spread 3.0, against 59.5 with spread 3.0 for first-order drifting at 1 NFE. The flow-based baselines in the table, cited to [15], are at 2 NFE: Rectified Flow 99.0, VRFM 61.0 and the Consistency Model 33.0. The second-order model beats Rectified Flow and VRFM but trails the 2-NFE consistency model. On synthetic Swiss-roll data (Table 1), with KL computed on histogram density estimates, KL to the target distribution goes from 0.0127 with spread .004 to 0.0089 with spread .003, a 30% reduction, but the spreads overlap, so the reduction is not clearly separated from run-to-run variance; MMD is roughly unchanged (.000731 to .000719). On the Lorenz and FitzHugh-Nagumo dynamical systems (Table 3), KL between event-value distributions with event conditioning (w/ E) falls from 0.3659 to 0.3118 on Lorenz, about 15%, and from 0.4115 to 0.3788 on FitzHugh-Nagumo, about 8%; without event conditioning (w/o E) it falls from 0.0101 to 0.0089 and from 0.0328 to 0.0292. The one-step second-order model beats first-order drifting but trails the 128-NFE Diffusion and flow matching baselines in all four KL columns. On robotic manipulation tasks (Can, Tool Hang, Lift, PushT, BlockPush, Kitchen) following the protocol of Drifting Policy and Diffusion Policy [10, 9], second-order drifting matches or exceeds Diffusion Policy and first-order drifting success rates on most tasks while needing far fewer training epochs: Tool Hang State success rises from 38% (first-order, 50 epochs) to 71% (second-order, 30 epochs) against Diffusion Policy's 30% at 5000 epochs, and Can Visual reaches 99% success in 16 epochs versus 3050 epochs for Diffusion Policy. It trails on BlockPush Phase 1 (0.372 versus 0.56 for first-order drifting), PushT State (0.872 versus 0.91 for Diffusion Policy) and Kitchen Phase 4 (0.97 versus 0.99 for Diffusion Policy).",
+     "limitations": "The authors concede several bounds on the claim. The method is presented as an acceleration specific to drifting-model training dynamics, and its applicability to broader classes of generative frameworks is left to future work. The paper does not show that the alpha over t schedule is optimal across frequencies; designing better time-dependent damping schedules is noted as an important and challenging open problem. Historical velocity warm-starting was unstable in the ablation, which the paper hypothesizes is due to non-stationarity of the optimization. Convergence is slower on contact-rich robotic tasks such as BlockPush and PushT, which the authors attribute to their contact-rich and highly multimodal nature. The atlas notes that the hyperparameters (Tables 5 to 8) vary by task and no selection rule is given. The atlas also notes that for images the method is validated only on MNIST at 28 by 28 resolution, with no CIFAR-10, CelebA, or ImageNet results.",
+     "why_it_matters": "It is a concrete mechanistic fix to the drifting paradigm rather than a purely empirical tweak. It names a specific cause, spectral stiffness from the kernel's frequency response, and repairs it with a classical acceleration technique while preserving the one-step inference that makes drifting models attractive. Because the demonstrated gains are on MNIST, synthetic manifolds, dynamical-system trajectories and robot action sequences rather than natural images at scale, it reads as a methodological advance on drifting dynamics rather than evidence that drifting can yet compete with diffusion or flow matching on realistic image generation."
+    },
+    "changes": [
+     {
+      "finding": "The method field said the dynamical-systems experiments operate directly on raw low-dimensional coordinates, but the paper models whole trajectories with a U-Net.",
+      "action": "fixed",
+      "why": "Section 5.3 and Appendix D.3 represent each trajectory as M discretized states concatenated into R^{Md} and use a convolutional U-Net backbone from [12]. The sentence now says this. It also limits the raw-coordinate description to the Swiss roll."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2(d), missing caveat: the robotics comparison relies on 'epochs' as the efficiency measure, but the second-order method runs N inner phase-space steps per training step (N = 4 to 16 in Table 8), and the paper says learned initialization doubled training time. Epoch counts are not compute-matched, and the draft frames the result as 'far fewer training epochs' without this qualifier.",
+      "suggestion": "Add a caveat: 'Epochs are not compute-matched; the second-order update runs N = 4 to 16 inner integration steps per training step (Table 8), so the epoch reduction is not a wall-clock or FLOP comparison.' The paper reports no matched-compute baseline.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2(d), missing caveat: the dynamical-systems metric is the histogram KL of the event-value distribution C(x) only (Section 5.3, Appendix D.3.2). It checks one scalar functional of the trajectories, not trajectory fidelity overall. The draft omits this partial-check caveat, which a reader needs to interpret the 15% and 8% figures.",
+      "suggestion": "State that the metric compares only the distribution of the event value C(x) between generated and dataset trajectories, so it checks one constraint-related statistic and not full trajectory quality.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.method",
+      "problem": "Check 4/5 framing: the draft notes that the continuous-time analysis uses alpha of at least 3 and that robotic runs use alpha from 1.0 to 6.0, but does not say that the α = 1.0 settings (all tasks except Can, Table 8) lie outside the regime the analysis covers. The theory therefore does not directly justify most robotic configurations.",
+      "suggestion": "Add: 'The derivation assumes α ≥ 3; the robotic runs for Tool Hang, Lift, PushT, BlockPush and Kitchen use α = 1.0, outside that assumed range, and the paper gives no justification for this choice.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "summary",
+      "problem": "Framing: calling the work 'a theoretical contribution to the drifting objective rather than as evidence about image generation' understates that the paper presents an algorithm (semi-implicit training, Section 4.2) and experiments across four task families. The paper frames itself as a method with supporting analysis.",
+      "suggestion": "Reword to say the paper combines a linearized spectral analysis with a semi-implicit second-order training algorithm, validated on synthetic, MNIST, dynamical-systems and robotic tasks, and that the image evidence is limited to MNIST.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked every number in the draft against Tables 1 to 4 and Tables 5 to 8, and all match: the MNIST FIDs and NFEs, the Swiss-roll KL and MMD, the Lorenz and FitzHugh-Nagumo KLs and their percentage reductions (about 15% and 8%), the robotics success rates and epochs, and the alpha and eta values. The 'trails in all four KL columns' claim also holds. The mechanism descriptions (velocity update, stop-gradient regression on x_N, zero-init default, learned init doubling training time, 200 epochs unit left unstated) match the paper. The idea and limitations fields match the paper's contribution and conclusion. No novelty claims were found in the draft, and no unsupported facts were found. The findings are caveat and framing gaps only, none of which is a factual error."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "explained.evidence",
+   "problem": "Check 2(d), missing caveat: the robotics comparison relies on 'epochs' as the efficiency measure, but the second-order method runs N inner phase-space steps per training step (N = 4 to 16 in Table 8), and the paper says learned initialization doubled training time. Epoch counts are not compute-matched, and the draft frames the result as 'far fewer training epochs' without this qualifier.",
+   "suggestion": "Add a caveat: 'Epochs are not compute-matched; the second-order update runs N = 4 to 16 inner integration steps per training step (Table 8), so the epoch reduction is not a wall-clock or FLOP comparison.' The paper reports no matched-compute baseline.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.evidence",
+   "problem": "Check 2(d), missing caveat: the dynamical-systems metric is the histogram KL of the event-value distribution C(x) only (Section 5.3, Appendix D.3.2). It checks one scalar functional of the trajectories, not trajectory fidelity overall. The draft omits this partial-check caveat, which a reader needs to interpret the 15% and 8% figures.",
+   "suggestion": "State that the metric compares only the distribution of the event value C(x) between generated and dataset trajectories, so it checks one constraint-related statistic and not full trajectory quality.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.method",
+   "problem": "Check 4/5 framing: the draft notes that the continuous-time analysis uses alpha of at least 3 and that robotic runs use alpha from 1.0 to 6.0, but does not say that the α = 1.0 settings (all tasks except Can, Table 8) lie outside the regime the analysis covers. The theory therefore does not directly justify most robotic configurations.",
+   "suggestion": "Add: 'The derivation assumes α ≥ 3; the robotic runs for Tool Hang, Lift, PushT, BlockPush and Kitchen use α = 1.0, outside that assumed range, and the paper gives no justification for this choice.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "summary",
+   "problem": "Framing: calling the work 'a theoretical contribution to the drifting objective rather than as evidence about image generation' understates that the paper presents an algorithm (semi-implicit training, Section 4.2) and experiments across four task families. The paper frames itself as a method with supporting analysis.",
+   "suggestion": "Reword to say the paper combines a linearized spectral analysis with a semi-implicit second-order training algorithm, validated on synthetic, MNIST, dynamical-systems and robotic tasks, and that the image evidence is limited to MNIST.",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

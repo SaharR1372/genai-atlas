@@ -1,0 +1,178 @@
+{
+ "paper": "three-body-2026",
+ "tier": "emerging",
+ "started": "2026-12-14T03:17:37+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "A physics-inspired objective where each sample is attracted toward one real reference and repelled from an independently generated one. Reports 1.63 FID at one function evaluation on latent ImageNet 256, from a generator initialized with a pretrained multi-step checkpoint. The authors position it next to drifting and one-step distillation rather than as a clean break, so it sits on the watchlist rather than as a new line.",
+    "explained": {
+     "before": "Distribution-matching one-step generators, including the recently proposed Drifting Models, usually estimate their training signal from minibatch fields, statistics, or variational objectives. Drifting Models in particular use a minibatch-wide all-pairs field built from kernel attraction and repulsion among the generated and real samples in the batch.",
+     "problem": "The paper asks whether a proper distributional energy can instead supply constant-size, per-sample supervision for training a one-step generator directly, without teacher queries, prescribed denoising targets or adversarial discriminators, and without the minibatch-wide all-pairs field. A batch of B projectiles yields O(B) sample-level losses; this counts sample interactions, not per-sample network cost. The paper does not claim the population energy-distance flow as new. Its contribution is the constant-size source-detached estimator, the online conditional-expectation tracking, and the finite-error transfer to generator updates.",
+     "idea": "Reframe the energy-distance gradient as a three-body scattering interaction. Each generated projectile is pulled toward one real reference sample and pushed away from one independently generated sample, so that the expectation of this single attract-repel vector, conditioned on the projectile, equals the 2-Wasserstein gradient-flow velocity of the energy distance between the model and data distributions.",
+     "method": "Three-Body Scattering trains a generator by regression rather than denoising. The generator maps noise directly to a sample in one forward pass, either in pixel space with PixelDiT-XL or in the SD-VAE latent space with DiT-XL/2, and for ImageNet-scale runs the scattering interaction is computed not on raw pixels but on frozen representation features from ResNet-18, SigLIP2-B or MAE-B, with gradients flowing back through those frozen features into the generator while the repelling source sample stays detached. The training objective is a mean-squared-error regression of the generator's output toward a frozen target built from the scattering vector, the normalized direction toward the real reference minus the normalized direction toward the repelled generated sample, rather than a noise or velocity prediction in the diffusion sense. This regression is a local loss surrogate: its expected gradient equals the energy-distance gradient, but its value is not an estimator of the energy distance. A tracker network, a conditional Transformer of about 30M parameters, is trained alongside the generator to estimate the conditional expectation of this scattering vector online. The paper shows that this helps only when the tracker's error is below the residual source-sampling variance of the instant per-triplet vector, which comes from which single real and generated samples happen to be drawn. All ImageNet-1K TBSM runs except the FD-loss checkpoint refinement initialize the generator from a checkpoint already pretrained with diffusion or flow matching rather than training from a random start. Inference is a single forward pass, one function evaluation, with no classifier-free guidance or guidance-scale sweep used anywhere in training or inference.",
+     "evidence": "On ImageNet-256 at one function evaluation, TBSM reaches FID 1.63 with the latent-space DiT-XL/2 at (rho 0.9, lambda 0.9) and FID 2.23 with the pixel-space PixelDiT-XL at (rho 0.9, lambda 1.0), with the same 2.23 at lambda 0.9. All are without guidance and initialized from a pretrained multi-step checkpoint. A smaller pixel-space JiT-B variant reaches FID 2.92 at (rho 0.9, lambda 0.9). In the paper's own comparison table, Drifting Models with DiT-L/16 (465M parameters) reaches FID 1.43 and FD-loss with JiT-H/16 (953M) reaches FID 0.75, both also pixel-space one-step methods. Their backbones and sizes differ from TBSM's DiT-XL/2 (675M) and PixelDiT-XL (797M), so the rows are not parameter-matched. The paper says FD-loss has the strongest table scores, so TBSM's results are competitive but do not lead that comparison. On ImageNet-512, the latent DiT-XL/4 variant reaches FID 1.92 and the pixel PixelDiT-XL variant reaches FID 3.84. These were obtained with an empirical paired noisy-input curriculum that the paper says departs from the independence assumptions of its theory and is used only as a stabilization heuristic.",
+     "limitations": "The authors concede that their convergence analysis, both the population-flow argument and the finite-generator argument, relies on assumptions such as an exact scattering field, chain-rule regularity, gradient dominance and bounded variance, and that neither argument establishes convergence for a general neural generator trained by stochastic gradient descent. They also concede that vector estimates can be noisy near coincident particles, that training from random initialization at ImageNet scale remains untested, that scattering in representation space only guarantees matching of the projected distribution so full image fidelity depends on how informative the frozen encoder is, and that the paper establishes sample quality at one function evaluation without a compute-matched efficiency comparison against mature diffusion and autoregressive systems. They add that in strongly conditional settings with only one real sample per condition, the objective may encourage matching that single paired sample unless diversity is supplied by augmentation, shared structure across conditions, or regularization. The paper claims no numerical superiority over W-Flow or Representation Distribution Matching, which are discussed rather than tabulated, and its text-to-image results are an initial 1,000-update study without benchmark comparison. The atlas notes that the paper's table places Drift and FD-loss ahead of TBSM on FID.",
+     "why_it_matters": "It shows that a theoretically proper distributional energy can be turned into ordinary per-sample regression supervision without a minibatch-wide all-pairs field, an adversarial discriminator or a teacher model. The population energy flow itself is not claimed as new, so the contribution lies in the constant-size estimator and its tracking. The paper positions TBSM in a design map relating it to Drift-like dynamics, a GAN-like displacement analogue and diffusion-related supervision."
+    },
+    "changes": [
+     {
+      "finding": "Summary/evidence: Drift and FD-loss compared without backbone/parameter mismatch; warm start not noted",
+      "action": "fixed",
+      "why": "Table 3 lists Drift at DiT-L/16, 465M and FD-loss at JiT-H/16, 953M, against TBSM's 675M and 797M. Primary runs use multi-step initialization. I added both caveats and corrected 'FD-loss-refined' to FD-loss, as the table labels it."
+     },
+     {
+      "finding": "Evidence: (rho, lambda) settings missing for 1.63, 2.23, 2.92",
+      "action": "fixed",
+      "why": "Table 3 gives 1.63 at (0.9, 0.9) on DiT-XL/2, 2.23 at (0.9, 1.0) and also at (0.9, 0.9) for PixelDiT-XL, and 2.92 for JiT-B at (0.9, 0.9). I added them. I did not add a claim that settings were chosen near the endpoint, which the finding mentions but the cited text does not support in that form."
+     },
+     {
+      "finding": "Evidence: ImageNet-512 curriculum caveat dropped",
+      "action": "fixed",
+      "why": "App. A says the noisy-input curriculum violates real-source/projectile independence and is only a stabilization heuristic."
+     },
+     {
+      "finding": "Method: tracker framing, 'small', and loss-surrogate nature",
+      "action": "fixed",
+      "why": "The tracker is a ~30M Transformer. Tracking helps only when tracker error is below source variance. The regression is a local surrogate whose value is not an energy-distance estimator. I also removed 'drift field', which is not the paper's term."
+     },
+     {
+      "finding": "Method: 'Most' ImageNet runs warm-started; text-to-image is a 1,000-step initial study",
+      "action": "fixed",
+      "why": "Sec. 4.1 and App. B say all ImageNet-1K runs except the FD-loss refinement are warm-started. App. C calls the text-to-image result an initial 1,000-step study. I put that in limitations."
+     },
+     {
+      "finding": "Before: 'scales quadratically' attributed to Drifting",
+      "action": "fixed",
+      "why": "The paper says 'minibatch-wide all-pairs field' and never states a quadratic cost. I used its wording and stated O(B) as sample interactions, not network cost, in the problem field. I also dropped the draft's description of Drifting as estimating an energy-distance gradient, which the paper does not say."
+     },
+     {
+      "finding": "Problem/why_it_matters: novelty overclaim for the energy flow",
+      "action": "fixed",
+      "why": "App. D.5 says the population energy flow is not claimed as new. The contribution is the estimator, the tracking, and the finite-error transfer."
+     },
+     {
+      "finding": "Limitations: missing single-paired-sample limit and no-superiority statement; inferred ranking",
+      "action": "fixed",
+      "why": "Sec. 6 and Sec. 4.3 support both additions. The 'behind Drift and FD-loss' sentence was an inference, so I relabelled it as an atlas observation."
+     },
+     {
+      "finding": "why_it_matters: atlas placement and adversarial wording",
+      "action": "fixed",
+      "why": "The watchlist placement is not in the paper, so I removed it from why_it_matters and described the paper's design map instead. I changed 'quadratic batch cost' to the paper's all-pairs-field wording. The summary's watchlist sentence has no finding against it and is unchanged."
+     },
+     {
+      "finding": "Classification fields (tier, lines, orgs, short)",
+      "action": "rejected",
+      "why": "The entry has no such fields, and the finding itself says no change is needed to the paper-facing claims."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "evidence",
+      "problem": "Check 2(d) caveat misattributed. The draft says the ImageNet-512 results (DiT-XL/4 FID 1.92, PixelDiT-XL FID 3.84) 'were obtained with an empirical paired noisy-input curriculum'. Appendix A says the curriculum (t in {0.5, 1.0}) is used only for the first half of the 512 experiment. For the second half, 't' is fixed to 1.0, 'restoring the pure-noise generator input used at one-step deployment', and PixelDiT-XL's 3.84 is reported from that second half. The draft's framing therefore gets the training setup of the reported numbers wrong.",
+      "suggestion": "Say: 'The paper first trains with an empirical paired noisy-input curriculum as a stabilization heuristic that departs from its theory's independence assumptions, then fixes t=1.0 (pure-noise input, as at deployment) for a second half; the PixelDiT-XL 3.84 is reported after that second half.' Confirm which stage produced the DiT-XL/4 1.92 before attributing it to either stage.",
+      "severity": "error"
+     },
+     {
+      "field": "method",
+      "problem": "Check 3 (mechanism): the draft lists the frozen encoders as 'ResNet-18, SigLIP2-B or MAE-B', which reads as one encoder per run. Section 4.2 and Sec. 4.2/App. B say that every ImageNet-1K experiment other than the Table 2 ablation 'sums all three losses', with a separate tracker per encoder. The main TBSM results therefore use the summed three-encoder field, and the single-encoder and pair configurations appear only in the ablation.",
+      "suggestion": "Replace with: 'scattering is computed in three frozen feature spaces (ResNet-18, SigLIP2-B, MAE-B), each with its own tracker and whitening/normalization; the losses are summed. Table 2 compares single and combined encoder subsets.'",
+      "severity": "error"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2(d): the JiT-B FID 2.92 at (rho 0.9, lambda 0.9) is given without its training length. In Table 3 it is a 100,000-step run, and the paper's longer-training variant (†, 200,000 steps) reaches FID 2.69. Omitting this leaves the JiT-B number under-described.",
+      "suggestion": "Add: 'JiT-B (131M), 100k steps, FID 2.92; a 200k-step run reaches 2.69 (Table 3).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "summary",
+      "problem": "Framing: the summary calls the objective 'physics-inspired'. The paper explicitly says 'three-body' denotes a projectile's signed interaction with real and model sources, 'not Newtonian dynamics'. The 'physics' label is the atlas's framing, not the paper's.",
+      "suggestion": "Use the paper's own description: 'an energy-distance objective in which each generated sample is attracted to one real sample and repelled from one independent generated sample; the 'three-body' name is a naming convention, not Newtonian dynamics.'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "Most numbers check out against Table 3 and the text: FID 1.63 (DiT-XL/2, ρ=0.9, λ=0.9), 2.23 (PixelDiT-XL, both λ), 2.92 (JiT-B), Drift 1.43 with DiT-L/16 at 465M, FD-loss 0.75 with JiT-H/16 at 953M, and the ~30M tracker. The novelty framing matches Appendix D.5, which disclaims the population energy flow as new. The main problems are the ImageNet-512 curriculum attribution (an error, since the reported numbers come after the curriculum's first half) and the encoder-set description, which omits that the main runs sum all three encoders. The limitations list covers the paper's stated limitations adequately."
+   }
+  },
+  {
+   "revision": {
+    "summary": "A physics-inspired objective where each sample is attracted toward one real reference and repelled from an independently generated one. Reports 1.63 FID at one function evaluation on latent ImageNet 256, from a generator initialized with a pretrained multi-step checkpoint. The authors position it next to drifting and one-step distillation rather than as a clean break, so it sits on the watchlist rather than as a new line.",
+    "explained": {
+     "before": "Distribution-matching one-step generators, including the recently proposed Drifting Models, usually estimate their training signal from minibatch fields, statistics, or variational objectives. Drifting Models in particular use a minibatch-wide all-pairs field built from kernel attraction and repulsion among the generated and real samples in the batch.",
+     "problem": "The paper asks whether a proper distributional energy can instead supply constant-size, per-sample supervision for training a one-step generator directly, without teacher queries, prescribed denoising targets or adversarial discriminators, and without the minibatch-wide all-pairs field. A batch of B projectiles yields O(B) sample-level losses; this counts sample interactions, not per-sample network cost. The paper does not claim the population energy-distance flow as new. Its contribution is the constant-size source-detached estimator, the online conditional-expectation tracking, and the finite-error transfer to generator updates.",
+     "idea": "Reframe the energy-distance gradient as a three-body scattering interaction. Each generated projectile is pulled toward one real reference sample and pushed away from one independently generated sample, so that the expectation of this single attract-repel vector, conditioned on the projectile, equals the 2-Wasserstein gradient-flow velocity of the energy distance between the model and data distributions.",
+     "method": "Three-Body Scattering trains a generator by regression rather than denoising. The generator maps noise directly to a sample in one forward pass, either in pixel space with PixelDiT-XL or in the SD-VAE latent space with DiT-XL/2, and for ImageNet-scale runs the scattering interaction is computed not on raw pixels but in three frozen feature spaces, ResNet-18, SigLIP2-B and MAE-B, each with its own tracker and its own whitening and normalization, with the three losses summed. The single-encoder and pair subsets appear only in the representation-field ablation of Table 2. Gradients flow back through the frozen features into the generator while the repelling source sample stays detached. The training objective is a mean-squared-error regression of the generator's output toward a frozen target built from the scattering vector, the normalized direction toward the real reference minus the normalized direction toward the repelled generated sample, rather than a noise or velocity prediction in the diffusion sense. This regression is a local loss surrogate: its expected gradient equals the energy-distance gradient, but its value is not an estimator of the energy distance. A tracker network, a conditional Transformer of about 30M parameters, is trained alongside the generator to estimate the conditional expectation of this scattering vector online. The paper shows that this helps only when the tracker's error is below the residual source-sampling variance of the instant per-triplet vector, which comes from which single real and generated samples happen to be drawn. All ImageNet-1K TBSM runs except the FD-loss checkpoint refinement initialize the generator from a checkpoint already pretrained with diffusion or flow matching rather than training from a random start. Inference is a single forward pass, one function evaluation, with no classifier-free guidance or guidance-scale sweep used anywhere in training or inference.",
+     "evidence": "On ImageNet-256 at one function evaluation, TBSM reaches FID 1.63 with the latent-space DiT-XL/2 at (rho 0.9, lambda 0.9) and FID 2.23 with the pixel-space PixelDiT-XL at (rho 0.9, lambda 1.0), with the same 2.23 at lambda 0.9. All are without guidance and initialized from a pretrained multi-step checkpoint. A smaller pixel-space JiT-B variant reaches FID 2.92 at (rho 0.9, lambda 0.9). In the paper's own comparison table, Drifting Models with DiT-L/16 (465M parameters) reaches FID 1.43 and FD-loss with JiT-H/16 (953M) reaches FID 0.75, both also pixel-space one-step methods. Their backbones and sizes differ from TBSM's DiT-XL/2 (675M) and PixelDiT-XL (797M), so the rows are not parameter-matched. The paper says FD-loss has the strongest table scores, so TBSM's results are competitive but do not lead that comparison. On ImageNet-512, the latent DiT-XL/4 variant reaches FID 1.92 and the pixel PixelDiT-XL variant reaches FID 3.84. In that experiment the first half of training used an empirical paired noisy-input curriculum, which the paper says departs from the independence assumptions of its theory and is used only as a stabilization heuristic. For the second half the paper fixes t=1.0, restoring the pure-noise generator input used at one-step deployment.",
+     "limitations": "The authors concede that their convergence analysis, both the population-flow argument and the finite-generator argument, relies on assumptions such as an exact scattering field, chain-rule regularity, gradient dominance and bounded variance, and that neither argument establishes convergence for a general neural generator trained by stochastic gradient descent. They also concede that vector estimates can be noisy near coincident particles, that training from random initialization at ImageNet scale remains untested, that scattering in representation space only guarantees matching of the projected distribution so full image fidelity depends on how informative the frozen encoder is, and that the paper establishes sample quality at one function evaluation without a compute-matched efficiency comparison against mature diffusion and autoregressive systems. They add that in strongly conditional settings with only one real sample per condition, the objective may encourage matching that single paired sample unless diversity is supplied by augmentation, shared structure across conditions, or regularization. The paper claims no numerical superiority over W-Flow or Representation Distribution Matching, which are discussed rather than tabulated, and its text-to-image results are an initial 1,000-update study without benchmark comparison. The atlas notes that the paper's table places Drift and FD-loss ahead of TBSM on FID.",
+     "why_it_matters": "It shows that a theoretically proper distributional energy can be turned into ordinary per-sample regression supervision without a minibatch-wide all-pairs field, an adversarial discriminator or a teacher model. The population energy flow itself is not claimed as new, so the contribution lies in the constant-size estimator and its tracking. The paper positions TBSM in a design map relating it to Drift-like dynamics, a GAN-like displacement analogue and diffusion-related supervision."
+    },
+    "changes": [
+     {
+      "finding": "ImageNet-512 results were attributed wholly to the noisy-input curriculum.",
+      "action": "fixed",
+      "why": "Appendix A says the curriculum covers only the first half; the second half fixes t=1.0 (pure-noise input as at deployment). The entry now describes both stages. The paper does not say which stage produced each reported FID, so the entry does not attribute them to either stage."
+     },
+     {
+      "finding": "Encoders listed as ResNet-18, SigLIP2-B or MAE-B, reading as one per run.",
+      "action": "fixed",
+      "why": "Sec. 4.2 says Table 2 is the only ImageNet-1K experiment that varies the encoder set and every other experiment sums all three losses, with a separate tracker per encoder. The method now says this and limits the subsets to the ablation."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "method",
+      "problem": "Check 3 and scope. The draft says the tracker 'helps only when the tracker's error is below the residual source-sampling variance'. The paper's identity (Thm 2, Cor 1, App. E.2) is an MSE statement about the field at lambda=1: tracked targets have lower field MSE than the instant target exactly when E_phi < S. The paper also says that for lambda<1 this does not imply descent of either the energy distance or F_lambda, and that the rho ratio is only a plug-in diagnostic, not a certificate of sample quality. The headline ImageNet rows use rho=0.9, lambda=0.9, outside the lambda=1 scope, and the paper does not show that tracking improves FID in those rows. The 'only when' phrasing turns a field-MSE identity into a generator-quality claim.",
+      "suggestion": "Replace with: 'At lambda=1, a tracked target has lower field MSE than the instant target exactly when the tracker's excess risk is below the residual source-sampling variance (App. E.2). The headline ImageNet runs use lambda=0.9, where the paper says this identity does not establish descent; their tracker benefit is not isolated in the reported tables.'",
+      "severity": "error"
+     },
+     {
+      "field": "idea",
+      "problem": "Check 4 and Check 3, nuance. The idea says the projectile's expectation 'equals the 2-Wasserstein gradient-flow velocity'. The paper conditions on the projectile and its condition c (Abstract: 'Conditioned on the projectile and its condition'). The condition is omitted.",
+      "suggestion": "Say: 'conditioned on the projectile and its condition c, the expectation of this single attract-repel vector equals the 2-Wasserstein gradient-flow velocity of the condition-wise energy distance.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "summary",
+      "problem": "Check 6 / framing. The summary calls the objective 'physics-inspired'. The paper says 'three-body' denotes a signed interaction 'not Newtonian dynamics' (Sec. 2.2). The label may mislead readers about the method.",
+      "suggestion": "Use the paper's own description: 'a three-body interaction (a projectile's signed attraction to one real source and repulsion from one generated source, not Newtonian dynamics)'.",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2d, selective reporting. The comparison to Drift and FD-loss uses FID only. Table 3 also reports FDr6: TBSM DiT-XL/2 has 6.76, Drift has 10.51, and FD-loss has 2.65. The paper's FDr6 is a metric TBSM's latent row beats Drift on. The draft's 'competitive but not leading' framing omits this, and the paper's Table 3 has no FDr6 for several rows, so the comparison is incomplete.",
+      "suggestion": "Add: 'On FDr6, the latent TBSM DiT-XL/2 row (6.76) is lower than Drift (10.51), while FD-loss (2.65) is lower still; the table has no FDr6 for several baselines.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "limitations",
+      "problem": "Check 5, completeness. The ImageNet-512 result depends on a paired noisy-input curriculum that the paper says departs from the independence assumptions of its theory and is used only as a stabilization heuristic. The evidence field mentions this, but the limitations field does not list it, though the paper's own text treats it as a caveat.",
+      "suggestion": "Add to limitations: 'The 512-resolution DiT-XL/4 and PixelDiT results use a first-half paired noisy-input curriculum that violates the independence assumptions of the theory; the paper describes it as an empirical stabilization heuristic only.'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked the draft's numbers against Table 3 and Sec. 4.3: 1.63 (DiT-XL/2, 0.9/0.9), 2.23 (PixelDiT-XL, both settings), 2.92 (JiT-B), 1.43 (Drift, 465M), 0.75 (FD-loss, 953M), and 1.92/3.84 at 512 all match. Parameter counts (675M, 797M) and the ~30M tracker match. The draft's description of the three-encoder representation field, the warm-start, and the no-CFG pipeline matches the paper. The main problem is one overstated mechanism claim (tracker 'helps only when') applied to headline settings outside the lambda=1 scope; the rest are framing and completeness nuances. No unsupported facts or affiliations were found."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written (Opus resolved the remaining error)",
+ "left": [
+  {
+   "field": "method",
+   "problem": "Check 3 and scope. The draft says the tracker 'helps only when the tracker's error is below the residual source-sampling variance'. The paper's identity (Thm 2, Cor 1, App. E.2) is an MSE statement about the field at lambda=1: tracked targets have lower field MSE than the instant target exactly when E_phi < S. The paper also says that for lambda<1 this does not imply descent of either the energy distance or F_lambda, and that the rho ratio is only a plug-in diagnostic, not a certificate of sample quality. The headline ImageNet rows use rho=0.9, lambda=0.9, outside the lambda=1 scope, and the paper does not show that tracking improves FID in those rows. The 'only when' phrasing turns a field-MSE identity into a generator-quality claim.",
+   "suggestion": "Replace with: 'At lambda=1, a tracked target has lower field MSE than the instant target exactly when the tracker's excess risk is below the residual source-sampling variance (App. E.2). The headline ImageNet runs use lambda=0.9, where the paper says this identity does not establish descent; their tracker benefit is not isolated in the reported tables.'",
+   "severity": "error"
+  }
+ ],
+ "written": true
+}

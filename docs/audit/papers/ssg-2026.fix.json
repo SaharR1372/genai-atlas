@@ -1,0 +1,148 @@
+{
+ "paper": "ssg-2026",
+ "tier": "emerging",
+ "started": "2026-12-14T03:15:08+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Adds a lightweight self-guidance adapter on a frozen pixel-space backbone, improving JiT from 1.86 to 1.67 and PixelREPA from 1.81 to 1.59 for under one percent extra compute.",
+    "explained": {
+     "before": "Pixel-space diffusion models, which generate directly over raw pixels instead of a VAE latent, had been improving through new prediction targets, training objectives, and architectures such as JiT and PixelREPA, but most such methods require training a new model from scratch. Existing guidance methods such as classifier-free guidance improve quality at sampling time by combining conditional and unconditional predictions, treating the unconditional prediction as a negative reference and extrapolating toward the conditional one, without making use of anything specific to a pixel-space model's internal structure.",
+     "problem": "Find a cheap way to improve the samples of an already-trained, frozen pixel diffusion model without retraining its backbone, exploiting the model's own internal representations rather than external supervision.",
+     "idea": "Intermediate layers of a pretrained pixel diffusion transformer already decode into coarse, low-frequency structure, while later layers progressively refine high-frequency detail. Attaching a small trainable head to an intermediate layer of a frozen backbone and using the gap between that head's coarse prediction and the backbone's final prediction as a self-guidance direction improves samples for a small fraction of the original training cost, and the head trains better on the model's own generated samples than on real images.",
+     "method": "The backbone is entirely frozen throughout; the only trained component is a lightweight adapter attached to one intermediate layer. It consists of one or two transformer blocks followed by an output layer (a linear layer for JiT and PixelREPA, the pretrained pixel decoder for DeCo), with 12M to 63M trainable parameters. It is trained on model-generated (synthetic) samples using under 1% of the backbone's full training compute, roughly 50 epochs over 1 million synthetic samples compared to about 600 epochs for the base model. At sampling time the adapter produces an intermediate prediction x_inter and the backbone produces a final prediction x_final; these are combined as x_guided = x_inter + w * (x_final - x_inter), where w=1 recovers the unguided output and w>1 extrapolates further. Without classifier-free guidance, self-guidance is applied over the full sampling range [0, 1]; when combined with classifier-free guidance, both are applied within t in [0.1, 1.0]. Sampling uses 50 Heun steps, with SSG scales of about 1.3 to 1.7 without classifier-free guidance and about 1.05 to 1.3 with it (Table S1).",
+     "evidence": "On ImageNet 256x256 with classifier-free guidance, JiT-H/16 improves from FID 1.86 to 1.67, PixelREPA-H/16 from FID 1.81 to 1.59, and DeCo-XL/16 from FID 1.69 to 1.63. With classifier-free guidance, these are the best FID over guidance-scale sweeps; at the baseline's fixed CFG scale, JiT-H/16 goes from 1.86 to 1.73 (Appendix B). IS decreases (JiT-H/16 from 303.4 to 290.3) because scales were chosen for FID. Without classifier-free guidance, the gains are much larger: JiT-H/16 goes from FID 7.15 to 2.26, JiT-L/16 from 13.85 to 4.47, and JiT-B/16 from 25.42 to 9.47. On ImageNet 512x512 with classifier-free guidance, JiT-H/32 improves from FID 1.94 to 1.84. All results use 50 Heun sampling steps.",
+     "limitations": "The authors state their experiments are mainly class-conditional ImageNet generation with pixel-space diffusion models, and it remains unclear whether the intermediate-to-final refinement they observe also generalizes to larger text-conditioned models or to domains with different image distributions.",
+     "why_it_matters": "In this atlas, the paper is read as showing that an inference-time technique built from a frozen model's own internal structure can improve FID on frozen JiT, PixelREPA and DeCo baselines at under 1% of full-model training compute, and that on JiT-B/16 it beats a jointly trained internal-guidance head (3.29 vs 3.41). It also shows that a model's own generated samples can be better training data than real images for fitting the high-frequency detail pixel diffusion tends to underfit."
+    },
+    "changes": [
+     {
+      "finding": "short: use 'Synthetic Self-Guidance (SSG)' instead of 'Self-Sample Guidance'",
+      "action": "rejected",
+      "why": "The entry has no short or name field, and the name 'Self-Sample Guidance' appears nowhere in it, so there is nothing to correct. 'Self-Sample Guidance (2026)' is a separate paper in the atlas list, so I did not add that name."
+     },
+     {
+      "finding": "method: [0.1, 1.0] interval applies only when combined with CFG",
+      "action": "fixed",
+      "why": "The paper says SSG is applied throughout sampling without CFG ([0,1] in Table S2) and within [0.1, 1.0] only together with CFG."
+     },
+     {
+      "finding": "method: typical scales 1.1 to 1.4 are wrong",
+      "action": "fixed",
+      "why": "Table S1 gives SSG scales of 1.3 to 1.7 without CFG and 1.05 to 1.3 with CFG, so I report the two ranges separately."
+     },
+     {
+      "finding": "method: trained component called a 'prediction head' on one layer",
+      "action": "fixed",
+      "why": "The paper describes an adapter of one or two transformer blocks plus an output layer (linear layer, or the pixel decoder for DeCo), with 12M to 63M parameters (Table S2)."
+     },
+     {
+      "finding": "evidence: missing caveat that with-CFG numbers are best over scale sweeps",
+      "action": "fixed",
+      "why": "The Table 1 caption says the best FID over guidance scales is reported. Appendix B gives 1.86 to 1.73 for JiT-H/16 at fixed CFG, and the paper attributes the IS drop to choosing scales for FID."
+     },
+     {
+      "finding": "before: 'each such gain required training a new model' and a misstatement of CFG needing a separately or jointly trained counterpart",
+      "action": "fixed",
+      "why": "The paper says 'most existing methods' require training from scratch. It describes CFG as combining conditional and unconditional predictions, with the unconditional one as a negative reference, and does not say a separate or jointly trained counterpart is needed. I also dropped the 'second forward pass' claim, which the paper does not make."
+     },
+     {
+      "finding": "summary: atlas-level 'recurring finding' sentence",
+      "action": "fixed",
+      "why": "It is an editorial claim that the paper does not state, so I removed it."
+     },
+     {
+      "finding": "why_it_matters: unsupported comparison to new architectures or training objectives",
+      "action": "fixed",
+      "why": "The paper compares SSG only to the baselines, CFG and jointly trained IG. I narrowed the claim to what it shows, including 3.29 vs 3.41 against IG on JiT-B/16, and phrased it as the atlas's view."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2(d): the draft says \"All results use 50 Heun sampling steps.\" The paper uses 50 Heun steps only for SSG. Baseline numbers are \"taken from the corresponding papers\" (Experiment Settings), so their step counts and samplers are not stated or matched in the paper.",
+      "suggestion": "Restrict the claim: \"SSG results use 50 Heun steps; baseline FIDs are taken from the original papers, and the paper does not match their sampling step counts.\"",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.method and why_it_matters",
+      "problem": "Check 2(d): the 'under 1% of full-model training compute' claim covers adapter training only. The paper does not count the cost of generating the 1M synthetic samples (50-step Heun sampling, with CFG for some models), which the draft's 'cheap' framing implies is included.",
+      "suggestion": "Say: \"adapter training costs under 1% of the backbone's training compute; the paper does not account for the cost of generating the 1M synthetic training samples.\"",
+      "severity": "nuance"
+     },
+     {
+      "field": "why_it_matters",
+      "problem": "Check 2(c)/(d): the claim that model-generated samples 'can be better training data than real images' omits the paper's stated exception. Table 4 shows JiT-H/32 without CFG with synthetic 2.73 vs real 2.66, and the paper hedges to 'nearly all evaluated settings'. The draft's evidence section also never reports the real-vs-synthetic comparison.",
+      "suggestion": "Add the hedge and the exception: \"synthetic-trained adapters beat real-trained ones in nearly all settings (Table 4; the exception is JiT-H/32 without CFG, 2.73 vs 2.66).\"",
+      "severity": "nuance"
+     },
+     {
+      "field": "why_it_matters",
+      "problem": "Check 2(d): the IG comparison (3.29 vs 3.41) is the authors' own reimplementation of IG on JiT-B/16 at Layer 6 only, with a jointly updated backbone and real data. The draft presents it as a general result that SSG 'beats' IG.",
+      "suggestion": "Qualify it: \"on JiT-B/16 at Layer 6, a reimplementation of IG (jointly trained, real data) reaches FID 3.41 vs 3.29 for SSG (Table 8).\"",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.method",
+      "problem": "Check 2(b): '50 epochs' and '600 epochs for the base model' hold only for JiT-H, PixelREPA-H, and DeCo. JiT-B and JiT-L adapters train for 30 epochs, and the DeCo baseline schedule differs in Table 2 (340 epochs at 512).",
+      "suggestion": "State per-model epochs, e.g. \"50 epochs for JiT-H/PixelREPA-H/DeCo (30 for JiT-B/L), against the 600-epoch base schedules for JiT-H and PixelREPA-H (Table 1, Table S2).\"",
+      "severity": "nuance"
+     },
+     {
+      "field": "summary",
+      "problem": "Check 2(b): 'improving JiT from 1.86 to 1.67' does not name the variant. The 1.86→1.67 result is JiT-H/16 with CFG; JiT-B/L and the 512 results differ.",
+      "suggestion": "Name the variant: \"improving JiT-H/16 from 1.86 to 1.67 (with CFG) and PixelREPA-H/16 from 1.81 to 1.59.\"",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked every number in the draft against Tables 1–4, 6, 8, S1, S2 and Appendix B: the FID, IS, SSG-scale ranges, and interval values are correct, and the 1.73 fixed-CFG value is correctly attributed. The idea, mechanism (frozen backbone, adapter with linear or pixel-decoder output, Eq. 6), and limitations (Appendix E) match the paper. I found no novelty claims, no wrong numbers, and no unsupported facts. The remaining findings are all caveat or framing nuances, so the verdict is fix, not reject."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "explained.evidence",
+   "problem": "Check 2(d): the draft says \"All results use 50 Heun sampling steps.\" The paper uses 50 Heun steps only for SSG. Baseline numbers are \"taken from the corresponding papers\" (Experiment Settings), so their step counts and samplers are not stated or matched in the paper.",
+   "suggestion": "Restrict the claim: \"SSG results use 50 Heun steps; baseline FIDs are taken from the original papers, and the paper does not match their sampling step counts.\"",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.method and why_it_matters",
+   "problem": "Check 2(d): the 'under 1% of full-model training compute' claim covers adapter training only. The paper does not count the cost of generating the 1M synthetic samples (50-step Heun sampling, with CFG for some models), which the draft's 'cheap' framing implies is included.",
+   "suggestion": "Say: \"adapter training costs under 1% of the backbone's training compute; the paper does not account for the cost of generating the 1M synthetic training samples.\"",
+   "severity": "nuance"
+  },
+  {
+   "field": "why_it_matters",
+   "problem": "Check 2(c)/(d): the claim that model-generated samples 'can be better training data than real images' omits the paper's stated exception. Table 4 shows JiT-H/32 without CFG with synthetic 2.73 vs real 2.66, and the paper hedges to 'nearly all evaluated settings'. The draft's evidence section also never reports the real-vs-synthetic comparison.",
+   "suggestion": "Add the hedge and the exception: \"synthetic-trained adapters beat real-trained ones in nearly all settings (Table 4; the exception is JiT-H/32 without CFG, 2.73 vs 2.66).\"",
+   "severity": "nuance"
+  },
+  {
+   "field": "why_it_matters",
+   "problem": "Check 2(d): the IG comparison (3.29 vs 3.41) is the authors' own reimplementation of IG on JiT-B/16 at Layer 6 only, with a jointly updated backbone and real data. The draft presents it as a general result that SSG 'beats' IG.",
+   "suggestion": "Qualify it: \"on JiT-B/16 at Layer 6, a reimplementation of IG (jointly trained, real data) reaches FID 3.41 vs 3.29 for SSG (Table 8).\"",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.method",
+   "problem": "Check 2(b): '50 epochs' and '600 epochs for the base model' hold only for JiT-H, PixelREPA-H, and DeCo. JiT-B and JiT-L adapters train for 30 epochs, and the DeCo baseline schedule differs in Table 2 (340 epochs at 512).",
+   "suggestion": "State per-model epochs, e.g. \"50 epochs for JiT-H/PixelREPA-H/DeCo (30 for JiT-B/L), against the 600-epoch base schedules for JiT-H and PixelREPA-H (Table 1, Table S2).\"",
+   "severity": "nuance"
+  },
+  {
+   "field": "summary",
+   "problem": "Check 2(b): 'improving JiT from 1.86 to 1.67' does not name the variant. The 1.86→1.67 result is JiT-H/16 with CFG; JiT-B/L and the 512 results differ.",
+   "suggestion": "Name the variant: \"improving JiT-H/16 from 1.86 to 1.67 (with CFG) and PixelREPA-H/16 from 1.81 to 1.59.\"",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

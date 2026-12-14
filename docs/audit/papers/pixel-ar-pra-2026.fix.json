@@ -1,0 +1,107 @@
+{
+ "paper": "pixel-ar-pra-2026",
+ "tier": "emerging",
+ "started": "2026-12-14T03:03:30+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Pixel-space autoregression in which each token is sampled by a small rectified-flow head, reaching FID 1.94 at 511M parameters against FARMER-1.9B/8 at 3.60, the prior best pixel-space autoregressive result. Included because it tests this line's bet that a pretrained tokenizer is unnecessary in an autoregressive setting, where generated patches are fed back as context.",
+    "explained": {
+     "before": "Pixel-space continuous-token autoregressive generation avoids a pretrained tokenizer but faces two compounding problems. Each autoregressive step predicts a high-dimensional raw patch, so single-step error is large; and teacher-forced training conditions on clean ground-truth prefixes while inference conditions on the model's own imperfect generated patches, so inference-time errors compound in a way training never sees. Prior fixes such as x-prediction and input noise injection only mitigate this, and exact rollout training better matches inference-time conditions but needs prohibitively slow sequential sampling.",
+     "problem": "Build a pixel-in, pixel-out autoregressive generator whose training conditions actually resemble its inference conditions, without giving up parallel teacher-forced training.",
+     "idea": "Generate a low-dimensional intermediate state per patch instead of a full pixel patch, decode it to pixels with a dedicated pixel decoder, and construct each position's training input independently through that same intermediate-state-to-pixel decode path used at inference. Training then sees inference-realistic decoded inputs while staying fully parallel across positions.",
+     "method": "A causal transformer backbone processes 16 by 16 pixel patches as 768-dimensional tokens, 256 tokens per 256 by 256 image in raster order, with 16 class-conditioning prefix tokens and dropout 0.1. A lightweight intermediate-state encoder of four SwiGLU blocks, with token masking probability 0.5, maps each patch plus autoregressive prefix representation to a low-dimensional state, 16 dimensions by default. A causal-transformer pixel decoder of six to eight layers maps perturbed intermediate states back to pixels, and a SwiGLU-MLP diffusion head predicts rectified-flow velocity. Training runs two parallel autoregressive forward passes per batch, one computing targets from ground truth and one training on inputs built by perturbing and decoding those targets through the inference-time path, done independently per position to stay parallel. The loss combines autoregressive rectified-flow matching, L1 plus LPIPS reconstruction on decoded pixels, and an auxiliary pixel-prediction loss from autoregressive hidden states, equally weighted.",
+     "evidence": "Class-conditional ImageNet-1K at 256 by 256, 400 epochs, batch size 512, AdamW with peak learning rate 3e-4, sampled with 100 Euler-Maruyama steps followed by one deterministic Euler step. Classifier-free guidance uses a linear schedule across autoregressive positions, and the guidance scale is tuned per model in steps of 0.1 with the best result reported (Sec. 6.2). PRA-S at 135M parameters reaches FID 2.58, PRA-B at 250M reaches 2.21, and PRA-L at 511M reaches 1.94. The paper compares against FARMER-1.9B/8, the prior best pixel-space autoregressive model at roughly 1.9B parameters and FID 3.60, and cites JiT-L/16 at 459M and FID 2.36 alongside SphereAR-L at 479M autoregressive parameters plus a 49M tokenizer and FID 1.54, which is lower than PRA-L's 1.94 (Table 2). PRA-L is therefore best on FID only among pixel-space autoregressive models, not across the whole table.",
+     "limitations": "The paper states that PRA introduces several additional components, and it lists simplifying the framework and validating it on broader data domains and generation tasks as future work. The atlas notes that training needs an extra parallel autoregressive forward pass (Sec. 5.2), and that generation is still sequential over positions, although the paper's Table 7 reports 4.79 times and 3.66 times the throughput of the matching JiT models for PRA-S and PRA-L on a single RTX 4090.",
+     "why_it_matters": "In this atlas, PRA is read as evidence that the no-pretrained-tokenizer bet extends to autoregressive pixel-space models. It reduces the train-inference gap (Table 9) by constructing decoded pixel inputs through the same intermediate-state decoding path used at inference. The autoregressive model generates low-dimensional learned intermediate states, with a pixel-in, pixel-out external interface. It beats a much larger prior pixel-space autoregressive model and is competitive with pixel diffusion baselines."
+    },
+    "changes": [
+     {
+      "finding": "Summary says autoregression rather than diffusion and frames the test as diffusing versus next-token prediction",
+      "action": "fixed",
+      "why": "The paper's model is autoregressive over tokens with a per-token rectified-flow diffusion head (Sec. 3, Alg. 1, App. A.5), so the summary now says that and drops the diffuses-or-predicts framing."
+     },
+     {
+      "finding": "Evidence says no fixed guidance value is available",
+      "action": "fixed",
+      "why": "Sec. 6.2 says the CFG scale is tuned per model in steps of 0.1 and the best result is reported, so the evidence now says this."
+     },
+     {
+      "finding": "SphereAR-L listed as 479M and its FID 1.54 given without noting it beats PRA-L",
+      "action": "fixed",
+      "why": "Table 2 lists 479+49M, where the 49M is the tokenizer, and 1.54 is lower than 1.94. The entry now states both, and says PRA-L is best only among pixel-space AR models."
+     },
+     {
+      "finding": "Limitations attribute a speed-disadvantage concession and the extra forward pass to the paper",
+      "action": "fixed",
+      "why": "The paper's Limitations paragraph only mentions additional components, simplification, and broader domains and tasks. The extra forward pass and sequential generation are now labelled as atlas notes, alongside the Table 7 throughput result."
+     },
+     {
+      "finding": "why_it_matters says the mismatch is engineered away and calls the model purely autoregressive pixel-space",
+      "action": "fixed",
+      "why": "The paper says PRA mitigates the gap, and Table 9 shows a residual gap. The AR model generates 16-dimensional intermediate states, with pixel-in, pixel-out only as the external interface. The text is reworded as an atlas view and no longer says the mismatch is gone."
+     },
+     {
+      "finding": "Before says exact-rollout training would fix the problem",
+      "action": "fixed",
+      "why": "The abstract says exact rollout training better matches inference-time conditions but is impractical, so the wording now follows it."
+     },
+     {
+      "finding": "Evidence says 100-step Euler-Maruyama solver",
+      "action": "fixed",
+      "why": "Sec. 6.1 and App. C specify 100 Euler-Maruyama steps followed by one deterministic Euler step."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "limitations",
+      "problem": "Check 2d: the throughput numbers (4.79x for PRA-S vs JiT-B/16, 3.66x for PRA-L vs JiT-L/16) are reported without the paper's caveat that each method uses its own default sampler. JiT uses Heun 50 steps and PRA uses 100 Euler-Maruyama steps plus a final Euler step, so the step counts and compute per image are not matched. The numbers themselves are correct (Table 7), but the comparison is presented without this caveat.",
+      "suggestion": "Add that Table 7 compares each method at its default sampler (JiT: Heun 50; PRA: 100 EM steps plus one Euler step) with matched batch sizes per pair, so the step counts differ. Keep the 4.79x and 3.66x figures and note that they are for these default-sampler settings.",
+      "severity": "nuance"
+     },
+     {
+      "field": "idea",
+      "problem": "Check 3/wording: the paper says the decoded inputs are 'closer to inference-time decoded tokens' than clean or independently noised inputs (Sec. 5.2). It does not claim they are inference-realistic or that training 'sees' realistic inputs. Sec. 6.4 says the inputs 'more closely resemble' the feedback, and Table 9 shows only a smaller measured gap, not a match.",
+      "suggestion": "Replace 'Training then sees inference-realistic decoded inputs' with 'Training then sees decoded inputs that are closer to the inference-time feedback, since they pass through the same intermediate-state-to-pixel path.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "problem",
+      "problem": "Check 4: the draft's problem statement covers only the input-side train-inference mismatch. The paper's problem has two coupled parts: the output-side difficulty of generating high-dimensional pixel patches (large single-step errors) and the input-side mismatch. Sec. 4 and Sec. 5 treat both as the core challenge, and the draft's idea section covers only the intermediate-state half.",
+      "suggestion": "Rewrite the problem to name both challenges, e.g. 'Make each pixel-patch prediction easier (high-dimensional output error) and make training inputs resemble the model's own generated prefixes, jointly and without sequential rollout.'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "Most numbers check out against the paper: PRA-S 2.58 (135M), PRA-B 2.21, PRA-L 1.94 (511M), FARMER-1.9B/8 3.60, JiT-L/16 2.36 (459M), SphereAR-L 1.54 (479M+49M), 100 EM steps plus one Euler step, batch 512, AdamW 3e-4, 400 epochs, CFG tuned in steps of 0.1, pixel decoder 6 to 8 layers, four-block encoder, masking 0.5, and the two parallel AR passes. Mechanisms are described correctly: the encoder takes the patch plus the prefix representation, the diffusion head predicts rectified-flow velocity, and the decoder is causal. The limitations paraphrase matches the paper's text. No unsupported affiliation, release, or dataset facts were found. Findings are wording and caveat issues, not factual errors."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "limitations",
+   "problem": "Check 2d: the throughput numbers (4.79x for PRA-S vs JiT-B/16, 3.66x for PRA-L vs JiT-L/16) are reported without the paper's caveat that each method uses its own default sampler. JiT uses Heun 50 steps and PRA uses 100 Euler-Maruyama steps plus a final Euler step, so the step counts and compute per image are not matched. The numbers themselves are correct (Table 7), but the comparison is presented without this caveat.",
+   "suggestion": "Add that Table 7 compares each method at its default sampler (JiT: Heun 50; PRA: 100 EM steps plus one Euler step) with matched batch sizes per pair, so the step counts differ. Keep the 4.79x and 3.66x figures and note that they are for these default-sampler settings.",
+   "severity": "nuance"
+  },
+  {
+   "field": "idea",
+   "problem": "Check 3/wording: the paper says the decoded inputs are 'closer to inference-time decoded tokens' than clean or independently noised inputs (Sec. 5.2). It does not claim they are inference-realistic or that training 'sees' realistic inputs. Sec. 6.4 says the inputs 'more closely resemble' the feedback, and Table 9 shows only a smaller measured gap, not a match.",
+   "suggestion": "Replace 'Training then sees inference-realistic decoded inputs' with 'Training then sees decoded inputs that are closer to the inference-time feedback, since they pass through the same intermediate-state-to-pixel path.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "problem",
+   "problem": "Check 4: the draft's problem statement covers only the input-side train-inference mismatch. The paper's problem has two coupled parts: the output-side difficulty of generating high-dimensional pixel patches (large single-step errors) and the input-side mismatch. Sec. 4 and Sec. 5 treat both as the core challenge, and the draft's idea section covers only the intermediate-state half.",
+   "suggestion": "Rewrite the problem to name both challenges, e.g. 'Make each pixel-patch prediction easier (high-dimensional output error) and make training inputs resemble the model's own generated prefixes, jointly and without sequential rollout.'",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

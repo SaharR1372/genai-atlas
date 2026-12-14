@@ -1,0 +1,215 @@
+{
+ "paper": "refedit-2025",
+ "tier": "emerging",
+ "started": "2026-12-14T03:06:26+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Isolates a specific unsolved failure: when a scene has several similar objects, instruction editors cannot reliably pick the one the referring expression names.",
+    "explained": {
+     "before": "Instruction editors such as InstructPix2Pix, UltraEdit and OmniEdit performed well when a scene had one prominent editable object, but the paper says existing instruction-editing datasets rarely address multi-object scenes with referring expressions (Table 1), so little was measured or trained for scenes with several similar entities.",
+     "problem": "When a scene contains multiple similar objects, instruction editors have no reliable way to identify which one a referring expression such as \"the cat on the left\" names. The paper calls the referring-expression problem largely neglected in generative editing. It notes that ReferDiffusion addresses it but, per the paper, has no public benchmark and a mostly manual data pipeline built from 400 initial images.",
+     "idea": "Build a benchmark grounded in RefCOCO that separates easy, single-object edits from hard, multi-entity edits, and show that a small, high-quality synthetic referring-expression dataset (about 20K triplets) outperforms baselines trained on millions of samples, with the caveats given in the evidence field.",
+     "method": "This paper contributes both a benchmark and a fine-tuned editing model, not a new architecture. RefEdit-Bench draws 100 easy and 100 hard images from RefCOCO, each carrying a human-written instruction spanning five edit types, namely color change, object replacement, object addition, object removal and texture modification. Training data for RefEdit is built by a synthetic pipeline. GPT-4o generates image prompts, editing instructions, referring expressions and expanded descriptions; Flux renders the corresponding 1024x1024 source images; Grounded Segment Anything converts each referring expression into an object mask; FlowChef performs inversion-free, mask-guided edits and Inpaint Anything handles removals, yielding over 20,000 paired examples with multiple similar entities per image. RefEdit fine-tunes two existing editors. The Stable Diffusion v1.5 variant starts from the pre-trained InstructPix2Pix model and follows MagicBrush's fine-tuning configuration with the standard noise-prediction objective (Eq. 1), for 24 epochs on 2 80 GB A100 GPUs. Its training set is a combined 30K mix of MagicBrush data and the roughly 20K RefEdit-Data pairs, mixed to avoid overfitting to the new data. The Stable Diffusion 3 variant is trained similarly on the UltraEdit setup, for 6000 iterations on 8 80 GB A100 GPUs. Grounded SAM and FlowChef only build the training pairs. The atlas reads the method as adding no mask, attention injection or locality loss at inference, so the model would have to localize edits from training alone, though the paper does not state this.",
+     "evidence": "All RefEdit-Bench numbers come from the authors' own benchmark, scored with their Modified VIEScore (GPT-4o as judge, ground-truth mask used to extract the region of interest), and the paper reports single values without seeds or variance. On the hard split (Table 3), the SD3-based RefEdit reaches a semantic consistency of 4.47 against 2.93 for UltraEdit, which is also SD3-based and trained on about 4M samples; the SD1.5 variant reaches 4.51, and the overall scores are 3.98 and 3.93 against 2.59 for UltraEdit. RefEdit is trained on about 20K synthetic triplets plus MagicBrush data (30K in total for the SD1.5 variant). On PIE-Bench (Table 4), scored with VIEScore using GPT-4o rather than PIE-Bench's standard metrics, the SD1.5 variant reaches an overall 5.21 against 5.12 for OmniEdit trained on 1.2M pairs, with both on SD1.5. The SD3 variant reaches 5.70, but that figure crosses base models. A human A/B evaluation on 400 pairs sampled from RefEdit-Bench is reported for RefEdit-SD3 against all baselines (Figure 6). The text says only that the model is preferred consistently, with no per-baseline numbers.",
+     "limitations": "The paper has no limitations section. The atlas notes that all methods score lower on RefEdit-Bench than on PIE-Bench, which the paper reads as showing the difficulty of its tasks. The two benchmarks use different metric variants, so the drop is not directly comparable. The paper attributes the weaker performance of larger models such as CosXLEdit and UltraEdit to possible overfitting, because existing training data lacks complex referring-expression edits. It offers this as a hypothesis rather than a confirmed cause.",
+     "why_it_matters": "In this atlas, the paper is read as arguing that for referring-expression editing, a small targeted synthetic dataset can match or beat baselines trained on datasets of 1.2M to 4M samples (Table 1). The comparison is confounded by different base models, so the atlas treats the case for data specificity over raw scale as suggestive rather than established."
+    },
+    "changes": [
+     {
+      "finding": "method: SD3 called UNet-based and trained with the InstructPix2Pix/MagicBrush recipe; VAE latent space not in paper",
+      "action": "fixed",
+      "why": "Section 3.3 gives the InstructPix2Pix and MagicBrush recipe (Eq. 1, 24 epochs, 2xA100) for the SD1.5 variant only, and trains the SD3 variant on the UltraEdit setup (6000 iterations, 8xA100). The paper never says UNet or VAE latent space, so both were dropped."
+     },
+     {
+      "finding": "method: 'purely from synthetic data' is wrong, and the no-mask/no-locality-loss claim is the atlas's inference",
+      "action": "fixed",
+      "why": "The paper trains on a combined 30K mix of MagicBrush data and the synthetic data, starting from InstructPix2Pix. The no-mask reading is now labelled as the atlas's own and as not stated in the paper."
+     },
+     {
+      "finding": "evidence: '20,000 triplets' omits the MagicBrush data and the SD3 setup",
+      "action": "fixed",
+      "why": "Evidence now says about 20K synthetic triplets plus MagicBrush data (30K for the SD1.5 variant), and each number names its base model."
+     },
+     {
+      "finding": "evidence: missing caveats about the Modified VIEScore, author-built benchmark, single values, PIE-Bench metric and base-model mismatch",
+      "action": "fixed",
+      "why": "Added GPT-4o judge, ground-truth mask, own benchmark and single values with no variance. PIE-Bench scores are noted as VIEScore rather than the standard metrics. The matched comparison, SD1.5 5.21 vs OmniEdit 5.12, is separated from the SD3 5.70 figure that crosses base models. The hard-split comparison is now SD3 vs UltraEdit."
+     },
+     {
+      "finding": "evidence: human A/B lacks baseline list and win rates",
+      "action": "fixed",
+      "why": "The paper gives only 'preferred consistently' against all baselines (Figure 6) and no numbers in the text. The entry now says so."
+     },
+     {
+      "finding": "idea: 'closes most of the gap' is not in the paper",
+      "action": "fixed",
+      "why": "The paper claims only that a small dataset outperforms baselines trained on far more data. It never measures gap closure, so the idea now uses the paper's framing."
+     },
+     {
+      "finding": "before: 'essentially no referring-expression cases' is too strong",
+      "action": "fixed",
+      "why": "The paper says existing pipelines rarely address multi-object complexity. The wording is softened to match."
+     },
+     {
+      "finding": "problem: 'no benchmark rigorously isolated this failure' is a priority claim the related work contradicts",
+      "action": "fixed",
+      "why": "ReferDiffusion already addresses referring-expression editing. The paper calls the problem largely neglected and says ReferDiffusion lacks a benchmark and a scalable pipeline. The entry now uses that wording."
+     },
+     {
+      "finding": "why_it_matters: 'previously unmeasured' overstates, and 'data specificity over raw scale' is not established",
+      "action": "fixed",
+      "why": "Reworded as the atlas's view, with no 'previously unmeasured' claim. The base-model confound is noted, and the large-data comparison is given as 1.2M to 4M samples per Table 1 rather than a ratio."
+     },
+     {
+      "finding": "limitations: no limitations section exists, and the 'significant drop' framing and its metric comparability",
+      "action": "fixed",
+      "why": "The paper concedes no limitations. The drop from PIE-Bench to RefEdit-Bench is now labelled as an atlas observation, with the metric-variant caveat. The overfitting remark is attributed to the paper as a hypothesis about larger models."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "evidence",
+      "problem": "Check 2 failure. The draft states that 'All RefEdit-Bench numbers come from the authors' own benchmark, scored with their Modified VIEScore.' Table 5 is captioned 'Evaluation results on RefEdit benchmark for both Easy and Hard categories' and reports PIE-style structure, background-preservation and CLIP metrics (distance, PSNR, LPIPS, MSE, SSIM, CLIP whole/edited) on that same benchmark. The draft never mentions Table 5, so the 'all numbers are Modified VIEScore' statement is false. Table 5 also shows the results are mixed, not uniformly in RefEdit's favour: on Easy, UltraEdit has a better structure distance (0.0120 vs 0.0199 for RefEdit-SD1.5) and PSNR (26.23 vs 24.81); on Hard, UltraEdit has a better PSNR (23.64 vs 21.56) and SSIM (0.7743 vs 0.7531). RefEdit-SD1.5 is better on LPIPS and edited-region CLIP.",
+      "suggestion": "Replace the sentence with: 'RefEdit-Bench is scored with Modified VIEScore (Table 3) and with PIE-style structure, background-preservation and CLIP metrics (Table 5). On Table 5, RefEdit-SD1.5 is not best on every background metric: UltraEdit has lower structure distance and higher PSNR/SSIM on both splits, while RefEdit-SD1.5 has better LPIPS and edited-region CLIP.' Then add a sentence on the mixed result.",
+      "severity": "error"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2 caveat missing. The 5.21 vs 5.12 PIE-Bench margin (Table 4) is 0.09 points on a single run with a GPT-4o judge and no variance reported. The draft gives the number but not the size of the margin, and reads it as an outperformance. The paper itself reports no variance, so the margin's size should be flagged as within plausible judge noise.",
+      "suggestion": "Add: 'The SD1.5 margin over OmniEdit on PIE-Bench is 0.09 points (5.21 vs 5.12), from a single run with a GPT-4o judge and no variance reported, so it should be read as parity rather than a clear win.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "why_it_matters",
+      "problem": "Check 2(d) caveat. The claim that a small dataset 'can match or beat baselines trained on 1.2M to 4M samples' rests on the SD1.5 win over OmniEdit (0.09 points, single run). The RefEdit SD1.5 training set is also 30K including 10K MagicBrush human-annotated samples, so 'small' understates the data used. The draft's 'confounded by different base models' caveat covers the UltraEdit (SD3) comparison, not this one.",
+      "suggestion": "Qualify: 'the SD1.5 variant matches OmniEdit (1.2M pairs, same SD1.5 base) on PIE-Bench by 0.09 points and beats UltraEdit (4M, SD3 base) on RefEdit-Bench; its training mix is 30K, of which about 20K are new synthetic pairs and about 10K are MagicBrush.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "idea",
+      "problem": "Check 2 precision. The idea says the model is trained on 'a small, high-quality synthetic referring-expression dataset (about 20K triplets)'. The SD1.5 variant is trained on a combined 30K set (MagicBrush plus about 20K RefEdit-Data), as the draft's own method and evidence fields state. The idea field is internally inconsistent with them.",
+      "suggestion": "Say: 'a model fine-tuned on about 20K synthetic referring-expression triplets (combined with 10K MagicBrush samples, 30K total, for the SD1.5 variant)'.",
+      "severity": "nuance"
+     },
+     {
+      "field": "method",
+      "problem": "Check 3 vagueness. 'The Stable Diffusion 3 variant is trained similarly on the UltraEdit setup' does not say what the paper states: the SD3 variant is trained for 6000 iterations on 8x80GB A100s, and the paper does not specify its data mix or whether the MagicBrush+RefEdit combination is used. The draft's wording suggests the same recipe as the SD1.5 variant without saying so.",
+      "suggestion": "Say: 'The SD3 variant follows the UltraEdit training setup for 6000 iterations on 8 80GB A100s; the paper does not state its data mix.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2 caveat omitted. The benchmark has only 100 easy and 100 hard images (200 total) with human-written instructions. This small size bears on how much weight the Table 3 gaps can carry, and the draft never mentions it.",
+      "suggestion": "Add: 'RefEdit-Bench has 100 Easy and 100 Hard images, so the per-split differences rest on small samples.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "before",
+      "problem": "Check 1/2 attribution. The paper says generically that 'existing approaches primarily excel at editing single, prominent objects'. The draft attributes that to specific named models (InstructPix2Pix, UltraEdit, OmniEdit) and says they 'performed well'. The paper does not name them for this claim.",
+      "suggestion": "Rewrite as: 'The paper says existing instruction-editing approaches primarily excel at single, prominent objects.'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "The draft is largely faithful to the paper. The numbers in Tables 3 and 4 that it cites check out (SC 4.47 vs 2.93; Oavg 3.98/3.93 vs 2.59; PIE 5.21 vs 5.12; SD3 5.70), the training details (24 epochs on 2x A100; 6000 iterations on 8x A100; Eq. 1; 30K combined) match, and the limitations section correctly reports that there is no limitations section and the overfitting explanation is hedged as a hypothesis. The one substantive error is the claim that all RefEdit-Bench numbers are Modified VIEScore, which Table 5 contradicts, and the draft omits the mixed Table 5 results. No novelty claims in the draft conflict with the paper's related work. The atlas observation about no inference-time mask is labelled as such, so I did not flag it. Verdict: fix."
+   }
+  },
+  {
+   "revision": {
+    "summary": "Isolates a specific unsolved failure: when a scene has several similar objects, instruction editors cannot reliably pick the one the referring expression names.",
+    "explained": {
+     "before": "Instruction editors such as InstructPix2Pix, UltraEdit and OmniEdit performed well when a scene had one prominent editable object, but the paper says existing instruction-editing datasets rarely address multi-object scenes with referring expressions (Table 1), so little was measured or trained for scenes with several similar entities.",
+     "problem": "When a scene contains multiple similar objects, instruction editors have no reliable way to identify which one a referring expression such as \"the cat on the left\" names. The paper calls the referring-expression problem largely neglected in generative editing. It notes that ReferDiffusion addresses it but, per the paper, has no public benchmark and a mostly manual data pipeline built from 400 initial images.",
+     "idea": "Build a benchmark grounded in RefCOCO that separates easy, single-object edits from hard, multi-entity edits, and show that a small, high-quality synthetic referring-expression dataset (about 20K triplets) outperforms baselines trained on millions of samples, with the caveats given in the evidence field.",
+     "method": "This paper contributes both a benchmark and a fine-tuned editing model, not a new architecture. RefEdit-Bench draws 100 easy and 100 hard images from RefCOCO, each carrying a human-written instruction spanning five edit types, namely color change, object replacement, object addition, object removal and texture modification. Training data for RefEdit is built by a synthetic pipeline. GPT-4o generates image prompts, editing instructions, referring expressions and expanded descriptions; Flux renders the corresponding 1024x1024 source images; Grounded Segment Anything converts each referring expression into an object mask; FlowChef performs inversion-free, mask-guided edits and Inpaint Anything handles removals, yielding over 20,000 paired examples with multiple similar entities per image. RefEdit fine-tunes two existing editors. The Stable Diffusion v1.5 variant starts from the pre-trained InstructPix2Pix model and follows MagicBrush's fine-tuning configuration with the standard noise-prediction objective (Eq. 1), for 24 epochs on 2 80 GB A100 GPUs. Its training set is a combined 30K mix of MagicBrush data and the roughly 20K RefEdit-Data pairs, mixed to avoid overfitting to the new data. The Stable Diffusion 3 variant is trained similarly on the UltraEdit setup, for 6000 iterations on 8 80 GB A100 GPUs. Grounded SAM and FlowChef only build the training pairs. The atlas reads the method as adding no mask, attention injection or locality loss at inference, so the model would have to localize edits from training alone, though the paper does not state this.",
+     "evidence": "RefEdit-Bench is the authors' own benchmark. It is scored with their Modified VIEScore (Table 3; GPT-4o as judge, ground-truth mask used to extract the region of interest) and with PIE-style structure, background-preservation and CLIP metrics (Table 5). The paper reports single values without seeds or variance. On the hard split (Table 3), the SD3-based RefEdit reaches a semantic consistency of 4.47 against 2.93 for UltraEdit, which is also SD3-based and trained on about 4M samples; the SD1.5 variant reaches 4.51, and the overall scores are 3.98 and 3.93 against 2.59 for UltraEdit. RefEdit is trained on about 20K synthetic triplets plus MagicBrush data (30K in total for the SD1.5 variant). Table 5 is mixed rather than uniformly in RefEdit's favour. RefEdit-SD1.5 is not best on every background metric: UltraEdit has lower structure distance (0.0120 vs 0.0199 on Easy, 0.0144 vs 0.0206 on Hard), higher PSNR (26.23 vs 24.81 on Easy, 23.64 vs 21.56 on Hard) and higher SSIM (0.8358 vs 0.8145 on Easy, 0.7743 vs 0.7531 on Hard), while RefEdit-SD1.5 has better LPIPS and edited-region CLIP on both splits. On PIE-Bench (Table 4), scored with VIEScore using GPT-4o rather than PIE-Bench's standard metrics, the SD1.5 variant reaches an overall 5.21 against 5.12 for OmniEdit trained on 1.2M pairs, with both on SD1.5. The SD3 variant reaches 5.70, but that figure crosses base models. A human A/B evaluation on 400 pairs sampled from RefEdit-Bench is reported for RefEdit-SD3 against all baselines (Figure 6). The text says only that the model is preferred consistently, with no per-baseline numbers.",
+     "limitations": "The paper has no limitations section. The atlas notes that all methods score lower on RefEdit-Bench than on PIE-Bench, which the paper reads as showing the difficulty of its tasks. The two benchmarks use different metric variants, so the drop is not directly comparable. The paper attributes the weaker performance of larger models such as CosXLEdit and UltraEdit to possible overfitting, because existing training data lacks complex referring-expression edits. It offers this as a hypothesis rather than a confirmed cause.",
+     "why_it_matters": "In this atlas, the paper is read as arguing that for referring-expression editing, a small targeted synthetic dataset can match or beat baselines trained on datasets of 1.2M to 4M samples (Table 1). The comparison is confounded by different base models, so the atlas treats the case for data specificity over raw scale as suggestive rather than established."
+    },
+    "changes": [
+     {
+      "finding": "Evidence claimed all RefEdit-Bench numbers are Modified VIEScore and ignored Table 5, which reports structure, background-preservation and CLIP metrics where results are mixed.",
+      "action": "fixed",
+      "why": "Table 5 is captioned as results on the RefEdit benchmark with PIE-style metrics. It shows UltraEdit with lower structure distance and higher PSNR and SSIM than RefEdit-SD1.5 on both splits, and RefEdit-SD1.5 with better LPIPS and edited-region CLIP. I limited the comparison to the SD1.5 variant because the SD3 variant has the highest Easy PSNR and SSIM."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "idea",
+      "problem": "Check 2(d) caveat dropped. The idea attributes the win to 'about 20K triplets' against baselines trained on millions. The SD1.5 variant is trained on a 30K mix that includes MagicBrush's human-annotated data (Sec. 3.3). The 20K figure is the RefEdit-Data share only, and the mix matters for the 'small dataset' framing.",
+      "suggestion": "Say the SD1.5 variant is trained on 30K pairs: about 20K RefEdit-Data plus MagicBrush data (Sec. 3.3). The paper's headline is '20,000 editing triplets', and the atlas should note that this is the synthetic share.",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2(c)/(d). The PIE-Bench margin is 5.21 vs 5.12 for OmniEdit (Table 4), a 0.09 gap on a single run with no variance reported. The draft gives the numbers correctly but does not say the gap is small relative to the unreported noise, which is the caveat that matters for the 'outperforms' reading.",
+      "suggestion": "Add that the 0.09 overall-score gap over OmniEdit is small, comes from one run with no variance, and uses a GPT-4o judge, so it is not evidence of a clear margin.",
+      "severity": "nuance"
+     },
+     {
+      "field": "before",
+      "problem": "Attribution overreach. The paper says existing approaches in general 'primarily excel at editing single, prominent objects' (Abstract). The draft attaches that claim specifically to InstructPix2Pix, UltraEdit and OmniEdit, which the paper does not say.",
+      "suggestion": "Use the paper's wording: 'Existing approaches primarily excel at editing single, prominent objects but significantly struggle when applied to complex scenes containing multiple entities' (Abstract). Name the three editors only as baselines, not as the ones that performed well.",
+      "severity": "nuance"
+     },
+     {
+      "field": "summary",
+      "problem": "Framing. 'Unsolved failure' is the atlas's stronger framing. The paper reports that baselines struggle on its benchmark and that its model improves on them, which is not the same as the problem being unsolved.",
+      "suggestion": "Replace 'unsolved' with 'a failure the paper reports': 'Isolates a failure the paper reports: when a scene has several similar objects, instruction editors struggle to pick the one a referring expression names.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "method",
+      "problem": "The paragraph about inference (no mask, attention injection or locality loss) is the atlas's own reading, and the draft admits the paper does not state it. It sits in the method field, which should describe the paper's mechanism.",
+      "suggestion": "Move this sentence into why_it_matters or notes, or mark it explicitly as the atlas's observation. Keep the method field to what Sec. 3 states.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked every number in the draft against Tables 3, 4 and 5 and the Sec. 3.3 training details. All match: Table 3 hard SC 4.47 vs 2.93, overall 3.98 vs 2.59, 3.93 for SD1.5; Table 4 5.21 vs 5.12 and 5.70; Table 5 UltraEdit distance, PSNR, SSIM, and RefEdit-SD1.5 LPIPS and edited CLIP on both splits; 24 epochs on 2×A100; 6000 iterations on 8×A100; 400 human pairs; 100 easy and 100 hard images; 1024×1024 FLUX images; the 400-image ReferDiffusion critique; the overfitting attribution; and the absence of a limitations section. I found no number errors, mechanism errors, unsupported facts, or novelty overclaims. The findings are framing and caveat completeness only."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "idea",
+   "problem": "Check 2(d) caveat dropped. The idea attributes the win to 'about 20K triplets' against baselines trained on millions. The SD1.5 variant is trained on a 30K mix that includes MagicBrush's human-annotated data (Sec. 3.3). The 20K figure is the RefEdit-Data share only, and the mix matters for the 'small dataset' framing.",
+   "suggestion": "Say the SD1.5 variant is trained on 30K pairs: about 20K RefEdit-Data plus MagicBrush data (Sec. 3.3). The paper's headline is '20,000 editing triplets', and the atlas should note that this is the synthetic share.",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "Check 2(c)/(d). The PIE-Bench margin is 5.21 vs 5.12 for OmniEdit (Table 4), a 0.09 gap on a single run with no variance reported. The draft gives the numbers correctly but does not say the gap is small relative to the unreported noise, which is the caveat that matters for the 'outperforms' reading.",
+   "suggestion": "Add that the 0.09 overall-score gap over OmniEdit is small, comes from one run with no variance, and uses a GPT-4o judge, so it is not evidence of a clear margin.",
+   "severity": "nuance"
+  },
+  {
+   "field": "before",
+   "problem": "Attribution overreach. The paper says existing approaches in general 'primarily excel at editing single, prominent objects' (Abstract). The draft attaches that claim specifically to InstructPix2Pix, UltraEdit and OmniEdit, which the paper does not say.",
+   "suggestion": "Use the paper's wording: 'Existing approaches primarily excel at editing single, prominent objects but significantly struggle when applied to complex scenes containing multiple entities' (Abstract). Name the three editors only as baselines, not as the ones that performed well.",
+   "severity": "nuance"
+  },
+  {
+   "field": "summary",
+   "problem": "Framing. 'Unsolved failure' is the atlas's stronger framing. The paper reports that baselines struggle on its benchmark and that its model improves on them, which is not the same as the problem being unsolved.",
+   "suggestion": "Replace 'unsolved' with 'a failure the paper reports': 'Isolates a failure the paper reports: when a scene has several similar objects, instruction editors struggle to pick the one a referring expression names.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "method",
+   "problem": "The paragraph about inference (no mask, attention injection or locality loss) is the atlas's own reading, and the draft admits the paper does not state it. It sits in the method field, which should describe the paper's mechanism.",
+   "suggestion": "Move this sentence into why_it_matters or notes, or mark it explicitly as the atlas's observation. Keep the method field to what Sec. 3 states.",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

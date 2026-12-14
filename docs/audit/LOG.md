@@ -120,3 +120,9 @@
   2^64 codes and BAR-B/2 is not a smaller model; UniEval's problem and CV claim restated as the
   paper gives them; VFM-VAE's "never updated" encoder conflicts with its own Table 18 (now said);
   C-RADIOv4's ADE20k figure is a linear-probe score.
+- **2026-12-14 early.** Emerging: 17 of 42 fixed. Opus resolved 7 held. Three compared against an
+  unmatched baseline: Rectified-CFG++ (15 vs 28 steps; matched CFG is 114.94), Register Guidance
+  (originally reported JiT FIDs instead of the fine-tuned CFG control), retinal FM (baseline
+  was latent diffusion scored by URFound only). Mechanism fixes: parallel-decoding heads cover the
+  whole grid; SVG-T2I's 3M set is for fine-tuning, not pretraining; Three-Body's condition is an
+  MSE identity at lambda=1; TM design space's Dense row is itself the lowest D-TM row.

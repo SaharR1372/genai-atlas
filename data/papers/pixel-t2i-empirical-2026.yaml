@@ -27,11 +27,12 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
-summary: The first systematic industrial training recipe for pixel-space text-to-image, using a latent-to-pixel
-  curriculum and reporting 3.2x to 4.8x inference speedup over latent baselines at comparable or better
-  quality. Directly contradicts the efficiency argument that motivated latents.
+  verified_on: '2026-12-13'
+  verified_by: 'audit 2026-12-13: sonnet revised from full text, haiku re-checked'
+summary: A systematic large-scale study of latent-to-pixel post-training for text-to-image diffusion,
+  compared against the prior latent-to-pixel methods L2P and AsymFlow. It shows that pixel-space models
+  can match their latent counterparts overall while removing the VAE decoding stage, which cuts inference
+  latency by 3.18x to 4.75x, even though latent pre-training is the more efficient way to train.
 explanation: null
 abstract: 'This paper investigates an increasingly important topic in generative modeling: pixel-space
   diffusion models. Although numerous studies have explored this topic, most focus on small-scale or class-conditional
@@ -46,19 +47,19 @@ abstract: 'This paper investigates an increasingly important topic in generative
   3.18 to 4.75 times end-to-end inference speedups. We hope that our findings provide useful empirical
   insights and practical guidelines for future research on pixel-space generation.'
 explained:
-  before: Prior pixel-space diffusion work, including everything else in this line, had been demonstrated
-    at small scale or in class-conditional settings (ImageNet). No one had published a practical recipe
-    for training a pixel-space text-to-image model at industrial data scale that reliably matched or beat
-    a comparable latent-space model, so it was unclear whether the class-conditional gains generalized.
+  before: Most existing pixel-space diffusion studies were confined to class-conditioned ImageNet or small-scale
+    text-to-image synthesis with limited data. The paper says large-scale studies of pixel-space diffusion
+    for generation-centric models remain scarce, and that a practical recipe for pixel-space text-to-image
+    models that rival or exceed well-established latent-space counterparts remains elusive.
   problem: How to train a large-scale pixel-space text-to-image diffusion model that matches or exceeds
     a latent-space model of the same backbone, given that the paper's own controlled comparison shows
     direct large-scale pixel-space pretraining converges substantially more slowly than latent-space pretraining,
     especially early in training.
-  idea: Do not pretrain in pixel space at all. Acquire the generative prior efficiently in latent space
-    first, at large scale, and only transition to pixel space during post-training, transplanting the
-    pretrained latent backbone's weights into the pixel-space model and re-deriving each of the transition's
-    design choices (initialization, data mix, prediction target, decoder, noise schedule, patch size)
-    empirically rather than by default.
+  idea: Pre-train in latent space under matched compute, where pixel-space pretraining converges more
+    slowly, and acquire the generative prior there at large scale. Then post-train in pixel space, using
+    the pretrained latent backbone's weights as initialization. Re-derive each of the transition's design
+    choices (initialization, data mix, prediction target, decoder, noise schedule, patch size) empirically
+    rather than by default, and add pixel-space step distillation for inference speed.
   method: 'Phase 1 is a standard latent-space diffusion pretraining of a 6B-parameter DiT backbone (Z-Image),
     with Qwen-3-4B text conditioning, on 20B+ image-text pairs at progressive resolution 256 to 512. Phase
     2 post-trains the same backbone directly in pixel space at 1024x1024: the backbone is initialized
@@ -69,34 +70,41 @@ explained:
     the latent model having been trained with v-prediction), a DiP-style convolutional-UNet decoder head
     (10.09M parameters, 834 GFLOPs) chosen over a JiT-style linear decoder, a DeCo-style decoder, or a
     full pixel-transformer decoder (PiT, 2.25B parameters, 19,731 GFLOPs, found impractically expensive),
-    a noise-schedule shift of gamma=2 (found empirically optimal, not the theoretically SNR-matched gamma=8),
-    and progressive patch-size adaptation from 16 to 32 (direct ps32 or ps64 training reintroduces artifacts
-    and degrades local detail).'
-  evidence: 'The paper reports no FID; it evaluates on GenEval, DPG, OneIG, and LongText at 1024x1024,
-    and measures wall-clock end-to-end inference latency on a single H800 GPU with FlashAttention disabled.
-    Against Z-Image (latent, 100 NFE, 20.12s/image), their pixel model at 100 NFE reaches 4.56s/image
-    (4.41x faster) while scoring slightly higher on GenEval (0.7644 vs 0.7510) and DPG (87.60 vs 86.91).
-    Against Z-Image-Turbo (latent, 4-step distilled, 0.95s/image), their Turbo pixel model at 4 NFE reaches
-    0.20s/image (4.75x faster) with GenEval 0.7698 vs 0.7625 and DPG 86.85 vs 85.31. Against FLUX2-klein
-    (latent, 100 NFE, 20.25s/image), their pixel model reaches 6.38s/image (3.18x faster) with GenEval
-    0.8096 vs 0.8027 and DPG 86.88 vs 84.89. The paper''s own verbatim claim: ''Our final pixel-space
-    models maintain competitive overall benchmark performance while delivering 3.18x-4.75x end-to-end
-    speedups over their latent-space counterparts'' -- so the speedup range is measured strictly against
-    latent models built on the same underlying backbones (Z-Image, Z-Image-Turbo, FLUX2-klein), as wall-clock
-    inference time on one H800 GPU, not against a generic pixel-space baseline. No explicit CFG scale
-    is given in the reported metrics tables; distillation uses classifier-free guidance in training but
-    a scale/interval value is not stated in the fetched results tables.'
-  limitations: The paper concedes that further patch-size adaptation to ps64 'reintroduces artifacts'
-    and 'degrades local details,' calling preserving fine detail under extreme token compression 'an important
-    direction for future work.' It also concedes that self-generated training data 'inevitably inherit[s]
-    errors from the source latent model and its VAE decoder,' and that the theoretically SNR-matched noise-schedule
-    shift (gamma=8) underperforms an empirically tuned one (gamma=2) because 'spatial resolution alone
-    cannot fully characterize the distribution shift,' meaning the recipe still requires empirical calibration
-    rather than following from theory. The study is conducted primarily on one backbone family (Z-Image),
-    with generalization checked only against one additional external model (FLUX2-klein).
-  why_it_matters: It is the first evidence at industrial data scale that pixel-space text-to-image models
-    can be both faster at inference and at least as good on standard benchmarks as their latent counterparts,
-    which directly undercuts the efficiency argument that justified adopting latents in the first place
-    -- provided the speedup, measured here against three specific latent baselines on one GPU type, generalizes
-    to other hardware and serving setups.
+    a noise-scale factor gamma (among {1,2,4,8}, gamma=2 gave the best GenEval and DPG, and the resolution-derived
+    SNR-matching value of 8 was suboptimal), and progressive patch-size adaptation: direct ps32 training
+    converges slowly and produces local artifacts, adapting from ps16 to ps32 (ps32-adapt16) is best,
+    and further adaptation to ps64 (ps64-adapt32) reintroduces artifacts and degrades local detail.'
+  evidence: 'The paper reports no FID; it evaluates on GenEval, DPG, OneIG, and LongText at 1024x1024
+    using the original benchmark prompts rather than prompt-enhanced variants. It measures end-to-end
+    inference latency per image without any system-level optimizations (e.g., FlashAttention). Table 3
+    names a single H800 GPU, while Figure 13 names an H100. Against Z-Image (latent, 100 NFE, 20.12s/image),
+    their pixel model at 100 NFE reaches 4.56s/image (4.41x faster) with GenEval 0.7644 vs 0.7510 and
+    DPG 87.60 vs 86.91, but slightly lower OneIG (0.564 vs 0.566) and LongText (0.9252 vs 0.9332). Against
+    Z-Image-Turbo (latent, 4-step distilled, 0.95s/image), their Turbo pixel model at 4 NFE reaches 0.20s/image
+    (4.75x faster) with GenEval 0.7698 vs 0.7625, DPG 86.85 vs 85.31 and LongText 0.8732 vs 0.8639, but
+    OneIG 0.512 vs 0.520. Against FLUX2-klein-Base (latent, 100 NFE, 20.25s/image), their pixel model
+    reaches 6.38s/image (3.18x faster) with GenEval 0.8096 vs 0.8027 and DPG 86.88 vs 84.89. Against FLUX2-klein
+    (latent, 4 NFE, 0.92s/image), their Turbo pixel model reaches 0.28s/image (3.29x faster) with GenEval
+    0.8185 vs 0.8142 and DPG 86.00 vs 84.36, but OneIG 0.530 vs 0.537. The paper''s own verbatim claim:
+    ''Our final pixel-space models maintain competitive overall benchmark performance while delivering
+    3.18x-4.75x end-to-end speedups over their latent-space counterparts'' -- so the speedup range is
+    measured strictly against latent models built on the same underlying backbones (Z-Image, Z-Image-Turbo,
+    FLUX2-klein-Base, FLUX2-klein), not against a generic pixel-space baseline. The distilled models use
+    4 NFE with an ODE sampler and do not require classifier-free guidance at inference (Appendix A.2).
+    The paper gives no CFG scale for the baselines in the tables.'
+  limitations: 'The paper concedes that extending the patch-size adaptation to ps64 ''degrades local details
+    and benchmark performance'' and ''reintroduces artifacts''. It also concedes that self-generated training
+    data ''inevitably inherit[s] errors from the source latent model and its VAE decoder,'' and that the
+    theoretically SNR-matched noise scale (gamma=8) underperforms an empirically tuned one (gamma=2) because
+    ''spatial resolution alone cannot fully characterize the distribution shift,'' so ''empirical calibration
+    remains necessary''. Its own results are mixed: the pixel models are slightly below some latent baselines
+    on OneIG and LongText (for example OneIG 0.564 vs 0.566 and LongText 0.9252 vs 0.9332 for Z-Image),
+    and latency is measured without system-level optimizations. The atlas notes that the paper has no
+    explicit limitations section, and that its generalization claim rests on Z-Image plus one additional
+    model family, FLUX2-klein.'
+  why_it_matters: In this atlas, the paper is read as evidence that pixel-space text-to-image models can
+    reach GenEval and DPG scores comparable to latent counterparts at 3.18x to 4.75x lower latency on
+    Z-Image and FLUX2-klein, which weakens the inference-efficiency case for keeping the VAE decoding
+    stage -- provided the speedup, measured here against specific latent baselines on one GPU type without
+    system-level optimizations, generalizes to other hardware and serving setups.
   depth: full-text

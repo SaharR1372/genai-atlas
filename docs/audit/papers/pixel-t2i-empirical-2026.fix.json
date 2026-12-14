@@ -1,0 +1,168 @@
+{
+ "paper": "pixel-t2i-empirical-2026",
+ "tier": "emerging",
+ "started": "2026-12-14T03:05:00+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "A systematic large-scale study of latent-to-pixel post-training for text-to-image diffusion, compared against the prior latent-to-pixel methods L2P and AsymFlow. It shows that pixel-space models can match their latent counterparts overall while removing the VAE decoding stage, which cuts inference latency by 3.18x to 4.75x, even though latent pre-training is the more efficient way to train.",
+    "explained": {
+     "before": "Most existing pixel-space diffusion studies were confined to class-conditioned ImageNet or small-scale text-to-image synthesis with limited data. The paper says large-scale studies of pixel-space diffusion for generation-centric models remain scarce, and that a practical recipe for pixel-space text-to-image models that rival or exceed well-established latent-space counterparts remains elusive.",
+     "problem": "How to train a large-scale pixel-space text-to-image diffusion model that matches or exceeds a latent-space model of the same backbone, given that the paper's own controlled comparison shows direct large-scale pixel-space pretraining converges substantially more slowly than latent-space pretraining, especially early in training.",
+     "idea": "Pre-train in latent space under matched compute, where pixel-space pretraining converges more slowly, and acquire the generative prior there at large scale. Then post-train in pixel space, using the pretrained latent backbone's weights as initialization. Re-derive each of the transition's design choices (initialization, data mix, prediction target, decoder, noise schedule, patch size) empirically rather than by default, and add pixel-space step distillation for inference speed.",
+     "method": "Phase 1 is a standard latent-space diffusion pretraining of a 6B-parameter DiT backbone (Z-Image), with Qwen-3-4B text conditioning, on 20B+ image-text pairs at progressive resolution 256 to 512. Phase 2 post-trains the same backbone directly in pixel space at 1024x1024: the backbone is initialized from the latent checkpoint (found to converge far better than from-scratch pixel initialization), pixel-specific input/output modules are added from scratch, and the whole model is optimized further at batch size 128, learning rate 5e-5. Their chosen recipe uses a mixed 1:1 real/self-generated training data ratio, x-prediction rather than v-prediction (found to consistently outperform v-prediction despite the latent model having been trained with v-prediction), a DiP-style convolutional-UNet decoder head (10.09M parameters, 834 GFLOPs) chosen over a JiT-style linear decoder, a DeCo-style decoder, or a full pixel-transformer decoder (PiT, 2.25B parameters, 19,731 GFLOPs, found impractically expensive), a noise-scale factor gamma (among {1,2,4,8}, gamma=2 gave the best GenEval and DPG, and the resolution-derived SNR-matching value of 8 was suboptimal), and progressive patch-size adaptation: direct ps32 training converges slowly and produces local artifacts, adapting from ps16 to ps32 (ps32-adapt16) is best, and further adaptation to ps64 (ps64-adapt32) reintroduces artifacts and degrades local detail.",
+     "evidence": "The paper reports no FID; it evaluates on GenEval, DPG, OneIG, and LongText at 1024x1024 using the original benchmark prompts rather than prompt-enhanced variants. It measures end-to-end inference latency per image without any system-level optimizations (e.g., FlashAttention). Table 3 names a single H800 GPU, while Figure 13 names an H100. Against Z-Image (latent, 100 NFE, 20.12s/image), their pixel model at 100 NFE reaches 4.56s/image (4.41x faster) with GenEval 0.7644 vs 0.7510 and DPG 87.60 vs 86.91, but slightly lower OneIG (0.564 vs 0.566) and LongText (0.9252 vs 0.9332). Against Z-Image-Turbo (latent, 4-step distilled, 0.95s/image), their Turbo pixel model at 4 NFE reaches 0.20s/image (4.75x faster) with GenEval 0.7698 vs 0.7625, DPG 86.85 vs 85.31 and LongText 0.8732 vs 0.8639, but OneIG 0.512 vs 0.520. Against FLUX2-klein-Base (latent, 100 NFE, 20.25s/image), their pixel model reaches 6.38s/image (3.18x faster) with GenEval 0.8096 vs 0.8027 and DPG 86.88 vs 84.89. Against FLUX2-klein (latent, 4 NFE, 0.92s/image), their Turbo pixel model reaches 0.28s/image (3.29x faster) with GenEval 0.8185 vs 0.8142 and DPG 86.00 vs 84.36, but OneIG 0.530 vs 0.537. The paper's own verbatim claim: 'Our final pixel-space models maintain competitive overall benchmark performance while delivering 3.18x-4.75x end-to-end speedups over their latent-space counterparts' -- so the speedup range is measured strictly against latent models built on the same underlying backbones (Z-Image, Z-Image-Turbo, FLUX2-klein-Base, FLUX2-klein), not against a generic pixel-space baseline. The distilled models use 4 NFE with an ODE sampler and do not require classifier-free guidance at inference (Appendix A.2). The paper gives no CFG scale for the baselines in the tables.",
+     "limitations": "The paper concedes that extending the patch-size adaptation to ps64 'degrades local details and benchmark performance' and 'reintroduces artifacts'. It also concedes that self-generated training data 'inevitably inherit[s] errors from the source latent model and its VAE decoder,' and that the theoretically SNR-matched noise scale (gamma=8) underperforms an empirically tuned one (gamma=2) because 'spatial resolution alone cannot fully characterize the distribution shift,' so 'empirical calibration remains necessary'. Its own results are mixed: the pixel models are slightly below some latent baselines on OneIG and LongText (for example OneIG 0.564 vs 0.566 and LongText 0.9252 vs 0.9332 for Z-Image), and latency is measured without system-level optimizations. The atlas notes that the paper has no explicit limitations section, and that its generalization claim rests on Z-Image plus one additional model family, FLUX2-klein.",
+     "why_it_matters": "In this atlas, the paper is read as evidence that pixel-space text-to-image models can reach GenEval and DPG scores comparable to latent counterparts at 3.18x to 4.75x lower latency on Z-Image and FLUX2-klein, which weakens the inference-efficiency case for keeping the VAE decoding stage -- provided the speedup, measured here against specific latent baselines on one GPU type without system-level optimizations, generalizes to other hardware and serving setups."
+    },
+    "changes": [
+     {
+      "finding": "Summary claims 'first systematic industrial training recipe'",
+      "action": "fixed",
+      "why": "The paper makes no priority claim and compares against prior latent-to-pixel methods L2P and AsymFlow, so 'first' was removed and the paper's framing used."
+     },
+     {
+      "finding": "explained.before says no one had published a practical recipe",
+      "action": "fixed",
+      "why": "The paper says large-scale studies 'remain scarce' and a practical recipe 'remains elusive', and describes earlier work as ImageNet or small-scale text-to-image; the text now follows that wording."
+     },
+     {
+      "finding": "why_it_matters 'first evidence at industrial data scale' is an unsupported priority claim",
+      "action": "fixed",
+      "why": "'First' was removed and the claim restricted to comparable GenEval/DPG and 3.18x-4.75x lower latency, phrased as the atlas's view."
+     },
+     {
+      "finding": "Evidence omits mixed OneIG/LongText results and the original-prompt and no-system-optimization caveats",
+      "action": "fixed",
+      "why": "Table 3 shows slightly lower OneIG and LongText in some rows (including Z-Image-Turbo OneIG 0.512 vs 0.520, which the finding did not list), and notes original prompts and no system-level optimizations; all are now stated."
+     },
+     {
+      "finding": "FLUX2-klein 100 NFE row is actually FLUX2-klein-Base; 4-NFE row missing; FlashAttention and H800/H100 wording",
+      "action": "fixed",
+      "why": "Table 3 labels the 100 NFE baseline FLUX2-klein-Base and gives a 4 NFE FLUX2-klein row (0.92s, 3.29x). The latency wording now follows the paper, and the H800 (Table 3) versus H100 (Figure 13) discrepancy is noted."
+     },
+     {
+      "finding": "Method says direct ps32 or ps64 training reintroduces artifacts",
+      "action": "fixed",
+      "why": "Only direct ps32 and progressive ps64-adapt32 were tested; the text now says so."
+     },
+     {
+      "finding": "Method calls gamma a noise-schedule shift and 'empirically optimal'",
+      "action": "fixed",
+      "why": "The paper calls it a noise-scale factor tested only on {1,2,4,8}; the wording now says gamma=2 was best among those values."
+     },
+     {
+      "finding": "Evidence says distillation uses CFG in training",
+      "action": "fixed",
+      "why": "Appendix A.2 states the distilled model does not require CFG at inference and gives no training claim; the text now reflects that."
+     },
+     {
+      "finding": "Limitations quotes 'an important direction for future work'",
+      "action": "fixed",
+      "why": "The quote is not in the paper; it was replaced with the paper's statement that ps64 'degrades local details and benchmark performance'."
+     },
+     {
+      "finding": "Limitations presents atlas observations unlabeled and omits the paper's caveats",
+      "action": "fixed",
+      "why": "The single-backbone observation is now labelled as the atlas's own, and the mixed benchmark results and latency-measurement caveat were added."
+     },
+     {
+      "finding": "Summary says the paper 'directly contradicts' the efficiency argument for latents",
+      "action": "fixed",
+      "why": "The paper says latent pre-training is more efficient for training and pixel space gains at inference after the transition, so the summary now says that."
+     },
+     {
+      "finding": "Idea says 'Do not pretrain in pixel space at all' and omits step distillation",
+      "action": "fixed",
+      "why": "The paper only says pixel pre-training converges more slowly under matched compute, and it includes pixel-space step distillation; the idea now says both."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2(c): the Turbo comparison is not a controlled distillation comparison. The paper says it compares its distilled models with the 'latent-space official counterparts' (Sec. 6), and only the NFE count is matched (Sec. 5.2, A.2). The pixel model uses Decoupled-DMD and DMDR with Z-Reward; the latent baseline is the official Z-Image-Turbo. The draft presents the 0.7698 vs 0.7625 GenEval and 86.85 vs 85.31 DPG gains as if they come from pixel-space generation alone. The draft omits that the distillation recipes differ.",
+      "suggestion": "Add that the 4-NFE baselines are the official latent Turbo/distilled checkpoints, that the paper matches only NFE and not the distillation method, and that the quality gaps at 4 NFE therefore are not isolated to the pixel/latent choice. The latency comparison is NFE-matched; the quality comparison is not controlled.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2 completeness: the draft omits the prior latent-to-pixel baselines in Table 3 (L2P for Z-Image, AsymFlow for FLUX2-klein), although the summary names them. AsymFlow beats the paper's 100-NFE FLUX2 pixel model on GenEval (0.8181 vs 0.8096) and L2P's Z-Image numbers are all below the paper's model on the four benchmarks. The draft's evidence section therefore reports only latent baselines.",
+      "suggestion": "Add the AsymFlow and L2P rows. Example from the paper: 'Against AsymFlow (pixel, 100 NFE, 21.42s/image), the paper's model has higher DPG (86.88 vs 86.70), OneIG (0.554 vs 0.508) and LongText (0.6632 vs 0.4498), but lower GenEval (0.8096 vs 0.8181).' Keep the paper's claim that it 'outperforms prior latent-to-pixel methods on most benchmarks' attributed as the paper's own claim.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.why_it_matters",
+      "problem": "Check 3 and framing: the claim that the results weaken the case for keeping the VAE decoding stage overreaches. The recipe depends on a latent-pretrained checkpoint (Phase 1 at 16x compression with Flux-AE), and the paper's own pixel-from-scratch runs converge far more slowly. Self-generated training data is also produced by the latent model's VAE decoder (Sec. 4.2). The draft does not mention that the VAE is still used in pre-training and data generation.",
+      "suggestion": "Say that the pixel models remove the VAE only at inference. They are initialized from a latent-pretrained model, and the paper's own data recipe uses that latent model's VAE-decoded samples. The paper's claim is that latent pre-training plus pixel post-training matches latent models at lower latency, not that the VAE is unnecessary.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.why_it_matters",
+      "problem": "Check 2 (caveat d) and internal consistency: the draft says the speedup is 'measured here ... on one GPU type'. The paper's Table 3 uses a single H800, but Figure 13 uses an H100. The draft's own evidence field notes this discrepancy, so the two fields conflict.",
+      "suggestion": "Say 'measured on an H800 for Table 3 and on an H100 for Figure 13, without system-level optimizations', and drop 'one GPU type'.",
+      "severity": "nuance"
+     },
+     {
+      "field": "idea",
+      "problem": "Check 4: the second half of the idea is a list of method steps ('re-derive each design choice ... rather than by default ... add pixel-space step distillation'). The paper's central bet is the latent-to-pixel transition: pre-train in latent space because it converges faster, then adapt to pixel space in post-training. The draft does say this in its first two sentences, but the rest reads as a checklist.",
+      "suggestion": "Make the central bet the first sentence, e.g. 'Latent space is the better place for large-scale pre-training, and pixel-space supervision is better introduced in post-training.' Then state that the transition's design choices (initialization, data, prediction target, decoder, noise scale, patch size) are tuned empirically, and that step distillation is added for speed.",
+      "severity": "nuance"
+     },
+     {
+      "field": "summary",
+      "problem": "Check 2 wording: 'cuts inference latency by 3.18x to 4.75x' misstates a speedup factor as a reduction. A 4.75x speedup means latency is about 21% of the baseline, not cut by 4.75x. The paper's wording is 'end-to-end inference speedups'.",
+      "suggestion": "Replace with 'delivers 3.18x to 4.75x end-to-end inference speedups' (the paper's wording).",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked every number in the draft against Table 2, Table 3, Figure 13 and the text. All values match: 20.12/4.56 s, 0.95/0.20 s, 20.25/6.38 s, 0.92/0.28 s, the GenEval, DPG, OneIG and LongText values, the decoder parameter and GFLOP counts (10.09M, 834 GFLOPs, PiT 2.25B = 37.5% of 6B), and the gamma results. The quoted limitations are accurate, and the labelled atlas observations are allowed. No claim of priority (\"first\", \"only\") appears in the draft, so Check 1 is clean. No unsupported affiliations, release, or venue facts appear. The findings are framing and completeness issues, not factual errors."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "explained.evidence",
+   "problem": "Check 2(c): the Turbo comparison is not a controlled distillation comparison. The paper says it compares its distilled models with the 'latent-space official counterparts' (Sec. 6), and only the NFE count is matched (Sec. 5.2, A.2). The pixel model uses Decoupled-DMD and DMDR with Z-Reward; the latent baseline is the official Z-Image-Turbo. The draft presents the 0.7698 vs 0.7625 GenEval and 86.85 vs 85.31 DPG gains as if they come from pixel-space generation alone. The draft omits that the distillation recipes differ.",
+   "suggestion": "Add that the 4-NFE baselines are the official latent Turbo/distilled checkpoints, that the paper matches only NFE and not the distillation method, and that the quality gaps at 4 NFE therefore are not isolated to the pixel/latent choice. The latency comparison is NFE-matched; the quality comparison is not controlled.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.evidence",
+   "problem": "Check 2 completeness: the draft omits the prior latent-to-pixel baselines in Table 3 (L2P for Z-Image, AsymFlow for FLUX2-klein), although the summary names them. AsymFlow beats the paper's 100-NFE FLUX2 pixel model on GenEval (0.8181 vs 0.8096) and L2P's Z-Image numbers are all below the paper's model on the four benchmarks. The draft's evidence section therefore reports only latent baselines.",
+   "suggestion": "Add the AsymFlow and L2P rows. Example from the paper: 'Against AsymFlow (pixel, 100 NFE, 21.42s/image), the paper's model has higher DPG (86.88 vs 86.70), OneIG (0.554 vs 0.508) and LongText (0.6632 vs 0.4498), but lower GenEval (0.8096 vs 0.8181).' Keep the paper's claim that it 'outperforms prior latent-to-pixel methods on most benchmarks' attributed as the paper's own claim.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.why_it_matters",
+   "problem": "Check 3 and framing: the claim that the results weaken the case for keeping the VAE decoding stage overreaches. The recipe depends on a latent-pretrained checkpoint (Phase 1 at 16x compression with Flux-AE), and the paper's own pixel-from-scratch runs converge far more slowly. Self-generated training data is also produced by the latent model's VAE decoder (Sec. 4.2). The draft does not mention that the VAE is still used in pre-training and data generation.",
+   "suggestion": "Say that the pixel models remove the VAE only at inference. They are initialized from a latent-pretrained model, and the paper's own data recipe uses that latent model's VAE-decoded samples. The paper's claim is that latent pre-training plus pixel post-training matches latent models at lower latency, not that the VAE is unnecessary.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.why_it_matters",
+   "problem": "Check 2 (caveat d) and internal consistency: the draft says the speedup is 'measured here ... on one GPU type'. The paper's Table 3 uses a single H800, but Figure 13 uses an H100. The draft's own evidence field notes this discrepancy, so the two fields conflict.",
+   "suggestion": "Say 'measured on an H800 for Table 3 and on an H100 for Figure 13, without system-level optimizations', and drop 'one GPU type'.",
+   "severity": "nuance"
+  },
+  {
+   "field": "idea",
+   "problem": "Check 4: the second half of the idea is a list of method steps ('re-derive each design choice ... rather than by default ... add pixel-space step distillation'). The paper's central bet is the latent-to-pixel transition: pre-train in latent space because it converges faster, then adapt to pixel space in post-training. The draft does say this in its first two sentences, but the rest reads as a checklist.",
+   "suggestion": "Make the central bet the first sentence, e.g. 'Latent space is the better place for large-scale pre-training, and pixel-space supervision is better introduced in post-training.' Then state that the transition's design choices (initialization, data, prediction target, decoder, noise scale, patch size) are tuned empirically, and that step distillation is added for speed.",
+   "severity": "nuance"
+  },
+  {
+   "field": "summary",
+   "problem": "Check 2 wording: 'cuts inference latency by 3.18x to 4.75x' misstates a speedup factor as a reduction. A 4.75x speedup means latency is about 21% of the baseline, not cut by 4.75x. The paper's wording is 'end-to-end inference speedups'.",
+   "suggestion": "Replace with 'delivers 3.18x to 4.75x end-to-end inference speedups' (the paper's wording).",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

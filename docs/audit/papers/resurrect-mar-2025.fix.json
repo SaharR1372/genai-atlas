@@ -1,0 +1,250 @@
+{
+ "paper": "resurrect-mar-2025",
+ "tier": "emerging",
+ "started": "2026-12-14T03:08:55+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "A study of image tokenizer choice and attention pattern in masked autoregressive models, showing that a bidirectional LLaMA with 2D RoPE, QK-Norm and Post-Norm (at scale) scales from 111M to 1.4B parameters.",
+    "explained": {
+     "before": "Standard autoregressive image generation predicts discrete tokens sequentially with causal attention and many decoding steps. Masked autoregressive (MAR) models offered a parallel-decoding alternative, predicting multiple masked tokens per step, but had consistently underperformed standard AR models in image quality, and prior MAR work had mostly stayed in the 200M to 300M parameter range with little exploration of scaling.",
+     "problem": "It was unclear whether MAR's underperformance came from its masked-prediction objective itself, from the choice of image tokenizer, or from architectural choices such as causal attention being carried over from AR designs even though MAR does not need to preserve causal ordering.",
+     "idea": "MAR models lag AR models because of suboptimal tokenizer and architecture choices. A Bidirectional LLaMA (bidirectional attention, 2D RoPE) with the best tokenizer (LlamaGen-VQ) narrows the gap while cutting sampling steps to 8.",
+     "method": "Generation operates over discrete VQ tokens; the training objective predicts masked tokens conditioned bidirectionally on the visible tokens, rather than predicting the next token in a fixed left-to-right order. The paper evaluates four VQ tokenizers, MaskGIT-VQ, Chameleon-VQ, LlamaGen-VQ, and Open-MAGVIT2-VQ, finding LlamaGen-VQ gives the best downstream generation quality in both AR and MAR setups despite Open-MAGVIT2-VQ reconstructing better in isolation. The resulting model, MaskGIL, modifies the causal attention of a LLaMA-style transformer into bidirectional attention and integrates 2D RoPE into every layer. At the 1.4B parameter scale, query-key normalization and Post-Norm are added to control output-norm growth that otherwise causes non-convergence and NaN loss during training. The class-driven models use LlamaGen-VQ. The text-driven model instead uses Chameleon-VQ, because LlamaGen-VQ's use for text-driven generation was left unexplored due to its high resource consumption, and it takes Gemma-2B text features, passed through an additional MLP, as prefill token embeddings. Sampling proceeds by iteratively unmasking tokens over a fixed small number of steps rather than one token at a time.",
+     "evidence": "MaskGIL-XXL at 1.4B parameters reaches FID 3.71 (CFG 2.5, Table 3) on ImageNet 256x256 using only 8 inference steps, compared to LlamaGen-XXL's FID 2.34 at the same 1.4B parameter scale using 256 autoregressive steps, so MaskGIL trades a modest FID gap for a 32-fold reduction in sampling steps. The XXL results cover only up to 300 epochs (Appendix D), LlamaGen-XXL's 2.34 is quoted from its original paper rather than re-run, and the comparison is in step count rather than matched compute. Class-conditional generation uses CFG scales of 2.0 to 2.5. The text-to-image model is reported as 775M parameters in the abstract but as 0.7B in Table 4 and Section 4.3; it reaches GenEval 0.49, ahead of LlamaGen's 0.32 but behind Lumina-mGPT's 0.56. In the AR-plus-MAR hybrid on class-driven ImageNet, shifting tokens to MaskGIL reduces sampling steps but raises FID from 3.80 (pure LlamaGen-L) to 5.64 (pure MaskGIL), which the paper describes as a cost in image quality. On text-to-image at 512x512 with CFG 4.0, generating 25% of tokens with Lumina-mGPT and 75% with MaskGIL cuts generation time by 72.4%; the paper reports the quality there qualitatively rather than with a metric.",
+     "limitations": "The authors concede a performance gap remains against AR models, showing up specifically as lower recall, meaning reduced diversity relative to LlamaGen. They attribute the text-to-image model's underperformance relative to Lumina-mGPT partly to limited training data and partly to its size, 0.7B parameters against 7B. Training becomes unstable beyond 1.4B parameters. The tokenizer and architecture comparisons are only on class-driven generation, which the authors say may introduce a slight bias. Text-to-image generation is supported only at 512x512, with 1024x1024 left for future work. The AR-MAR hybrid trades FID for speed.",
+     "why_it_matters": "The paper attributes MAR's gap to tokenizer choice and architecture, namely causal attention inherited from AR designs, and reports that a Bidirectional LLaMA with 2D RoPE narrows the gap. It does not isolate the masked-prediction objective. In this atlas, the result is read as showing MAR can be a practical, scalable alternative that trades a small quality gap for an order-of-magnitude reduction in sampling steps."
+    },
+    "changes": [
+     {
+      "finding": "method: gradient norm growth",
+      "action": "fixed",
+      "why": "The paper describes output-norm growth leading to non-convergence and NaN loss, not gradient norms."
+     },
+     {
+      "finding": "evidence: text model naming, 775M vs 0.7B, CFG 4.0",
+      "action": "fixed",
+      "why": "Removed the XL label and the training CFG claim; noted the 775M vs 0.7B inconsistency and tied CFG 4.0 to the hybrid experiment."
+     },
+     {
+      "finding": "evidence: 3.71 FID caveats",
+      "action": "fixed",
+      "why": "Added CFG 2.5, the 300-epoch limit from Appendix D, the quoted LlamaGen number, and the unmatched compute. I cited Table 3 for the 3.71 because Table A.3 lists 3.7199 for that setting."
+     },
+     {
+      "finding": "evidence: hybrid quality overstated",
+      "action": "fixed",
+      "why": "Table 5 shows FID rising from 3.80 to 5.64; the 72.4% time cut applies only to text-to-image at 512x512 with 25% AR, with qualitative quality."
+     },
+     {
+      "finding": "method: text-driven tokenizer and encoder",
+      "action": "fixed",
+      "why": "The paper uses Chameleon-VQ and Gemma-2B with an MLP for text-driven generation, and LlamaGen-VQ for class-driven."
+     },
+     {
+      "finding": "method: rationale for bidirectional attention and 2D RoPE",
+      "action": "fixed",
+      "why": "The paper does not give the no-fixed-order rationale, so I removed it and stated only the change."
+     },
+     {
+      "finding": "why_it_matters: objective not inherent claim",
+      "action": "fixed",
+      "why": "The paper does not test the objective in isolation; rewrote it as the paper's attribution plus an atlas-labelled reading."
+     },
+     {
+      "finding": "summary: binding constraints rather than the objective",
+      "action": "fixed",
+      "why": "The paper runs no objective-level ablation, so I used the suggested wording."
+     },
+     {
+      "finding": "idea: list of steps and unsupported framing",
+      "action": "fixed",
+      "why": "Replaced it with the paper's bet on tokenizer and architecture. I wrote 'narrows the gap' instead of 'closes most of the gap', since FID 3.71 remains above LlamaGen's 2.34."
+     },
+     {
+      "finding": "limitations: missing stated limitations",
+      "action": "fixed",
+      "why": "Added instability beyond 1.4B, class-driven-only comparisons, the 512x512 limit, the hybrid trade-off, and 0.7B vs 7B."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.problem and explained.why_it_matters",
+      "problem": "Check 3/Check 2: the draft says MAR underperformance may come from 'causal attention being carried over from AR designs', and why_it_matters says the paper attributes the gap to 'causal attention inherited from AR designs'. The paper never makes this attribution. Its MAR baseline (MaskGIT-style Bidirectional Transformer, Sections 2.3 and 3.1.2) already uses bidirectional attention, so causal attention is not part of the MAR baseline being improved. The paper's own changes are bidirectional LLaMA vs. bidirectional Transformer, plus 2D RoPE.",
+      "suggestion": "Remove causal attention from the candidate causes. Say the paper points to tokenizer choice and the transformer design (a Bidirectional LLaMA with 2D RoPE vs. the Bidirectional Transformer used in prior MAR work, Figure 3 and Table A.2). Keep the existing note that the masked-prediction objective is not isolated.",
+      "severity": "error"
+     },
+     {
+      "field": "explained.limitations",
+      "problem": "Check 5: the draft says the gap 'shows up specifically as lower recall'. The paper's Section 5.1 says 'a performance gap remains when compared to AR models, as demonstrated in Table 3 and Table 4'. In Table 3 the gap is in FID and Recall; in Table 4 it is GenEval (0.49 vs. Lumina-mGPT 0.56). The word 'specifically' narrows the paper's concession to recall alone.",
+      "suggestion": "Replace with: 'The authors concede a performance gap to AR models remains, shown by higher FID and lower Recall than LlamaGen on class-conditional ImageNet (Table 3) and a lower GenEval overall score than Lumina-mGPT (Table 4); they attribute the Recall and FID trade-off to diversity vs. visual quality.'",
+      "severity": "error"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2(d): the text-to-image parameter inconsistency is cited to 'Section 4.3', but the 0.7B figure appears in Section 4.4 ('MaskGIL contains only 0.7B parameters') and in Table 4. Section 4.3 is the class-driven section. The 775M figure is in the abstract and Section 4.1. The numbers are correct; the section reference is wrong.",
+      "suggestion": "Cite 'Section 4.4 and Table 4' for 0.7B, and 'the abstract and Section 4.1' for 775M.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2(b): the hybrid row (FID 3.80 to 5.64) does not name the variant. The 5.64 is MaskGIL-B (111M) at 8 steps, CFG 2.0, from Table 3 and Section 5.1. The draft's phrasing 'pure MaskGIL' reads as the 775M or 1.4B model, which is not the case.",
+      "suggestion": "State: 'pure MaskGIL-B (111M, 8 steps, CFG 2.0) yields FID 5.64 vs. 3.80 for pure LlamaGen-L (343M, 256 steps); the hybrid uses MaskGIL-B as the MAR model.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2(c)/(d): calling the gap to LlamaGen-XXL 'a modest FID gap' omits that it is 3.71 vs. 2.34 (about 59% higher FID) and that Recall is lower (0.52 vs. 0.59, Table 3). The paper's abstract instead says MaskGIL 'match[es] state-of-the-art AR models'. The draft shows neither framing as the paper's own.",
+      "suggestion": "Report the numbers and Recall and let the reader judge, e.g. 'FID 3.71 vs. 2.34 for LlamaGen-XXL and Recall 0.52 vs. 0.59, with 8 vs. 256 steps. The paper describes this as matching state-of-the-art AR models.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.method",
+      "problem": "Check 2(d): the tokenizer conclusion ('LlamaGen-VQ gives the best downstream generation quality in both AR and MAR setups') omits the paper's caveat. The paper says the tokenizer evaluation focuses on about 100M-parameter models, and that Open-MAGVIT2-VQ might perform better when scaled, though the paper judges that impractical.",
+      "suggestion": "Add: 'This comparison is at about 100M parameters (200 epochs, ImageNet 256); the paper notes Open-MAGVIT2-VQ might do better at larger scale, but judges its training cost impractical.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.idea",
+      "problem": "Check 4 and Check 3: 'MAR models lag AR models because of suboptimal tokenizer and architecture choices' states a causal explanation as settled. The paper attributes the lag to 'inherent difficulties in training and prediction' and does not run an experiment establishing the cause. The central bet is that tuning tokenizer and architecture, then scaling, closes the gap.",
+      "suggestion": "Rephrase: 'The paper bets that MAR's gap to AR can be closed by choosing a better tokenizer (LlamaGen-VQ), a bidirectional LLaMA with 2D RoPE, and scaling to 1.4B parameters, giving competitive FID at 8 steps.' Note that the scaling result is central to the paper's title and claims and is missing from the idea field.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.why_it_matters",
+      "problem": "Check 2: 'trades a small quality gap' conflicts with the draft's own evidence. The pure-MaskGIL-B hybrid endpoint raises FID 48% (3.80 to 5.64), the paper calls it a cost in image quality, and the text-to-image GenEval gap is 0.49 vs. 0.56.",
+      "suggestion": "Use the paper's framing: 'trades a quality cost for fewer sampling steps; the cost is modest at 8 steps for class-conditional XXL (FID 3.71 vs. 2.34) and larger for the MaskGIL-B hybrid endpoint (FID 5.64 vs. 3.80).'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "Most numbers check out: 3.71 (XXL, CFG 2.5, 8 steps), 2.34 for LlamaGen-XXL (quoted from its paper), 32x step ratio, 3.80 to 5.64 hybrid, 72.4% time reduction, GenEval 0.49/0.32/0.56, the 775M vs 0.7B parameter discrepancy, and the 300-epoch limit on XXL. No novelty claims (\"first\", \"only\", etc.) appear in the draft, so Check 1 yields nothing. The main errors are the causal-attention attribution, which contradicts the paper's bidirectional MAR baseline, and the recall-only narrowing of the paper's gap concession. The rest are framing and caveat omissions."
+   }
+  },
+  {
+   "revision": {
+    "summary": "A study of image tokenizer choice and attention pattern in masked autoregressive models, showing that a bidirectional LLaMA with 2D RoPE, QK-Norm and Post-Norm (at scale) scales from 111M to 1.4B parameters.",
+    "explained": {
+     "before": "Standard autoregressive image generation predicts discrete tokens sequentially with causal attention and many decoding steps. Masked autoregressive (MAR) models offered a parallel-decoding alternative, predicting multiple masked tokens per step, but had consistently underperformed standard AR models in image quality, and prior MAR work had mostly stayed in the 200M to 300M parameter range with little exploration of scaling.",
+     "problem": "It was unclear whether MAR's underperformance came from its masked-prediction objective itself, from the choice of image tokenizer, or from the transformer design used in prior MAR work, a Bidirectional Transformer rather than a LLaMA-style architecture.",
+     "idea": "MAR models lag AR models because of suboptimal tokenizer and architecture choices. A Bidirectional LLaMA (bidirectional attention, 2D RoPE) with the best tokenizer (LlamaGen-VQ) narrows the gap while cutting sampling steps to 8.",
+     "method": "Generation operates over discrete VQ tokens; the training objective predicts masked tokens conditioned bidirectionally on the visible tokens, rather than predicting the next token in a fixed left-to-right order. The paper evaluates four VQ tokenizers, MaskGIT-VQ, Chameleon-VQ, LlamaGen-VQ, and Open-MAGVIT2-VQ, finding LlamaGen-VQ gives the best downstream generation quality in both AR and MAR setups despite Open-MAGVIT2-VQ reconstructing better in isolation. The resulting model, MaskGIL, modifies the causal attention of a LLaMA-style transformer into bidirectional attention and integrates 2D RoPE into every layer. At the 1.4B parameter scale, query-key normalization and Post-Norm are added to control output-norm growth that otherwise causes non-convergence and NaN loss during training. The class-driven models use LlamaGen-VQ. The text-driven model instead uses Chameleon-VQ, because LlamaGen-VQ's use for text-driven generation was left unexplored due to its high resource consumption, and it takes Gemma-2B text features, passed through an additional MLP, as prefill token embeddings. Sampling proceeds by iteratively unmasking tokens over a fixed small number of steps rather than one token at a time.",
+     "evidence": "MaskGIL-XXL at 1.4B parameters reaches FID 3.71 (CFG 2.5, Table 3) on ImageNet 256x256 using only 8 inference steps, compared to LlamaGen-XXL's FID 2.34 at the same 1.4B parameter scale using 256 autoregressive steps, so MaskGIL trades a modest FID gap for a 32-fold reduction in sampling steps. The XXL results cover only up to 300 epochs (Appendix D), LlamaGen-XXL's 2.34 is quoted from its original paper rather than re-run, and the comparison is in step count rather than matched compute. Class-conditional generation uses CFG scales of 2.0 to 2.5. The text-to-image model is reported as 775M parameters in the abstract but as 0.7B in Table 4 and Section 4.3; it reaches GenEval 0.49, ahead of LlamaGen's 0.32 but behind Lumina-mGPT's 0.56. In the AR-plus-MAR hybrid on class-driven ImageNet, shifting tokens to MaskGIL reduces sampling steps but raises FID from 3.80 (pure LlamaGen-L) to 5.64 (pure MaskGIL), which the paper describes as a cost in image quality. On text-to-image at 512x512 with CFG 4.0, generating 25% of tokens with Lumina-mGPT and 75% with MaskGIL cuts generation time by 72.4%; the paper reports the quality there qualitatively rather than with a metric.",
+     "limitations": "The authors concede a performance gap to AR models remains, shown by higher FID and lower Recall than LlamaGen on class-conditional ImageNet (Table 3) and a lower GenEval overall score than Lumina-mGPT (Table 4). They describe the FID and Recall difference as a trade-off between diversity and visual quality, and they attribute the text-to-image model's underperformance relative to Lumina-mGPT partly to limited training data and partly to its size, 0.7B parameters against 7B. Training becomes unstable beyond 1.4B parameters. The tokenizer and architecture comparisons are only on class-driven generation, which the authors say may introduce a slight bias. Text-to-image generation is supported only at 512x512, with 1024x1024 left for future work. The AR-MAR hybrid trades FID for speed.",
+     "why_it_matters": "The paper attributes MAR's gap to tokenizer choice and transformer design, namely the Bidirectional Transformer used in prior MAR work versus a Bidirectional LLaMA with 2D RoPE, and reports that the latter narrows the gap. It does not isolate the masked-prediction objective. In this atlas, the result is read as showing MAR can be a practical, scalable alternative that trades a small quality gap for an order-of-magnitude reduction in sampling steps."
+    },
+    "changes": [
+     {
+      "finding": "Problem and why_it_matters attribute MAR's gap to causal attention carried over from AR designs.",
+      "action": "fixed",
+      "why": "The paper's MAR baseline (MaskGIT-style Bidirectional Transformer) already uses bidirectional attention, and the paper never makes this attribution. Causal attention is removed from both fields. The candidate cause is now the transformer design (Bidirectional Transformer vs Bidirectional LLaMA with 2D RoPE, Figure 3 and Table A.2). The note that the masked-prediction objective is not isolated is kept."
+     },
+     {
+      "finding": "Limitations says the gap shows up 'specifically as lower recall'.",
+      "action": "fixed",
+      "why": "Section 5.1 says the gap shows in Table 3 and Table 4. Table 3 shows higher FID and lower Recall than LlamaGen, and Table 4 shows a lower GenEval score than Lumina-mGPT (0.49 vs 0.56). Section 4.3 frames the FID and Recall difference as a diversity vs visual quality trade-off. The limitation is reworded to cover both tables, and the existing data and size attribution is kept."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2d/section citation: the draft says the text-to-image model's 0.7B size appears in 'Table 4 and Section 4.3'. Table 4 sits in the class-driven part of the paper, but the 0.7B statement in the text is in Section 4.4 ('MaskGIL contains only 0.7B parameters'). Section 4.1 gives 775M. The 775M vs 0.7B inconsistency itself is correctly noted.",
+      "suggestion": "Cite Section 4.4 for the 0.7B statement and Section 4.1 (and the abstract) for 775M, e.g. 'reported as 775M in the abstract and Section 4.1, but as 0.7B in Table 4 and Section 4.4'.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2b/2c: the hybrid numbers (3.80 for pure LlamaGen-L, 5.64 for pure MaskGIL) compare a 343M AR base with a 111M MAR model. Table 5 uses MaskGIL-B (111M), and the draft never names the variant. A reader could take 5.64 as the headline model's score, and the step count (72/136/200) is also omitted.",
+      "suggestion": "Name the variant: 'the MAR endpoint is MaskGIL-B (111M), so 5.64 is the 111M model's FID at CFG 2.0; LlamaGen-L is 343M'.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2d caveat: the 72.4% generation-time reduction is measured on example images and inference times shown in Figure 8, not on a benchmark. The draft states it as a general result alongside the metric-free quality claim. The MAR component (775M MaskGIL) is also not named here.",
+      "suggestion": "Say: 'on the example images in Figure 8, with 25% of tokens from Lumina-mGPT (7B) and 75% from the 775M MaskGIL at 512x512, generation time fell by 72.4%; the paper gives no quantitative quality metric for this setting.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.idea / explained.why_it_matters",
+      "problem": "Check 4/check 1 framing: the idea states as fact that MAR lags 'because of suboptimal tokenizer and architecture choices', and why_it_matters says 'the paper attributes MAR's gap to tokenizer choice and transformer design'. The introduction attributes the gap to 'the inherent difficulties in training and prediction'. Tokenizer and architecture are the levers the paper explores and changes, but they are not its stated diagnosis of the gap.",
+      "suggestion": "Frame it as the paper's bet: 'the paper explores tokenizer and bidirectional architecture choices to find a better MAR design, and reports that Bidirectional LLaMA with LlamaGen-VQ narrows the gap that the intro attributes to inherent training and prediction difficulties.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "Hedging: 'trades a modest FID gap' and (in why_it_matters) 'trades a small quality gap' understate the gap. Against LlamaGen-XXL, FID goes from 2.34 to 3.71, about 59% relative. The paper calls this 'comparable' in its framing and notes the FID and Recall are slightly lower, but the draft's adjectives are the atlas's own.",
+      "suggestion": "Report the numbers and let the reader judge: 'FID 3.71 vs 2.34 (about 1.6x), with 8 steps vs 256.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.limitations",
+      "problem": "Completeness: the paper says that scaling beyond XL gives only marginal gains, from 775M to 1.4B, and attributes this possibly to ImageNet's dataset size (Section 4.1, citing Sun et al.). The draft's limitations omit this, though it bears directly on the scaling claim.",
+      "suggestion": "Add: 'The authors report that going from XL (775M) to XXL (1.4B) gives only marginal FID gains, which they attribute possibly to ImageNet's dataset size.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.limitations",
+      "problem": "Source inconsistency not flagged: the draft says text-to-image is 'supported only at 512x512, with 1024x1024 left for future work' as fact. The abstract and Section 4.4 claim generation 'at various resolutions' and 'arbitrary aspect ratios' via size buckets, and Section 5.1 says only 512 was tested in the hybrid experiment. The paper contradicts itself here.",
+      "suggestion": "Hedge: 'The hybrid experiments were run only at 512x512; the paper also claims multi-resolution generation via size buckets and lists 1024x1024 as future work.'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "Numbers in the evidence field check out against Tables 3, 4 and 5 and the text: FID 3.71 (CFG 2.5), LlamaGen-XXL 2.34 (quoted from its original paper), 3.80 vs 5.64, GenEval 0.49/0.32/0.56, 72.4%, and 256/8 = 32x. The 300-epoch cap on XXL is correctly caveated, and the step-count-not-compute caveat is present. Mechanisms (bidirectional LLaMA, 2D RoPE, QK-Norm and Post-Norm only at XXL, LlamaGen-VQ for class-driven, Chameleon-VQ plus Gemma-2B MLP for text) match the paper. No unsupported affiliation, release, or venue facts were found. No novelty claims ('first', 'only', etc.) appear in the draft. No error-severity findings; all findings are hedging, citation precision, or completeness."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "explained.evidence",
+   "problem": "Check 2d/section citation: the draft says the text-to-image model's 0.7B size appears in 'Table 4 and Section 4.3'. Table 4 sits in the class-driven part of the paper, but the 0.7B statement in the text is in Section 4.4 ('MaskGIL contains only 0.7B parameters'). Section 4.1 gives 775M. The 775M vs 0.7B inconsistency itself is correctly noted.",
+   "suggestion": "Cite Section 4.4 for the 0.7B statement and Section 4.1 (and the abstract) for 775M, e.g. 'reported as 775M in the abstract and Section 4.1, but as 0.7B in Table 4 and Section 4.4'.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.evidence",
+   "problem": "Check 2b/2c: the hybrid numbers (3.80 for pure LlamaGen-L, 5.64 for pure MaskGIL) compare a 343M AR base with a 111M MAR model. Table 5 uses MaskGIL-B (111M), and the draft never names the variant. A reader could take 5.64 as the headline model's score, and the step count (72/136/200) is also omitted.",
+   "suggestion": "Name the variant: 'the MAR endpoint is MaskGIL-B (111M), so 5.64 is the 111M model's FID at CFG 2.0; LlamaGen-L is 343M'.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.evidence",
+   "problem": "Check 2d caveat: the 72.4% generation-time reduction is measured on example images and inference times shown in Figure 8, not on a benchmark. The draft states it as a general result alongside the metric-free quality claim. The MAR component (775M MaskGIL) is also not named here.",
+   "suggestion": "Say: 'on the example images in Figure 8, with 25% of tokens from Lumina-mGPT (7B) and 75% from the 775M MaskGIL at 512x512, generation time fell by 72.4%; the paper gives no quantitative quality metric for this setting.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.idea / explained.why_it_matters",
+   "problem": "Check 4/check 1 framing: the idea states as fact that MAR lags 'because of suboptimal tokenizer and architecture choices', and why_it_matters says 'the paper attributes MAR's gap to tokenizer choice and transformer design'. The introduction attributes the gap to 'the inherent difficulties in training and prediction'. Tokenizer and architecture are the levers the paper explores and changes, but they are not its stated diagnosis of the gap.",
+   "suggestion": "Frame it as the paper's bet: 'the paper explores tokenizer and bidirectional architecture choices to find a better MAR design, and reports that Bidirectional LLaMA with LlamaGen-VQ narrows the gap that the intro attributes to inherent training and prediction difficulties.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.evidence",
+   "problem": "Hedging: 'trades a modest FID gap' and (in why_it_matters) 'trades a small quality gap' understate the gap. Against LlamaGen-XXL, FID goes from 2.34 to 3.71, about 59% relative. The paper calls this 'comparable' in its framing and notes the FID and Recall are slightly lower, but the draft's adjectives are the atlas's own.",
+   "suggestion": "Report the numbers and let the reader judge: 'FID 3.71 vs 2.34 (about 1.6x), with 8 steps vs 256.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.limitations",
+   "problem": "Completeness: the paper says that scaling beyond XL gives only marginal gains, from 775M to 1.4B, and attributes this possibly to ImageNet's dataset size (Section 4.1, citing Sun et al.). The draft's limitations omit this, though it bears directly on the scaling claim.",
+   "suggestion": "Add: 'The authors report that going from XL (775M) to XXL (1.4B) gives only marginal FID gains, which they attribute possibly to ImageNet's dataset size.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.limitations",
+   "problem": "Source inconsistency not flagged: the draft says text-to-image is 'supported only at 512x512, with 1024x1024 left for future work' as fact. The abstract and Section 4.4 claim generation 'at various resolutions' and 'arbitrary aspect ratios' via size buckets, and Section 5.1 says only 512 was tested in the hybrid experiment. The paper contradicts itself here.",
+   "suggestion": "Hedge: 'The hybrid experiments were run only at 512x512; the paper also claims multi-resolution generation via size buckets and lists 1024x1024 as future work.'",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

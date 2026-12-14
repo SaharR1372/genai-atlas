@@ -1,0 +1,207 @@
+{
+ "paper": "parallel-decoding-distill-2026",
+ "tier": "emerging",
+ "started": "2026-12-14T03:02:44+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Trajectory-based few-step distillation that avoids the Jacobian-vector-product and finite-difference machinery MeanFlow-style objectives rely on, reporting state of the art at four to eight function evaluations.",
+    "explained": {
+     "before": "State-of-the-art few-step distillation for video diffusion and flow models relied on variational score distillation and adversarial losses. These distribution-based losses are notoriously hard to optimize and prone to mode collapse, which shows up as reduced sample diversity and a lack of motion in generated video. Trajectory-based methods, by the paper's account, were bottlenecked on large video models by degraded video quality and costly training algorithms. They often relied on Jacobian-vector products or finite-difference approximations, which are expensive to evaluate on large-scale models or yield unstable training dynamics.",
+     "problem": "Prior trajectory-based methods were reported to fail at high-quality few-step video generation, and hybrid methods that add trajectory losses to distribution-matching objectives still suffer from alternating training objectives, high memory requirements, and mode collapse, with reduced diversity and often static videos.",
+     "idea": "Instead of distilling a single large multi-step-to-one-step mapping, train a parallel decoder that predicts multiple denoising steps within a fixed time block from a single network evaluation. The decoder learns a representation of mean velocity across each interval in the block directly by regression against teacher-estimated velocities, without differentiating through the mean velocity via JVPs or finite differences.",
+     "method": "PDD operates in the native latent space of each pretrained teacher model (video, audio, or image VAE latents). It trains a shared backbone plus N parallel linear output heads, one per discretized time step within a block, on top of the pretrained architecture. During training the student generates intermediate states via its own parallelized process, the teacher estimates mean velocities at those same states using a Runge-Kutta solver (Euler or midpoint), and the teacher's estimate is used as a fixed target with stop-gradient so gradients do not flow through it. The student's parallel decoding loss then regresses its own predicted mean velocities onto these teacher-estimated targets, so what is actually trained is a direct regression onto mean velocity rather than a derivative of it, and what is predicted at each step is that mean velocity over an interval rather than instantaneous noise, clean data, or a single-point velocity. At generation, the N heads are fused into one linear layer per block (Eq. 14-15), so inference adds no cost. The large-scale text-to-image and video experiments use data-free training, with on-policy rollouts from noise and prompts only.",
+     "evidence": "On LTX-2.3 text-to-video/audio (22B parameters, 10-second 720p), PDD at 8 NFE after only 250 training iterations is on par with the official 8-step distilled model, against a teacher that itself required 4x30 NFE. This was judged by a VLM (Gemini 3.1 Pro Preview) on 100 held-out prompts, with a mean rubric score of 2.62 against 2.59 (142 wins, 35 ties, 123 losses over 300 paired comparisons). On Wan2.1 14B text-to-video at 4 NFE, PDD-short Midpoint reaches VBench overall 84.92, behind AnyFlow (84.95) and above the 50x2-NFE UniPC teacher (83.90). The checkpoint was selected by best VBench score during training. On the paper's own diversity measure, the V-JEPA 2 pairwise cosine distance, PDD-short scores 0.0791 against DMD2's 0.0568 and is essentially tied with AnyFlow's 0.0786. The 50x2-NFE teacher is higher at 0.1263, so the diversity gain holds only relative to some distilled baselines. On Qwen-Image text-to-image (20B) at 8 NFE, PDD-Midpoint reports OneIG 0.541 (best among the compared 8-NFE methods), DPG-Bench 88.46, and GenEval 0.85. The PDD-Euler row at 8 NFE has OneIG 0.538, DPG-Bench 88.51, and GenEval 0.86. OneIG diversity is 0.181 against DMD2's 0.109, and PDD is the runner-up to DMD2 on human preference (HPSv2 31.56). Baseline numbers are the authors' re-evaluations of official checkpoints, and the reported PDD iterations were selected by best average across OneIG, DPG-Bench and GenEval, the same benchmarks reported. On ImageNet-256 at 1 NFE with the midpoint solver, PDD reaches FID 2.69, competitive with Pi-Flow's 2.85 though behind FreeFlow's 1.45. On ImageNet, one model per Runge-Kutta method supports NFE 1, 2, 4, and 8. The text-to-image and video models are trained for NFE 2, 4, 8 (Qwen-Image, Wan2.1) or 4, 8 (LTX-2.3), with separate Euler and Midpoint models.",
+     "limitations": "The authors concede that their large-scale text-to-image and video experiments rely on data-free training, and that investigating PDD in data-dependent settings beyond ImageNet-256 remains future work. They observe that motion in generated videos increases later in training, while the longer-trained Wan 14B checkpoint scores lower on VBench. They identify adaptive block-size selection as an unexplored direction and leave generalising parallel decoding to discrete autoregressive models to future work. LTX-2.3 is run only with the Euler solver due to compute cost.",
+     "why_it_matters": "The paper claims to be the first pure trajectory-based distillation method (no VSD or adversarial losses) for few-step, high-resolution video generation. It contrasts itself with hybrids such as rCM and AnyFlow that add trajectory losses to distribution-matching objectives. It aims to keep the diversity that distribution-based methods like DMD2 lose to mode collapse, and it does so with a single regression objective that sidesteps the JVP and finite-difference machinery MeanFlow-style training needs, at 4-8 NFE across 14B-22B-parameter production-scale models."
+    },
+    "changes": [
+     {
+      "finding": "why_it_matters dropped 'pure' from the priority claim",
+      "action": "fixed",
+      "why": "The paper claims to be the first pure trajectory-based method, and it cites hybrids (rCM, AnyFlow). The text now says so."
+     },
+     {
+      "finding": "explained.problem stated an unqualified priority claim",
+      "action": "fixed",
+      "why": "Restated as the paper does: trajectory methods reported to fail on video, and hybrids still show mode collapse and static videos."
+     },
+     {
+      "finding": "explained.before said trajectory methods avoided the instability",
+      "action": "fixed",
+      "why": "The paper says trajectory methods are bottlenecked by degraded quality and costly training, with JVPs that are expensive or unstable. It does not say they avoid mode collapse."
+     },
+     {
+      "finding": "Wan 14B VBench: omitted AnyFlow's 84.95, the unmatched teacher compute and checkpoint selection",
+      "action": "fixed",
+      "why": "Table 5 shows AnyFlow at 84.95 and PDD-short as runner-up. The teacher uses 50x2 NFE, and the checkpoint was chosen by best VBench."
+     },
+     {
+      "finding": "Wan 14B diversity claim 'well above DMD2 and AnyFlow'",
+      "action": "fixed",
+      "why": "V-JEPA 2 cosine is 0.0791 for PDD-short against 0.0786 for AnyFlow, a tie. The teacher is higher at 0.1263."
+     },
+     {
+      "finding": "Qwen-Image 8 NFE numbers mixed the Euler and Midpoint rows and claimed best on all three",
+      "action": "fixed",
+      "why": "The Midpoint row is 0.541, 88.46 and 0.85, and only OneIG is best. The Euler row (88.51, 0.86) is now labelled separately."
+     },
+     {
+      "finding": "Qwen-Image caveats dropped (re-evaluated baselines, iteration selection)",
+      "action": "fixed",
+      "why": "The paper marks baselines as re-evaluations and picks PDD iterations by best average on the same benchmarks."
+     },
+     {
+      "finding": "LTX-2.3 'matches or beats' overstated the comparison",
+      "action": "fixed",
+      "why": "The paper says on par or better. The numbers (2.62 vs 2.59, 142/35/123 over 300 paired comparisons) and the VLM-judge caveat are added."
+     },
+     {
+      "finding": "NFE 1, 2, 4, 8 claim applied to all models",
+      "action": "fixed",
+      "why": "Only ImageNet supports NFE 1, 2, 4, 8. Qwen-Image and Wan use NFE 2, 4, 8, LTX uses NFE 4, 8, and Euler and Midpoint are separate models."
+     },
+     {
+      "finding": "Limitations: 'flag as needing further investigation' is not in the paper",
+      "action": "fixed",
+      "why": "The paper only observes that motion rises later in training and that PDD-long scores lower on VBench."
+     },
+     {
+      "finding": "Limitations omitted autoregressive future work and LTX Euler-only restriction",
+      "action": "fixed",
+      "why": "Both are stated in the paper (conclusion; LTX section, due to compute cost)."
+     },
+     {
+      "finding": "Method claimed the teacher is frozen throughout and omitted layer fusion and data-free training",
+      "action": "fixed",
+      "why": "The paper does not say 'frozen'. It uses the teacher as a stop-gradient target. Layer fusion (Eq. 14-15) and data-free training are added."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "evidence",
+      "problem": "Check 2/3 failure: 'with separate Euler and Midpoint models' is stated for all models. The paper trains only the Midpoint method for Wan2.1 14B ('since the Midpoint approximation yielded better results on the smaller model, we only train using the Midpoint method') and only the Euler method for LTX-2.3 ('we only consider the Euler method (with N=256)').",
+      "suggestion": "Replace with: 'Qwen-Image was trained with both Euler and Midpoint; Wan2.1 14B was trained with Midpoint only; LTX-2.3 with Euler only.' Keep the NFE sets: 2, 4, 8 for Qwen-Image and Wan2.1 (1.3B), and 4, 8 for LTX-2.3.",
+      "severity": "error"
+     },
+     {
+      "field": "summary",
+      "problem": "Check 2d caveat dropped. The draft says PDD reports state of the art at 4-8 NFE, but its own evidence shows PDD-short Midpoint (84.92) behind AnyFlow (84.95) on Wan 14B overall at 4 NFE. The paper's abstract makes the SOTA claim, but the draft should not state it without the exception.",
+      "suggestion": "Hedge to match the evidence, e.g. 'reports SOTA or near-SOTA quality at 4-8 NFE on several large models (best on Wan 14B video quality, Qwen-Image OneIG at 8 NFE; slightly behind AnyFlow on Wan 14B overall VBench at 4 NFE).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2d caveat missing. The ImageNet result is reported at guidance w=2.9. The paper says the 8-NFE setting shows an FID increase at this guidance and that a lower guidance scale mitigates it. The draft says 'one model per Runge-Kutta method supports NFE 1, 2, 4, and 8' without that caveat. The paper also trains three guidance-scale variants per RK method, not one.",
+      "suggestion": "Add: 'The 8-NFE FID rises at w=2.9; the paper reports that a lower guidance scale mitigates this at the cost of higher FID at lower NFE. Three guidance-scale variants (w=2.7, 2.9, 3.2) were trained per RK method; w=2.9 is shown in the main text.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2c selective comparison. For OneIG diversity at 8 NFE, the draft contrasts PDD-Midpoint (0.181) with DMD2 (0.109) only. The same table has Pi-Flow at 0.186 and PDD-Euler at 0.198, both higher than PDD-Midpoint. The claim of better diversity holds against DMD2 but not against all 8-NFE methods.",
+      "suggestion": "Write: 'OneIG diversity at 8 NFE is 0.181 for PDD-Midpoint vs 0.109 for DMD2 (Pi-Flow 0.186; PDD-Euler 0.198).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2d caveats missing for baselines on Wan. The paper marks DMD2 (FastGen) as the authors' re-implementation (**) and rCM's numbers as reported on proprietary prompts without diversity evaluation. The draft presents these baselines as directly comparable. Also, 'PDD-short' means 200 training iterations (best VBench at iteration 200 of 250); the draft does not explain the label.",
+      "suggestion": "Add: 'DMD2 is the authors' re-implementation in FastGen. rCM (not in this comparison) was reported on proprietary prompts. PDD-short is the checkpoint at 200 iterations, selected by best VBench score; PDD-long is 3k iterations with EMA.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "limitations",
+      "problem": "Check 5 attribution. The motion-increases-later-in-training and lower long-checkpoint VBench observations, and the LTX Euler-only choice, appear in the Results and Training sections, not in the paper's limitations or conclusion. Placing them under 'the authors concede' misattributes them. The paper's stated limitations are the data-free training, the ImageNet-only data-dependent setting, adaptive block-size selection, and discrete autoregressive models.",
+      "suggestion": "Split the field: attribute the three stated limitations (data-free training and future work beyond ImageNet-256; adaptive block-size selection; discrete autoregressive generalisation) to the conclusion. Mark the VBench/motion trade-off and the LTX Euler-only choice as results/training notes, e.g. 'Results note: the paper notes that LTX-2.3 used only the Euler method due to compute cost.'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "Checked the draft's numbers against Tables 2-5, the LTX judge result (142/35/123, 2.62 vs 2.59), Wan 14B VBench and diversity values, Qwen-Image 8-NFE values, and the ImageNet FID values. All these match the paper. The conclusion's 'first pure trajectory-based distillation method for few-step, high-resolution video' is an authors' claim, and the draft attributes it correctly; the related work does list hybrid methods (rCM, AnyFlow) it is contrasted with, so no contradiction was found. The idea, method (frozen/fine-tuned status, stop-gradient target, fused linear head at inference) and the data-free training description are faithful. The one factual error is the Euler/Midpoint model claim, which is wrong for Wan 14B and LTX-2.3. Other items are caveats or framing."
+   }
+  },
+  {
+   "revision": {
+    "summary": "Trajectory-based few-step distillation that avoids the Jacobian-vector-product and finite-difference machinery MeanFlow-style objectives rely on, reporting state of the art at four to eight function evaluations.",
+    "explained": {
+     "before": "State-of-the-art few-step distillation for video diffusion and flow models relied on variational score distillation and adversarial losses. These distribution-based losses are notoriously hard to optimize and prone to mode collapse, which shows up as reduced sample diversity and a lack of motion in generated video. Trajectory-based methods, by the paper's account, were bottlenecked on large video models by degraded video quality and costly training algorithms. They often relied on Jacobian-vector products or finite-difference approximations, which are expensive to evaluate on large-scale models or yield unstable training dynamics.",
+     "problem": "Prior trajectory-based methods were reported to fail at high-quality few-step video generation, and hybrid methods that add trajectory losses to distribution-matching objectives still suffer from alternating training objectives, high memory requirements, and mode collapse, with reduced diversity and often static videos.",
+     "idea": "Instead of distilling a single large multi-step-to-one-step mapping, train a parallel decoder that predicts multiple denoising steps within a fixed time block from a single network evaluation. The decoder learns a representation of mean velocity across each interval in the block directly by regression against teacher-estimated velocities, without differentiating through the mean velocity via JVPs or finite differences.",
+     "method": "PDD operates in the native latent space of each pretrained teacher model (video, audio, or image VAE latents). It trains a shared backbone plus N parallel linear output heads, one per discretized time step within a block, on top of the pretrained architecture. During training the student generates intermediate states via its own parallelized process, the teacher estimates mean velocities at those same states using a Runge-Kutta solver (Euler or midpoint), and the teacher's estimate is used as a fixed target with stop-gradient so gradients do not flow through it. The student's parallel decoding loss then regresses its own predicted mean velocities onto these teacher-estimated targets, so what is actually trained is a direct regression onto mean velocity rather than a derivative of it, and what is predicted at each step is that mean velocity over an interval rather than instantaneous noise, clean data, or a single-point velocity. At generation, the N heads are fused into one linear layer per block (Eq. 14-15), so inference adds no cost. The large-scale text-to-image and video experiments use data-free training, with on-policy rollouts from noise and prompts only.",
+     "evidence": "On LTX-2.3 text-to-video/audio (22B parameters, 10-second 720p), PDD at 8 NFE after only 250 training iterations is on par with the official 8-step distilled model, against a teacher that itself required 4x30 NFE. This was judged by a VLM (Gemini 3.1 Pro Preview) on 100 held-out prompts, with a mean rubric score of 2.62 against 2.59 (142 wins, 35 ties, 123 losses over 300 paired comparisons). On Wan2.1 14B text-to-video at 4 NFE, PDD-short Midpoint reaches VBench overall 84.92, behind AnyFlow (84.95) and above the 50x2-NFE UniPC teacher (83.90). The checkpoint was selected by best VBench score during training. On the paper's own diversity measure, the V-JEPA 2 pairwise cosine distance, PDD-short scores 0.0791 against DMD2's 0.0568 and is essentially tied with AnyFlow's 0.0786. The 50x2-NFE teacher is higher at 0.1263, so the diversity gain holds only relative to some distilled baselines. On Qwen-Image text-to-image (20B) at 8 NFE, PDD-Midpoint reports OneIG 0.541 (best among the compared 8-NFE methods), DPG-Bench 88.46, and GenEval 0.85. The PDD-Euler row at 8 NFE has OneIG 0.538, DPG-Bench 88.51, and GenEval 0.86. OneIG diversity is 0.181 against DMD2's 0.109, and PDD is the runner-up to DMD2 on human preference (HPSv2 31.56). Baseline numbers are the authors' re-evaluations of official checkpoints, and the reported PDD iterations were selected by best average across OneIG, DPG-Bench and GenEval, the same benchmarks reported. On ImageNet-256 at 1 NFE with the midpoint solver, PDD reaches FID 2.69, competitive with Pi-Flow's 2.85 though behind FreeFlow's 1.45. On ImageNet, one model per Runge-Kutta method supports NFE 1, 2, 4, and 8. The text-to-image and video models are trained for NFE 2, 4, 8 (Qwen-Image, Wan2.1) or 4, 8 (LTX-2.3). Qwen-Image and Wan2.1 1.3B were trained with both Euler and Midpoint, Wan2.1 14B with Midpoint only, and LTX-2.3 with Euler only.",
+     "limitations": "The authors concede that their large-scale text-to-image and video experiments rely on data-free training, and that investigating PDD in data-dependent settings beyond ImageNet-256 remains future work. They observe that motion in generated videos increases later in training, while the longer-trained Wan 14B checkpoint scores lower on VBench. They identify adaptive block-size selection as an unexplored direction and leave generalising parallel decoding to discrete autoregressive models to future work. LTX-2.3 is run only with the Euler solver due to compute cost.",
+     "why_it_matters": "The paper claims to be the first pure trajectory-based distillation method (no VSD or adversarial losses) for few-step, high-resolution video generation. It contrasts itself with hybrids such as rCM and AnyFlow that add trajectory losses to distribution-matching objectives. It aims to keep the diversity that distribution-based methods like DMD2 lose to mode collapse, and it does so with a single regression objective that sidesteps the JVP and finite-difference machinery MeanFlow-style training needs, at 4-8 NFE across 14B-22B-parameter production-scale models."
+    },
+    "changes": [
+     {
+      "finding": "Evidence said the text-to-image and video models all had separate Euler and Midpoint models, but the paper trains only one solver for some models.",
+      "action": "fixed",
+      "why": "The appendix says Wan2.1 14B uses Midpoint only, and the LTX-2.3 section says it uses Euler only. Qwen-Image and Wan2.1 1.3B were trained with both solvers. The sentence now says this and keeps the NFE sets unchanged."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.method",
+      "problem": "Check 3 (mechanisms): the draft says the student has 'N parallel linear output heads, one per discretized time step within a block'. The paper says the final layer is repeated N times, 'one for each time step in the grid' (Sec. 3, Eq. 13: W_0..W_{N-1}). The head count is N over the whole grid, not per block. Block size L only determines which heads are fused at inference (Eq. 14-15).",
+      "suggestion": "Replace with: 'a shared backbone plus N linear output heads, one per time step in the full discretization grid (the final layer repeated N times). At generation, the heads for each block are fused into one linear layer (Eq. 14-15).'",
+      "severity": "error"
+     },
+     {
+      "field": "explained.evidence (Wan2.1 14B diversity)",
+      "problem": "Check 2(d): the DMD2 Wan 14B row (VBench 84.40, V-JEPA 2 cosine 0.0568) is marked '**' in Table 5, meaning the authors' own re-implementation via FastGen, not an official checkpoint. The draft cites it as a baseline without this caveat, and the diversity gap versus DMD2 depends on it.",
+      "suggestion": "Add: 'DMD2 is the authors' re-implementation (FastGen), not an official checkpoint.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence (ImageNet-256)",
+      "problem": "Check 2(d): the paper attaches caveats the draft drops. Table 2's FID 2.69 is at guidance w=2.9 (the authors chose this as the balanced setting). Also, Sec. 5 and Fig. 6 say the 8-NFE setting shows an FID increase that depends on guidance scale. The draft says PDD 'supports NFE 1, 2, 4, and 8' without either caveat.",
+      "suggestion": "Add: 'FID 2.69 uses guidance scale 2.9. The paper notes FID rises at 8 NFE and that a lower guidance scale mitigates this, at the cost of FID at lower NFE.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence (LTX-2.3)",
+      "problem": "Check 2(d): the result comes from one VLM judge (Gemini 3.1 Pro Preview) on 100 prompts, with 2 VLM evaluations averaged per clip. The win/loss counts (142 vs 123) and the mean gap (2.62 vs 2.59) are small. The draft calls this 'on par' without noting that judge noise and the small margin limit how much this shows.",
+      "suggestion": "Add that the evaluation is a single VLM judge with averaged repeated calls, and that the gap is small relative to judge variance (the paper reports 'on par or better').",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence (Wan2.1 14B)",
+      "problem": "Check 2(c): the 14B table includes rCM at 4 NFE with VBench 84.92, the same as PDD-short's 84.92. The draft omits rCM from the 14B comparison while describing rCM as a hybrid elsewhere. Table 5 marks rCM as reported on proprietary prompts without diversity evaluation, so it is not directly comparable. The draft should say so, since this matters for the abstract's SOTA claim.",
+      "suggestion": "Add a note: 'rCM reports 84.92 at 4 NFE on proprietary prompts, so it is not directly comparable to the Self-Forcing prompt set used here.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.limitations",
+      "problem": "Check 5: the motion-increases-later-in-training observation and the lower VBench score of the long 14B checkpoint come from the Results section (Sec. 5, Fig. 18), not the limitations, discussion, or conclusion. The draft lists them among limitations without marking them as the atlas's grouping.",
+      "suggestion": "Move this to the evidence field, or label it as a results observation rather than a conceded limitation.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.why_it_matters",
+      "problem": "Check 1: 'the first pure trajectory-based distillation method ... for few-step, high-resolution video generation' is the authors' own claim (Conclusion). The draft correctly attributes it. However, the paper's related work cites eFlow [41] as a trajectory/solution-flow video generator, so the claim depends on the 'distillation' and 'from-scratch' qualifiers. The draft should keep the claim attributed and not present it as established.",
+      "suggestion": "Keep 'The paper claims' and add that the claim is the authors' own and rests on the distillation qualifier (eFlow [41] is a trajectory-style video method trained from scratch).",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "Checked every number in evidence against Tables 2-5 and the LTX judge results: the values are correct (e.g., Wan 14B 84.92 vs AnyFlow 84.95 vs teacher 83.90; Qwen 8-NFE PDD-Midpoint OneIG 0.541 / DPG 88.46 / GenEval 0.85; ImageNet FID 2.69; diversity 0.0791 vs 0.0568 vs 0.0786; the LTX 142/35/123 split). The baselines and variants named are correct, the Qwen checkpoint-selection caveat is present, and the training-variant NFE and Euler/Midpoint assignments are correct. The one material mechanism error is the head count and scope (N heads over the grid, not per block). The remaining findings are missing caveats and framing. No unsupported facts were found beyond the framing words 'production-scale'. The idea field matches the paper's central contribution."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written (Opus resolved the remaining error)",
+ "left": [
+  {
+   "field": "explained.method",
+   "problem": "Check 3 (mechanisms): the draft says the student has 'N parallel linear output heads, one per discretized time step within a block'. The paper says the final layer is repeated N times, 'one for each time step in the grid' (Sec. 3, Eq. 13: W_0..W_{N-1}). The head count is N over the whole grid, not per block. Block size L only determines which heads are fused at inference (Eq. 14-15).",
+   "suggestion": "Replace with: 'a shared backbone plus N linear output heads, one per time step in the full discretization grid (the final layer repeated N times). At generation, the heads for each block are fused into one linear layer (Eq. 14-15).'",
+   "severity": "error"
+  }
+ ],
+ "written": true
+}

@@ -26,8 +26,8 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
+  verified_on: '2026-12-13'
+  verified_by: 'audit 2026-12-13: sonnet revised from full text, haiku re-checked'
 summary: Argues an autoregressive normalizing flow is structurally just an autoregressive transformer,
   then fuses a vision-language stream with a flow stream through residual connections so flow-generated
   visual tokens land in the same key-value cache as text with no re-encoding.
@@ -46,12 +46,15 @@ abstract: Deep generative models have advanced rapidly across text and vision, m
   multimodal understanding benchmarks, validating autoregressive flows as a viable foundation for unified
   multimodal modeling.
 explained:
-  before: 'Unified multimodal generation systems that both understand and generate interleaved text and
-    images had converged on pairing an autoregressive language model for text with a diffusion-based image
-    generator, glued together (e.g. via a mixture-of-transformers or cross-attention bridge). This leaves
-    a structural mismatch: text generation is causal and single-pass with a KV-cache, while image generation
-    is iterative denoising over many steps with no natural causal structure, so visual outputs cannot
-    enter the language model''s cache the way text tokens do without extra re-encoding.'
+  before: 'A popular paradigm for unified multimodal generation pairs autoregressive language modeling
+    for text with diffusion-based image denoising within a single backbone (e.g. Transfusion, Show-o,
+    BAGEL), while discrete-tokenization models (e.g. Emu3, Janus-Pro) avoid this hybrid by quantizing
+    images, which the paper says introduces information loss and limits fidelity. Mixture-of-Transformers
+    (MoT), adopted in BAGEL, routes modalities to modality-specific feed-forward parameters while sharing
+    attention. In the diffusion hybrids the paper sees a structural mismatch: text is generated causally
+    under a left-to-right mask with a KV-cache, while images require iterative denoising, often with different
+    attention patterns, so generated images cannot directly enter the causal KV-cache as reusable context
+    and a separate re-encoding step is needed.'
   problem: Design a unified architecture where the visual generator shares the same causal, KV-cacheable,
     left-to-right computational structure as the language model, so that generated visual tokens can be
     consumed by later steps exactly like generated text tokens, without a separate diffusion sub-process.
@@ -61,49 +64,57 @@ explained:
     causal mask, so text and flow-generated visual latents both live in the same sequence and cache.
   method: 'The architecture (Pretzel) has two streams under one causal mask: a frozen pretrained VLM (Qwen2.5-VL-7B-Instruct)
     that processes the full interleaved text-image sequence, and a trainable TarFlow stream of causal
-    affine-coupling blocks that models visual latents autoregressively. They exchange information at every
-    position through zero-initialized projections: the VLM''s hidden state is injected into the flow stream
-    as a conditioning signal, and the flow stream''s correction is injected back into the VLM''s output
-    distribution. A ''deep-shallow'' design splits the flow into shallow visual-only blocks (alternating
-    scan directions) that first transform FAE latents into a simpler intermediate representation, and
-    a single deep autoregressive pass that models that intermediate representation conditioned on the
-    full multimodal context. The FAE (Feature Auto-Encoder) is a frozen encoder built on DINOv2-g/14 features
-    that supplies one shared continuous latent space used both as the VLM''s visual input and as the flow''s
-    generation target. The VLM and FAE are frozen throughout; the deep TarFlow (24 transformer layers,
-    width 3072), the shallow flow blocks (2 blocks of 4 layers each, width 3072), a visual adapter (one
-    MLP plus one FiLM layer), and the zero-initialized skip connections are trained, in three stages (adapter
-    and skip connections only activate/train in later stages), for 3.6B trainable parameters total on
-    top of the 10.6B-parameter full model. Because generated visual latents are produced in the FAE/flow''s
-    own causal pass and mapped once through the adapter into VLM representation space, they enter the
-    shared KV-cache directly rather than needing to be re-encoded by a separate vision encoder.'
+    Transformer blocks that predict per-position affine parameters (mean and scale) autoregressively (the
+    autoregressive flow of the paper''s Eq. 2.2) to model visual latents. They exchange information at
+    every position through zero-initialized projections: the VLM''s hidden state is injected into the
+    flow stream as a conditioning signal, and the flow stream''s correction is injected back into the
+    VLM''s output distribution. A ''deep-shallow'' design splits the flow into shallow visual-only blocks
+    (alternating scan directions) that first transform FAE latents into a simpler intermediate representation,
+    and a single deep autoregressive pass that models that intermediate representation conditioned on
+    the full multimodal context. The FAE (Feature Auto-Encoder) is a frozen encoder built on DINOv2-g/14
+    features that supplies one shared continuous latent space used both as the VLM''s visual input and
+    as the flow''s generation target. The VLM and FAE are frozen throughout. Table 1 lists 10.6B total
+    parameters, of which 3.6B are trainable: the deep TarFlow (24 transformer layers, width 3072), the
+    shallow flow blocks (2 blocks of 4 layers each, width 3072), a visual adapter (one MLP plus one FiLM
+    layer), and the skip projections. Training has three stages: Stage 1 trains the deep and shallow flow
+    for text-to-image generation with the VLM frozen, Stage 2 trains only the adapter on image-to-text
+    tasks, and Stage 3 activates the zero-initialized vertical skip connections and jointly trains on
+    understanding, generation, editing and interleaved data. Because generated visual latents are produced
+    in the FAE/flow''s own causal pass and mapped once through the adapter into VLM representation space,
+    they enter the shared KV-cache directly rather than needing to be re-encoded by a separate vision
+    encoder.'
   evidence: At 10.6B total parameters and 256x256 resolution, STARFlow2 reports GenEval overall 0.82 (Single
     Object 0.99, Two Objects 0.89, Counting 0.84, Colors 0.80, Position 0.86, Color Attributes 0.56),
-    matching BAGEL-14B (0.82) and FLUX.1[dev]-12B (0.82) and beating Janus-Pro-7B (0.80), though trailing
-    TUNA-7B (0.90) and Mogao-7B (0.89). On DPG-Bench it scores 84.94 overall, ahead of Mogao-7B (84.33)
-    and BLIP3-o-8B (81.60), but behind BAGEL-14B (85.07), Show-o2-7B (86.14), and TUNA-7B (86.76). On
-    multimodal understanding it scores MME-P 1528.8, GQA 55.8, SEED-Bench 71.1, MMBench-en 71.5, MMMU-val
-    44.7, AI2D 67.7, notably below its own frozen backbone Qwen2.5-VL-Instruct (MME 1677.9, GQA 60.7,
-    SEED 83.8) and below BAGEL-14B on SEED/MMMU -- so joint training costs some understanding quality
-    relative to the frozen VLM alone. An ablation (their Table 4) shows joint Stage-3 training lifts GenEval
-    from 0.51 (Stage-1, text-to-image only) to 0.82 and DPG-Bench from 82.02 to 84.94. Training used 64
-    H100 GPUs, global batch size 1024, AdamW, learning rate 1e-4 (stages 1-2) then 5e-5 (stage 3), bfloat16.
-    No guidance scale, guidance interval, or sampling step count is reported because flow-based visual
-    generation here is a single autoregressive pass, not iterative denoising, so the diffusion-style guidance/step
-    axis this atlas tracks does not apply to this paper's own image-generation numbers.
-  limitations: The paper concedes the multi-stage training procedure adds complexity and risk of under-optimization
-    at each stage. Image quality and fine-grained fidelity (including text rendering) are bounded by the
-    frozen FAE latent space, since the flow can only be as good as the representation it is decoding.
-    STARFlow2 is not state-of-the-art on every benchmark (it trails TUNA-7B and Mogao-7B on GenEval, and
-    several 7B/14B baselines on DPG-Bench and multimodal understanding scores), and the authors attribute
-    the gap to needing more data scale, training stability, and better visual representation learning.
-    A reported ablation shows that naively combining the VLM and TarFlow via horizontal mixture-of-transformers-style
-    fusion fails in two ways -- freezing the VLM while training only the flow branch degrades generation
-    quality, while jointly finetuning the VLM collapses its understanding performance (MME drops to roughly
-    800) -- which the paper uses to justify its vertical, skip-connection design instead, but which also
-    shows the naive alternative genuinely does not work.
+    matching BAGEL-14B (0.82, the row without LLM rewriting) and beating Janus-Pro-7B (0.80), though trailing
+    TUNA-7B (0.90) and Mogao-7B (0.89). FLUX.1[dev]-12B also scores 0.82, but that row is marked with
+    the paper's dagger for LLM prompt rewriting, and BAGEL with rewriting reaches 0.88. On DPG-Bench it
+    scores 84.94 overall in Tables 3 and 4, ahead of Mogao-7B (84.33) and BLIP3-o-8B (81.60), but behind
+    BAGEL-14B (85.07), Show-o2-7B (86.14), and TUNA-7B (86.76). The paper's text and conclusion state
+    84.14 for DPG-Bench, which conflicts with its own tables. On multimodal understanding, evaluated at
+    256x256 because of the current FAE encoder constraint, it scores MME-P 1528.8, GQA 55.8, SEED-Bench
+    71.1, MMBench-en 71.5, MMMU-val 44.7, AI2D 67.7. Table 1 lists higher scores for the published Qwen2.5-VL-Instruct
+    (MME-P 1677.9, GQA 60.7, SEED 75.5, MMMU 50.6) and for BAGEL-14B on MMMU (55.3). The paper attributes
+    understanding to the preserved frozen VLM and reports no ablation that isolates a cost of joint training,
+    so the gap is not explained by the paper. An ablation (their Table 4) shows joint Stage-3 training
+    lifts GenEval from 0.51 (Stage-1, text-to-image only) to 0.82 and DPG-Bench from 82.02 to 84.94. In
+    Section 5.3 the authors report, without a table, that under MoT-style fusion freezing the VLM and
+    training only the TarFlow branch gives inferior generation (Figure 6), which they say is potentially
+    because horizontal fusion is ill-suited to single-pass causal flows, while jointly finetuning the
+    VLM drops MME to about 800. Training used 64 H100 GPUs, global batch size 1024, AdamW, learning rate
+    1e-4 (stages 1-2) then 5e-5 (stage 3), bfloat16. No guidance scale, guidance interval, or sampling
+    step count is reported because flow-based visual generation here is a single autoregressive pass,
+    not iterative denoising, so the diffusion-style guidance/step axis this atlas tracks does not apply
+    to this paper's own image-generation numbers.
+  limitations: The paper concedes the multi-stage training procedure adds complexity and may lead to under-optimization.
+    It states that the current FAE encoder constrains image resolution to 256x256 and that fine-grained
+    visual fidelity and text rendering are limited by the FAE latent space. STARFlow2 is not state-of-the-art
+    on every benchmark (it trails TUNA-7B and Mogao-7B on GenEval, and several 7B/14B baselines on DPG-Bench
+    and multimodal understanding scores). The paper lists improving data scale, training stability, visual
+    representation learning, and long-context interleaved generation as future work.
   why_it_matters: 'It turns TarFlow''s causal-Transformer structure into a load-bearing architectural
     fact: because a normalizing flow can share a literal KV-cache with a language model, it offers a route
     to unified multimodal generation without the causal/diffusion structural mismatch that other unified
-    models carry, at the cost (shown in their own ablations) of some loss in multimodal understanding
-    relative to the frozen backbone.'
+    models carry, at the cost of lower understanding scores than the published Qwen2.5-VL-Instruct in
+    Table 1 (the paper attributes understanding to the preserved frozen VLM and reports no ablation isolating
+    this gap).'
   depth: full-text

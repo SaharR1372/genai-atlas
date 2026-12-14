@@ -1,0 +1,206 @@
+{
+ "paper": "searchgen-2026",
+ "tier": "emerging",
+ "started": "2026-12-14T03:13:13+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Adds a search-equipped reasoner in front of an image generator, and co-trains the two so the generator internalizes what it can and the reasoner searches only what remains outside its knowledge. Releases SearchGen-20K (20,939 prompt records) and SearchGen-Bench.",
+    "explained": {
+     "before": "Prior visual-generation benchmarks such as GenAI-Bench, T2I-CompBench, DALL-Eval and HEIM tested compositionality and aesthetics within concepts the generator already knew. The paper's related work describes Re-Imagen, RDM and KNN-Diffusion as conditioning generation on retrieved content and IP-Adapter as injecting visual exemplars, and says a common thread of such pipelines is that search is always on, triggering retrieval for every prompt regardless of whether the generator already has adequate knowledge. It describes Gen-Searcher as training an agentic searcher with SFT and RL while keeping the image generator frozen, and says none of the earlier methods co-trains the search policy with the generator.",
+     "problem": "Generators are trained on fixed corpora while user requests are open-ended and evolving, covering new characters, trending entities and events after the training cutoff. Unconditional retrieval that fires on every prompt actively hurts prompts the generator already handles, through concept corruption where search overrides correct internal knowledge and a copy effect where references become copying templates.",
+     "idea": "Treat knowledge as generator-specific and shifting rather than fixed. Define a boundary between what a given generator can internalize through training and what must stay in external context, and learn that boundary by first teaching the generator to expand what it can internalize, then training a reasoner to search only for what falls outside the strengthened generator's new boundary.",
+     "method": "The paper builds SearchGen-20K, 20,939 prompt records (20,188 training rows) across twelve failure categories and twenty-two domains, annotated with 5.2 knowledge gaps per prompt on average, plus SearchGen-Corpus-1M, 159,027 archived search sessions, 1,097,961 unique search URLs and 705,838 cached downloads, for offline reproducible evaluation. A three-stage reasoner, warm-started by finetuning Qwen3-VL-8B on expert trajectories (about 10,000 in Section 3.3 and about 20,000 in Algorithm 1 and Table 9; the paper gives both figures), gates which knowledge gaps, those rated critical or important, trigger at most three search queries, filters retrieved references down to what fills the specific gap, and integrates them into an enriched text prompt. Co-training then runs one online iterative Diffusion-DPO phase that trains the image generator, co-trained on Flux.2-Klein-4B and Bagel-7B (Flux.2-Klein-9B is evaluated only as an untrained baseline), on preference pairs built from top- and worst-scored search-augmented generations, followed by one rejection-sampling finetuning phase that retrains the reasoner on only positive-advantage trajectories rolled out against the now-stronger generator; more rounds are left to future work. This is generator-specific co-training layered on top of existing text-to-image models rather than a new base generative objective: the reasoner is recalibrated to the DPO-strengthened generator, and the search policy is a joint property of the generator-reasoner pair. It makes no claim about the pixel, latent or token space of the underlying generator beyond whatever each tested model already uses.",
+     "evidence": "On SearchGen-Bench, an author-built benchmark scored by a Gemini-3-Flash judge (Spearman 0.87 with humans), open-weight generators score only 21 to 28 out of 100 on search-intensive prompts against 49 to 67 on the NoSearch stratum (Table 7: Bagel 49.3 to 21.5, Qwen-Image 67.4 to 27.9), with drops of up to about 40 points across generators, invisible to benchmarks like GenAI-Bench, where Flux.2-Klein-9B scores above 4.0 out of 5.0. The paper's text puts the NoSearch band at 63 to 75 for all generators, which Table 7 does not match for Bagel and Klein. Naive unconditional search actively hurts, Qwen-Image-2 drops from 70.7 to 60.4 on no-search prompts once search is forced on every prompt. The teach-then-search co-training recipe raises Klein-4B from 26.4 at the warm-started stage to 29.2 after generator DPO and 31.8 after the reasoner RFT stage, slightly above a Gemini-3-Flash oracle reasoner's 31.2 on the same generator. On the 100-prompt NoSearch subset, the co-trained system scores 56.9 versus 49.9 for the no-search DPO generator, a gain of 7.0, but from the SFT warm-start the change is 54.6 to 56.9, a gain of 2.3, and Phase 1 dipped to 54.0. Bagel-7B improves similarly, 23.4 to 24.7 to 26.8 across the same three stages.",
+     "limitations": "The authors concede they ran only one co-training cycle and do not know whether further iteration keeps helping, tested only 4 and 7 billion parameter generators so the scaling trajectory is untested, leave open whether richer reward signals would help on the hardest prompt tier, and do not know whether the knowledge boundary could be predicted without full co-training through cheaper probing or uncertainty estimates. They also note the Gemini-3-Flash VLM judge may introduce noisy rewards, even though it correlates with humans (Spearman 0.87).",
+     "why_it_matters": "It reframes a class of generation failures as missing world knowledge rather than missing rendering capability, and shows that indiscriminate tool use is actively harmful, so search-augmented generation needs a learned, generator-specific policy for when to search rather than a fixed retrieval trigger."
+    },
+    "changes": [
+     {
+      "finding": "orgs: 'TIGER-Lab' not in paper",
+      "action": "rejected",
+      "why": "The entry has no orgs field and no mention of TIGER-Lab, so there is nothing to change; the entry's fields are fixed to summary and the seven explained fields."
+     },
+     {
+      "finding": "Dataset size 20,839 wrong",
+      "action": "fixed",
+      "why": "Paper gives 20,939 prompt records and 20,188 training rows; 20,840 is the production prompts analysed."
+     },
+     {
+      "finding": "Corpus-1M numbers wrong",
+      "action": "fixed",
+      "why": "Replaced with the paper's 159,027 sessions, 1,097,961 unique URLs and 705,838 cached downloads."
+     },
+     {
+      "finding": "Co-training described as alternating",
+      "action": "fixed",
+      "why": "Paper runs one DPO pass then one RFT pass (Algorithm 1, Appendix F); more rounds are future work."
+     },
+     {
+      "finding": "Klein-9B implied co-trained",
+      "action": "fixed",
+      "why": "Only Klein-4B and Bagel-7B are co-trained; Klein-9B appears only as a baseline."
+     },
+     {
+      "finding": "Gate drops 'important' gaps",
+      "action": "fixed",
+      "why": "Section 3.1 says gaps rated critical or important trigger search."
+     },
+     {
+      "finding": "'Generator-agnostic post-training' contradicts paper",
+      "action": "fixed",
+      "why": "The paper stresses generator-specific boundary and calibration; only the SFT warm-start is generator-agnostic."
+     },
+     {
+      "finding": "Trajectory count 10,000 chosen silently",
+      "action": "fixed",
+      "why": "Paper gives about 10,000 in Section 3.3 and about 20,000 elsewhere; entry now states both."
+     },
+     {
+      "finding": "Open-generator NoSearch band 67 to 75 contradicts Table 7",
+      "action": "fixed",
+      "why": "Table 7 gives open generators 49.3 to 67.4 on NoSearch; entry cites the table, notes the text's 63 to 75 band mismatch, and rephrases the collapse as up to about 40 points."
+     },
+     {
+      "finding": "Missing caveats on benchmark, judge and selectivity baseline",
+      "action": "fixed",
+      "why": "Added author-built benchmark, Gemini-3-Flash judge with 0.87 Spearman, 100-prompt subset, and the +7.0 versus +2.3 distinction. Also changed 'close to' the oracle to 'slightly above', matching the paper's 31.8 versus 31.2."
+     },
+     {
+      "finding": "'before' overgeneralizes that prior systems trigger retrieval on every prompt",
+      "action": "fixed",
+      "why": "Reworded as the paper's own related-work claim, noting Gen-Searcher trains a searcher with a frozen generator and that none co-trains the search policy."
+     },
+     {
+      "finding": "Summary says generator gets search access and omits co-training; 20,000 examples",
+      "action": "fixed",
+      "why": "Paper's reasoner holds the search tools; summary now describes co-training and gives 20,939 records."
+     },
+     {
+      "finding": "Limitations omit judge reward noise",
+      "action": "fixed",
+      "why": "Appendix F lists noisy VLM-judge rewards as a limitation; added."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.method",
+      "problem": "Check 3 (mechanism). The draft says the filtered references are 'integrated into an enriched text prompt', which implies the generator receives only text. Section 3.1 (Stage 3) says that 'in addition to the raw photograph, the generator receives grounded citations naming exactly what to borrow'. The generator is conditioned on both the raw reference image and the enriched text.",
+      "suggestion": "Replace with: the filter keeps the reference that fills the gap, and the integrate stage fuses it into an enriched text prompt with grounded citations (e.g. 'following Image 1, render ...'), while the raw reference image is also passed to the generator (§3.1, Stage 3).",
+      "severity": "error"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2(d), caveats. The 31.8 vs 31.2 comparison is described as the co-trained system 'slightly above' the oracle. The paper reports these as single-run numbers with no variance, and the gap is 0.6 points. The oracle is the same Gemini-3-Flash model used as the evaluation judge, which the draft does not mention. These caveats are omitted.",
+      "suggestion": "Add that the 0.6-point margin is from single runs with no variance reported, and that the oracle reasoner and the evaluation judge are both Gemini-3-Flash. The paper itself calls it 'slightly exceeds' and attributes the comparison to matched compute.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.limitations",
+      "problem": "The paper's own appendix (B.1, 'TextualSearch stratum') states a negative result the draft omits. For Klein-4B-DPO, both Blind Search and Generator-Adaptive Search score below the no-search baseline on the TextualSearch hardest prompts. This is a clear case of the calibrated search hurting, and it bears directly on the 'selectivity' claim.",
+      "suggestion": "Add to limitations: 'For Klein-4B-DPO on TextualSearch prompts, both search policies score below the no-search baseline (Appendix B.1), which the authors attribute to internalized contextual knowledge and compositional reasoning that neither parameterization nor single-pass search captures.'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "Most numbers check out against Tables 5, 6 and 7 (Table 7 NoSearch band 49–67 and search-intensive band 21–28; Klein 26.4→29.2→31.8; oracle 31.2; NoSearch 49.9→56.9; Bagel 23.4→24.7→26.8; 20,939 records, 20,188 rows, 159,027 sessions, 1,097,961 URLs, 705,838 downloads). The draft correctly notes the NoSearch band mismatch with Table 7 and the 10,000 vs 20,000 SFT discrepancy. Related-work claims about Re-Imagen, RDM, KNN-Diffusion, IP-Adapter, Gen-Searcher (frozen generator) and \"none co-trains the search policy\" match the paper. The idea statement matches the paper's central contribution. The limitations match Appendix F and the conclusion. The main defect is the mechanism omission in the integrate stage; the rest are caveat and completeness nuances."
+   }
+  },
+  {
+   "revision": {
+    "summary": "Adds a search-equipped reasoner in front of an image generator, and co-trains the two so the generator internalizes what it can and the reasoner searches only what remains outside its knowledge. Releases SearchGen-20K (20,939 prompt records) and SearchGen-Bench.",
+    "explained": {
+     "before": "Prior visual-generation benchmarks such as GenAI-Bench, T2I-CompBench, DALL-Eval and HEIM tested compositionality and aesthetics within concepts the generator already knew. The paper's related work describes Re-Imagen, RDM and KNN-Diffusion as conditioning generation on retrieved content and IP-Adapter as injecting visual exemplars, and says a common thread of such pipelines is that search is always on, triggering retrieval for every prompt regardless of whether the generator already has adequate knowledge. It describes Gen-Searcher as training an agentic searcher with SFT and RL while keeping the image generator frozen, and says none of the earlier methods co-trains the search policy with the generator.",
+     "problem": "Generators are trained on fixed corpora while user requests are open-ended and evolving, covering new characters, trending entities and events after the training cutoff. Unconditional retrieval that fires on every prompt actively hurts prompts the generator already handles, through concept corruption where search overrides correct internal knowledge and a copy effect where references become copying templates.",
+     "idea": "Treat knowledge as generator-specific and shifting rather than fixed. Define a boundary between what a given generator can internalize through training and what must stay in external context, and learn that boundary by first teaching the generator to expand what it can internalize, then training a reasoner to search only for what falls outside the strengthened generator's new boundary.",
+     "method": "The paper builds SearchGen-20K, 20,939 prompt records (20,188 training rows) across twelve failure categories and twenty-two domains, annotated with 5.2 knowledge gaps per prompt on average, plus SearchGen-Corpus-1M, 159,027 archived search sessions, 1,097,961 unique search URLs and 705,838 cached downloads, for offline reproducible evaluation. A three-stage reasoner, warm-started by finetuning Qwen3-VL-8B on expert trajectories (about 10,000 in Section 3.3 and about 20,000 in Algorithm 1 and Table 9; the paper gives both figures), gates which knowledge gaps, those rated critical or important, trigger at most three search queries, filters retrieved references down to the one that fills the specific gap, and integrates them by fusing the prompt, gap analysis and retrieved knowledge into an enriched text prompt with grounded citations naming exactly what to borrow (for example, following Image 1, render ...), while the raw reference image is also passed to the generator. Co-training then runs one online iterative Diffusion-DPO phase that trains the image generator, co-trained on Flux.2-Klein-4B and Bagel-7B (Flux.2-Klein-9B is evaluated only as an untrained baseline), on preference pairs built from top- and worst-scored search-augmented generations, followed by one rejection-sampling finetuning phase that retrains the reasoner on only positive-advantage trajectories rolled out against the now-stronger generator; more rounds are left to future work. This is generator-specific co-training layered on top of existing text-to-image models rather than a new base generative objective: the reasoner is recalibrated to the DPO-strengthened generator, and the search policy is a joint property of the generator-reasoner pair. It makes no claim about the pixel, latent or token space of the underlying generator beyond whatever each tested model already uses.",
+     "evidence": "On SearchGen-Bench, an author-built benchmark scored by a Gemini-3-Flash judge (Spearman 0.87 with humans), open-weight generators score only 21 to 28 out of 100 on search-intensive prompts against 49 to 67 on the NoSearch stratum (Table 7: Bagel 49.3 to 21.5, Qwen-Image 67.4 to 27.9), with drops of up to about 40 points across generators, invisible to benchmarks like GenAI-Bench, where Flux.2-Klein-9B scores above 4.0 out of 5.0. The paper's text puts the NoSearch band at 63 to 75 for all generators, which Table 7 does not match for Bagel and Klein. Naive unconditional search actively hurts, Qwen-Image-2 drops from 70.7 to 60.4 on no-search prompts once search is forced on every prompt. The teach-then-search co-training recipe raises Klein-4B from 26.4 at the warm-started stage to 29.2 after generator DPO and 31.8 after the reasoner RFT stage, slightly above a Gemini-3-Flash oracle reasoner's 31.2 on the same generator. On the 100-prompt NoSearch subset, the co-trained system scores 56.9 versus 49.9 for the no-search DPO generator, a gain of 7.0, but from the SFT warm-start the change is 54.6 to 56.9, a gain of 2.3, and Phase 1 dipped to 54.0. Bagel-7B improves similarly, 23.4 to 24.7 to 26.8 across the same three stages.",
+     "limitations": "The authors concede they ran only one co-training cycle and do not know whether further iteration keeps helping, tested only 4 and 7 billion parameter generators so the scaling trajectory is untested, leave open whether richer reward signals would help on the hardest prompt tier, and do not know whether the knowledge boundary could be predicted without full co-training through cheaper probing or uncertainty estimates. They also note the Gemini-3-Flash VLM judge may introduce noisy rewards, even though it correlates with humans (Spearman 0.87).",
+     "why_it_matters": "It reframes a class of generation failures as missing world knowledge rather than missing rendering capability, and shows that indiscriminate tool use is actively harmful, so search-augmented generation needs a learned, generator-specific policy for when to search rather than a fixed retrieval trigger."
+    },
+    "changes": [
+     {
+      "finding": "explained.method said retrieved references are integrated into an enriched text prompt, implying the generator receives only text.",
+      "action": "fixed",
+      "why": "Section 3.1 Stage 3 says that in addition to the raw photograph the generator receives grounded citations naming what to borrow. The method now says the integrate stage produces an enriched text prompt with grounded citations and that the raw reference image is also passed to the generator."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "evidence",
+      "problem": "Check 2(d): the 70.7 to 60.4 Qwen-Image-2 harm figure is measured on the 100-prompt NoSearch subset, which Section 2.4 says was selected because generators already perform well there. Measuring a drop on a subset chosen for high baseline scores can overstate harm through regression to the mean. The paper does not discuss this, and the draft does not mention it.",
+      "suggestion": "Add the caveat: 'on the 100-prompt NoSearch subset, which was selected where generators performed well without search, so the drop may be partly a selection effect.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2(d): Table 6 gives single point estimates with no seeds or variance. The Klein-4B Phase 2 result (31.8) exceeds the oracle (31.2) by 0.6 points on a 651-prompt set. The draft reports this as 'slightly above' without noting that the margin is within unreported noise. The paper's 'matches or exceeds frontier-oracle scores at every tier' claim has the same weakness.",
+      "suggestion": "Hedge: 'Phase 2 reaches 31.8 against 31.2 for the frontier oracle, a 0.6-point difference from single runs with no reported variance.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "method",
+      "problem": "Check 3: Appendix E.2 says the DPO reward is the Qwen3-VL-8B judge served via vLLM, while the Gemini-3-Flash judge is the evaluation judge. The draft does not say which judge supplies the training reward, and its limitations entry attributes the noisy-reward concern to the Gemini judge. Also, Table 10 shows the generator DPO uses LoRA (rank 64, attention layers), which the draft leaves out, though 'internalize into parameters' depends on it.",
+      "suggestion": "State that Phase 1 uses a Qwen3-VL-8B VLM judge (Appendix E.2) as the DPO reward, that the generator DPO is LoRA rank 64 on attention layers (Table 10), and that Gemini-3-Flash is the evaluation judge.",
+      "severity": "nuance"
+     },
+     {
+      "field": "method",
+      "problem": "Check 3 / completeness: §3.3 states that Phase 1 DPO also builds noise robustness, because the generator learns to use imperfect search-augmented references without being dominated by their noise. The draft describes Phase 1 only as internalizing stable knowledge, which drops a stated mechanism the paper relies on for Phase 2.",
+      "suggestion": "Add: 'Phase 1 also trains noise robustness, since the generator learns from search-augmented inputs and so learns to use imperfect references without being dominated by their noise (§3.3).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "problem",
+      "problem": "Check 2(c)/wording: the draft says unconditional retrieval 'fires on every prompt'. The paper's BlindSearch 'searches for every nominated gap regardless of whether search actually helps' (§2.5). Gap nomination is per prompt, so 'every prompt' is a slight overstatement of the mechanism.",
+      "suggestion": "Use the paper's wording: 'search runs for every nominated knowledge gap regardless of whether it helps.'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked the novelty framing, all numbers in evidence against Tables 5, 6 and 7, mechanism descriptions, the idea, limitations and unsupported facts. No hard errors: the numbers match the paper, the Phase 0/1/2 progression and the NoSearch-subset figures are correct, the training-row and corpus counts match, the 10,000 vs 20,000 SFT figures are both reported, and the limitations trace to Appendix F and the conclusion. The findings are nuance-level: a subset selection effect, unreported variance on a sub-point margin, the DPO reward and LoRA detail that the draft omits, a dropped noise-robustness mechanism, and a slight overstatement of 'every prompt'."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "evidence",
+   "problem": "Check 2(d): the 70.7 to 60.4 Qwen-Image-2 harm figure is measured on the 100-prompt NoSearch subset, which Section 2.4 says was selected because generators already perform well there. Measuring a drop on a subset chosen for high baseline scores can overstate harm through regression to the mean. The paper does not discuss this, and the draft does not mention it.",
+   "suggestion": "Add the caveat: 'on the 100-prompt NoSearch subset, which was selected where generators performed well without search, so the drop may be partly a selection effect.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "Check 2(d): Table 6 gives single point estimates with no seeds or variance. The Klein-4B Phase 2 result (31.8) exceeds the oracle (31.2) by 0.6 points on a 651-prompt set. The draft reports this as 'slightly above' without noting that the margin is within unreported noise. The paper's 'matches or exceeds frontier-oracle scores at every tier' claim has the same weakness.",
+   "suggestion": "Hedge: 'Phase 2 reaches 31.8 against 31.2 for the frontier oracle, a 0.6-point difference from single runs with no reported variance.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "method",
+   "problem": "Check 3: Appendix E.2 says the DPO reward is the Qwen3-VL-8B judge served via vLLM, while the Gemini-3-Flash judge is the evaluation judge. The draft does not say which judge supplies the training reward, and its limitations entry attributes the noisy-reward concern to the Gemini judge. Also, Table 10 shows the generator DPO uses LoRA (rank 64, attention layers), which the draft leaves out, though 'internalize into parameters' depends on it.",
+   "suggestion": "State that Phase 1 uses a Qwen3-VL-8B VLM judge (Appendix E.2) as the DPO reward, that the generator DPO is LoRA rank 64 on attention layers (Table 10), and that Gemini-3-Flash is the evaluation judge.",
+   "severity": "nuance"
+  },
+  {
+   "field": "method",
+   "problem": "Check 3 / completeness: §3.3 states that Phase 1 DPO also builds noise robustness, because the generator learns to use imperfect search-augmented references without being dominated by their noise. The draft describes Phase 1 only as internalizing stable knowledge, which drops a stated mechanism the paper relies on for Phase 2.",
+   "suggestion": "Add: 'Phase 1 also trains noise robustness, since the generator learns from search-augmented inputs and so learns to use imperfect references without being dominated by their noise (§3.3).'",
+   "severity": "nuance"
+  },
+  {
+   "field": "problem",
+   "problem": "Check 2(c)/wording: the draft says unconditional retrieval 'fires on every prompt'. The paper's BlindSearch 'searches for every nominated gap regardless of whether search actually helps' (§2.5). Gap nomination is per prompt, so 'every prompt' is a slight overstatement of the mechanism.",
+   "suggestion": "Use the paper's wording: 'search runs for every nominated knowledge gap regardless of whether it helps.'",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

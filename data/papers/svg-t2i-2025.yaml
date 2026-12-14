@@ -30,54 +30,57 @@ status:
   code: released
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
-summary: Scales SVG's frozen-DINOv3 recipe from ImageNet to text-to-image, reporting a 0.75 GenEval score
-  and 85.78 DPG-Bench with full open-source release — the direct competitor to Scale-RAE, published about
-  a month apart on essentially the same question.
+  verified_on: '2026-12-14'
+  verified_by: 'audit 2026-12-14: sonnet revised from full text, haiku re-checked'
+summary: Scales the SVG framework to large-scale, high-resolution text-to-image generation in the frozen
+  DINOv3 feature space, reporting 0.75 GenEval (Table 5, with an LLM prompt rewriter) and 85.78 DPG-Bench,
+  with full open-source release of code and weights.
 explanation: null
 lines:
 - line-representation-latent
 explained:
-  depth: full-text
-  before: SVG had shown a frozen DINOv3 feature space could support class-conditional ImageNet generation
-    using a small trained residual branch, but the authors state that large-scale, systematic investigation
-    of text-to-image generation in a VFM feature space remained largely absent.
+  before: SVG had shown class-to-image generation and high-quality reconstruction within high-dimensional
+    VFM feature spaces, with an optional trained residual branch, but the authors state that large-scale,
+    systematic investigation of text-to-image generation in a VFM feature space remained largely absent.
   problem: Whether VFM-derived representations are compatible with large-scale, high-resolution text-to-image
-    diffusion training, since ImageNet-only validation cannot demonstrate generalization in realistic text-to-image
-    scenarios.
-  idea: Scale the SVG recipe of a frozen DINOv3 encoder plus a trained decoder up to text-to-image, feeding
-    text and DINO image tokens into one joint sequence processed by a shared self-attention stack rather
-    than cross-attention.
+    diffusion training, since ImageNet-only validation cannot demonstrate generalization in realistic
+    text-to-image scenarios.
+  idea: Train a large-scale text-to-image diffusion transformer directly in the frozen DINOv3 feature
+    space, replacing the VAE latent, to test whether VFM representations can support text-to-image generation
+    at scale and high resolution.
   method: DINOv3-ViT-S/16+ is the frozen image encoder, mapping an image to (H/16) by (W/16) spatial tokens
     at 384 channels. Two autoencoder variants are offered. Autoencoder-P uses the frozen DINOv3 features
     directly with a 29M-parameter encoder and 43M-parameter decoder. Autoencoder-R adds an optional residual
     ViT branch, 51M parameters, to compensate for high-frequency detail and color-cast artifacts. Text
     is encoded with Gemma2-2B, using 256 tokens early in training and 512 tokens during high-quality tuning.
-    The diffusion backbone is a 2.6B-parameter Unified Next-DiT, 26 layers, hidden dimension 2304, 24 attention
-    heads. It is a single-stream design similar to Z-Image that treats text and DINO image tokens as one
-    joint sequence attending jointly, rather than a cross-attention or query-bridge design, trained with
-    a flow-matching, v-prediction objective. Training proceeds through four progressive stages over roughly
-    76M images, 60M general, 15M high-quality realistic and 1M high-aesthetic, plus 1.2M ImageNet and 3M
-    multi-resolution data used to pretrain the autoencoder, with batch size shrinking from 1536 to 32 across
-    stages and about 265K total steps.
-  evidence: GenEval overall score is 0.75, with 0.94 on single object, 0.89 on two objects, 0.49 on counting,
-    0.89 on colors, 0.69 on position and 0.62 on color attributes. This matches SD3-Medium's 0.74 and exceeds
-    SDXL's 0.55 and DALL-E 2's 0.52, though it trails FLUX.1-dev's 0.82 and Janus-Pro-7B's 0.80. DPG-Bench
-    overall score is 85.78, with 88.50 global, 91.00 entity, 91.86 attribute, 92.21 relation and 91.86
-    other, comparable to HiDream-I1-Full's 85.89, FLUX.1-Dev's 83.84 and Lumina-Image 2.0's 87.20. All
-    generation is evaluated at 1024x1024.
+    The diffusion backbone is a 2.6B-parameter Unified Next-DiT, 26 layers, hidden dimension 2304, 24
+    attention heads. It is a single-stream design similar to Z-Image in which text and DINO image tokens
+    form one joint sequence, trained with a flow-matching, v-prediction objective. Training proceeds through
+    four progressive stages over roughly 76M images, 60M general, 15M high-quality realistic and 1M high-aesthetic,
+    while the autoencoder is pre-trained on ImageNet (1.2M images, 40 epochs at 256x256) and then fine-tuned
+    at multiple resolutions on a 3M-sample native-resolution dataset. The DiT uses a batch size of 1536
+    in the first stage and 768 in the remaining three stages (Table 4), for about 265K total steps, while
+    the autoencoder decoder uses batch sizes of 512, 128 and 32 (Table 3).
+  evidence: GenEval overall score is 0.75 for SVG-T2I in Table 5, marked † as using an LLM rewriter, with
+    0.94 on single object, 0.89 on two objects, 0.49 on counting, 0.89 on colors, 0.69 on position and
+    0.62 on color attributes. The paper's body text states 0.74 for the same model, which conflicts with
+    the table's 0.75. The text says this matches SD3-Medium's 0.74 and exceeds SDXL's 0.55 and DALL-E
+    2's 0.52, though it trails FLUX.1-dev's 0.82 (also †) and Janus-Pro-7B's 0.80. DPG-Bench overall score
+    is 85.78, with 88.50 global, 91.00 entity, 91.86 attribute, 92.21 relation and 91.86 other, comparable
+    to HiDream-I1-Full's 85.89, FLUX.1-Dev's 83.84 and Lumina-Image 2.0's 87.20. All generation is evaluated
+    at 1024x1024.
   limitations: The authors concede DINOv3 and DINOv2 features are unstable across resolutions in a way
     VAE features are not. Cross-resolution cosine similarity stays close to 1.0 for VAE latents but varies
     substantially for DINO features, which they flag as an open problem requiring training pipelines that
     encourage consistent feature geometry. They also concede the model struggles with detailed human faces,
     anatomically accurate fingers and text rendering, attributing this to insufficient fine-grained coverage
     in the training corpus and the compute cost of modeling high-frequency patterns.
-  why_it_matters: It is the first large-scale demonstration that a frozen VFM feature space, not just a
-    VAE latent, can carry a full text-to-image diffusion pipeline at competitive quality. It also settles
-    the question of how such a system conditions on text in favor of single-stream joint attention rather
-    than a query-bridge design, aligning it with the FLUX and Lumina-Image-2.0 architecture family instead
-    of MetaQuery's.
+  why_it_matters: The authors claim the first large-scale study of text-to-image diffusion directly in
+    the VFM feature space, and they release code and weights. In this atlas, it is read as a test of whether
+    a frozen DINOv3 feature space, not just a VAE latent, can carry a text-to-image pipeline at competitive
+    GenEval and DPG-Bench scores. The paper adopts the single-stream Unified Next-DiT from Lumina-Image
+    2.0 and reports no ablation of the text-conditioning design.
+  depth: full-text
 abstract: Visual generation grounded in Visual Foundation Model (VFM) representations offers a highly
   promising unified pathway for integrating visual understanding, perception, and generation. Despite
   this potential, training large-scale text-to-image diffusion models entirely within the VFM representation
