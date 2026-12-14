@@ -1,11 +1,13 @@
 # Audit log
 
 ## Where we are
-- **Phase:** 5 (long-form text), starting. Phase 4 done: all 202 entries corrected against full
-  text (`phase4.md`).
-- **Next step:** check every claim in the 35 line narratives, 3 transitions, concepts, problems,
-  results and MDX pages against the corrected paper entries and their sources, starting with the
-  pages a video would draw on most (lines with narratives, transitions).
+- **Phase:** 6 (teaching path), not started. Phases 1-5 done. Phase 5: all 146 text documents
+  checked and corrected (`phase5.md`).
+- **Next step:** draft `docs/audit/syllabus.md`, the order a viewer should meet the ideas. Then list
+  the missing foundational papers (DDPM, DDIM, score SDE, EDM, ADM, GLIDE, SDXL, consistency models,
+  DreamBooth, VQGAN, MaskGIT and others) and add them through the review chain.
+- **Phase 7 also covers:** prose written directly into the site pages (home, compare, sections),
+  which phase 5 did not check.
 - **Blocked on:** nothing.
 
 ## Entries (newest last)
@@ -151,3 +153,16 @@
   resets 2026-12-17 23:00 PT. The daily updater hit the same limit and stopped cleanly.
 - **Next step:** after the reset, `PHASE=5 scripts/audit_run.sh` (resumes the fix), then Opus
   reviews every diff and commits.
+- **2026-12-14 evening.** Phase 5 finished. After the re-login the fix ran through all
+  documents: 81 corrected automatically, 11 held. Opus resolved the 11 by hand and read the word
+  diff of every changed file. The review found four systematic faults in the automatic output, all
+  repaired and fixed in `scripts/audit_text.py`:
+  (1) true affiliation claims deleted, because the checker never saw `orgs`;
+  (2) real links (`/compare`, the guidance notebook) deleted, because site pages were missing from
+  the id list;
+  (3) broken YAML written when an edit failed to parse, in 5 files; the fixer now validates each
+  edit alone against YAML and schema;
+  (4) `online-rl` lost its true `editing` tag.
+  The 4 benchmark definitions were added at the end; Opus rewrote 3 of them. Validate OK; 62 tests
+  pass.
+

@@ -38,6 +38,13 @@ def test_edit_applies_once_and_yaml_must_parse(doc):
     assert any("error" in b for b in bad)
 
 
+def test_breaking_edit_does_not_drop_other_edits_to_the_file(doc):
+    d, y = doc
+    texts, bad = at.apply_edits(d, [edit("reaches", "reaches: broken"), edit("FID 2.0", "FID 2.27")])
+    assert "FID 2.27" in texts["x.yaml"] and "broken" not in texts["x.yaml"]
+    assert len(bad) == 1 and "error" in bad[0]
+
+
 def test_fix_written_when_recheck_clean(doc, monkeypatch):
     d, y = doc
     monkeypatch.setattr(at, "claude_json", lambda *a, **k: {"edits": [edit("FID 2.0", "FID 2.27")]})
@@ -54,3 +61,23 @@ def test_fix_restores_files_when_errors_remain(doc, monkeypatch):
     monkeypatch.setattr(at, "check", lambda *a, **k: {"verdict": "fix", "findings": [err]})
     log = at.fix(d)
     assert log["outcome"] == "needs-opus" and y.read_text() == before
+
+
+def test_edit_breaking_the_schema_is_not_applied(tmp_path, monkeypatch):
+    monkeypatch.setattr(at, "ROOT", tmp_path)
+    y = tmp_path / "data" / "results" / "r.yaml"
+    y.parent.mkdir(parents=True)
+    y.write_text("nfe: null\n")
+    d = {"id": "result-r", "kind": "result", "files": [y]}
+    monkeypatch.setattr(at, "schema_errors", lambda k, t: ["not an integer"] if "steps" in t else [])
+    texts, bad = at.apply_edits(d, [{"file": "data/results/r.yaml", "old": "nfe: null",
+                                     "new": "nfe: \"256 steps\"", "finding": "f", "action": "fixed"}])
+    assert texts["data/results/r.yaml"] == "nfe: null\n" and bad[0]["error"] == "not an integer"
+
+
+def test_schema_errors_catches_a_bad_line_role():
+    text = (at.ROOT / "data/lines/line-discrete-tokens.yaml").read_text().replace(
+        "role: improvement", "role: reformulation", 1)
+    assert at.schema_errors("data/lines/line-discrete-tokens.yaml", text)
+    assert not at.schema_errors("data/lines/line-discrete-tokens.yaml",
+                                (at.ROOT / "data/lines/line-discrete-tokens.yaml").read_text())

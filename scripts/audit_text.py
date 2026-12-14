@@ -34,10 +34,30 @@ sys.path.insert(0, str(ROOT))
 from pipeline import config, curate, sources  # noqa: E402
 from pipeline.llm_cli import UsageLimit, claude_json  # noqa: E402
 
+sys.path.insert(0, str(ROOT / "scripts"))
+import validate as _validate  # noqa: E402
+
+_SCHEMAS = _validate.load_schema_store()
+
+
+def schema_errors(path: str, text: str) -> list[str]:
+    """Schema errors for a data/ YAML file's new text; [] when the file has no schema or is valid."""
+    data = yaml.safe_load(text)  # raises on a parse error, for every YAML file
+    parts = Path(path).parts
+    if "data" not in parts or parts.index("data") + 1 >= len(parts) - 1:
+        return []
+    entry = _validate.DIR_SCHEMA_MAP.get(parts[parts.index("data") + 1])
+    if entry is None:
+        return []
+    schema, shape = entry
+    v = _validate.make_validator(schema, _SCHEMAS)
+    items = data if shape == "array" and isinstance(data, list) else [data]
+    return [e.message for item in items for e in v.iter_errors(item)]
+
 OUT = ROOT / "docs" / "audit" / "text"
 CHECK_MODEL = os.environ.get("AUDIT_CHECK_MODEL") or "haiku"
 FIX_MODEL = os.environ.get("AUDIT_REVISE_MODEL") or "sonnet"
-KINDS = ["transition", "line", "concept", "problem", "path", "relation", "system", "result"]
+KINDS = ["transition", "line", "concept", "problem", "path", "relation", "system", "result", "benchmark"]
 
 FINDINGS = {"type": "array", "items": {
     "type": "object", "additionalProperties": False,
@@ -91,7 +111,8 @@ def documents(kinds: list[str]) -> list[dict]:
     for kind, d, mdx in [("transition", "transitions", "transitions"), ("line", "lines", "lines"),
                          ("concept", "concepts", "concepts"), ("problem", "problems", None),
                          ("path", "paths", None), ("relation", "relations", None),
-                         ("system", "systems", None), ("result", "results", None)]:
+                         ("system", "systems", None), ("result", "results", None),
+                         ("benchmark", "benchmarks", None)]:
         if kind not in kinds:
             continue
         for f in sorted((config.DATA / d).glob("*.yaml")):
@@ -118,7 +139,15 @@ def entry_text(pid: str) -> str:
     d = _y(config.DATA / "papers" / f"{pid}.yaml")
     ex = d.get("explained") or {}
     body = "\n".join(f"{k}: {ex[k]}" for k in curate.EXPLAINED_FIELDS if ex.get(k))
-    return f"## {pid} — {d.get('title')} ({str(d.get('date', ''))[:7]})\nsummary: {d.get('summary', '')}\n{body}"
+    orgs = ", ".join(d.get("orgs") or []) or "not recorded"
+    return (f"## {pid} — {d.get('title')} ({str(d.get('date', ''))[:7]})\norgs (affiliations, from the paper's "
+            f"metadata): {orgs}\nsummary: {d.get('summary', '')}\n{body}")
+
+
+def site_pages() -> list[str]:
+    """Top-level site pages and notebooks, so links to them are not reported as stale."""
+    pages = sorted(f"/{f.stem}" for f in (ROOT / "site" / "src" / "pages").glob("*.astro") if f.stem != "index")
+    return pages + sorted(f"/notebooks/{f.stem}.html" for f in (ROOT / "notebooks").glob("*.ipynb"))
 
 
 def stdin_for(doc: dict) -> str:
@@ -136,7 +165,8 @@ def stdin_for(doc: dict) -> str:
              for d in ("concepts", "problems", "transitions", "systems", "benchmarks")}
     atlas = (f"papers: {', '.join(sorted(papers))}\nlines: {', '.join(sorted(lines))}\n" +
              "".join(f"{d}: {', '.join(v)}\n" for d, v in other.items()) +
-             f"archived (removed, must not be linked): {', '.join(sorted(archived))}")
+             f"archived (removed, must not be linked): {', '.join(sorted(archived))}\n" +
+             f"site pages (valid link targets): {', '.join(site_pages())}")
     return (f"<document>\n{text}\n</document>\n\n<papers>\n" + "\n\n".join(blocks) +
             f"\n</papers>\n\n<atlas>\n{atlas}\n</atlas>")
 
@@ -208,13 +238,17 @@ def apply_edits(doc: dict, edits: list) -> tuple[dict, list]:
         if key is None or texts[key].count(e["old"]) != 1:
             bad.append(e)
             continue
-        texts[key] = texts[key].replace(e["old"], e["new"])
-    for k, t in texts.items():
-        if k.endswith(".yaml"):
+        new = texts[key].replace(e["old"], e["new"])
+        if key.endswith(".yaml"):
+            # Check each edit on its own, so one edit that breaks the YAML costs only itself.
             try:
-                yaml.safe_load(t)
+                errs = schema_errors(key, new)
             except yaml.YAMLError as err:
-                bad.append({"file": k, "error": str(err)[:200]})
+                errs = [str(err)]
+            if errs:
+                bad.append({**e, "error": errs[0][:200]})
+                continue
+        texts[key] = new
     return texts, bad
 
 
