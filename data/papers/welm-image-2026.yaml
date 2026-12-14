@@ -38,14 +38,15 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-12-11'
-  verified_by: pipeline (Claude sonnet drafted, GPT via Codex checked)
-summary: WeLM-Image is a 31.7B-parameter unified model for text-to-image, instruction editing and multi-reference
-  generation, with about 5.4B parameters active per generated image token. It uses separate understanding
-  and generation paths, a VAE aligned to DINOv2 features, RL-trained branches merged by on-policy distillation,
-  and an 8-step Turbo variant distilled from the many-step model. It matters to the atlas as a documented,
-  deployment-minded unified generator and editor that reports leading scores among the evaluated open-source
-  baselines on several benchmarks.
+  verified_on: '2026-12-14'
+  verified_by: 'audit 2026-12-14: sonnet revised from full text, haiku re-checked'
+summary: WeLM-Image is a unified model for text-to-image, instruction editing and multi-reference generation.
+  It stores 31.7B parameters (including the ViT, excluding the 83.7M VAE), and its generation path activates
+  about 5.4B parameters per target latent token. It uses separate understanding and generation paths,
+  a VAE aligned to DINOv2 features, RL-trained branches merged by on-policy distillation, and an 8-step
+  Turbo variant distilled from the many-step model. It matters to the atlas as a documented, deployment-minded
+  unified generator and editor that reports leading scores among the evaluated open-source baselines on
+  several benchmarks.
 explanation: null
 explained:
   before: Image foundation models were already bringing multimodal understanding into generation in different
@@ -57,10 +58,13 @@ explained:
     instructions, reference images and generated content interacting. They also wanted one system covering
     text-to-image, editing, multi-reference composition and text rendering within a budget that allows
     single-GPU deployment, and they note that latency grows as more input images are added.
-  idea: Write every task as one interleaved text-and-image sequence. Run it through a Mixture-of-Transformers
-    with separate understanding and generation weights, each path with its own Mixture-of-Experts, joined
-    by shared attention. Then post-train generation and editing in separate RL branches, merge them by
-    on-policy distillation, and distill the result to a guidance-free 8-step model.
+  idea: 'Build one backbone that handles text-to-image, editing and multi-reference synthesis by writing
+    every task as one interleaved text-and-image sequence, with resource efficiency as a primary design
+    objective: single-GPU deployment and low per-request cost constrain model scale and inference design
+    from the outset. Keep understanding and generation separate in parameters with a Mixture-of-Transformers,
+    give each path its own Mixture-of-Experts so capacity grows through sparse activation, and join the
+    paths with shared attention. Then post-train generation and editing in separate RL branches, merge
+    them by on-policy distillation, and distill the result to a guidance-free 8-step model.'
   method: 'Backbone: 27 decoder layers, hidden size 2,048. Layer 0 is a dense feed-forward layer and layers
     1 to 26 are Mixture-of-Experts layers. Each path (understanding, generation) has 64 routed experts
     plus 2 always-active shared experts. The understanding path uses top-6 routing and the generation
@@ -83,26 +87,30 @@ explained:
   evidence: 'VAE (Table 1): WeLM-Image-VAE has the highest PSNR on COCO 512, ImageNet 512 and in-house
     posters at 1024. On ImageNet 256 with a class-conditional LightningDiT-XL/2 and no guidance, it gets
     FID 12.21 and IS 97.96, the best IS and best FID among the 16-channel tokenizers listed. FLUX.2-VAE,
-    which has 32 channels, gets FID 9.87. Latency (Table 4, NVIDIA H20): a 1024x1024 text-to-image sample
-    takes 56.99 s for WeLM-Image at 50 steps and 4.98 s for Turbo at 8 steps, an 11.4x speedup. Editing
-    with 1 to 4 input images takes 6.78 to 13.17 s for Turbo. Against Qwen-Image-Edit-2511, WeLM-Image
-    is 1.96x faster with one input and 5.10x faster with four. Text-to-image quality: on PRISM-Bench WeLM-Image
-    scores 7.555 overall, the top open-source overall score in the table. On Qwen-Image-Bench, Turbo scores
-    55.992, the top open-source overall score, ahead of ERNIE-Image-Turbo-PE at 55.309, while the base
-    WeLM-Image scores 54.155. It ranks third on OneIG-Bench overall among open-source models. On GenEval,
-    WeLM-Image scores 0.851 against Qwen-Image''s 0.871. On LongText-Bench it scores 0.931 against Qwen-Image-2512''s
-    0.954. Editing quality: it reports the top open-source scores on UnicBench (8.992) and on its own
-    WeGenEditBench, and ranks third on ImgEdit. WeGenEditBench is internal to the authors, and some other
-    benchmarks come from affiliated authors. Closed-source models such as GPT-Image-2 score higher on
-    several tables, and the paper excludes them from rank highlighting. The paper mentions ablations of
-    the VAE and of LoRA scope but gives no numbers in the supplied text, and the text reports no ablation
-    numbers for the MoT-MoE design.'
+    which has 32 channels, gets FID 9.87. Hunyuan-3.0-VAE is omitted from this generation comparison because
+    the paper says that autoencoder is larger than LightningDiT-XL/2 and would make the 80-epoch protocol
+    impractical. Latency (Table 4, NVIDIA H20, mean of three timed runs after one warm-up): a 1024x1024
+    text-to-image sample takes 56.99 s for WeLM-Image at 50 steps and 4.98 s for Turbo at 8 steps, an
+    11.4x speedup. The paper notes that this gain exceeds the 6.25x step reduction because Turbo is guidance-free,
+    which cuts network evaluations per image from 100 to 8. Editing with 1 to 4 input images takes 6.78
+    to 13.17 s for Turbo. Against Qwen-Image-Edit-2511, which runs 40 steps with classifier-free guidance
+    versus 50 steps for WeLM-Image, WeLM-Image is 1.96x faster with one input and 5.10x faster with four.
+    The paper says these figures characterize each system''s released inference settings, which differ
+    in model size, sampling schedule and parallelism, rather than matched compute or architecture-isolated
+    efficiency. Text-to-image quality: on PRISM-Bench WeLM-Image scores 7.555 overall, the top open-source
+    overall score in the table. On Qwen-Image-Bench, Turbo scores 55.992, the top open-source overall
+    score, ahead of ERNIE-Image-Turbo-PE at 55.309, while the base WeLM-Image scores 54.155. It ranks
+    third on OneIG-Bench overall among open-source models. On GenEval, WeLM-Image scores 0.851 against
+    Qwen-Image''s 0.871. On LongText-Bench it scores 0.931 against Qwen-Image-2512''s 0.954. Editing quality:
+    it reports the top open-source scores on UnicBench (8.992) and on its own WeGenEditBench, and ranks
+    third on ImgEdit. WeGenEditBench is internal to the authors. Closed-source models such as GPT-Image-2
+    score higher on several tables, and the paper excludes them from rank highlighting. The paper mentions
+    ablations of the VAE and of LoRA scope but gives no numbers in the supplied text, and the text reports
+    no ablation numbers for the MoT-MoE design.'
   limitations: The paper states that its latency comparisons reflect each system's released inference
     settings, not architectural efficiency, because the systems differ in size, sampling schedule and
     parallelism. It says its models run without kernel-level acceleration, quantization, step caching
-    or graph compilation, so its reported figures are an unoptimized upper bound. It excludes Hunyuan-3.0-VAE
-    from the VAE generation comparison because that autoencoder is larger than LightningDiT-XL/2 and would
-    make the 80-epoch protocol impractical, so that comparison does not cover it. It says the current
+    or graph compilation, so its reported figures are an unoptimized upper bound. It says the current
     version focuses mainly on generation and editing, with understanding to be improved in a later version.
     Future work lists stronger visual reasoning, more reliable control under complex instructions, and
     further efficiency gains. The paper does not itself list a lack of backbone ablation numbers as a

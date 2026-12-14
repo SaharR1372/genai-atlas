@@ -1,11 +1,11 @@
 # Audit log
 
 ## Where we are
-- **Phase:** 4 (correctness of every explanation against full text), starting.
-- **Next step:** run `scripts/audit_run.sh` (resumable; exits 75 on a usage limit: re-run it
-  after the limit resets). Progress in `docs/audit/run.log`. Then Opus reviews the
-  `needs-opus` papers (`grep -l needs-opus docs/audit/papers/*.fix.json`) and the landmark/core
-  diffs (`git diff` on data/papers), and commits.
+- **Phase:** 5 (long-form text), starting. Phase 4 done: all 202 entries corrected against full
+  text (`phase4.md`).
+- **Next step:** check every claim in the 35 line narratives, 3 transitions, concepts, problems,
+  results and MDX pages against the corrected paper entries and their sources, starting with the
+  pages a video would draw on most (lines with narratives, transitions).
 - **Blocked on:** nothing.
 
 ## Entries (newest last)
@@ -126,3 +126,7 @@
   was latent diffusion scored by URFound only). Mechanism fixes: parallel-decoding heads cover the
   whole grid; SVG-T2I's 3M set is for fine-tuning, not pretraining; Three-Body's condition is an
   MSE identity at lambda=1; TM design space's Dense row is itself the lowest D-TM row.
+- **2026-12-14. Phase 4 complete.** Last 25 emerging papers fixed; watchlist empty. The four
+  medical journal papers without arXiv ids got their preprint ids (confirmed by title) and were
+  checked and fixed; Ktena's summary wrongly called histopathology fairness "demographic" (it is
+  across hospitals). Totals: 1819 findings fixed, 43 rejected, 52 papers resolved by Opus.
