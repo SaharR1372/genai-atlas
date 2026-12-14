@@ -143,3 +143,11 @@
   text-conditioning transition fixed (Qwen-Image credits text rendering to data, HunyuanImage 3.0
   and Janus-Pro are not pure native-token models, SD3 ablation scoped to CC12M).
 - **Next step:** `PHASE=5 scripts/audit_run.sh` (resumable), then Opus reviews every diff.
+- **2026-12-14 afternoon.** Phase 5 check done for all 142 documents: 92 have at least one error
+  (223 errors in total; 31 of 46 results, 33 of 35 lines, 17 of 39 concepts). Fix stopped after
+  3 lines (adapter-conditioning, agentic-generation, aligned-vae-latent; Opus reviewed the diffs:
+  removed "first"/"overwhelmingly" absolutes, scoped OminiControl's mixed spatial results, REPA's
+  17.5x stated as iterations without guidance). Stopped on the **weekly** Claude limit, which
+  resets 2026-12-17 23:00 PT. The daily updater hit the same limit and stopped cleanly.
+- **Next step:** after the reset, `PHASE=5 scripts/audit_run.sh` (resumes the fix), then Opus
+  reviews every diff and commits.
