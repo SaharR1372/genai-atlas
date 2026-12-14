@@ -1,0 +1,115 @@
+{
+ "paper": "hidream-o1-2026",
+ "tier": "emerging",
+ "started": "2026-12-13T22:27:53+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Maps raw image pixels, text tokens and task-specific condition tokens into one shared token space processed by the same transformer blocks, with a hybrid attention scheme in which condition and text tokens are causally masked and generation tokens attend to all tokens. It eliminates the VAE and the disjoint pre-trained text encoder: text uses the backbone's own vocabulary, while condition images are encoded by SigLIP-2 and projected into the shared space. The paper treats text-to-image generation, editing and personalization as an in-context reasoning process in this shared space, with condition tokens added for editing and personalization. It describes itself as among the first efforts to explore a Pixel-level Unified Transformer that supports these tasks together. Scaled in the paper beyond 200B parameters and released at 8B, with multi-stage training from 512 through 1024 to 2048 pixels.",
+    "explained": {
+     "before": "Standard latent diffusion transformers relied on a separate pretrained VAE and a disjoint text encoder such as CLIP or T5, which the paper argues introduces an information bottleneck and loses high-frequency detail during latent compression. Pixel-space diffusion transformers removed the VAE but still paired the denoiser with an off-the-shelf, separately trained text encoder, leaving text and image never jointly optimized.",
+     "problem": "How to build one foundation model that handles text-to-image generation, instruction-based editing, and subject-driven personalization at high resolution, without the semantic misalignment that comes from separately encoded visual and text spaces and without the loss of high-frequency detail that VAE latent compression introduces.",
+     "idea": "Map raw image pixels, text tokens, and task-specific condition tokens into a single shared token space and process all of them with the same decoder-only transformer blocks, so that text-to-image generation, editing and personalization are treated as an in-context reasoning process in that space, with condition tokens added for editing and personalization and attention masks that depend on token type.",
+     "method": "There is no VAE anywhere in the pipeline. Images are patchified by a learnable patch-embedding layer directly into pixel tokens, so the diffusion process itself runs in pixel space rather than any learned latent. Text tokens come from the backbone's own vocabulary, inherited from Qwen3-VL-8B-Instruct for the 8B model, and condition images are projected into the shared space with a SigLIP-2 visual encoder. The Unified Transformer is a decoder-only stack with RMSNorm, SwiGLU and RoPE, using a hybrid attention pattern in which condition and text tokens are causally masked and can attend only to preceding tokens, while generation tokens use full attention and can attend to everything, including the condition tokens. A Reasoning-Driven Prompt Agent, built on Gemma with a chain-of-thought step, refines user prompts before generation, and it is fine-tuned on reasoning trajectories during SFT. Training combines a flow-matching loss on the predicted pixels with LPIPS and a perceptual DINO loss, across progressively higher-resolution stages, before RLHF with GRPO on a composite reward for OCR accuracy, aesthetics, instruction following, and reasoning quality. The atlas notes that the paper describes no explicit mask, attention-injection, or copy mechanism that protects regions the instruction did not target. The paper attributes preservation of unedited regions to the joint language modeling and multimodal understanding objectives during pretraining, and its editing-data prompts instruct Qwen3-VL to avoid unnecessary changes to preserved regions. That is a claim about a learned property, not an enforced constraint.",
+     "evidence": "On GenEval the 8B model reaches 0.90 overall against 27B Qwen-Image's 0.87, and the 200B-plus Pro version reaches 0.92. On DPG, 8B reaches 89.83 against Qwen-Image's 88.32, and Pro reaches 90.30. On the ImgEdit editing benchmark, 8B scores 4.14 overall and Pro scores 4.51; the 8B model is slightly below Qwen-Image-Edit 27B's 4.27, and the paper describes the 8B result as comparable (Sec. 7, Table 7). On UniSubject, the authors' own 300-case personalization benchmark scored by Qwen-VL2.5-72B with VIEScore-style metrics, the 8B model's overall score (Q-O) for four to eight subjects is 7.47 in Table 8, against Echo-4o's 7.19 and Qwen-Image-Edit's 5.34. At that setting 8B trails Nano Banana 2.0 (7.72), Seedream-4.0 (8.01) and GPT Image 2 (7.52). The paper's text reports 7.50 and 7.48 for the four to eight and nine to eleven subject settings, which differ from its Table 8 values of 7.47 and 7.65.",
+     "limitations": "The paper gives almost no explicit discussion of failure modes or open problems. It notes the full model needs around 50 denoising steps and offers a 28-step distilled variant for faster inference, but it does not discuss the compute or memory cost of running full self-attention over pixel-level tokens, and it does not address how the approach scales beyond the resolutions it reports training at.",
+     "why_it_matters": "In this atlas, the open question is whether preservation of unedited content can emerge from joint pixel-text-condition modeling with no explicit locality mechanism at all, which would suggest unified pixel-space attention can substitute for explicit masking machinery in editing. The paper reports no ablation isolating whether preservation comes from joint attention or from joint pre-training."
+    },
+    "changes": [
+     {
+      "finding": "Summary claims a genuinely different design point from BAGEL, Show-o2 or OmniGen2, which route generation through a distinct decoder or head.",
+      "action": "fixed",
+      "why": "The paper never describes those models' generation architecture (Show-o2 is not cited; the others are only table baselines). I removed the comparison and kept the paper's own framing that it is among the first Pixel-level Unified Transformer efforts supporting these tasks."
+     },
+     {
+      "finding": "explained.before says BAGEL, Show-o and OmniGen2 still route generation through a distinct decoder or head.",
+      "action": "fixed",
+      "why": "This is an architectural claim about other models that the paper does not make, so I deleted the sentence. The remaining before text follows the paper's own description of latent and pixel-space DiTs."
+     },
+     {
+      "finding": "Summary says the same blocks process tokens through joint self-attention.",
+      "action": "fixed",
+      "why": "Sec. 3.3 describes hybrid unified attention: condition and text tokens are causally masked and generation tokens use full attention. The summary now says so."
+     },
+     {
+      "finding": "Summary says the VAE and the separate text encoder are eliminated entirely.",
+      "action": "fixed",
+      "why": "The paper removes the VAE and the disjoint pre-trained text encoder, but condition images still go through a SigLIP-2 encoder and a learnable projection (Sec. 3.2). The summary now states this."
+     },
+     {
+      "finding": "Summary and idea say editing and generation are literally the same forward pass, differing only in the condition-token slot.",
+      "action": "fixed",
+      "why": "The paper describes one in-context process with type-dependent attention masks. Text tokens are present in every task and T2I has no condition tokens, so I used the paper's wording in both fields."
+     },
+     {
+      "finding": "Evidence compares UniSubject 8B only to Qwen-Image-Edit and omits the benchmark caveats and the text/table mismatch.",
+      "action": "fixed",
+      "why": "Table 8 gives 7.47 at 4-8 subjects for 8B. I added Echo-4o 7.19, the models 8B trails, and the note that the benchmark is the authors' own 300-case set scored by Qwen-VL2.5-72B. I also noted that the text's 7.50 and 7.48 differ from Table 8's 7.47 and 7.65."
+     },
+     {
+      "finding": "Evidence for ImgEdit omits that 8B is below Qwen-Image-Edit.",
+      "action": "fixed",
+      "why": "The 8B score of 4.14 is below 4.27. I added the direction and the paper's own description of the result as comparable."
+     },
+     {
+      "finding": "Method omits the Reasoning-Driven Prompt Agent.",
+      "action": "fixed",
+      "why": "Sec. 3.1 and 4.2 present it as a separate contribution, built on Gemma with chain-of-thought and fine-tuned on reasoning trajectories in SFT. I added a sentence."
+     },
+     {
+      "finding": "Method attributes region preservation to full attention over condition tokens and presents the no-mask observation unlabelled.",
+      "action": "fixed",
+      "why": "Sec. 7 attributes preservation to the joint LM and MMU pre-training objectives, and full attention applies to generation tokens. Sec. 2.4 adds a data-side instruction to avoid unnecessary changes. I rewrote the attribution and labelled the no-mask point as the atlas's observation."
+     },
+     {
+      "finding": "explained.problem credits semantic misalignment and detail loss to the VAE and text encoder together.",
+      "action": "fixed",
+      "why": "The introduction ties semantic misalignment to disjoint visual and text encoding spaces and detail loss to VAE latent compression. The problem statement now separates them."
+     },
+     {
+      "finding": "why_it_matters claims every VAE-based editor relies on masking and latent-blending machinery.",
+      "action": "fixed",
+      "why": "The paper does not survey editing methods that way, so I dropped the universal claim. It now stays within the paper's scope and states that no ablation isolates joint attention from joint pre-training."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.before",
+      "problem": "Check 1 (overstated claim). The draft says pixel-space DiTs leave text and image 'never jointly optimized'. The paper says the modalities are 'not jointly optimized from the ground up'. 'Never' is stronger than the source supports.",
+      "suggestion": "Use the paper's wording: 'leaving text and image encoders not jointly optimized from the ground up', or 'not jointly optimized from the ground up'.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.limitations",
+      "problem": "Check 5 (framing). The paper has no limitations, discussion, or conclusion passage about failure modes. The draft's points (no compute or memory discussion, no scaling beyond reported resolutions) are the atlas's own observations, but they are written as plain description and not labelled as such. The draft also says the full model 'needs around 50 denoising steps'. The paper says the full version 'typically adopts around 50 denoising steps', which is a usual setting, not a requirement.",
+      "suggestion": "Label the section as the atlas's observation, e.g. 'The paper has no limitations section. Atlas observation: it does not discuss compute or memory cost of full self-attention over pixel tokens, or behaviour beyond the reported resolutions.' Change 'needs around 50' to 'typically adopts around 50 denoising steps (per the paper), with a 28-step distilled Dev variant'.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked every number in evidence against Tables 1, 2, 7 and 8 and the Section 8 text. GenEval (0.90 / 0.87 / 0.92), DPG (89.83 / 88.32 / 90.30), ImgEdit (4.14 / 4.27 / 4.51), and the UniSubject 4–8 subject Q-O values (7.47, Echo-4o 7.19, Qwen-Image-Edit 5.34, Nano Banana 7.72, Seedream 8.01, GPT Image 2 7.52) all match. The draft also correctly flags the text-versus-table discrepancy (7.50 / 7.48 in text vs 7.47 / 7.65 in Table 8). The internal-benchmark caveat and the Qwen-VL2.5-72B judge are stated. Mechanisms are correct: the 8B model is initialised from Qwen3-VL-8B-Instruct, SigLIP-2 is the condition encoder, text and condition tokens are causal, generation tokens use full attention, the objective is flow matching with LPIPS and DINO, the post-training order is SFT then GRPO, and the Gemma-based agent is fine-tuned in SFT. The idea matches the paper's core contribution. The 'among the first efforts' framing is the paper's own hedge and is reproduced accurately. The why_it_matters observation is correctly described as the atlas's, and the paper indeed has no ablations. No unsupported facts were found. The 'released at 8B' phrasing is supported by the GitHub and HF links. The findings are wording-level only."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "explained.before",
+   "problem": "Check 1 (overstated claim). The draft says pixel-space DiTs leave text and image 'never jointly optimized'. The paper says the modalities are 'not jointly optimized from the ground up'. 'Never' is stronger than the source supports.",
+   "suggestion": "Use the paper's wording: 'leaving text and image encoders not jointly optimized from the ground up', or 'not jointly optimized from the ground up'.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.limitations",
+   "problem": "Check 5 (framing). The paper has no limitations, discussion, or conclusion passage about failure modes. The draft's points (no compute or memory discussion, no scaling beyond reported resolutions) are the atlas's own observations, but they are written as plain description and not labelled as such. The draft also says the full model 'needs around 50 denoising steps'. The paper says the full version 'typically adopts around 50 denoising steps', which is a usual setting, not a requirement.",
+   "suggestion": "Label the section as the atlas's observation, e.g. 'The paper has no limitations section. Atlas observation: it does not discuss compute or memory cost of full self-attention over pixel tokens, or behaviour beyond the reported resolutions.' Change 'needs around 50' to 'typically adopts around 50 denoising steps (per the paper), with a 28-step distilled Dev variant'.",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

@@ -1,0 +1,119 @@
+{
+ "paper": "mosaik-2026",
+ "tier": "emerging",
+ "started": "2026-12-13T22:32:59+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Content-aware variable patch size, cutting 70 percent of FLOPs and 83 percent of tokens for a 1.0 point loss on DPG-Bench. The paper notes that its fixed pixel decoder limits purely spatial methods like this one to about 75 percent FLOPs reduction.",
+    "explained": {
+     "before": "Pixel-space diffusion transformers such as PixelDiT get strong quality without a VAE, but pay in a token count that scales with resolution. Existing efficiency fixes use larger patches at certain denoising steps, applying one uniform patch size across the whole image per step, even though regions differ greatly in how much they suffer from coarsening.",
+     "problem": "Cut the token and FLOP cost of pixel-space diffusion without a matching quality loss, given that a single global patch-size choice per step wastes budget on regions that tolerate coarsening fine.",
+     "idea": "Vary patch size spatially as well as temporally. At each denoising step a damage-guided predictor estimates how much fidelity a region would lose if coarsened, and fine patches are allocated only where predicted damage is high, coarse patches elsewhere, under a fixed token budget.",
+     "method": "Three-stage training on a frozen PixelDiT backbone. Stage one freezes PixelDiT and adds LoRA adapters, separate tokenizers for patch sizes 32 and 64, a learned patch-size embedding, and a learned pixel-shuffle upsampler bridging to the fixed patch-16 pixel-level decoder, trained by self-distillation against a frozen patch-16 teacher. Stage two trains on random heterogeneous layouts, 60 percent mixed and 40 percent uniform, with token positions anchored to patch centres in a normalised patch-16 coordinate frame, retaining the self-distillation objective against the patch-16 teacher. Stage three trains, offline with everything else frozen, a lightweight predictor (a 1x1 projection to 192 channels, two convolutional layers and one self-attention layer, about 1.63M parameters) with FiLM conditioning on noise level and pooled text embeddings, taking block-6 activations as input, against a target damage map defined as the per-64-by-64-region squared difference between a uniform patch-64 generator's velocity prediction and the patch-16 teacher's. At inference the first denoising step runs a uniform patch-16 pass to produce block-6 activations; all regions are then initialized at patch 64 and refined greedily, by predicted damage per added token, until the token budget is spent.",
+     "evidence": "Text-to-image at 1024 by 1024 with a Gemma-2 text encoder, a 50-step Euler sampler and classifier-free guidance scale 2.75; no guidance-interval value appears in the fetched text. MOSAIK matches the full-compute PixelDiT baseline's GenEval of 0.74 while cutting FLOPs by 70 percent and tokens per step from 4096 to 683, an 83 percent reduction, with DPG-Bench falling only from 83.5 to 82.5. At lighter budgets of 20, 50 and 60 percent FLOP reduction, GenEval holds at 0.74 and DPG-Bench at 83.1 to 83.6. Against the authors' reimplementation of DDiT (the official code is not public, so the schedule is applied on the Stage 1 checkpoint with thresholds calibrated to the authors' compute tiers), MOSAIK's GenEval of 0.74 exceeds DDiT's 0.64 at the maximal tier of Table 1 (84 percent token reduction for DDiT, 83 for MOSAIK); a threshold sweep in Table 8 gives DDiT 0.65 at a 70 percent FLOPs reduction. GenEval and DPG-Bench measure prompt alignment, not texture. Per-image perceptual distance to the full-compute PixelDiT output from the same initial noise is nonzero (Table 6, whole-denoiser FLOPs reduction): DISTS 0.194 and LPIPS 0.392 for MOSAIK at 68 percent, against 0.146 and 0.349 for the adapted uniform patch-16 model with no coarsening. The paper attributes most of the distance at a moderate budget (MOSAIK at 52 percent, DISTS 0.163) to the adaptation training rather than the heterogeneous layout, and the distance grows gradually as the budget rises. Atlas note: the paper reports GenEval and DPG-Bench, not FID, so it cannot be compared numerically with FID-reporting papers.",
+     "limitations": "The paper has no dedicated limitations section, but it states several limits. The fixed patch-16 pixel decoder, about 21 percent of a patch-16 step, caps any purely spatial method at a 75 percent FLOPs reduction. On consumer GPUs the decoder is the binding wall-clock floor. MOSAIK improves latency and throughput but not peak memory, which stays flat at 9.7 GB. The predictor and allocator add about 2.0 ms per step. Scope is static images only, with video diffusion left as future work.",
+     "why_it_matters": "In this atlas, MOSAIK is read as a compute-side result for pixel-space diffusion: on the existing PixelDiT backbone, spatially adaptive patch allocation reaches a 70 percent FLOPs and 83 percent token reduction at a 1.0-point DPG-Bench cost. The paper notes that its fixed pixel decoder limits purely spatial methods to about a 75 percent FLOPs reduction."
+    },
+    "changes": [
+     {
+      "finding": "Method: inference starts from uniform patch-16 and greedily reallocates",
+      "action": "fixed",
+      "why": "The paper says only the first step is uniform p16, to produce activations; regions are then initialized at p64 and refined by damage per added token until the budget is spent."
+     },
+     {
+      "finding": "Limitations: predictor overhead not discussed; paper's stated limits omitted",
+      "action": "fixed",
+      "why": "Appendix B.1 reports 2.0 ms per step overhead, the 21 percent fixed decoder capping spatial methods at 75 percent, the decoder as the consumer-GPU floor, and no memory saving. Removed the unsupported claims about what is not discussed and kept the video future-work note."
+     },
+     {
+      "finding": "Evidence: missing caveat that GenEval/DPG do not resolve texture; Table 6 perceptual distances",
+      "action": "fixed",
+      "why": "Added the Table 6 DISTS/LPIPS values and the prompt-alignment caveat. I did not copy the suggested wording that most of the gap at 68 percent comes from adaptation training. The paper says this only for a moderate budget (52 percent) and says the distance grows with budget, so I kept that scope."
+     },
+     {
+      "finding": "Evidence: DDiT numbers come from a reimplementation and depend on threshold",
+      "action": "fixed",
+      "why": "The paper marks DDiT as a reimplementation on the Stage 1 checkpoint with calibrated thresholds. Table 1 gives 0.64 at 84 percent token reduction, and Table 8 gives 0.6546 at 70.0 percent FLOPs reduction. The entry's 'same 70 percent reduction' was inexact."
+     },
+     {
+      "finding": "Summary and why_it_matters: overclaim that the compute objection is an engineering gap being closed",
+      "action": "fixed",
+      "why": "The paper itself says the fixed pixel decoder caps spatial methods at about 75 percent. The 'standing objection' framing was the atlas's, so it is now phrased as the atlas's view with the cap stated."
+     },
+     {
+      "finding": "Evidence: unlabelled ImageNet FID comparison",
+      "action": "fixed",
+      "why": "Nothing in the paper mentions ImageNet FID, so the sentence is now labelled as an atlas note."
+     },
+     {
+      "finding": "Method: predictor called convolutional; stage 2 objective omitted",
+      "action": "fixed",
+      "why": "Appendix A.2 describes a 1x1 projection to 192, two conv layers and one self-attention layer, about 1.63M parameters. Section 4.2 retains Eq. 1 in stage 2."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "idea",
+      "problem": "The paper's core bet is spatially heterogeneous patch layouts, with a damage predictor that ranks regions for refinement. The draft's 'fine patches are allocated only where predicted damage is high' overstates this. The allocator greedily refines regions in decreasing score-per-added-token order until the budget is spent, so coarse-to-fine refinement is not restricted to high-damage regions alone.",
+      "suggestion": "Replace 'only where predicted damage is high' with the paper's wording: 'the layout predictor refines regions in decreasing order of predicted damage per added token until the budget is exhausted, so fine patches go to the most sensitive regions.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "The DDiT comparison at the maximal tier is confounded in ways the draft does not flag. DDiT runs on the Stage 1 checkpoint while MOSAIK runs on the Stage 2 checkpoint. DDiT's token reduction in Table 1 is marked † as derived from schedule-averaged tokens. The draft gives '84 percent token reduction for DDiT' without the dagger caveat.",
+      "suggestion": "Add the caveats the paper attaches: DDiT is the authors' reimplementation (official code not public), its token reduction is schedule-averaged (Table 1 †), and it uses the Stage 1 checkpoint while MOSAIK uses Stage 2 (Appendix D, Table 5 shows uniform layouts on Stage 2 weights).",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "The phrase 'no guidance-interval value appears in the fetched text' is an unlabelled observation about the source-retrieval process, not a statement from the paper. It reads as if it were part of the paper's content.",
+      "suggestion": "Either drop the sentence or label it explicitly as the atlas's observation, e.g. 'Atlas note: the paper does not report a guidance-interval value.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "limitations",
+      "problem": "The limitations section is accurate for the items it lists (the 21% fixed decoder cap at 75%, decoder as wall-clock floor, flat 9.7 GB memory, 2.0 ms overhead, static-image scope). It does not mention that the paper's perceptual-fidelity measurements show a non-zero distance from the full-compute output that grows with budget, which the paper itself discusses in Appendix B.2. The distance is covered in evidence, but not as a limit.",
+      "suggestion": "Add a line: 'Per-image perceptual distance to the full-compute PixelDiT output is non-zero and grows with budget (Table 6: DISTS 0.194 and LPIPS 0.392 at 68% vs 0.146 and 0.349 for uncoarsened Stage 2); the paper attributes most of the moderate-budget distance to adaptation training.'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked every number in the draft against Tables 1, 3, 6, 8 and the appendix text, and they match: 70% FLOPs, 83% tokens, 4096 to 683 tokens, DPG 83.5 to 82.5, the DDiT 0.64 and 0.65 values, DISTS/LPIPS, the 1.63M-parameter predictor, the 60/40 layout split, the 9.7 GB memory figure, and the 75% cap. The mechanisms are described correctly (frozen backbone with LoRA, predictor trained offline, block-6 input, patch-64 vs patch-16 teacher target). The draft makes no novelty claims that the paper's related-work section contradicts. Findings are nuance only: an overstated allocation rule, missing DDiT reimplementation and checkpoint caveats, an unlabelled process remark, and a limitation that could be more complete."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "idea",
+   "problem": "The paper's core bet is spatially heterogeneous patch layouts, with a damage predictor that ranks regions for refinement. The draft's 'fine patches are allocated only where predicted damage is high' overstates this. The allocator greedily refines regions in decreasing score-per-added-token order until the budget is spent, so coarse-to-fine refinement is not restricted to high-damage regions alone.",
+   "suggestion": "Replace 'only where predicted damage is high' with the paper's wording: 'the layout predictor refines regions in decreasing order of predicted damage per added token until the budget is exhausted, so fine patches go to the most sensitive regions.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "The DDiT comparison at the maximal tier is confounded in ways the draft does not flag. DDiT runs on the Stage 1 checkpoint while MOSAIK runs on the Stage 2 checkpoint. DDiT's token reduction in Table 1 is marked † as derived from schedule-averaged tokens. The draft gives '84 percent token reduction for DDiT' without the dagger caveat.",
+   "suggestion": "Add the caveats the paper attaches: DDiT is the authors' reimplementation (official code not public), its token reduction is schedule-averaged (Table 1 †), and it uses the Stage 1 checkpoint while MOSAIK uses Stage 2 (Appendix D, Table 5 shows uniform layouts on Stage 2 weights).",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "The phrase 'no guidance-interval value appears in the fetched text' is an unlabelled observation about the source-retrieval process, not a statement from the paper. It reads as if it were part of the paper's content.",
+   "suggestion": "Either drop the sentence or label it explicitly as the atlas's observation, e.g. 'Atlas note: the paper does not report a guidance-interval value.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "limitations",
+   "problem": "The limitations section is accurate for the items it lists (the 21% fixed decoder cap at 75%, decoder as wall-clock floor, flat 9.7 GB memory, 2.0 ms overhead, static-image scope). It does not mention that the paper's perceptual-fidelity measurements show a non-zero distance from the full-compute output that grows with budget, which the paper itself discusses in Appendix B.2. The distance is covered in evidence, but not as a limit.",
+   "suggestion": "Add a line: 'Per-image perceptual distance to the full-compute PixelDiT output is non-zero and grows with budget (Table 6: DISTS 0.194 and LPIPS 0.392 at 68% vs 0.146 and 0.349 for uncoarsened Stage 2); the paper attributes most of the moderate-budget distance to adaptation training.'",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

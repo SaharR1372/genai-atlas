@@ -1,0 +1,146 @@
+{
+ "paper": "hyperdit-2026",
+ "tier": "emerging",
+ "started": "2026-12-13T22:29:15+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Attacks the granularity dilemma with cross-attention to semantic anchors, scale-aware rotary embeddings across patch sizes, and register tokens taken from pretrained vision foundation models. ImageNet 256 FID 1.56. Concedes that quadratic attention cost resists small batches.",
+    "explained": {
+     "before": "Pixel-space diffusion had been revisited by works such as JiT and DeCo, but by the paper's account multi-scale designs still traded away information: PixelDiT compresses pixel tokens before attention, which the paper says inevitably loses fine-grained information, and DeCo uses AdaLN to incorporate semantics into its high-frequency branch, which the paper says suppresses high-frequency semantics. Large patches alone give a macroscopic view of the manifold but a generation trajectory that 'hovers above the manifold', producing structurally correct but blurry images; small patches have the capacity for fine detail but, without semantic guidance, get lost in the high-dimensional pixel space.",
+     "problem": "How to give fine-grained (small-patch) pixel tokens reliable access to global semantics without compressing or discarding information in the process of connecting the two scales.",
+     "idea": "Run two parallel streams at different patch sizes -- a coarse Semantics Flow (16x16 patches) and a fine-grained Flow (8x8 patches) -- and connect them at several depths with cross-attention rather than AdaLN, so fine-grained tokens actively query global semantic anchors instead of having semantics broadcast into them. A scale-aware rotary embedding keeps the two token grids geometrically aligned, and learnable register tokens, which carry no positional embedding and are not tied to noisy spatial patches, are aligned to DINOv2 features so they carry noise-free dense semantics.",
+     "method": "The backbone runs a Semantics Flow on 16x16 patches and a Fine-grained Flow on 8x8 patches, connected by multiple ('Hyper') cross-attention connectors at different depths, where fine-grained queries are computed via AdaLN-conditioned projections and attend to keys/values from the semantic stream. Scale-Aware RoPE re-indexes patches of different sizes onto a shared coordinate system (base patch size 4) so cross-attention respects true spatial position. Learnable register tokens are added to the semantic stream and aligned to DINOv2 features through a REPA-style loss; the paper does not state whether the encoder is frozen. The full training objective is the flow-matching velocity loss plus 1.0 times the frequency FM loss taken from DeCo plus 0.5 times the REPA loss; there is no VAE. The largest models reported are HyperDiT-H (952M parameters) and HyperDiT-XL (676M parameters); a smaller HyperDiT-B (131M, 8 DiT blocks) is also used in ablations.",
+     "evidence": "On ImageNet 256x256 at 600 epochs, HyperDiT-H reaches FID 1.56, IS 306.5, precision 0.80, recall 0.64 at 952M parameters, and HyperDiT-XL reaches FID 1.63, IS 304.2 at 676M parameters (Table 1; the text of Section 5.2 gives 1.65 for HyperDiT-XL, which is inconsistent with the table); both use CFG scale 2.9 with guidance interval [0.1, 1.0] and a 50-step Heun sampler. Table 1 compares against baselines using their reported numbers, with differing parameter counts and training epochs rather than a controlled setting: DeCo-XL/16 at FID 1.69, JiT-G/16 at FID 1.82, and DiP-XL/16 at FID 1.79. The ablations are a different setting: HyperDiT-XL trained from scratch for 50 epochs and sampled at CFG 3.2, so their FIDs are not comparable to the Table 1 results. An ablation building up from a DeCo baseline (FID 8.95) shows dense connections (7.74), then cross-attention Hyper Connectors (7.04), then SA-RoPE (6.22), then registers (5.01), then the REPA loss on registers only (4.27) each contribute measurable gains; applying the REPA loss to both the large-patch tokens and the registers together, rather than registers alone, hurts FID back to 5.23. A separate patch-size ablation, run with the 131M HyperDiT-B and holding the large patch at 16, shows shrinking the fine-grained patch from 16 to 8 improves FID from 92.34 to 66.28, but going to 4 causes an out-of-memory failure.",
+     "limitations": "The paper concedes that shrinking the fine-grained patch size further, to p_s=4, 'inevitably leads to Out-Of-Memory (OOM) errors due to the quadratic complexity of attention over massively extended sequences' -- in the ablation this setting fails with an out-of-memory error rather than completing. In its NeurIPS checklist the paper also states that, 'Due to the increase in computational complexity with the square of the number of tokens, our method may be difficult to scale to smaller batches.'",
+     "why_it_matters": "It reframes the granularity dilemma as a connectivity problem rather than a compression problem: instead of choosing one patch size or broadcasting semantics via AdaLN, it argues cross-attention between explicit multi-scale streams preserves more information end to end. In the paper's ablation, replacing AdaLN-based fine-grained conditioning with cross-attention to semantic anchors lowers FID (Table 4); whether this generalizes beyond that setting is not tested."
+    },
+    "changes": [
+     {
+      "finding": "before: claim that PixelDiT and DiP had shown the dilemma could be managed",
+      "action": "fixed",
+      "why": "The paper never says this; DiP is only a Table 1 baseline. Replaced with the paper's own account of PixelDiT (compresses pixel tokens before attention) and DeCo (AdaLN for the high-frequency branch)."
+     },
+     {
+      "finding": "method: frozen DINOv2 and everything else trained end to end; objective omitted L_FreqFM",
+      "action": "fixed",
+      "why": "The paper only says DINOv2 features supervise the registers. The method now says the frozen status is not stated and gives the full Eq. 6 objective with λ1=1.0 and λ2=0.5."
+     },
+     {
+      "finding": "evidence: DiP number matches DiP's own paper at its best checkpoint",
+      "action": "fixed",
+      "why": "This is not in the paper text, so the parenthetical was deleted and only the Table 1 value is kept."
+     },
+     {
+      "finding": "evidence: baselines run in the same setting",
+      "action": "fixed",
+      "why": "Table 1 uses reported numbers with differing parameter counts and epochs. The text now says so."
+     },
+     {
+      "finding": "evidence: HyperDiT-XL FID 1.63 vs 1.65 in Section 5.2",
+      "action": "fixed",
+      "why": "I kept the table value (1.63), which matches the abstract and Appendix A.2, and noted that Section 5.2's 1.65 is inconsistent with it."
+     },
+     {
+      "finding": "evidence: missing ablation caveats",
+      "action": "fixed",
+      "why": "Added that the ablations are 50-epoch runs at CFG 3.2, that the patch-size ablation uses HyperDiT-B (131M), and that these numbers are not comparable to Table 1."
+     },
+     {
+      "finding": "limitations: misquoted OOM sentence",
+      "action": "fixed",
+      "why": "Replaced with the paper's exact wording."
+     },
+     {
+      "finding": "limitations: wrong claim that the paper states no small-batch limitation; fine-grained failure presented as a concession",
+      "action": "fixed",
+      "why": "The checklist states the small-batch scaling limitation, so I added it. The fine-grained failure claim comes from the introduction's motivation and is not a conceded limitation, so I removed it. I also removed the matching clause from the summary so the two stay consistent."
+     },
+     {
+      "finding": "why_it_matters: AdaLN is a genuine information bottleneck",
+      "action": "fixed",
+      "why": "The paper only shows a CA vs AdaLN gain in the DeCo-style ablation (Table 4) and claims nothing general, so the sentence is hedged."
+     },
+     {
+      "finding": "idea: rationale that AdaLN cannot supply dense semantics",
+      "action": "fixed",
+      "why": "The paper's rationale is that large-patch tokens are entangled with noise and positional priors. Rephrased to match."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "evidence",
+      "problem": "Check 6 / Check 2(d). The draft states that Table 1 'compares against baselines using their reported numbers'. The paper does not say this. It is the draft's inference, presented as a fact about the paper's methodology.",
+      "suggestion": "Drop the claim, or label it as the atlas's observation: 'The paper does not state whether the baseline numbers are re-run or copied from prior reports; Table 1 lists differing parameter counts and epochs.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "summary",
+      "problem": "Check 2(b). The headline 'FID 1.56' is HyperDiT-H (952M parameters). HyperDiT-XL, the 676M variant, reports 1.63. The summary does not name the variant.",
+      "suggestion": "Write 'FID 1.56 for the 952M HyperDiT-H (1.63 for the 676M HyperDiT-XL)', matching the paper's Section 1 contribution list.",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2(d). The paper's NeurIPS checklist says that 'we train multiple trials and report the average results', but no variance or seed count is reported in any table. The draft reports all single values without noting that the averaging claim is unverifiable from the tables.",
+      "suggestion": "Add: 'The checklist says results average multiple trials, but the tables report single values with no error bars or seed count.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2(c). Table 2(c) reports FID 4.27 for 256 registers with no explicit REPA setting, while Table 4 gives 5.01 for registers without REPA and 4.27 only after adding REPA. The draft presents the Table 4 chain as clean, but the paper's own ablations disagree on what the 4.27 configuration contains.",
+      "suggestion": "Note the ambiguity: 'Table 2(c) and Table 4 do not clearly agree on whether the 4.27 register configuration includes the REPA loss.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "summary",
+      "problem": "Check 5. The paper's limitation is that the quadratic cost 'may be difficult to scale to smaller batches'. The draft's paraphrase, 'resists small batches', changes the meaning.",
+      "suggestion": "Use the paper's wording: 'Concedes that quadratic attention cost may make scaling to smaller batches difficult.'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "Checked the numbers in evidence, method, and summary against Tables 1, 2, 4, and 5 and Appendix A.2. The FIDs (1.56, 1.63, 1.69, 1.82, 1.79), IS, precision, recall, parameter counts, CFG 2.9 with interval [0.1, 1.0], Heun 50 steps, the ablation chain (8.95→7.74→7.04→6.22→5.01→4.27), the REPA-on-both 5.23, and the patch-size results (92.34→66.28, OOM at p_s=4) all match the paper. The draft correctly flags the 1.65 vs 1.63 inconsistency in the text. The mechanism descriptions (AdaLN-conditioned queries, base patch 4, register tokens with no positional embedding, REPA on registers, loss weights 1.0 and 0.5, no VAE) match the paper. No novelty claims (\"first\", \"only\") appear, so Check 1 is clean. The limitations quotes are accurate. No error-severity issues were found. The findings are wording and caveat completeness only."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "evidence",
+   "problem": "Check 6 / Check 2(d). The draft states that Table 1 'compares against baselines using their reported numbers'. The paper does not say this. It is the draft's inference, presented as a fact about the paper's methodology.",
+   "suggestion": "Drop the claim, or label it as the atlas's observation: 'The paper does not state whether the baseline numbers are re-run or copied from prior reports; Table 1 lists differing parameter counts and epochs.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "summary",
+   "problem": "Check 2(b). The headline 'FID 1.56' is HyperDiT-H (952M parameters). HyperDiT-XL, the 676M variant, reports 1.63. The summary does not name the variant.",
+   "suggestion": "Write 'FID 1.56 for the 952M HyperDiT-H (1.63 for the 676M HyperDiT-XL)', matching the paper's Section 1 contribution list.",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "Check 2(d). The paper's NeurIPS checklist says that 'we train multiple trials and report the average results', but no variance or seed count is reported in any table. The draft reports all single values without noting that the averaging claim is unverifiable from the tables.",
+   "suggestion": "Add: 'The checklist says results average multiple trials, but the tables report single values with no error bars or seed count.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "Check 2(c). Table 2(c) reports FID 4.27 for 256 registers with no explicit REPA setting, while Table 4 gives 5.01 for registers without REPA and 4.27 only after adding REPA. The draft presents the Table 4 chain as clean, but the paper's own ablations disagree on what the 4.27 configuration contains.",
+   "suggestion": "Note the ambiguity: 'Table 2(c) and Table 4 do not clearly agree on whether the 4.27 register configuration includes the REPA loss.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "summary",
+   "problem": "Check 5. The paper's limitation is that the quadratic cost 'may be difficult to scale to smaller batches'. The draft's paraphrase, 'resists small batches', changes the meaning.",
+   "suggestion": "Use the paper's wording: 'Concedes that quadratic attention cost may make scaling to smaller batches difficult.'",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

@@ -1,0 +1,181 @@
+{
+ "paper": "drae-2026",
+ "tier": "emerging",
+ "started": "2026-12-13T22:25:29+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Discretizes the continuous semantic latent that representation autoencoders produce, using hyper-spherical quantization to avoid the codebook collapse that Euclidean quantization suffers on anisotropic features, and scales to a 131,072-entry codebook. The bridge between the representation-latent line and discrete-token generation.",
+    "explained": {
+     "before": "RAE shows that high-dimensional features from a frozen vision foundation model can be decoded directly into images by a simple trained ViT, and that such latents are useful for visual world modeling. Discretizing that continuous space with ordinary vector quantization, as a prior VQRAE attempt did, hit codebook collapse and stopped improving once the vocabulary grew past roughly 16,384 codes.",
+     "problem": "Standard Euclidean-distance codebook assignment is mismatched with the geometry of pretrained representation features, where semantic content lives mainly in feature orientation rather than magnitude, so quantization saturates and cannot scale to large vocabularies while staying semantically coherent.",
+     "idea": "Discretize RAE latents with Hyper-Spherical Quantization, which assigns each token to the codebook entry with the highest cosine similarity to it rather than the smallest Euclidean distance, decoupling semantic routing from feature magnitude so the codebook can grow without collapsing.",
+     "method": "The SigLIP2 ViT-So400M encoder is initialized from the pretrained model and fine-tuned end-to-end with a reduced learning rate (2e-5) alongside the decoder and a self-distillation loss, unlike plain RAE, which keeps the encoder frozen. Hyper-Spherical Quantization then routes each token to the codebook entry maximizing angular similarity between token and code directions, while a separate Euclidean commitment loss preserves magnitude information needed for reconstruction; the nearest-neighbor search is spherical, but the retrieved code vector itself is unnormalized. A trained decoder, guided in part by a self-distillation teacher, reconstructs images from the resulting discrete codes. Downstream generation is a discrete diffusion model trained with a time-weighted masked cross-entropy loss over the token sequence.",
+     "evidence": "On ImageNet-1K reconstruction, dRAE reaches rFID 0.69 with a 16,384-entry codebook and rFID 0.42 with a 131,072-entry codebook, improving as vocabulary grows. At a 65,536-entry codebook with batch size 64 per GPU, the VQRAE baseline activates about 6K unique codes per batch against more than 12K for HSQ, with over 90 percent global code utilization for HSQ. Class-conditional generation in an ablation (simplest sampler, no hyperparameter search, 256-resolution SigLIP2-base tokenizer) at 65,536 codes reaches gFID 4.45 with Inception Score 287.3; this is not a tuned or fully comparable result. Paired with a 7B multimodal LLM on the SigLIP2 encoder at 512 resolution, dRAE reaches MMBench 81.5, TextVQA 67.7, GQA 62.4, and SEED 72.7 in the main table (Table 3), which adds 1M LLaVA-OneVision pairs, compares against baselines with different data and encoders, and tests VQRAE with its tuned encoder after training it with the original one. In the controlled LLaVA-1.5-only setting (Table 14, Vicuna-7B, 384 resolution), dRAE gets TextVQA 60.1, MMBench 71.7, and SEED 65.0, and does not lead on TextVQA (VILA-U 60.8) or SEED (TokLIP 70.4). Text-to-image generation trained on 12M pairs reaches GenEval 0.63 and DPG-Bench 80.58.",
+     "limitations": "The paper has no explicit limitations section. Its own caveats are that reconstructing high-dimensional patch embeddings is harder than reconstructing raw pixel values, attributed to intrinsic noise in the encoder's representations and the absence of perceptual supervision (Sec. 7); that exhaustive data and model curation for text-to-image generation is left for future study (Table 4); and that under controlled LLaVA-1.5-only training, dRAE does not lead on TextVQA or SEED (Table 14). The atlas notes that the paper's diagnostic in which normalizing the input features lowers PSNR from 22.5 to 20.6 is a motivating experiment for keeping magnitude, not a stated shortcoming of HSQ.",
+     "why_it_matters": "The d in dRAE stands for discrete. What it changes relative to plain RAE is specifically a discretization stage built around a hyper-spherical codebook designed for anisotropic feature geometry, not a new decoder architecture or training curriculum in the sense of reordered training stages, though the decoder is retrained around the new discrete codes. This offers a path to next-token, LLM-style modeling of visual tokens, which the paper motivates as a way to bridge the gap between high-dimensional semantic features and language models."
+    },
+    "changes": [
+     {
+      "finding": "Method says the encoder is frozen exactly as in plain RAE.",
+      "action": "fixed",
+      "why": "Table 12 lists an encoder learning rate of 2e-5, and Sec. 5.3 and A.4 say the encoder is tuned for reconstruction. Only the Sec. 7 feature-reconstruction experiment uses a frozen encoder."
+     },
+     {
+      "finding": "Before mentions flow-matching generation, which the paper does not attribute to RAE.",
+      "action": "fixed",
+      "why": "The paper describes RAE as decoding high-dimensional features into images with a simple ViT and as useful for visual world modeling. I removed flow matching and used that wording."
+     },
+     {
+      "finding": "Multimodal understanding numbers lack caveats about data, encoder tuning and the controlled Table 14 setting.",
+      "action": "fixed",
+      "why": "Table 3 adds 1M LLaVA-OneVision pairs and uses mismatched encoder conditions for VQRAE (Sec. 5.3, A.4). Table 14 shows dRAE does not lead on TextVQA or SEED. I added these caveats."
+     },
+     {
+      "finding": "The C2I gFID 4.45 and IS 287.3 are an ablation result presented as a headline.",
+      "action": "fixed",
+      "why": "Table 5 is captioned 'simplest sampler without hyperparameter searching'. I labelled it an ablation and did not assert an epoch count, because the A.5 table references are ambiguous."
+     },
+     {
+      "finding": "Active-code and utilization numbers blur the baseline, K, batch size and unit.",
+      "action": "fixed",
+      "why": "Sec. 5.2 compares against the VQRAE baseline at K=65,536 with batch 64 per GPU and defines active codes as unique codes per batch. The >90% figure is global utilization."
+     },
+     {
+      "finding": "Limitations includes the PSNR 22.5 to 20.6 diagnostic, which is not a conceded limitation, and omits the paper's real caveats.",
+      "action": "fixed",
+      "why": "The diagnostic motivates the design (Sec. 4.1). The paper has no limitations section, and its stated caveats are the Sec. 7 difficulty, the Table 4 curation note and the Table 14 results. I kept the diagnostic as an atlas-labelled note."
+     },
+     {
+      "finding": "Why_it_matters says continuous RAE latents cannot directly support next-token generation.",
+      "action": "fixed",
+      "why": "The paper only motivates discretization as a way to bridge high-dimensional features and language models. I softened the claim to that framing."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "limitations",
+      "problem": "Check 5. The draft presents 'under controlled LLaVA-1.5-only training, dRAE does not lead on TextVQA or SEED' as one of the paper's 'own caveats'. The paper does not concede this. Its Appendix A.4 says the controlled comparison shows dRAE 'still demonstrates advantages across multiple comprehension metrics'. The no-lead observation is the atlas's own reading of Table 14 and is not labelled as such.",
+      "suggestion": "Remove it from the paper's caveats, or label it explicitly as the atlas's observation: 'Atlas observation: in the controlled Table 14 comparison, dRAE does not top TextVQA (VILA-U 60.8) or SEED (TokLIP 70.4); the paper instead reports advantages on several other metrics (A.4).'",
+      "severity": "error"
+     },
+     {
+      "field": "before",
+      "problem": "Check 3. The draft calls the prior VQRAE approach 'ordinary vector quantization'. The paper says VQRAE 'uses SimVQ to quantize' (Sec. 2), and that 'all VQ implementations follow the SimVQ design, where the codes are projected with a linear projection layer' (Sec. 5.1). The baseline is therefore SimVQ-style VQ with a learnable projection, not plain VQ.",
+      "suggestion": "Replace 'ordinary vector quantization, as a prior VQRAE attempt did' with 'SimVQ-style vector quantization (a learnable linear projection over the codebook), as in the prior VQRAE work'.",
+      "severity": "error"
+     },
+     {
+      "field": "method",
+      "problem": "Check 3. The draft says HSQ routes each token to the codebook entry with the highest cosine similarity. It omits the learnable projection that the paper applies to the codebook before routing: Algorithm 2 computes Ĉ ← WC and routes on Ĉ, and Sec. 4.2 says 'we add a learnable linear projection on the raw image features' following VQRAE. This is part of the routing mechanism, not a detail.",
+      "suggestion": "Add: 'Codebook entries are first passed through a learnable linear projection W (SimVQ-style), and routing and lookup use the projected codebook Ĉ = WC (Alg. 2).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2d. The T2I numbers (GenEval 0.63, DPG-Bench 80.58) are reported without the paper's caveats. The paper says the model has about 700M trainable parameters and 'relatively modest training scale', and that it is competitive against baselines trained on 'significantly larger datasets' (Table 4 lists >1B, 60M, 35M, >200M, >100M). The draft omits both.",
+      "suggestion": "Add: 'Reported as competitive against baselines trained on significantly larger datasets (Table 4 lists >1B to 35M image-text pairs). The model has ~700M trainable parameters, and the paper calls its training scale relatively modest.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "limitations",
+      "problem": "Check 5. The draft omits two caveats the paper states itself. Sec. 7 calls its feature-reconstruction and joint image-semantic experiments 'two preliminary experiments'. It also says an entropy regularization loss is 'essential for effective codebook utilization when an LLM is used as the decoder', so HSQ was plugged into that loss to get the Figure 4 results.",
+      "suggestion": "Add: 'The authors describe the Sec. 7 experiments as preliminary. In the joint LLM setting, they state an entropy regularization loss is essential for codebook utilization and add it to HSQ and VQ alike.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "why_it_matters",
+      "problem": "Check 4/Check 1 framing. The draft says the work 'offers a path to next-token, LLM-style modeling of visual tokens, which the paper motivates'. The paper motivates bridging to language models in general (abstract). It does not mention next-token modeling. Its generation uses a discrete diffusion model with masked cross-entropy, not next-token prediction.",
+      "suggestion": "Replace with: 'The paper motivates discrete visual tokens as a way to bridge the gap with language models; its generative model is a discrete diffusion transformer, not next-token prediction.'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "Most numbers check out against Tables 2, 3, 4, 5, 14 and the text (rFID 0.69/0.42, PSNR/SSIM, 6K vs 12K active codes, >90% utilization, gFID 4.45/IS 287.3 with its ablation caveat, MMB 81.5/TQA 67.7/GQA 62.4/SEED 72.7, Table 14 values, GenEval 0.63/DPG 80.58). The method's encoder fine-tuning (LR 2e-5), angular routing, Euclidean commitment loss and unnormalized retrieved code are all correct. The idea matches the paper's core contribution. No unsupported affiliation, release or venue facts appear. The main problems are a misattributed limitation, a mischaracterized baseline, and missing caveats."
+   }
+  },
+  {
+   "revision": {
+    "summary": "Discretizes the continuous semantic latent that representation autoencoders produce, using hyper-spherical quantization to avoid the codebook collapse that Euclidean quantization suffers on anisotropic features, and scales to a 131,072-entry codebook. The bridge between the representation-latent line and discrete-token generation.",
+    "explained": {
+     "before": "RAE shows that high-dimensional features from a frozen vision foundation model can be decoded directly into images by a simple trained ViT, and that such latents are useful for visual world modeling. Discretizing that continuous space with SimVQ-style vector quantization (a learnable linear projection over the codebook), as the prior VQRAE work did, hit codebook collapse and stopped improving once the vocabulary grew past roughly 16,384 codes.",
+     "problem": "Standard Euclidean-distance codebook assignment is mismatched with the geometry of pretrained representation features, where semantic content lives mainly in feature orientation rather than magnitude, so quantization saturates and cannot scale to large vocabularies while staying semantically coherent.",
+     "idea": "Discretize RAE latents with Hyper-Spherical Quantization, which assigns each token to the codebook entry with the highest cosine similarity to it rather than the smallest Euclidean distance, decoupling semantic routing from feature magnitude so the codebook can grow without collapsing.",
+     "method": "The SigLIP2 ViT-So400M encoder is initialized from the pretrained model and fine-tuned end-to-end with a reduced learning rate (2e-5) alongside the decoder and a self-distillation loss, unlike plain RAE, which keeps the encoder frozen. Hyper-Spherical Quantization then routes each token to the codebook entry maximizing angular similarity between token and code directions, while a separate Euclidean commitment loss preserves magnitude information needed for reconstruction; the nearest-neighbor search is spherical, but the retrieved code vector itself is unnormalized. A trained decoder, guided in part by a self-distillation teacher, reconstructs images from the resulting discrete codes. Downstream generation is a discrete diffusion model trained with a time-weighted masked cross-entropy loss over the token sequence.",
+     "evidence": "On ImageNet-1K reconstruction, dRAE reaches rFID 0.69 with a 16,384-entry codebook and rFID 0.42 with a 131,072-entry codebook, improving as vocabulary grows. At a 65,536-entry codebook with batch size 64 per GPU, the VQRAE baseline activates about 6K unique codes per batch against more than 12K for HSQ, with over 90 percent global code utilization for HSQ. Class-conditional generation in an ablation (simplest sampler, no hyperparameter search, 256-resolution SigLIP2-base tokenizer) at 65,536 codes reaches gFID 4.45 with Inception Score 287.3; this is not a tuned or fully comparable result. Paired with a 7B multimodal LLM on the SigLIP2 encoder at 512 resolution, dRAE reaches MMBench 81.5, TextVQA 67.7, GQA 62.4, and SEED 72.7 in the main table (Table 3), which adds 1M LLaVA-OneVision pairs, compares against baselines with different data and encoders, and tests VQRAE with its tuned encoder after training it with the original one. In the controlled LLaVA-1.5-only setting (Table 14, Vicuna-7B, 384 resolution), dRAE gets TextVQA 60.1, MMBench 71.7, and SEED 65.0, and does not lead on TextVQA (VILA-U 60.8) or SEED (TokLIP 70.4). Text-to-image generation trained on 12M pairs reaches GenEval 0.63 and DPG-Bench 80.58.",
+     "limitations": "The paper has no explicit limitations section. Its own caveats are that reconstructing high-dimensional patch embeddings is harder than reconstructing raw pixel values, attributed to intrinsic noise in the encoder's representations and the absence of perceptual supervision (Sec. 7); and that exhaustive data and model curation for text-to-image generation is left for future study (Table 4). The atlas notes that in the controlled Table 14 comparison, dRAE does not top TextVQA (VILA-U 60.8) or SEED (TokLIP 70.4), although the paper itself reports advantages across multiple comprehension metrics in that setting (A.4). The atlas also notes that the paper's diagnostic in which normalizing the input features lowers PSNR from 22.5 to 20.6 is a motivating experiment for keeping magnitude, not a stated shortcoming of HSQ.",
+     "why_it_matters": "The d in dRAE stands for discrete. What it changes relative to plain RAE is specifically a discretization stage built around a hyper-spherical codebook designed for anisotropic feature geometry, not a new decoder architecture or training curriculum in the sense of reordered training stages, though the decoder is retrained around the new discrete codes. This offers a path to next-token, LLM-style modeling of visual tokens, which the paper motivates as a way to bridge the gap between high-dimensional semantic features and language models."
+    },
+    "changes": [
+     {
+      "finding": "Limitations presented the Table 14 no-lead on TextVQA/SEED as one of the paper's own caveats.",
+      "action": "fixed",
+      "why": "The paper does not concede this; Appendix A.4 says dRAE still shows advantages across multiple comprehension metrics. Moved it out of the paper's caveats and labelled it as an atlas observation, with the paper's A.4 claim noted."
+     },
+     {
+      "finding": "Before called the prior VQRAE approach 'ordinary vector quantization'.",
+      "action": "fixed",
+      "why": "The paper says VQRAE uses SimVQ and that VQ baselines follow the SimVQ design with a linear projection on the codes, so the baseline is SimVQ-style VQ, not plain VQ."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "why_it_matters",
+      "problem": "Check 3 (mechanisms) and the draft's own method field conflict. why_it_matters says the change relative to plain RAE is 'specifically a discretization stage' and not a new training stage. But the paper's Table 12 sets an encoder learning rate of 2e-5, and A.4 says the MLLM uses 'an encoder fine-tuned for reconstruction'. RAE keeps the VFM frozen (Sec. 3), so dRAE also differs by fine-tuning the encoder and adding a self-distillation loss. The 'specifically' framing is wrong.",
+      "suggestion": "Say what changes relative to RAE in full: the discrete angular-routed quantizer, plus the SigLIP2 encoder fine-tuned end-to-end at LR 2e-5 with a self-distillation loss (λ=1.0), where RAE freezes the encoder. Drop 'specifically a discretization stage'.",
+      "severity": "error"
+     },
+     {
+      "field": "why_it_matters",
+      "problem": "Check 5/framing: the paper claims its training pipeline is simplified. It says that unlike prior methods using two-stage training, dRAE 'is trained end-to-end with distillation loss in one stage' with 'no specific embedding initialization, anti-collapse trick nor curriculum learning'. The draft presents training pipeline as something the change is 'not', which leaves out a claimed contribution.",
+      "suggestion": "Quote the paper: 'dRAE is trained end-to-end with distillation loss in one stage... the training pipeline is much simplified,' contrasted with two-stage training in prior tokenizers [14, 30].",
+      "severity": "nuance"
+     },
+     {
+      "field": "method",
+      "problem": "Check 3: the paper's codebook is projected by a learnable linear layer (SimVQ-style, Ĉ = W𝒞, Alg. 2 step 2), and the input gets a learnable linear projection (Sec. 4.2, 'Following VQRAE'). The method field describes codebook lookup without mentioning either projection, which is part of what is shared and trained.",
+      "suggestion": "Add: 'codebook entries are passed through a learnable linear projection W (SimVQ-style) before angular lookup, and a learnable linear projection is also applied to the raw image features (Sec. 4.2, Alg. 2).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2d (caveats): the C2I number 4.45 gFID / 287.3 IS is shown with 'simplest sampler' and 256 resolution, which is correct. The draft omits the training length and iREPA setup the paper attaches to that ablation: A.5 says the tokenizer-ablation results use 'the default iREPA design', and the text gives 300 epochs for the Tab. 8 (sic) C2I results. Table 6 (w/o iREPA, 6.65) is not the same setting, so the 4.45 number cannot be read without this context.",
+      "suggestion": "Add: 'trained 300 epochs on ImageNet with the default iREPA design and the simplest sampler (Table 5; the paper's table references are inconsistent), not a tuned result.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "limitations",
+      "problem": "Check 5: the paper states a limitation in Sec. 7 that the draft omits: 'an entropy regularization loss is essential for effective codebook utilization when an LLM is used as the decoder,' and HSQ was plugged into that loss for the joint image-semantic experiments. That qualifies the codebook-utilization claim in the joint setting.",
+      "suggestion": "Add: 'In the joint image-semantic setting, the paper finds an entropy regularization loss essential for codebook utilization when an LLM is the decoder; HSQ and VQ both use it there.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "why_it_matters",
+      "problem": "Check 4/6: 'next-token, LLM-style modeling of visual tokens' is not the paper's framing. The paper's generation experiments use a discrete diffusion model with masked cross-entropy (Sec. 5.1, A.5). The paper only says the work aims 'to bridge the gap with language models'. 'Next-token' is not supported.",
+      "suggestion": "Use the paper's wording: 'bridges the gap between high-dimensional semantic features and language models, with downstream use in a discrete diffusion generator (masked, time-weighted cross-entropy) and an LLM for understanding.'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "Checked the draft against the paper's numbers and mechanisms. All headline numbers match their tables: rFID 0.69 and 0.42 (Table 2), 6K vs 12K active codes (Sec. 5.2), gFID 4.45 and IS 287.3 (Table 5), Table 3 512-res row (62.4 / 67.7 / 81.5 / 72.7), Table 14 values with the correct leaders (VILA-U 60.8 TQA, TokLIP 70.4 SEED), and GenEval 0.63 / DPG 80.58 with 12M pairs (Table 4). The Table 1 PSNR values (22.5 to 20.6) and the limitations quoted from Sec. 7 and Table 4 are also accurate. No novelty claims appear, and no affiliations, release, or venue facts are asserted. The main problem is the why_it_matters framing of what changes relative to RAE, which contradicts the draft's own method field and the paper's frozen-vs-fine-tuned encoder distinction."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written (Opus resolved the remaining error)",
+ "left": [
+  {
+   "field": "why_it_matters",
+   "problem": "Check 3 (mechanisms) and the draft's own method field conflict. why_it_matters says the change relative to plain RAE is 'specifically a discretization stage' and not a new training stage. But the paper's Table 12 sets an encoder learning rate of 2e-5, and A.4 says the MLLM uses 'an encoder fine-tuned for reconstruction'. RAE keeps the VFM frozen (Sec. 3), so dRAE also differs by fine-tuning the encoder and adding a self-distillation loss. The 'specifically' framing is wrong.",
+   "suggestion": "Say what changes relative to RAE in full: the discrete angular-routed quantizer, plus the SigLIP2 encoder fine-tuned end-to-end at LR 2e-5 with a self-distillation loss (λ=1.0), where RAE freezes the encoder. Drop 'specifically a discretization stage'.",
+   "severity": "error"
+  }
+ ],
+ "written": true
+}

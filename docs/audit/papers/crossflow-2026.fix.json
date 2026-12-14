@@ -1,0 +1,112 @@
+{
+ "paper": "crossflow-2026",
+ "tier": "emerging",
+ "started": "2026-12-13T22:24:11+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "A one-step flow from noisy latents to pixel-space images, FID 1.62 at a single function evaluation. It also serves as a VAE decoder replacement; the encoder stays frozen and no separate decoder is used at inference.",
+    "explained": {
+     "before": "Conventional latent diffusion trains its generator for latent-space prediction and hands off to a separately trained decoder. At inference that decoder receives generated latents rather than clean encoder outputs, so if the generated latents are distribution-shifted the decoder can amplify errors, and the generator cannot be trained directly with image-level perceptual or adversarial losses unless its output first passes through the decoder.",
+     "problem": "How to remove the mismatch between a latent diffusion generator, optimized for latent-space prediction, and its decoder, trained independently and never on the generator's own outputs, while keeping the efficiency of running the diffusion or flow trajectory in a compressed latent space.",
+     "idea": "Keep the noisy trajectory in latent space, as ordinary latent diffusion does, but change what the model is trained to predict: instead of a latent-space velocity or displacement, have the network directly predict the clean pixel-space image at every point along the latent trajectory, so a single model can act as both a one-step latent-to-pixel generator from noise and as a drop-in replacement for a separately trained decoder inside an existing latent diffusion pipeline.",
+     "method": "CrossFlow defines a cross-space flow: the prior, the probability path, and the intermediate noisy states are all in the autoencoder's latent space, but the network output is a pixel-space image, never a latent displacement vector. Training minimizes a residual that combines the network output, its total time derivative along the latent trajectory (computed by a Jacobian-vector product and detached in backpropagation), and the clean image x0 (Eq. 11), weighted by r/t^2. The VA-VAE encoder is pretrained in a separate stage with reconstruction and adversarial objectives and then frozen, and the generator is trained from scratch. No multi-step ODE integration is needed at inference; a single forward pass maps a noisy latent straight to a pixel-space image. The same network can be used as a one-step generator, or as a decoder for generated latents: with a LightningDiT-B/1 generator in the VA-VAE latent space, CrossFlow as decoder improves FID over the VA-VAE decoder across training (Fig. 5).",
+     "evidence": "On class-conditional ImageNet-1k at 256x256, CrossFlow-XL (461M parameters) reaches FID 1.62 with a single function evaluation, one forward pass with no multi-step sampling. Ablations on latent encoder choice, evaluated on a smaller CrossFlow-B model, show the default VA-VAE encoder giving 2.54 FID versus 3.81 FID with a FLUX.2 encoder and 4.08 FID with an SD-VAE encoder. The paper notes this comparison does not isolate latent channel count (32, 128 and 16 channels respectively) from other encoder properties, and ablation seeds are not reported. Loss ablations on CrossFlow-B show removing the GAN loss degrades FID from 2.54 to 8.86, removing the perceptual loss degrades it to 30.21, and removing both degrades it to 50.65, showing the pixel-space perceptual and adversarial losses matter for fidelity. Separately, the objective variant setting phi(r) to zero removes the image-valued data term from the residual and gives 8.70 FID.",
+     "limitations": "The authors concede that training the encoder and the cross-space generator simultaneously exhibits optimization instabilities in practice, so the reported system does not use single-stage end-to-end training: the encoder is trained first and then frozen while the generator is trained, with the authors explicitly deferring stable single-stage joint training strategies to future work. They also report that the analytical r/t^2 weight induces training instability in the perceptual loss, so it is omitted there, and that a uniform GAN weight causes collapse at low time values, so a time-dependent weight (1-t)^2 is used. The atlas notes that the clean single-model story therefore holds only at inference time, not at training time.",
+     "why_it_matters": "The paper frames its contribution as fixing the generator and decoder mismatch of latent diffusion through cross-space supervision, not as eliminating the latent: the latent path still defines the noisy inputs during training. In this atlas, it is recorded as a latent-to-pixel bridge and possible decoder replacement."
+    },
+    "changes": [
+     {
+      "finding": "before cites pixelflow-2025, sid2-2024, hdit-2024, latent-forcing-2026 and a 'By 2026' framing",
+      "action": "fixed",
+      "why": "None of these comparators or the framing come from the paper; replaced with the paper's own description of latent diffusion's generator-decoder handoff."
+     },
+     {
+      "finding": "summary contrasts with tokenizer-free generation",
+      "action": "fixed",
+      "why": "The paper never discusses tokenizer-free generation; summary now states only the paper-supported one-step generator and decoder-replacement roles."
+     },
+     {
+      "finding": "why_it_matters compares to tokenizer-free generation and latent-forcing-2026 and says 'fetched text confirms'",
+      "action": "fixed",
+      "why": "Those comparisons rely on works absent from the paper; kept the paper-supported framing, with the atlas's view phrased as such."
+     },
+     {
+      "finding": "method says target is the clean image, omits JVP residual and frozen encoder",
+      "action": "fixed",
+      "why": "Eq. 11 is a residual with detached JVP derivative, weighted by r/t^2; the encoder is pretrained in a separate stage and frozen."
+     },
+     {
+      "finding": "method generalizes decoder-substitute use to conventional pipelines",
+      "action": "fixed",
+      "why": "The paper only shows it for LightningDiT-B/1 in the VA-VAE latent space (Fig. 5); narrowed."
+     },
+     {
+      "finding": "evidence attributes phi(r)=0 result to perceptual/GAN losses",
+      "action": "fixed",
+      "why": "phi(r)=0 is an objective variant removing the data term; separated from the auxiliary loss ablations."
+     },
+     {
+      "finding": "evidence omits encoder ablation caveat and seed information",
+      "action": "fixed",
+      "why": "Added the paper's caveat that channel count is not isolated, and that seeds are not reported."
+     },
+     {
+      "finding": "limitations incomplete and atlas inference presented as paper's",
+      "action": "fixed",
+      "why": "Added the r/t^2 perceptual instability and GAN collapse concessions, and labelled the inference-time-only reading as the atlas's."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.evidence",
+      "problem": "Check 6 / Check 5: 'ablation seeds are not reported' is not in the paper. It is the atlas's own observation but is stated as fact alongside the paper's caveats, with no label.",
+      "suggestion": "Either remove the sentence or label it as the atlas's observation, e.g. 'The atlas notes that the ablation reports no seed variance; the paper does not state seeds.' The paper's own caveat ('this experiment does not entirely isolate individual contributing factors, such as latent channel capacity') is already present and should stay.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.limitations",
+      "problem": "Check 5: the paper's own caveat that the encoder ablation does not isolate latent channel capacity from other encoder properties appears only in 'evidence'. The limitations field, which should carry the main stated limitations, omits it. The limitations field also omits that the ablations are run on CrossFlow-B rather than the XL model reported in the headline result.",
+      "suggestion": "Add the paper's stated caveat: 'The paper notes the encoder comparison (VA-VAE 32 channels, FLUX.2 128, SD-VAE 16) does not isolate channel count from other latent properties, and that the ablations are on CrossFlow-B, not XL.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.method",
+      "problem": "Check 3 / completeness: the method field describes only the Eq. 11 residual and the frozen-encoder stage. It omits the auxiliary objective the paper actually trains with (pixel L1, perceptual loss on DINOv3-B features with the r/t^2 weight dropped, and a hinge GAN loss weighted by w(t)=(1-t)^2). Those losses are central to the ablations cited in evidence.",
+      "suggestion": "Add one sentence: 'Training combines the cross-space residual with a pixel-space L1 term, a perceptual loss (DINOv3-B features, Huber, with the r/t^2 weight omitted), and a hinge GAN loss weighted by w(t)=(1-t)^2.' The paper says these are 'mirroring standard practice in autoencoder training'.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked the draft against the paper on all six checks. I found no error-severity problems. The headline numbers (FID 1.62, 461M params, 2.54/3.81/4.08 encoder ablation, 8.86/30.21/50.65 loss ablation, 8.70 for phi=0) match Tables 1 and 2 and the text. The frozen VA-VAE encoder, the JVP detached in backprop, the Eq. 11 reference, and the limitations on joint training instability, the r/t^2 weight, and GAN collapse are all accurately drawn from the paper. The \"In this atlas\" sentence is permitted cross-referencing. The findings are nuance-level only: an unlabeled atlas observation about seeds, a limitations field that leaves out the paper's own channel-confound caveat, and a method field that omits the auxiliary loss composition."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "explained.evidence",
+   "problem": "Check 6 / Check 5: 'ablation seeds are not reported' is not in the paper. It is the atlas's own observation but is stated as fact alongside the paper's caveats, with no label.",
+   "suggestion": "Either remove the sentence or label it as the atlas's observation, e.g. 'The atlas notes that the ablation reports no seed variance; the paper does not state seeds.' The paper's own caveat ('this experiment does not entirely isolate individual contributing factors, such as latent channel capacity') is already present and should stay.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.limitations",
+   "problem": "Check 5: the paper's own caveat that the encoder ablation does not isolate latent channel capacity from other encoder properties appears only in 'evidence'. The limitations field, which should carry the main stated limitations, omits it. The limitations field also omits that the ablations are run on CrossFlow-B rather than the XL model reported in the headline result.",
+   "suggestion": "Add the paper's stated caveat: 'The paper notes the encoder comparison (VA-VAE 32 channels, FLUX.2 128, SD-VAE 16) does not isolate channel count from other latent properties, and that the ablations are on CrossFlow-B, not XL.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.method",
+   "problem": "Check 3 / completeness: the method field describes only the Eq. 11 residual and the frozen-encoder stage. It omits the auxiliary objective the paper actually trains with (pixel L1, perceptual loss on DINOv3-B features with the r/t^2 weight dropped, and a hinge GAN loss weighted by w(t)=(1-t)^2). Those losses are central to the ablations cited in evidence.",
+   "suggestion": "Add one sentence: 'Training combines the cross-space residual with a pixel-space L1 term, a perceptual loss (DINOv3-B features, Huber, with the r/t^2 weight omitted), and a hinge GAN loss weighted by w(t)=(1-t)^2.' The paper says these are 'mirroring standard practice in autoencoder training'.",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

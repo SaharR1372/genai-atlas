@@ -29,11 +29,11 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
-summary: Multi-teacher distillation with a ladder of expendable projectors and teacher-dropping regularisation.
-  Independent evidence that agglomerating several foundation models into one backbone is a general idea
-  rather than one company's product line.
+  verified_on: '2026-12-13'
+  verified_by: 'audit 2026-12-13: sonnet revised from full text, haiku re-checked'
+summary: Distills several ImageNet-1K and foundation teachers into one ViT student using a ladder of expendable
+  projectors and teacher dropping. Related prior work includes AM-RADIO, SAM-CLIP and Open Vocabulary
+  SAM.
 explanation: null
 abstract: 'Pretrained models have become a commodity and offer strong results on a broad range of tasks.
   In this work, we focus on classification and seek to learn a unique encoder able to take from several
@@ -47,10 +47,11 @@ abstract: 'Pretrained models have become a commodity and offer strong results on
   of the same capacity as any of the teachers, while retaining or improving upon the performance of the
   best teacher for each task. Project page and code: https://europe.naverlabs.com/unic'
 explained:
-  before: Several strong vision foundation models existed with complementary strengths, self-supervised
-    encoders like DINO good at correspondence and dense tasks, supervised encoders like DeiT-III strong
-    on classification, masked-image-modeling encoders like iBOT, but each was a separate model, so using
-    more than one at once meant deploying and combining several full backbones rather than one.
+  before: 'Several strong pretrained vision models existed with complementary strengths: self-supervised
+    encoders like DINO are strong at transfer to novel classes, masked-modeling encoders like iBOT are
+    better suited to patch-level tasks, and supervised encoders like DeiT-III are strongest on ImageNet
+    classification. But each was a separate model, so using more than one at once meant deploying and
+    combining several full backbones rather than one.'
   problem: Whether a single encoder can be trained to match or exceed the best individual teacher on each
     classification and dense-prediction task it is evaluated on, given several teacher models with complementary
     strengths, rather than being a compromise average of all of them.
@@ -58,37 +59,45 @@ explained:
     teacher, using per-layer projector heads and a teacher-dropping training scheme that prevents any
     one teacher's loss from dominating, so the student inherits the strongest aspects of each teacher
     instead of averaging them away.
-  method: The student is a ViT trained by distillation loss (a combination of cosine and smooth-L1 loss
-    on both CLS and patch tokens) against each frozen teacher. A 'ladder of expendable projectors' attaches
-    MLP projector heads not just at the final layer but at intermediate layers, summing their contributions
-    so that intermediate features also receive distillation signal; these projectors are discarded after
-    training and not used at inference. Teacher dropping randomly excludes some teachers from a given
-    training step with a probability based on current loss balance, always keeping whichever teacher is
-    currently least well approximated, to stop any one teacher from dominating gradients. Teacher outputs
-    are also feature-standardized (zero mean, unit variance via an exponential moving average) before
-    distillation, and CLS and patch tokens get separate projector heads. Base-scale experiments distill
-    four ImageNet-1K-trained ViT-Base/16 teachers (DINO, DeiT-III, iBOT, dBOT-ft); larger-scale experiments
-    distill DINOv2-Giant/14 and MetaCLIP-Huge/14 into a ViT-Large/14 student, UNIC-L.
-  evidence: With four ViT-Base teachers, the UNIC student reaches 83.8% ImageNet-1K accuracy versus the
-    best teacher dBOT-ft's 84.0% (essentially matched, -0.2 points), while gaining +2.7% average on 15
-    transfer datasets, +8.2% relative on ADE-20K segmentation mIoU (39.6), and improved NYU depth RMSE
-    (0.511) over the best teacher. With just two teachers (DINO, DeiT-III), it reaches 83.1% ImageNet-1K,
-    +1.5 points transfer over DINO, and +4.6 points absolute segmentation mIoU over the best individual
-    teacher (37.5 vs 32.3). At the large scale (UNIC-L, distilling DINOv2-Giant and MetaCLIP-Huge), UNIC-L
-    beats AM-RADIO on k-NN ImageNet (85.6% vs 84.8%) and zero-shot classification (81.4% vs 80.4%), and
-    is roughly on par on ADE-20K segmentation (48.3 vs AM-RADIO's 48.1 and DINOv2's 48.7 mIoU). Ablations
-    show feature standardization alone contributes +2.7% transfer, teacher dropping contributes an additional
-    +0.5% on ImageNet on top of the ladder projector.
-  limitations: The paper concedes UNIC's ImageNet-1K accuracy stays 0.4 points below the strongest single
-    teacher, DeiT-III, attributing this to not using ImageNet labels during distillation. It flags that
-    linear probing, its evaluation protocol for dense prediction transfer, is 'far from being the optimal
-    protocol' for that purpose even though it uses it for consistency. It also finds UNIC's feature space
-    needs more PCA dimensions to reconstruct well, indicating higher entanglement than a single teacher's
-    feature space. No computational cost, scalability, or out-of-distribution failure analysis is given
-    beyond these points.
-  why_it_matters: 'It shows multi-teacher distillation into a single backbone is a general, reproducible
-    recipe, not tied to one architecture, one set of teachers, or one company''s engineering: UNIC gets
-    equal-or-better performance than the best teacher on essentially every task type tested with an independently
-    designed training recipe (ladder projectors, teacher dropping) and, at large scale, matches or beats
-    AM-RADIO on several metrics using different specific mechanisms.'
+  method: 'The student is a ViT trained by distillation loss (a combination of cosine and smooth-L1 loss
+    on both CLS and patch tokens) against each pretrained teacher. A ''ladder of expendable projectors''
+    attaches MLP projector heads not just at the final layer but at intermediate layers, summing their
+    contributions so that intermediate features also receive distillation signal; these projectors are
+    discarded after training and not used at inference. Teacher dropping works per image: each teacher
+    except the one with the largest loss in the current iteration is dropped with a fixed probability
+    p (0.25 with two teachers, 0.5 with four), and the least well approximated teacher is never dropped,
+    which stops any one teacher from dominating. Teacher outputs are also feature-standardized (zero mean,
+    unit variance via an exponential moving average) before distillation, and CLS and patch tokens get
+    separate projector heads. Base-scale experiments distill four ImageNet-1K-trained ViT-Base/16 teachers
+    (DINO, DeiT-III, iBOT, dBOT-ft); larger-scale experiments distill DINOv2-Giant/14 and MetaCLIP-Huge/14
+    into a ViT-Large/14 student, UNIC-L.'
+  evidence: 'With four ViT-Base teachers, the UNIC student reaches 83.8% ImageNet-1K accuracy versus the
+    best teacher dBOT-ft''s 84.0% (essentially matched, -0.2 points). On transfer it reaches 75.1% average
+    top-1 over 15 datasets versus 72.4% for iBOT/DINO (+2.7). It gains +8.2% relative on ADE-20K segmentation
+    mIoU over iBOT (39.6 vs 36.6) and improves NYU depth RMSE to 0.511 versus 0.524 for iBOT. With just
+    two teachers (DINO, DeiT-III), UNIC reaches 83.1% ImageNet-1K, 73.9% transfer (+1.5 points over DINO''s
+    72.4) and 37.5 segmentation mIoU versus 32.3 for DeiT-III (Tab. A, row 12); the base setup without
+    ladder or teacher dropping already gets 36.9 mIoU, which the paper reports as +4.6 over the best teacher.
+    At the large scale (UNIC-L, distilling DINOv2-Giant and MetaCLIP-Huge), UNIC-L beats AM-RADIO on k-NN
+    ImageNet (85.6% vs 84.8%) and zero-shot classification (81.4% vs 80.4%), and is roughly on par on
+    ADE-20K segmentation (48.3 vs AM-RADIO''s 48.1 and DINOv2''s 48.7 mIoU). Caveats: zero-shot uses the
+    MetaCLIP teacher projector at inference, the only experiment not using the encoder features directly;
+    UNIC-L results are after 100 extra epochs at 336 resolution; and AM-RADIO numbers are taken from its
+    paper, with DINOv2 with registers as its teacher. In the two-teacher ablation, feature standardization
+    raises IN-val from 78.7 to 81.4 (+2.7) and transfer from 73.1 to 73.8 (+0.7) (Tab. 1, rows 4 to 5),
+    and teacher dropping contributes an additional +0.5% on ImageNet on top of the ladder projector.'
+  limitations: 'The paper concedes that UNIC''s two-teacher ImageNet-1K accuracy (83.2) stays below the
+    highly optimized DeiT-III (83.6). It tests whether the lack of labels explains this: distilling from
+    DeiT-III alone reaches 83.1%, so it concludes there is still room for improvement in the distillation
+    itself. It flags that linear probing, its evaluation protocol for dense prediction transfer, is ''far
+    from being the optimal protocol'' for that purpose even though it uses it for consistency. It also
+    finds that UNIC keeps its ImageNet-1K accuracy under PCA dimensionality reduction better than every
+    teacher, which it attributes possibly to higher entanglement in the original feature space. The atlas
+    notes that the paper reports no compute or training-cost comparison.'
+  why_it_matters: 'In this atlas, UNIC is read as evidence that multi-teacher distillation into a single
+    backbone works across several settings: the paper evaluates the recipe with ViT-Base teacher sets,
+    a ViT-Small student, synthetic ImageNet-SD distillation data, and a ViT-Large student with DINOv2
+    and MetaCLIP teachers. UNIC matches or exceeds the best teacher on most axes tested, while staying
+    0.2 points below on IN-1K and 0.6% relative below on domain-shift datasets (Tab. B). At large scale
+    it is compared with AM-RADIO, and the paper reports it ahead on k-NN and zero-shot ImageNet.'
   depth: full-text

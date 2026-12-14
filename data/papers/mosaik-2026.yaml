@@ -23,11 +23,11 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
+  verified_on: '2026-12-13'
+  verified_by: 'audit 2026-12-13: sonnet revised from full text, haiku re-checked'
 summary: Content-aware variable patch size, cutting 70 percent of FLOPs and 83 percent of tokens for a
-  1.0 point loss on DPG-Bench. Relevant because compute scaling with resolution is the standing objection
-  to this whole line.
+  1.0 point loss on DPG-Bench. The paper notes that its fixed pixel decoder limits purely spatial methods
+  like this one to about 75 percent FLOPs reduction.
 explanation: null
 abstract: Pixel-space diffusion models avoid the reconstruction ceiling of latent diffusion models by
   generating directly in image space. However, their substantially higher token count makes generation
@@ -59,25 +59,37 @@ explained:
     pixel-shuffle upsampler bridging to the fixed patch-16 pixel-level decoder, trained by self-distillation
     against a frozen patch-16 teacher. Stage two trains on random heterogeneous layouts, 60 percent mixed
     and 40 percent uniform, with token positions anchored to patch centres in a normalised patch-16 coordinate
-    frame. Stage three trains, offline with everything else frozen, a lightweight convolutional damage
-    predictor conditioned by FiLM on block-6 activations, noise level and pooled text embeddings, against
-    a target damage map defined as the per-64-by-64-region squared difference between a uniform patch-64
-    generator's velocity prediction and the patch-16 teacher's. Inference starts from uniform patch-16
-    and greedily reallocates tokens to the highest-damage regions.
-  evidence: Text-to-image at 1024 by 1024 with a Gemma-2 text encoder, a 50-step Euler sampler and classifier-free
+    frame, retaining the self-distillation objective against the patch-16 teacher. Stage three trains,
+    offline with everything else frozen, a lightweight predictor (a 1x1 projection to 192 channels, two
+    convolutional layers and one self-attention layer, about 1.63M parameters) with FiLM conditioning
+    on noise level and pooled text embeddings, taking block-6 activations as input, against a target damage
+    map defined as the per-64-by-64-region squared difference between a uniform patch-64 generator's velocity
+    prediction and the patch-16 teacher's. At inference the first denoising step runs a uniform patch-16
+    pass to produce block-6 activations; all regions are then initialized at patch 64 and refined greedily,
+    by predicted damage per added token, until the token budget is spent.
+  evidence: 'Text-to-image at 1024 by 1024 with a Gemma-2 text encoder, a 50-step Euler sampler and classifier-free
     guidance scale 2.75; no guidance-interval value appears in the fetched text. MOSAIK matches the full-compute
-    PixelDiT baseline's GenEval of 0.74 while cutting FLOPs by 70 percent and tokens per step from 4096
+    PixelDiT baseline''s GenEval of 0.74 while cutting FLOPs by 70 percent and tokens per step from 4096
     to 683, an 83 percent reduction, with DPG-Bench falling only from 83.5 to 82.5. At lighter budgets
     of 20, 50 and 60 percent FLOP reduction, GenEval holds at 0.74 and DPG-Bench at 83.1 to 83.6. Against
-    a DDiT baseline at the same 70 percent reduction, MOSAIK's GenEval of 0.74 beats DDiT's 0.64. No ImageNet
-    FID numbers are reported, so these results cannot be compared on the numbers against the ImageNet-FID
-    papers elsewhere in this line.
-  limitations: No dedicated limitations section was found in the fetched text. The only explicit limitation
-    is a future-work note that video diffusion is left for later, so scope is static images only. Failure
-    modes, the predictor's own overhead, and whether allocation error compounds across denoising steps
-    are not discussed.
-  why_it_matters: Answers the standing objection to this whole line, that raw-pixel self-attention gets
-    quadratically worse with resolution, by showing spatially adaptive patch allocation on an existing
-    backbone can cut FLOPs by 70 percent and tokens by 83 percent for about a one-point DPG-Bench cost.
-    That reframes the compute objection as an engineering gap being closed rather than a fundamental limit.
+    the authors'' reimplementation of DDiT (the official code is not public, so the schedule is applied
+    on the Stage 1 checkpoint with thresholds calibrated to the authors'' compute tiers), MOSAIK''s GenEval
+    of 0.74 exceeds DDiT''s 0.64 at the maximal tier of Table 1 (84 percent token reduction for DDiT,
+    83 for MOSAIK); a threshold sweep in Table 8 gives DDiT 0.65 at a 70 percent FLOPs reduction. GenEval
+    and DPG-Bench measure prompt alignment, not texture. Per-image perceptual distance to the full-compute
+    PixelDiT output from the same initial noise is nonzero (Table 6, whole-denoiser FLOPs reduction):
+    DISTS 0.194 and LPIPS 0.392 for MOSAIK at 68 percent, against 0.146 and 0.349 for the adapted uniform
+    patch-16 model with no coarsening. The paper attributes most of the distance at a moderate budget
+    (MOSAIK at 52 percent, DISTS 0.163) to the adaptation training rather than the heterogeneous layout,
+    and the distance grows gradually as the budget rises. Atlas note: the paper reports GenEval and DPG-Bench,
+    not FID, so it cannot be compared numerically with FID-reporting papers.'
+  limitations: The paper has no dedicated limitations section, but it states several limits. The fixed
+    patch-16 pixel decoder, about 21 percent of a patch-16 step, caps any purely spatial method at a 75
+    percent FLOPs reduction. On consumer GPUs the decoder is the binding wall-clock floor. MOSAIK improves
+    latency and throughput but not peak memory, which stays flat at 9.7 GB. The predictor and allocator
+    add about 2.0 ms per step. Scope is static images only, with video diffusion left as future work.
+  why_it_matters: 'In this atlas, MOSAIK is read as a compute-side result for pixel-space diffusion: on
+    the existing PixelDiT backbone, spatially adaptive patch allocation reaches a 70 percent FLOPs and
+    83 percent token reduction at a 1.0-point DPG-Bench cost. The paper notes that its fixed pixel decoder
+    limits purely spatial methods to about a 75 percent FLOPs reduction.'
   depth: full-text

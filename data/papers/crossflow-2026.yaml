@@ -27,11 +27,11 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
+  verified_on: '2026-12-13'
+  verified_by: 'audit 2026-12-13: sonnet revised from full text, haiku re-checked'
 summary: A one-step flow from noisy latents to pixel-space images, FID 1.62 at a single function evaluation.
-  A latent-to-pixel bridge rather than tokenizer-free generation, recorded here so the distinction stays
-  visible.
+  It also serves as a VAE decoder replacement; the encoder stays frozen and no separate decoder is used
+  at inference.
 explanation: null
 abstract: 'Most diffusion and flow-matching generators define the prior, probability path, and prediction
   target in the same representation space. Latent diffusion improves efficiency by moving this path into
@@ -48,12 +48,11 @@ abstract: 'Most diffusion and flow-matching generators define the prior, probabi
   can combine the efficiency of latent representations with direct pixel-space supervision, without requiring
   a separate decoder at inference.'
 explained:
-  before: By 2026, tokenizer-free pixel diffusion (pixelflow-2025, sid2-2024, hdit-2024) argued generation
-    should skip latents altogether, while latent-forcing-2026 argued latents remain useful as an intermediate
-    scratchpad within an otherwise pixel-output generator; conventional latent diffusion still optimized
-    its generator purely for latent-space prediction and handed off to a separately trained decoder network
-    that was never exposed to the generator's own possibly imperfect outputs during its training, creating
-    a train and inference mismatch at the latent-to-pixel handoff.
+  before: Conventional latent diffusion trains its generator for latent-space prediction and hands off
+    to a separately trained decoder. At inference that decoder receives generated latents rather than
+    clean encoder outputs, so if the generated latents are distribution-shifted the decoder can amplify
+    errors, and the generator cannot be trained directly with image-level perceptual or adversarial losses
+    unless its output first passes through the decoder.
   problem: How to remove the mismatch between a latent diffusion generator, optimized for latent-space
     prediction, and its decoder, trained independently and never on the generator's own outputs, while
     keeping the efficiency of running the diffusion or flow trajectory in a compressed latent space.
@@ -63,35 +62,35 @@ explained:
     model can act as both a one-step latent-to-pixel generator from noise and as a drop-in replacement
     for a separately trained decoder inside an existing latent diffusion pipeline.'
   method: 'CrossFlow defines a cross-space flow: the prior, the probability path, and the intermediate
-    noisy states are all in the autoencoder''s latent space, as in ordinary latent flow matching, but
-    the training target at every point on that path is the clean pixel-space image, not a latent displacement
-    vector, described as a velocity-free one-step objective. Because the network''s output head is bound
-    to predict a clean image directly rather than a velocity, no multi-step ODE integration is needed
-    at inference; a single forward pass maps a noisy latent straight to a pixel-space image. This training
-    scheme lets the same trained network be used two ways: as a genuine one-step generator, sampling a
-    noisy latent and mapping it to pixels in one function evaluation, and as a decoder substitute inside
-    conventional multi-step latent diffusion pipelines, since it consumes latents, including imperfect
-    ones produced by another generator, and emits images the way a decoder would.'
+    noisy states are all in the autoencoder''s latent space, but the network output is a pixel-space image,
+    never a latent displacement vector. Training minimizes a residual that combines the network output,
+    its total time derivative along the latent trajectory (computed by a Jacobian-vector product and detached
+    in backpropagation), and the clean image x0 (Eq. 11), weighted by r/t^2. The VA-VAE encoder is pretrained
+    in a separate stage with reconstruction and adversarial objectives and then frozen, and the generator
+    is trained from scratch. No multi-step ODE integration is needed at inference; a single forward pass
+    maps a noisy latent straight to a pixel-space image. The same network can be used as a one-step generator,
+    or as a decoder for generated latents: with a LightningDiT-B/1 generator in the VA-VAE latent space,
+    CrossFlow as decoder improves FID over the VA-VAE decoder across training (Fig. 5).'
   evidence: On class-conditional ImageNet-1k at 256x256, CrossFlow-XL (461M parameters) reaches FID 1.62
     with a single function evaluation, one forward pass with no multi-step sampling. Ablations on latent
     encoder choice, evaluated on a smaller CrossFlow-B model, show the default VA-VAE encoder giving 2.54
-    FID versus 3.81 FID with a FLUX.2 encoder and 4.08 FID with an SD-VAE encoder, so encoder choice matters
-    substantially. Loss ablations on CrossFlow-B show removing the GAN loss degrades FID from 2.54 to
-    8.86, removing the perceptual loss degrades it to 30.21, removing both degrades it to 50.65, and a
-    further variant setting phi(r) to zero gives 8.70, together showing the pixel-space perceptual and
-    adversarial losses are load-bearing for fidelity rather than optional polish.
+    FID versus 3.81 FID with a FLUX.2 encoder and 4.08 FID with an SD-VAE encoder. The paper notes this
+    comparison does not isolate latent channel count (32, 128 and 16 channels respectively) from other
+    encoder properties, and ablation seeds are not reported. Loss ablations on CrossFlow-B show removing
+    the GAN loss degrades FID from 2.54 to 8.86, removing the perceptual loss degrades it to 30.21, and
+    removing both degrades it to 50.65, showing the pixel-space perceptual and adversarial losses matter
+    for fidelity. Separately, the objective variant setting phi(r) to zero removes the image-valued data
+    term from the residual and gives 8.70 FID.
   limitations: 'The authors concede that training the encoder and the cross-space generator simultaneously
     exhibits optimization instabilities in practice, so the reported system does not use single-stage
     end-to-end training: the encoder is trained first and then frozen while the generator is trained,
     with the authors explicitly deferring stable single-stage joint training strategies to future work.
-    The clean single-model story therefore holds only at inference time, not at training time.'
-  why_it_matters: On the atlas's question, whether CrossFlow goes from noisy latents to pixel-space images
-    in one step, the fetched text confirms this directly, and the paper explicitly frames its contribution
-    as fixing a latent-diffusion-specific problem, generator and decoder mismatch, through cross-space
-    supervision, not as eliminating the latent or arguing against having one. It should be recorded as
-    a latent-to-pixel bridge and possible decoder replacement, distinct in kind from tokenizer-free generation,
-    which removes the latent from the pipeline entirely, and also distinct from latent-forcing-2026's
-    scratchpad framing, which keeps pixels as the model's own multi-step output with the latent feeding
-    pixel denoising rather than being mapped to pixels by a one-step head; it occupies its own third position
-    in this space.
+    They also report that the analytical r/t^2 weight induces training instability in the perceptual loss,
+    so it is omitted there, and that a uniform GAN weight causes collapse at low time values, so a time-dependent
+    weight (1-t)^2 is used. The atlas notes that the clean single-model story therefore holds only at
+    inference time, not at training time.'
+  why_it_matters: 'The paper frames its contribution as fixing the generator and decoder mismatch of latent
+    diffusion through cross-space supervision, not as eliminating the latent: the latent path still defines
+    the noisy inputs during training. In this atlas, it is recorded as a latent-to-pixel bridge and possible
+    decoder replacement.'
   depth: full-text

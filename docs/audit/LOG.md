@@ -114,3 +114,9 @@
   the diffusion loss; RADIO token merging is inference-time, not training; PS-VAE's "96c
   underperforms" holds on two metrics, not GenEval; Pico-Banana's "no real-photo dataset" claim
   contradicted its own table.
+- **2026-12-13 evening.** Strong-followup complete (59/59); emerging checked, fixes started.
+  Opus resolved 6 held: LV-RAE compared against a baseline in a different setting (matched gap is
+  2.38 dB, not 1.44); DRAE also fine-tunes the encoder, unlike RAE; Masked-Bit generated only up to
+  2^64 codes and BAR-B/2 is not a smaller model; UniEval's problem and CV claim restated as the
+  paper gives them; VFM-VAE's "never updated" encoder conflicts with its own Table 18 (now said);
+  C-RADIOv4's ADE20k figure is a linear-probe score.

@@ -25,13 +25,13 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
-summary: Moves autoregressive prediction down to the bit level rather than the codebook-entry level, sidestepping
-  the vocabulary-size and codebook-collapse problems that constrain discrete token generation.
+  verified_on: '2026-12-13'
+  verified_by: 'audit 2026-12-13: sonnet revised from full text, haiku re-checked'
+summary: Keeps an autoregressive transformer that predicts tokens, but replaces the full-vocabulary classification
+  head with a masked bit modeling head that predicts each token by progressively generating its constituent
+  bits, sidestepping the vocabulary-size problem that makes linear heads infeasible for large codebooks.
 explanation: null
 explained:
-  depth: full-text
   before: Visual generation had split into two camps, continuous pipelines built on VAE latents and diffusion,
     and discrete pipelines built on VQ tokenizers and autoregressive transformers, with continuous methods
     dominating despite discrete tokens aligning naturally with how language models generate.
@@ -44,31 +44,40 @@ explained:
     methods, provided the generator can be trained to predict that many bits without an infeasible classification
     head.
   method: BAR generates in a discrete token space produced by a lookup-free FSQ tokenizer, with an encoder
-    initialized from SigLIP2-so400m and a ViT-L decoder trained from scratch against a frozen DINO discriminator,
-    supporting codebook sizes tested up to 2^256. An autoregressive transformer built on RAR, with nothing
-    frozen, is trained jointly with a masked Bit Modeling head, a 3-layer SwiGLU network with adaptive
-    layer normalization. Rather than predicting a token as one classification over the full vocabulary,
-    the objective predicts the token's constituent bits through a masked, iterative bit-wise unmasking
-    process, so memory scales with the log base 2 of the codebook size instead of the codebook size itself.
-    At inference, bits are generated progressively over a small number of steps, for example four steps
-    of four bits each, using a linear classifier-free guidance schedule with scale 5.0 for the base model
-    and 5.3 for the large model.
+    initialized from SigLIP2-so400m and a ViT-L decoder trained from scratch against a frozen DINO discriminator;
+    the tokenizer's reconstruction was swept up to 2^256 codebook entries (Fig. 4), while generation was
+    evaluated up to 2^64 (Table 1). The generator is an autoregressive transformer built on RAR, trained
+    on tokens from this separately trained tokenizer, with a masked Bit Modeling head as its prediction
+    head, a 3-layer SwiGLU network with adaptive layer normalization. Rather than predicting a token as
+    one classification over the full vocabulary, the objective predicts the token's constituent bits through
+    a masked, iterative bit-wise unmasking process, so memory scales with the log base 2 of the codebook
+    size instead of the codebook size itself. At inference, bits are generated progressively over a small
+    number of steps. Without CFG, the bit unmasking schedule is [4,4,4,4] with temperature 2.0 for the
+    base model and 2.4 for the large model. With CFG, the schedule is [2,2,5,7] with a linear guidance
+    schedule, guidance scale 5.0 for the base model and 5.3 for the large model, and temperature 2.5 for
+    the base model and 3.0 for the large model (Table 7).
   evidence: BAR-L, 1.1 billion parameters, reaches gFID 0.99 on ImageNet-256 with CFG after 400 epochs,
     ahead of the concurrent continuous RAE model at gFID 1.13 with 839 million parameters and xAR at gFID
-    1.24 with a 1.1 billion parameter model three times BAR-B's size. The 415 million parameter BAR-B reaches
-    gFID 1.13 with CFG. On throughput, BAR-B generates 24.33 images per second against RAE's 6.62, a 3.68
-    times speedup, and a smaller BAR-B/2 variant reaches 150.52 images per second at gFID 1.35. An ablation
-    at codebook size 2^32 shows the masked bit head holding gFID 1.37 while a linear head runs out of memory
-    and a plain bit-prediction head without masking degrades to gFID 5.81. On ImageNet-512 at only 200
-    epochs, BAR reaches gFID 1.09.
-  limitations: The authors concede that improved quality and efficiency raise misuse risk, naming deepfakes,
-    misinformation and harmful content generated at scale. Faster sampling variants trade quality for speed,
-    BAR-B/4 reaches 445.5 images per second but gFID rises to 2.34, so the largest efficiency gains are
-    not free.
+    1.24 with a 1.1 billion parameter model three times BAR-B's size. The 415 million parameter BAR-B
+    reaches gFID 1.13 with CFG. On throughput, measured on a single H200 in float32 including de-tokenization,
+    with KV-cache only (Table 4), BAR-B generates 24.33 images per second against RAE's 6.62, a 3.68 times
+    speedup, and BAR-B/2, the same 415M-parameter model with patch size 2 (4x fewer tokens), reaches 150.52
+    images per second at gFID 1.35 with CFG. In the Table 1 ablation at codebook size 2^32, with CFG,
+    the masked bit head holds gFID 1.37 while a linear head runs out of memory and a plain bit-prediction
+    head without masking degrades to gFID 5.81. This is an ablation setting, not the final model. On ImageNet-512,
+    BAR-L (1.1 billion parameters) reaches gFID 1.09 with CFG after only 200 epochs, which the paper attributes
+    to computational constraints (Table 8).
+  limitations: The Impact Statement concedes that improved quality and efficiency raise misuse risk, naming
+    deepfakes, misinformation and harmful content generated at scale. The atlas notes that the paper has
+    no explicit limitations section and that its efficient variants trade quality for speed. In the Table
+    2(d) ablation, with CFG and a uniform 4-step schedule, BAR-B/4 reaches 445.5 images per second but
+    gFID rises to 2.34, and BAR-B/2 reaches 150.3 images per second at gFID 1.35, against 1.19 for BAR-B
+    at 24.9 images per second.
   why_it_matters: The result reframes the long-standing continuous-versus-discrete debate in visual generation
     as a bit-budget question rather than a representation question, and the masked bit head removes the
-    vocabulary-size ceiling that previously forced discrete methods to choose between small codebooks and
-    infeasible memory cost.
+    vocabulary-size ceiling that previously forced discrete methods to choose between small codebooks
+    and infeasible memory cost.
+  depth: full-text
 abstract: This paper challenges the dominance of continuous pipelines in visual generation. We systematically
   investigate the performance gap between discrete and continuous methods. Contrary to the belief that
   discrete tokenizers are intrinsically inferior, we demonstrate that the disparity arises primarily from

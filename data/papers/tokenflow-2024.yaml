@@ -30,8 +30,8 @@ status:
   code: released
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
+  verified_on: '2026-12-13'
+  verified_by: 'audit 2026-12-13: sonnet revised from full text, haiku re-checked'
 summary: Argues understanding and generation genuinely need different granularities of visual information,
   and resolves the conflict with a dual-codebook design — a CLIP-style semantic encoder and a pixel encoder,
   kept aligned through a shared index mapping — rather than one shared latent trying to serve both.
@@ -40,11 +40,14 @@ lines:
 - line-latent-hybrid
 - line-unified-models
 explained:
-  depth: full-text
-  before: Unified tokenizers meant to serve both multimodal understanding and generation had converged
-    on a single VQ codebook trained purely for pixel reconstruction, since that objective is what generation
-    needs. Evaluated as input to an MLLM, that codebook badly underperformed continuous semantic encoders
-    such as CLIP; the paper reports VQGAN scoring 756.1 on MME-Perception against CLIP ViT-B/14's 1460.9.
+  before: 'Prior unified approaches such as Chameleon, EMU3 and Show-o used reconstruction-targeted VQ
+    tokenizers, which the paper says are optimized for reconstruction fidelity and so suit generation
+    but capture little high-level semantics. Evaluated as input to an MLLM within the LLaVA-1.5 framework,
+    such codebooks badly underperformed continuous semantic encoders such as CLIP; the paper reports VQGAN
+    scoring 756.1 on MME-Perception against CLIP ViT-B/14''s 1460.9. Other work partly addressed semantics:
+    SEED-LLaMA introduced a VQ tokenizer incorporating high-level semantics, and VILA-U aligned discrete
+    visual features with text, though the paper says VILA-U constrains low-level and high-level representations
+    within a single flow.'
   problem: Whether understanding and generation can be served by one shared discrete visual codebook,
     given that a codebook clustered for pixel similarity misses the semantics understanding needs, while
     a codebook clustered for semantic similarity, as in CLIP-distilled VQKD, reconstructs images poorly
@@ -53,28 +56,36 @@ explained:
     and a pixel encoder, with two paired codebooks tied together through a shared index, so each discrete
     token is chosen by joint nearest-neighbor search across both codebooks and retrieving one index recovers
     both a semantic feature and a pixel feature at once.
-  method: The semantic encoder starts from CLIP ViT-B/14 and is trained with an L2 loss against teacher
-    features; the pixel encoder is trained with L2 reconstruction plus LPIPS and adversarial losses. Quantization
-    picks the index that minimizes a weighted sum of semantic distance and pixel distance, forcing the
-    two codebooks into alignment through a shared mapping rather than a shared representation. A multi-scale
-    VQ structure enlarges effective codebook capacity, and codebook utilization stays above 95% even at
-    131,072 entries.
-  evidence: Image reconstruction reaches FID 0.63 at 384x384, better than VILA-U's 1.25. On multimodal
-    understanding, TokenFlow-XL paired with Qwen-2.5-14B reaches 67.4% average across benchmarks against
-    LLaVA-1.5 13B's 62.9%, a 7.2% relative improvement, which the paper presents as the first time discrete
-    visual tokens surpass LLaVA-1.5 13B. For generation, GenEval reaches 0.55 at 256x256, which the paper
-    positions as comparable to SDXL's 0.55 at 1024x1024, rising to 0.63 with prompt rewriting.
+  method: 'The semantic encoder is initialized from a pretrained text-aligned teacher: CLIP ViT-B/14 for
+    TokenFlow-B, ViTamin-XL for L, and SigLIP-SO400M for XL, the headline model. It is unfrozen during
+    tokenizer training and trained with an L2 loss against teacher features; the pixel encoder is trained
+    with L2 reconstruction plus LPIPS and adversarial losses. Quantization picks the index that minimizes
+    a weighted sum of semantic distance and pixel distance, forcing the two codebooks into alignment through
+    a shared mapping rather than a shared representation. A multi-scale VQ structure enlarges effective
+    codebook capacity. In the codebook-size ablation, utilization stays above 95% at 131,072 entries,
+    while the B/L/XL tokenizers use 32,768 entries.'
+  evidence: Reconstruction rFID is 0.63 at 384x384 on the ImageNet 50k validation set, against VILA-U's
+    1.25. At that resolution PSNR is 22.77, slightly above VAR's 22.73, but SSIM is 0.731, below VAR's
+    0.774. On multimodal understanding, with the same Vicuna-13B backbone as LLaVA-1.5 13B, TokenFlow-XL
+    averages 64.0 against 62.9, a 1.7% gain, and this is the result for which the paper claims discrete
+    visual tokens surpass LLaVA-1.5 13B for the first time. With Qwen-2.5-14B, TokenFlow-XL averages 67.4,
+    a 7.2% relative gain over LLaVA-1.5 13B, but that figure mixes a language backbone change with the
+    tokenizer. Averages use MME-P divided by 20. For generation, GenEval reaches 0.55 at 256x256 using
+    25 model steps from multi-step sampling, which the paper positions as comparable to SDXL's 0.55 at
+    1024x1024 with 40 steps, so steps and resolution are not matched. It reaches 0.63 with GPT-4V prompt
+    rewriting.
   limitations: The authors concede a residual performance gap in understanding between TokenFlow's discrete
     tokens and its continuous CLIP teacher, which they attribute to the vector-quantization distillation
     process itself; the gap narrows from 6.3% at 224x224 to 2.9% at 384x384 but does not close. They also
     note the paper validates understanding and generation separately rather than jointly, and describe
-    a fully unified model trained end to end on interleaved vision-language data as a natural extension
-    left for future work.
+    a fully unified model via joint training on interleaved vision-language data as a natural extension,
+    flagged as a high priority for future work.
   why_it_matters: It reframes the unified-tokenizer problem. Rather than searching for one latent that
     is simultaneously semantic and pixel-precise, it keeps two specialized representations and solves
-    alignment at the indexing level, showing that the RAE-adjacent question of what a generative latent
-    should contain has more than one defensible answer depending on whether a single downstream task or
-    a shared understanding-generation system is the target.
+    alignment at the indexing level. In this atlas, it is read as related to the RAE line, since both
+    ask what a generative latent should contain, and it suggests that the answer may differ depending
+    on whether a single downstream task or a shared understanding-generation system is the target.
+  depth: full-text
 abstract: We present TokenFlow, a novel unified image tokenizer that bridges the long-standing gap between
   multimodal understanding and generation. Prior research attempt to employ a single reconstruction-targeted
   Vector Quantization (VQ) encoder for unifying these two tasks. We observe that understanding and generation

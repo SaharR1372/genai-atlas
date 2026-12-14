@@ -25,12 +25,13 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-09-10'
-  verified_by: opus
-summary: A 6B diffusion transformer trained from scratch alongside a frozen vision-language understanding
+  verified_on: '2026-12-13'
+  verified_by: 'audit 2026-12-13: sonnet revised from full text, haiku re-checked'
+summary: 'A 6B diffusion transformer trained from scratch alongside a frozen vision-language understanding
   module, released with weights, code and the full training recipe over 220 million samples — an unusually
   complete open release. The Turbo variant samples in two to four steps via distillation from a 50-step
-  base. By community uptake it is the highest-traction image-generation release of the summer.
+  base. It reports open-source state of the art on Qwen-Image-Bench (English 53.53, Chinese 53.38) and
+  releases four checkpoints: Base and Turbo, each with an FP8 variant.'
 explanation: null
 abstract: We introduce LLaDA-Image, a unified framework that pairs a 6B Diffusion Transformer (DiT) trained
   from scratch with a frozen vision-language understanding module built on the LLaDA2.0-Mini diffusion
@@ -45,38 +46,45 @@ abstract: We introduce LLaDA-Image, a unified framework that pairs a 6B Diffusio
   further research on capable and efficient generative models, we release our model weights, training
   code, and detailed recipes.
 explained:
-  depth: full-text
-  before: Open text-to-image systems coupled visual-prior learning to language alignment from the very
-    start, which meant paired image-caption data was needed during the most compute-intensive stage of
-    training.
+  before: Prevailing training paradigms, such as latent diffusion and rectified-flow transformers, couple
+    visual-prior learning with language alignment from the outset, requiring paired captions during the
+    most compute-intensive stages of training.
   problem: Captions are expensive and lossy. At the low resolutions used early in training, details a
     caption mentions may simply disappear once the image is downsampled, so the supervision and the training
     target disagree.
   idea: Decouple the two. Learn the visual prior from images alone, using a frozen vision-language model
     to extract a semantic condition from the very same crop being trained on, and only bring in paired
     captions later for alignment.
-  method: A 6B single-stream diffusion transformer is trained from scratch and processes image and condition
+  method: 'A 6B single-stream diffusion transformer is trained from scratch and processes image and condition
     tokens jointly through shared layers. The understanding side is a frozen LLaDA 2.0-Mini diffusion
     language model with a SigLIP-VQ vision encoder. A Residual Query Adapter of learnable query tokens
     cross-attends to the full multimodal sequence, and a shallow transformer connector projects the result
-    into the diffusion transformer's condition space. Training runs image-only at 256 pixels, then image-only
-    at 512, then text-to-image alignment with paired data, then joint generation and editing. More than
-    90 percent of the generation pipeline is image-only. For editing, reference images bypass the language
-    model entirely and enter through a separate branch carrying SigLIP-VQ features and the clean VAE latent.
-    TwinFlow distillation then compresses sampling to two to four steps by running distribution-matching
-    distillation inside a single shared backbone, using signed time to switch a block between generator
-    and fake-score roles rather than training a second network.
+    into the diffusion transformer''s condition space. Training runs image-only pre-training at 256 pixels,
+    then image-only mid-training at 512 pixels with aspect-ratio buckets. Supervised fine-tuning with
+    paired data follows: a 512 text-alignment stage, a 512-to-1024 transition, refinement on text-heavy
+    and portrait data, and joint text-to-image and editing training. Converged checkpoints are then merged.
+    More than 90 percent of the generation pipeline is image-only. For editing, reference images bypass
+    the language model entirely and enter through a separate branch carrying SigLIP-VQ features and the
+    clean VAE latent. TwinFlow distillation then compresses sampling to two to four steps by running distribution-matching
+    distillation inside one shared backbone with two output heads, a fake-score head and a DMD head. Signed
+    time selects the role, and only the DMD head is kept at inference, so no separate fake-score network
+    is trained.'
   evidence: Overall scores of 53.53 on the English track and 53.38 on the Chinese track of Qwen-Image-Bench,
     reported as state of the art among open-source models. Weights, code and the full recipe are released,
     which is unusually complete.
-  limitations: The authors are direct about the weak spots. Counting scores 0.53 on GenEval against 0.73
-    to 0.91 for baselines. Text rendering trails dedicated models. In editing, perceptual quality outruns
-    semantic consistency, 8.043 against 7.182 on the English track. Layout stability degrades as the number
-    of regions and the length of requested text grow, and 2K generation is an extension rather than an
-    evaluated capability.
-  why_it_matters: It is the strongest evidence so far that the expensive part of training a generator
-    does not need captions at all. If a frozen understanding model can supply the semantic condition from
-    the image itself, the caption bottleneck that shapes most open training pipelines becomes optional.
+  limitations: 'The authors are direct about the weak spots. Counting scores 0.53 on GenEval, which they
+    identify as a specific compositional weakness; several strong baselines, such as Seedream 3.0 at 0.91
+    and Qwen-Image at 0.89, score higher. The authors treat GenEval as a legacy benchmark and not as primary
+    evidence. Text rendering trails the strongest dedicated models, and it becomes less stable as the
+    number of regions, the requested text length and the layout complexity increase. In editing, perceptual
+    quality lags semantic consistency: G_PQ is 7.182 against G_SC of 8.043 on the English track, a gap
+    the authors flag as a direction for refinement. 2K generation is an extension rather than an evaluated
+    capability.'
+  why_it_matters: In this atlas, the paper is read as an argument that most generation training can run
+    on image-only data, with a frozen understanding model supplying the semantic condition from the image
+    itself and paired captions introduced only for alignment. It reports results but no controlled comparison
+    isolating the caption-free stage, so the caption bottleneck is shown to be reducible, not proven unnecessary.
+  depth: full-text
 capabilities:
 - text-to-image
 - image-editing
