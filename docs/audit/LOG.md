@@ -130,3 +130,16 @@
   medical journal papers without arXiv ids got their preprint ids (confirmed by title) and were
   checked and fixed; Ktena's summary wrongly called histopathology fairness "demographic" (it is
   across hospitals). Totals: 1819 findings fixed, 43 rejected, 52 papers resolved by Opus.
+- **Phase 5 started 2026-12-14.** `scripts/audit_text.py` (checklist `pipeline/judge_prompts/text.md`):
+  142 documents (35 lines, 39 concepts, 11 problems, 3 transitions, 46 results, path, systems,
+  relations). Haiku checks each document's claims against the corrected entries of the papers it
+  cites; results are checked against the paper's full text. Sonnet fixes with exact edits, given
+  the full text of the papers the findings name, so a true claim an entry is silent on is kept
+  with a quote instead of deleted; Haiku re-checks; files are restored unless no error remains.
+  Lesson from the trial: the first version matched papers by id only, missed "SD3", and deleted
+  SD3's real MM-DiT-vs-cross-attention ablation; reverted, and papers are now matched by name.
+  Transitions done: RAE/SVG transition fixed (RAE's width requirement is on the diffusion
+  transformer, not the decoder; DiT^DH is a head, not a decoder; SVG trains a residual encoder);
+  text-conditioning transition fixed (Qwen-Image credits text rendering to data, HunyuanImage 3.0
+  and Janus-Pro are not pure native-token models, SD3 ablation scoped to CC12M).
+- **Next step:** `PHASE=5 scripts/audit_run.sh` (resumable), then Opus reviews every diff.
