@@ -1,0 +1,125 @@
+id: improved-ddpm-2021
+type: paper
+title: Improved Denoising Diffusion Probabilistic Models
+short: Improved DDPM
+arxiv: '2102.09672'
+date: 2021-02
+venue:
+  name: arXiv
+  status: preprint
+orgs:
+- OpenAI
+authors:
+- Alex Nichol
+- Prafulla Dhariwal
+tier: core
+sections:
+- generation
+lines:
+- line-denoising-diffusion
+links:
+  code: null
+  weights: null
+  project: null
+  pdf: https://arxiv.org/pdf/2102.09672
+status:
+  code: none
+  weights: none
+  verified: true
+  verified_on: '2026-12-15'
+  verified_by: pipeline (Claude sonnet drafted, GPT via Codex checked); held, resolved and published by
+    Opus
+summary: Improved DDPM (an improved denoising diffusion probabilistic model) learns the reverse-process
+  variances with a hybrid loss and, in its low-resolution experiments, uses a cosine noise schedule. This
+  gives competitive log-likelihoods, and fully trained hybrid models with learned variances reach near-optimal
+  FID with 100 sampling steps instead of 4,000. Separately, importance-sampled direct optimization of
+  the variational lower bound gives the better likelihood of the two standalone objectives at the cost
+  of higher FID, and an ensemble of the two models reaches 3.52 bits/dim with FID close to the hybrid
+  model's. On class-conditional ImageNet 64x64 the large model has higher recall than BigGAN-deep at a
+  lower FID (2.92 vs 4.06), under the setup caveats in the paper's Table 4. A preliminary study finds
+  FID roughly follows a power law in training compute while NLL fits less cleanly.
+explanation: null
+explained:
+  before: Ho et al. (2020), the original DDPM paper, showed that denoising diffusion models produce high-quality
+    samples on CIFAR-10 and LSUN. It used a fixed reverse-process variance, a linear noise schedule and
+    a plain noise-prediction loss called L_simple. Those models did not reach log-likelihoods competitive
+    with autoregressive models or VAEs. It was unclear how well DDPMs scaled to diverse data like ImageNet,
+    whether they covered the data distribution as well as GANs, and whether they could sample in few steps
+    on images.
+  problem: DDPMs had not matched autoregressive models and VAEs on log-likelihood, had not been shown
+    to cover the data distribution as well as GANs, and needed hundreds of sampling steps. The paper asks
+    whether these gaps can be closed without losing sample quality.
+  idea: Let the model learn its own noise level (variance) for each reverse step. Train it with a hybrid
+    loss, the usual noise-prediction loss plus a small likelihood term, and, at low resolution, use a
+    cosine noise schedule. With learned noise levels, hybrid-trained models can sample in about 100 steps
+    instead of 4,000. A separate variant, directly optimizing the likelihood bound with importance sampling
+    over timesteps, gives the better likelihood of the two standalone objectives but worse samples.
+  method: The network outputs a vector v with one component per dimension, and the variance is an interpolation
+    in the log domain between the two fixed bounds beta_t and beta-tilde_t. No constraint is placed on
+    v, so predictions outside the interpolated range are possible in principle, though the authors did
+    not observe this. The total loss, L_hybrid, is the simple noise-prediction loss plus 0.001 times the
+    variational lower bound term (L_vlb). A stop-gradient on the predicted mean for the bound term keeps
+    the simple loss as the main influence on the mean. The cosine schedule defines alpha-bar as a normalized
+    squared cosine of time, with a small offset of 0.008. The clean image is multiplied by the square
+    root of alpha-bar, and the noise variance is one minus alpha-bar. For directly optimizing L_vlb, timesteps
+    are importance-sampled in proportion to the square root of each loss term's running second moment,
+    using a history of the last 10 values. The paper found this unhelpful for L_hybrid. Sampling with
+    fewer steps uses an evenly spaced subsequence of the 4,000 training timesteps, and the learned variances
+    rescale automatically. The model is a UNet with four-head attention and a modified timestep conditioning.
+    Class-conditional models add a class embedding to the timestep embedding.
+  evidence: On unconditional ImageNet 64x64 after 200K iterations, the Ho et al. setup (1K steps, linear
+    schedule, L_simple) reaches 3.99 bits per dimension and FID 32.5 (lower is better for both). Switching
+    to 4K steps, the cosine schedule and L_hybrid gives 3.62 bits per dimension and FID 28.0. L_vlb gives
+    3.57 bits per dimension but FID 56.7. At 1.5M iterations L_hybrid gives 3.57 and FID 19.2, and L_vlb
+    gives 3.53 and FID 40.1. In Table 1 the cosine schedule improves both NLL and FID over linear (FID
+    27.0 vs 31.3 with L_simple). On CIFAR-10 (Table 2, 500K iterations, 4K steps, L_simple) cosine gives
+    NLL 3.26 and FID 3.05 against linear NLL 3.37 and FID 2.90, so NLL improves but FID is slightly worse.
+    These runs also used different dropout (0.3 for cosine, 0.1 for linear), so this compares configurations.
+    L_vlb reaches 2.94 bits per dimension with FID 11.47. Table 3 lists 3.53 on ImageNet 64x64 for Improved
+    DDPM against 3.57 for PixelCNN, 3.52 for Very Deep VAE and 3.43 for Routing Transformer. The caption
+    says it is competitive with the best convolutional models but worse than fully transformer-based ones.
+    In Figure 8, L_hybrid models with learned variances keep sample quality with fewer steps, and 100
+    sampling steps gives near-optimal FID for fully trained models. Fixed-variance L_simple models degrade
+    much more. DDIM (a faster deterministic sampler) was run with Song et al.'s constant striding, because
+    the authors' striding drastically reduced its performance. In the tested configurations it gives better
+    FID than the learned-variance sampler with fewer than 50 steps and worse FID at 50 or more. In Table
+    4 on class-conditional ImageNet 64x64, BigGAN-deep (100M parameters, trained 125K iterations, sampled
+    without truncation to maximize its recall) gets FID 4.06, precision 0.86 and recall 0.59. The large
+    Improved Diffusion model (270M parameters, 250 sampling steps) gets FID 2.92, precision 0.82 and recall
+    0.71. The small model (100M parameters) gets FID 6.92, precision 0.77 and recall 0.72. The comparison
+    uses 50K generated samples. The paper says BigGAN-deep beats the small model on FID but struggles
+    on recall. BigGAN-deep has the higher precision. On class-conditional ImageNet 256x256 (Table 5),
+    the single-stage model gets FID 31.5, and the two-stage model (a 64x64 model chained with an upsampling
+    diffusion model) gets FID 12.3. BigGAN-deep gets 7.0 and BigGAN 7.7, both reported at the truncation
+    giving the best FID. The VQ-VAE-2 FID of 38.1 is the value reported by Ravuri and Vinyals (2019).
+    A scaling study with four model widths on ImageNet 64x64 shows FID roughly linear on a log-log plot
+    against compute, while NLL fits a power law less cleanly.
+  limitations: The paper says direct L_vlb optimization improves likelihood at the cost of higher FID,
+    so the best-likelihood and best-sample standalone models differ. An ensemble that uses the hybrid
+    model for the middle timesteps and the L_vlb model for the first and last 100 reached 3.52 bits/dim
+    and FID 19.9. It also found that uniform striding of timesteps drastically reduced log-likelihood
+    while barely affecting FID. Adding every early timestep greatly improved log-likelihood relative to
+    uniform striding, at the cost of T/K extra evaluations. The paper did not estimate NLL for DDIM. It
+    calls its compute-scaling results preliminary, and the scaling models were trained with L_hybrid,
+    so they do not reach the best log-likelihoods. It suggests the weaker NLL scaling may come from a
+    high irreducible loss or from overfitting. Models overfit on CIFAR-10, where with dropout held constant
+    the cosine schedule reached its optimum and overfit sooner than linear, so more dropout was used for
+    cosine. Models also overfit on class-conditional ImageNet 64x64, and there the authors recommend early
+    stopping and larger models instead of more training. The paper says linear worked better at 256x256.
+    It says the squared-cosine form was an arbitrary choice that many similar shapes would likely match.
+    Sampling with all 4,000 steps takes several minutes per sample. FID uses 50K samples except on unconditional
+    ImageNet 64x64, where 10K samples are used, which the paper says biases FID upward. In the class-conditional
+    ImageNet 64x64 comparison, using more samples lowered estimated FID by roughly two points.
+  why_it_matters: This paper gives a baseline for the denoising-diffusion line on likelihood and step
+    count at 64x64. It shows that learned variances and a hybrid loss, with a cosine schedule at low resolution,
+    improve NLL, and that hybrid models with learned variances can sample with far fewer steps. Comparisons
+    against its ImageNet 64x64 NLL and FID numbers need matching settings, because the unconditional (10K-sample)
+    and class-conditional (50K-sample) FIDs are computed differently.
+  depth: full-text
+abstract: 'Denoising diffusion probabilistic models (DDPM) are a class of generative models which have
+  recently been shown to produce excellent samples. We show that with a few simple modifications, DDPMs
+  can also achieve competitive log-likelihoods while maintaining high sample quality. Additionally, we
+  find that learning variances of the reverse diffusion process allows sampling with an order of magnitude
+  fewer forward passes with a negligible difference in sample quality, which is important for the practical
+  deployment of these models. We additionally use precision and recall to compare how well DDPMs and GANs
+  cover the target distribution. Finally, we show that the sample quality and likelihood of '

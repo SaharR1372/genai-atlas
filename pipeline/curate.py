@@ -130,7 +130,7 @@ Hard rules:
 - Do not overstate. Report what the paper shows, at the strength it shows it.
 - `orgs`: only institutions named in the paper's author block; empty if none are legible.
 - `limitations`: what the paper itself concedes first; if it concedes nothing, say so plainly.
-- `tier`: emerging for new and unproven; strong-followup only for a clear, well-evidenced advance
+- `tier`: emerging for new and unproven (only for a paper under 12 months old); strong-followup only for a clear, well-evidenced advance
   on an established line; watchlist for marginal work. Never more.
 - `lines`: the research lines below this paper genuinely belongs to, judged by its core bet, not
   its vocabulary. An empty list is fine.
@@ -240,6 +240,18 @@ def paper_id(short: str, year: str) -> str:
     return pid
 
 
+def entry_tier(tier: str, paper_date: str, today: date | None = None) -> str:
+    """D009 reserves `emerging` for papers under 12 months old; an older paper the drafter calls
+    emerging becomes strong-followup. Only an Opus review raises a tier further (D006, D036)."""
+    today = today or date.today()
+    try:
+        y, m = (int(x) for x in str(paper_date)[:7].split("-"))
+    except ValueError:
+        return tier
+    months = (today.year - y) * 12 + today.month - m
+    return "strong-followup" if tier == "emerging" and months > 12 else tier
+
+
 def build_entry(meta: dict, draft: dict, src: sources.Source, abstract: str) -> dict:
     year = (meta.get("date") or "")[:4] or str(date.today().year)
     explained = {k: draft["explained"][k].strip() for k in EXPLAINED_FIELDS
@@ -255,7 +267,7 @@ def build_entry(meta: dict, draft: dict, src: sources.Source, abstract: str) -> 
         "venue": {"name": "arXiv", "status": "preprint"},
         "orgs": draft["orgs"],
         "authors": meta.get("authors") or [],
-        "tier": draft["tier"],
+        "tier": entry_tier(draft["tier"], meta.get("date") or ""),
         "sections": sorted(set(draft["sections"]), key=SECTIONS.index) or ["generation"],
         "lines": sorted(set(draft["lines"])),
         "links": {"code": None, "weights": None, "project": None, "pdf": f"https://arxiv.org/pdf/{meta['arxiv']}"},

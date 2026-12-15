@@ -1,0 +1,107 @@
+id: dpm-solver-2022
+type: paper
+title: 'DPM-Solver: A Fast ODE Solver for Diffusion Probabilistic Model Sampling in Around 10 Steps'
+short: DPM-Solver
+arxiv: '2206.00927'
+date: 2022-06
+venue:
+  name: arXiv
+  status: preprint
+orgs:
+- Tsinghua University
+- Renmin University of China
+authors:
+- Cheng Lu
+- Yuhao Zhou
+- Fan Bao
+- Jianfei Chen
+- Chongxuan Li
+- Jun Zhu
+tier: core
+sections:
+- generation
+lines:
+- line-denoising-diffusion
+- line-guidance-sampling
+links:
+  code: null
+  weights: null
+  project: null
+  pdf: https://arxiv.org/pdf/2206.00927
+status:
+  code: none
+  weights: none
+  verified: true
+  verified_on: '2026-12-15'
+  verified_by: pipeline (Claude sonnet drafted, GPT via Codex checked); held, resolved and published by
+    Opus
+summary: DPM-Solver is a training-free, high-order solver for the diffusion ODE. It computes the linear
+  part of the solution exactly and approximates only the remaining exponentially weighted integral of
+  the noise predictor. On CIFAR-10 with a pretrained continuous-time VP deep model (linear noise schedule,
+  epsilon=1e-4) it reaches FID 2.87 in 20 network evaluations, and the paper reports a 4 to 16 times speedup
+  over previous state-of-the-art training-free samplers.
+explanation: null
+explained:
+  before: Pretrained diffusion models usually needed hundreds or thousands of sequential network evaluations
+    per sample. Training-free samplers existed, including DDIM (a fast deterministic sampler), Analytic-DPM-style
+    analytic generation processes, and general ODE solvers such as RK45 (an adaptive Runge-Kutta solver,
+    which needed about 60 evaluations on CIFAR-10). The paper says these still needed around 50 evaluations
+    for high-quality samples. Faster methods based on distillation or learned trajectories required an
+    extra training stage.
+  problem: The general black-box ODE solver used in earlier work (RK45) ignores the semi-linear structure
+    of the diffusion ODE, so it incurs discretization error on both the linear and the nonlinear term.
+    The paper says it empirically fails to converge in the few-step regime of about 10 evaluations. In
+    the experiments, the Euler SDE sampler and the adaptive step-size SDE solver also showed large discretization
+    error at around 50 evaluations (FID 66.32 at 50 evaluations for the Euler SDE sampler and 82.42 at
+    48 for the adaptive Improved Euler solver, both with epsilon=1e-3). The paper notes that DDIM already
+    exploits the semi-linearity, but it is only a first-order method.
+  idea: Solve the diffusion equation exactly for its simple linear part, and approximate only the remaining
+    noise-prediction integral with a high-order Taylor formula. Nothing is retrained.
+  method: 'Nothing is trained. The exact solution is written with the variation-of-constants formula.
+    After a change of variable to lambda (half the log signal-to-noise ratio), it becomes an analytically
+    computed linear term plus a scaled, exponentially weighted integral of the noise-prediction network.
+    The solver approximates only that integral. DPM-Solver-1, -2 and -3 are first-, second- and third-order
+    solvers that use 1, 2 or 3 network evaluations per step, with convergence-order proofs under stated
+    regularity assumptions. For a budget of NFE (the number of network evaluations) of 20 or fewer, the
+    paper takes uniform steps in lambda and chooses a mix of first-, second- and third-order steps according
+    to the remainder of the budget modulo 3, so the budget is spent exactly. Above 20 evaluations the
+    main experiments use an adaptive step-size schedule. The paper is inconsistent about ImageNet 128x128
+    above 20 evaluations: the Table 5 caption says DPM-Solver uses uniform half-log-SNR steps (Appendix
+    D.3) at every budget up to 250 evaluations, while Appendix E.5 says the adaptive DPM-Solver-12 is
+    used above 20 evaluations. For LSUN bedroom 256x256, Appendix E.5 says the runs use the Appendix D.3
+    procedure. Discrete-time models are handled by rescaling their time input to continuous time, and
+    classifier guidance is supported. The deterministic DDIM update turns out to be algebraically identical
+    to the DPM-Solver-1 update.'
+  evidence: On CIFAR-10 with a pretrained continuous-time model (the VP deep model with a linear schedule),
+    FID (lower is usually better) is 4.70 at 10 NFE, 3.75 at 12 and 3.24 at 15, all with epsilon=1e-3.
+    At 20 NFE it is 2.87 with epsilon=1e-4, and 3.99 with epsilon=1e-3. The paper says this is about a
+    5 times speedup over the previous best solver. In a controlled CIFAR-10 comparison (Table 1), DPM-Solver-2
+    and -3 beat Runge-Kutta methods of the same order at equal NFE. For example, at 12 NFE DPM-Solver-2
+    gets FID 5.28, against 16.40 for second-order Runge-Kutta stepped uniformly in t. At 12 NFE on discrete-time
+    models, FID is 4.65 on CIFAR-10 (Type-1 time conversion, epsilon=1e-3) and 3.71 on CelebA 64x64 (Type-2,
+    epsilon=1e-4). It is 19.97 on ImageNet 64x64 (Type-2, epsilon=1e-3) and 4.08 on ImageNet 128x128 with
+    classifier guidance scale 1.25 (Type-1, epsilon=1e-3). The paper says this is 4 to 16 times faster
+    than the previous fastest training-free sampler, and that DPM-Solver outperforms GGDM, a sampler that
+    needs extra training and uses the same pretrained model. Qualitative ImageNet 256x256 samples with
+    classifier guidance are shown. Runtime at equal NFE is about the same as DDIM in the tested settings,
+    and slightly lower in the paper's implementation.
+  limitations: The paper says DPM-Solver is designed for fast sampling and may not suit accelerating likelihood
+    evaluation. It also says that, compared with the commonly used GANs, diffusion models with DPM-Solver
+    are still not fast enough for real-time applications, and that the solver may amplify misuse of generative
+    models. Orders above 3 are left to future work. The paper reports no error bars on FID, arguing that
+    the FID standard deviation is mainly below 0.01 because each FID is averaged over 50K samples. Runtime
+    means and standard deviations are reported in Table 7.
+  why_it_matters: It is a training-free baseline for few-step sampling. The paper notes that training-free
+    samplers keep all the information of the original model and extend directly to classifier guidance,
+    whereas distillation such as progressive distillation needs extra training and loses part of the original
+    model's information. Methods that train or distill for few-step sampling can be compared against what
+    a pretrained model reaches with this solver, as long as the models and evaluation settings are comparable.
+    The paper itself does this against GGDM on the same pretrained model.
+  depth: full-text
+abstract: Diffusion probabilistic models (DPMs) are emerging powerful generative models. Despite their
+  high-quality generation performance, DPMs still suffer from their slow sampling as they generally need
+  hundreds or thousands of sequential function evaluations (steps) of large neural networks to draw a
+  sample. Sampling from DPMs can be viewed alternatively as solving the corresponding diffusion ordinary
+  differential equations (ODEs). In this work, we propose an exact formulation of the solution of diffusion
+  ODEs. The formulation analytically computes the linear part of the solution, rather than leaving all
+  terms to black-box ODE solvers as adopted in previous works. By applying change-of-variable, t

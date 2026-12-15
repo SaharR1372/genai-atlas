@@ -41,3 +41,13 @@ def test_failed_lookup_keeps_previous_count(tmp_path, monkeypatch):
     got = json.loads(out.read_text())
     assert got["a"]["count"] == 42 and got["a"]["source"] == "openalex-arxiv-doi"
     assert got["b"]["count"] == 7
+
+
+def test_emerging_only_for_recent_papers():
+    from datetime import date
+    from pipeline import curate
+    today = date(2026, 12, 15)
+    assert curate.entry_tier("emerging", "2015-03", today) == "strong-followup"
+    assert curate.entry_tier("emerging", "2026-09", today) == "emerging"
+    assert curate.entry_tier("watchlist", "2015-03", today) == "watchlist"
+    assert curate.entry_tier("emerging", "", today) == "emerging"
