@@ -60,3 +60,24 @@ def test_venue_from_arxiv_comment():
     assert curate.entry_venue("CVPR 2024 Workshop on Generative Models") == {"name": "arXiv", "status": "preprint"}
     assert curate.entry_venue("Code at github.com/x") == {"name": "arXiv", "status": "preprint"}
     assert curate.entry_venue("TPAMI 2024") == {"name": "TPAMI 2024", "status": "journal"}
+
+
+def test_short_titles_and_old_zeros_are_unknown(tmp_path, monkeypatch):
+    papers = tmp_path / "data" / "papers"
+    papers.mkdir(parents=True)
+    (papers / "d.yaml").write_text(yaml.safe_dump({"id": "d", "arxiv": "2508.10104", "title": "DINOv3", "date": "2025-08"}))
+    (papers / "z.yaml").write_text(yaml.safe_dump({"id": "z", "arxiv": "2401.00003", "title": "A Paper With Long Title", "date": "2020-01"}))
+    (papers / "s.yaml").write_text(yaml.safe_dump({"id": "s", "arxiv": "2401.00004", "title": "A Split Record Paper Title", "date": "2022-01"}))
+    out = tmp_path / "data" / "citations.json"
+    monkeypatch.setattr(fc, "ROOT", tmp_path)
+    monkeypatch.setattr(fc, "OUT", out)
+    monkeypatch.setattr(fc.time, "sleep", lambda s: None)
+    monkeypatch.setattr(fc, "by_doi", lambda arxivs: {"2401.00003": 0, "2401.00004": 3})
+    calls = []
+    monkeypatch.setattr(fc, "by_title", lambda t, y: calls.append(t) or (900 if "Split" in t else None))
+    monkeypatch.setattr("sys.argv", ["fetch_citations.py"])
+    fc.main()
+    got = json.loads(out.read_text())
+    assert "DINOv3" not in calls and "d" not in got
+    assert "z" not in got
+    assert got["s"]["count"] == 900

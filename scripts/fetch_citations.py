@@ -29,6 +29,7 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "data" / "citations.json"
 API = "https://api.openalex.org/works"
+LOW = 50
 HEAD = {"User-Agent": "genai-atlas-citations"}
 
 
@@ -41,6 +42,15 @@ def get(params: dict) -> list:
         except Exception:
             time.sleep(10 * (k + 1))
     return []
+
+
+def months_old(ym: str) -> int:
+    try:
+        y, m = (int(x) for x in ym[:7].split("-"))
+    except ValueError:
+        return 0
+    t = date.today()
+    return (t.year - y) * 12 + t.month - m
 
 
 def norm(t: str) -> str:
@@ -71,11 +81,12 @@ def main() -> int:
     ap.add_argument("--max-age", type=int, default=6)
     a = ap.parse_args()
     old = json.loads(OUT.read_text()) if OUT.exists() else {}
-    papers = {}
+    papers, year_month = {}, {}
     for f in sorted((ROOT / "data" / "papers").glob("*.yaml")):
         p = yaml.safe_load(f.read_text())
         if p.get("arxiv"):
             papers[p["id"]] = (str(p["arxiv"]), str(p["title"]), int(str(p["date"])[:4]))
+            year_month[p["id"]] = str(p["date"])
     fresh = (date.today() - timedelta(days=a.max_age)).isoformat()
     due = [pid for pid in papers if not (old.get(pid) and old[pid].get("fetched", "") >= fresh)]
     out = {pid: old[pid] for pid in papers if pid in old}
@@ -84,9 +95,17 @@ def main() -> int:
     for pid in due:
         arxiv, title, year = papers[pid]
         n, how = doi.get(arxiv.lower()), "openalex-arxiv-doi"
-        if n is None:
-            n, how = by_title(title, year), "openalex-exact-title"
+        # OpenAlex can split a paper into an arXiv record and a published one, the arXiv record
+        # holding few citations, so a missing or low count is also looked up by exact title.
+        # Titles under four words are never matched by title ("DINOv3" matched an empty record).
+        if (n is None or n < LOW) and len(title.split()) >= 4:
+            t = by_title(title, year)
             time.sleep(0.5)
+            if t is not None and (n is None or t > n):
+                n, how = t, "openalex-exact-title"
+        # A zero for a paper older than six months is a lookup failure, not a count.
+        if n == 0 and months_old(year_month[pid]) > 6:
+            n = None
         if n is None:
             failed.append(pid)
             continue
