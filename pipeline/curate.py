@@ -153,9 +153,17 @@ def _claude(system: str, paper_block: dict, prompt: str, schema: dict, model: st
                        model=model or CLAUDE_MODEL)
 
 
+FOUNDATIONAL_NOTE = (
+    "Editor's note: the atlas editor selected this paper as a foundational precursor for the atlas's "
+    "teaching path. Its date (before 2023) is expected and is not a reason to reject it; judge scope "
+    "by topic only. Every other rule applies unchanged, and the entry must still come from this text.\n\n")
+
+
 def _paper_block(meta: dict, src: sources.Source) -> dict:
     header = (f"Title: {meta['title']}\narXiv: {meta['arxiv']}\nAuthors: {', '.join(meta['authors'])}\n"
               f"Source: {src.origin} ({src.depth})\n\n")
+    if meta.get("foundational"):
+        header = FOUNDATIONAL_NOTE + header
     return {"type": "text", "text": f"<paper>\n{header}{src.text}\n</paper>"}
 
 
@@ -311,7 +319,8 @@ def queue(include_held: bool = False) -> list[tuple[float, object, dict]]:
 
 def curate_one(path, doc, lines, schema, system, dry_run) -> dict:
     meta = {"title": doc["title"], "arxiv": str(doc["arxiv"]), "authors": doc.get("authors") or [],
-            "date": str(doc.get("date") or "")}
+            "date": str(doc.get("date") or ""),
+            "foundational": bool((doc.get("_review") or {}).get("foundational"))}
     log = {"candidate": path.stem, "arxiv": meta["arxiv"], "title": meta["title"],
            "started": datetime.now(timezone.utc).isoformat(), "claude_model": CLAUDE_MODEL,
            "judge_model": judges.JUDGE_MODEL, "final_model": FINAL_MODEL,

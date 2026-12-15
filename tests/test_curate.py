@@ -260,3 +260,12 @@ def test_requeued_candidate_stays_in_queue_although_published(queue_dir, monkeyp
                                   "_review": {"score": 0, "replaces": "x-2026"}}))
     monkeypatch.setattr(curate, "known_arxiv", lambda: {"2699.88888"})
     assert rq in [t[1] for t in curate.queue()]
+
+
+def test_foundational_flag_adds_editor_note_to_every_model_input():
+    from pipeline import curate, sources
+    src = sources.Source(text="body", depth="full-text", origin="https://arxiv.org/html/2006.11239")
+    meta = {"title": "DDPM", "arxiv": "2006.11239", "authors": ["A"], "foundational": True}
+    assert curate.FOUNDATIONAL_NOTE in curate._paper_block(meta, src)["text"]
+    meta["foundational"] = False
+    assert curate.FOUNDATIONAL_NOTE not in curate._paper_block(meta, src)["text"]

@@ -1,0 +1,115 @@
+id: sdxl-2023
+type: paper
+title: 'SDXL: Improving Latent Diffusion Models for High-Resolution Image Synthesis'
+short: SDXL
+arxiv: '2307.01952'
+date: 2023-07
+venue:
+  name: ICLR
+  status: conference
+orgs:
+- Stability AI
+authors:
+- Dustin Podell
+- Zion English
+- Kyle Lacey
+- Andreas Blattmann
+- Tim Dockhorn
+- Jonas Müller
+- Joe Penna
+- Robin Rombach
+tier: core
+sections:
+- generation
+lines:
+- line-vae-latent
+links:
+  code: null
+  weights: null
+  project: null
+  pdf: https://arxiv.org/pdf/2307.01952
+status:
+  code: none
+  weights: none
+  verified: true
+  verified_on: '2026-12-14'
+  verified_by: pipeline (Claude sonnet drafted, GPT via Codex checked); held, resolved and published by
+    Opus
+summary: SDXL scales the Stable Diffusion latent diffusion UNet to 2.6B parameters and adds a second text
+  encoder. It also adds conditioning on original image size, crop offset and target size, a retrained
+  autoencoder, and an optional refinement model that re-denoises the base model's latents. In this atlas
+  it serves as the open latent-diffusion text-to-image baseline.
+explanation: null
+explained:
+  before: Stable Diffusion 1.x and 2.x were latent diffusion models, meaning the diffusion runs in the
+    compressed space of a pretrained autoencoder. Their UNets had 860M (1.x) and 865M (2.x) parameters
+    and one CLIP or OpenCLIP text encoder. Square output resolutions such as 512x512 or 1024x1024 were
+    the common choice for text-to-image models. The paper describes black-box generators as often recognized
+    as state of the art.
+  problem: 'Latent diffusion training needs a minimum image size. One option is to discard small images,
+    which wastes data: in SDXL''s pretraining set, 39% of images would be dropped at a 256-pixel minimum
+    edge. The other is to upscale them, which usually introduces artifacts that may leak into outputs
+    as blur. Random cropping during training can also leak into samples as cropped subjects, as the paper
+    shows for SD 1.5 and 2.1.'
+  idea: Train a larger latent diffusion model and give it each training image's original size and crop
+    offset as extra inputs, so those settings can be chosen at generation time, which the paper shows
+    reduces their leakage into samples. Add a target-size (height and width) input and fine-tune on many
+    aspect ratios. A second model then refines the base output.
+  method: 'The UNet has 2.6B parameters. The paper redistributes transformer blocks as 0, 2 and 10 across
+    levels and removes the lowest, 8x-downsampling level. Text conditioning concatenates the penultimate
+    outputs of OpenCLIP ViT-bigG and CLIP ViT-L along the channel axis, and also uses the pooled OpenCLIP
+    embedding. Original size, crop coordinates and target size are each Fourier-embedded and concatenated
+    with the pooled text embedding. The combined vector is mapped to the noise-level conditioning dimension
+    and added to the timestep embedding. The autoencoder keeps the Stable Diffusion architecture but is
+    retrained from scratch with batch size 256 instead of 9 and with an exponential moving average of
+    the weights. Training runs in stages: 600,000 steps at 256x256 with batch size 2048, then 200,000
+    steps at 512x512, then multi-aspect finetuning at about 1024x1024 pixel area with an offset-noise
+    level of 0.05. The paper says the model requires offset noise for aesthetically pleasing results.
+    The refinement model is a separate latent diffusion model in the same latent space, specialized on
+    the first 200 noise scales. It is applied SDEdit-style: the base model''s latents are noised and then
+    denoised by the refinement model with the same prompt. The paper marks this step as optional.'
+  evidence: In a user study, people picked their favorite generation among four models. Win rates were
+    48.44% for SDXL with the refinement model, 36.93% for the SDXL base model, 7.91% for Stable Diffusion
+    1.5 and 6.71% for Stable Diffusion 2.1. For the size-conditioning ablation, the authors trained three
+    class-conditional ImageNet models at 512x512. They sampled 5k images with 50 DDIM steps and guidance
+    scale 5, and report one set of numbers with no repeated runs stated. FID-5k (lower is better) was
+    36.53 with size conditioning, 39.76 using all images without it, and 43.84 when training only on images
+    with every edge at least 512 pixels. That last model had only about 70k training images, so it also
+    differs in data amount. IS-5k (higher is better) was 215.34, 211.50 and 110.64 in the same order.
+    The authors say FID and IS are not suitable for evaluating foundational text-to-image models, but
+    remain reasonable on ImageNet because their backbones were trained on ImageNet. For the autoencoder
+    on COCO2017 at 256x256, SDXL-VAE reaches PSNR 24.7 and SSIM 0.73 (higher is better), against 24.5
+    and 0.71 for SD-VAE 2.x and 23.4 and 0.69 for SD-VAE 1.x. Its LPIPS is 0.88 and rFID 4.4 (lower is
+    better), against 0.92 and 4.7 for SD-VAE 2.x and 0.96 and 5.0 for SD-VAE 1.x. The margins over 2.x
+    are small. The paper notes that SD 2.x's autoencoder was a fine-tuned version of 1.x that used more
+    compute, while the SDXL autoencoder is trained from scratch. In a study of 17,153 prompt-adherence
+    comparisons on PartiPrompts against Midjourney v5.1, which was the latest version at the time, SDXL
+    v0.9 was preferred 54.9% of the time. The paper calls this a slight preference. On COCO zero-shot
+    FID with 10k generated samples, SDXL is worse than SD 1.5 and 2.1 and has only slightly better CLIP
+    score, despite clear human preference for SDXL. The authors cite prior work finding that zero-shot
+    COCO FID is negatively correlated with visual aesthetics, and say their results back it.
+  limitations: The paper calls this a preliminary analysis. The base model sometimes yields samples of
+    low local quality, and the paper's best samples come from a two-stage pipeline with a second large
+    model, which hurts memory use and sampling speed. Inference cost is higher than earlier Stable Diffusion.
+    After multi-aspect finetuning, size-conditioning effects are less apparent, and crop conditioning
+    works only within the bucket boundaries, usually 64 pixels. The model still struggles with very complex
+    spatial prompts and hands, and shows concept bleeding between objects. It has difficulty rendering
+    long, legible text, which is sometimes random or inconsistent. It does not reach perfect photorealism,
+    and may exacerbate social and racial biases from its large-scale training data. The authors briefly
+    tried transformer backbones (UViT and DiT) and found no immediate benefit. The model uses a discrete-time
+    formulation and needs offset noise for aesthetically pleasing results.
+  why_it_matters: SDXL is an open release of a UNet-based latent diffusion model, and its size and crop
+    conditioning and multi-aspect training are recipes that can be reused on other diffusion models. The
+    authors also say the crop conditioning is not limited to latent diffusion. The paper's own two-stage
+    design is flagged as a limitation. On COCO, FID ranks SDXL below SD 1.5 and 2.1, the reverse of the
+    human ranking, and CLIP score improves only slightly despite the clear human preference, so FID or
+    CLIP numbers reported for other latent-diffusion entries in this atlas should be read with that in
+    mind.
+  depth: full-text
+abstract: 'We present SDXL, a latent diffusion model for text-to-image synthesis. Compared to previous
+  versions of Stable Diffusion, SDXL leverages a three times larger UNet backbone: The increase of model
+  parameters is mainly due to more attention blocks and a larger cross-attention context as SDXL uses
+  a second text encoder. We design multiple novel conditioning schemes and train SDXL on multiple aspect
+  ratios. We also introduce a refinement model which is used to improve the visual fidelity of samples
+  generated by SDXL using a post-hoc image-to-image technique. We demonstrate that SDXL shows drastically
+  improved performance compared the previous versions of Stable Diffusion and achieves results comp'

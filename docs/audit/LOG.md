@@ -1,14 +1,17 @@
 # Audit log
 
 ## Where we are
-- **Phase:** 6 (teaching path), not started. Phases 1-5 done. Phase 5: all 146 text documents
-  checked and corrected (`phase5.md`).
-- **Next step:** draft `docs/audit/syllabus.md`, the order a viewer should meet the ideas. Then list
-  the missing foundational papers (DDPM, DDIM, score SDE, EDM, ADM, GLIDE, SDXL, consistency models,
-  DreamBooth, VQGAN, MaskGIT and others) and add them through the review chain.
-- **Phase 7 also covers:** prose written directly into the site pages (home, compare, sections),
-  which phase 5 did not check.
-- **Blocked on:** nothing.
+- **Phase:** 6 (teaching path), in progress. The syllabus is written (`teaching/syllabus.md`). Under
+  D031 it stays off the site; the foundational papers join the site.
+- **Foundational papers:** 6 of 30 are published (DDPM, VQGAN, SDXL, Parti, Diffusion-DPO,
+  U-ViT). Venues come from Semantic Scholar; Opus set the tiers. The other 24 are queued locally
+  (`data/monitor/candidates`, `_review.foundational`). The batch stopped on GPT's (codex) usage
+  limit, which resets 2026-12-15 04:00.
+- **Next step:** after the reset, run `bash <scratch>/found-batch.sh` again (it is the curate
+  command with `--only` over the foundational candidates, PATH including nvm's codex, and
+  CURATE_MAX_PER_DAY=40). Resolve held papers with `scripts/publish_held.py`, set venue and tier,
+  then build the four new lines and place every new paper in its arc.
+- **Blocked on:** GPT usage limit until 04:00.
 
 ## Entries (newest last)
 
@@ -165,4 +168,12 @@
   (4) `online-rl` lost its true `editing` tag.
   The 4 benchmark definitions were added at the end; Opus rewrote 3 of them. Validate OK; 62 tests
   pass.
+- **2026-12-14 night.** Phase 6 started. Syllabus: 27 episodes in 5 parts, written to
+  `teaching/` (the user's decision, D031: teaching material never goes on the site). Each of
+  the 30 foundational arXiv ids was checked against the arXiv API. A curation flag lets pre-2023
+  papers through the review chain with every other rule unchanged. All 6 papers that finished
+  were held by GPT's second review on precision points. Opus resolved them with
+  `scripts/publish_held.py`, which appends Opus's edits and reasons to the curation log; the logs
+  are copied to `docs/audit/foundational/`. Points that would need text Opus could not ground
+  were dropped, not added.
 

@@ -1,0 +1,303 @@
+{
+  "candidate": "sdxl-improving-latent-diffusion-230701952",
+  "arxiv": "2307.01952",
+  "title": "SDXL: Improving Latent Diffusion Models for High-Resolution Image Synthesis",
+  "started": "2026-12-15T07:12:50.393031+00:00",
+  "claude_model": "sonnet",
+  "judge_model": "haiku",
+  "final_model": "opus",
+  "rounds": [
+    {
+      "step": "claude-draft",
+      "output": {
+        "decision": "include",
+        "reason": "In scope: a latent diffusion text-to-image model. The editor selected it as a foundational precursor, so its pre-2023 date is not a reason to reject.",
+        "short": "SDXL",
+        "tier": "strong-followup",
+        "sections": [
+          "generation"
+        ],
+        "lines": [
+          "line-vae-latent"
+        ],
+        "orgs": [
+          "Stability AI"
+        ],
+        "summary": "SDXL scales the Stable Diffusion latent diffusion UNet to 2.6B parameters and adds a second text encoder. It also adds size, crop and aspect-ratio micro-conditioning, a retrained autoencoder, and an optional SDEdit-style refinement model. It is the open reference text-to-image baseline for latent-diffusion work in this atlas.",
+        "explained": {
+          "before": "Stable Diffusion 1.x and 2.x were latent diffusion models with UNets of about 860M parameters and a single CLIP or OpenCLIP text encoder. They trained at a fixed square resolution. Small training images were either discarded or upscaled, and random cropping during training leaked into samples as cropped objects. The strongest generators at the time were black-box systems.",
+          "problem": "Stable Diffusion's quality, composition and resolution lagged closed generators. Its training pipeline wasted data, because discarding small images dropped a large share of the dataset. It also produced cropped objects, and it was limited to square outputs.",
+          "idea": "Scale the latent diffusion UNet and the text conditioning, and feed training-time metadata to the model so it can be controlled at inference instead of leaking into samples. Original image size, crop offsets and target aspect ratio become extra conditioning inputs. A separate refinement model then polishes the base model's latents with a noising-denoising pass.",
+          "method": "The UNet has 2.6B parameters. Transformer blocks are redistributed as [0, 2, 10] across levels, and the lowest 8x downsampling level is removed. Text conditioning concatenates the penultimate outputs of OpenCLIP ViT-bigG and CLIP ViT-L, and also uses the pooled OpenCLIP embedding. Original size, crop coordinates and target size are each Fourier-embedded and added to the timestep embedding. The autoencoder keeps the SD architecture but is retrained from scratch with batch size 256 instead of 9 and with EMA of the weights. Training runs in stages: 600,000 steps at 256x256 with batch size 2048, then 200,000 steps at 512x512, then multi-aspect finetuning at about 1024x1024 area with offset noise 0.05. A separate refinement LDM in the same latent space is specialized on the first 200 noise scales and applied SDEdit-style to base latents with the same prompt.",
+          "evidence": "In a user study, win rates were 48.44% for SDXL with refiner, 36.93% for SDXL base, 7.91% for SD 1.5 and 6.71% for SD 2.1. In a class-conditional ImageNet 512x512 ablation, size conditioning gave FID-5k 36.53 and IS-5k 215.34. Training on only the images at least 512 pixels on every edge gave 43.84 and 110.64. Using all images without size conditioning gave 39.76 and 211.50. The new autoencoder scores PSNR 24.7, SSIM 0.73, LPIPS 0.88 and rFID 4.4 on COCO2017 at 256x256, against 23.4, 0.69, 0.96 and 5.0 for SD-VAE 1.x. In a user study of 17,153 prompt-adherence comparisons on PartiPrompts, SDXL v0.9 was preferred over Midjourney v5.1 54.9% of the time. SDXL had worse COCO zero-shot FID than SD 1.5 and 2.1 and only slightly better CLIP score, which the authors cite as evidence that these metrics do not track human preference.",
+          "limitations": "The paper calls this a preliminary analysis. The best samples need a two-stage pipeline with a second large model, which hurts memory use and sampling speed, and inference cost is higher than earlier Stable Diffusion. The model still struggles with complex spatial prompts and hands. It also shows concept bleeding between objects, cannot reliably render long legible text, does not reach perfect photorealism, and may reproduce biases from its training data. Transformer-based backbones (UViT, DiT) gave no immediate benefit in brief experiments. The model uses a discrete-time formulation and needs offset noise.",
+          "why_it_matters": "SDXL is the open, widely used baseline for UNet-based latent diffusion. Its micro-conditioning and multi-aspect training are reusable recipes, and its refiner is an early two-stage latent pipeline. It also gives a concrete case where FID and CLIP score disagree with human preference, which bears on how generators are evaluated."
+        }
+      }
+    },
+    {
+      "step": "judge-correctness",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "explained.method",
+            "problem": "Check 3 (mechanism). The draft says original size, crop coordinates and target size are 'each Fourier-embedded and added to the timestep embedding'. The paper says the Fourier encodings are concatenated into a single vector (Sec. 2.2: 'these encodings are concatenated into a single vector that we feed into the model by adding it to the timestep embedding'; crop and size are concatenated along the channel dimension before the timestep-embedding addition).",
+            "suggestion": "Replace with: 'Original size, crop coordinates and target size are each Fourier-embedded, concatenated into one conditioning vector, and added to the timestep embedding.'"
+          },
+          {
+            "field": "explained.evidence (ImageNet ablation)",
+            "problem": "Check 2(d). The paper's caveats are dropped. CIN-512-only is trained on a much smaller set (about 70k images), so it is a different data-amount baseline. The paper also says the classical FID/IS scores are not suitable for text-to-image models and are used here only because ImageNet classifiers back those metrics. Samples are 5k with 50 DDIM steps and guidance 5, and the numbers are from one run with no seed averaging stated.",
+            "suggestion": "Add: 'CIN-512-only uses only ~70k training images (so it differs in data amount). The authors note FID/IS are meaningful here only because they are computed on ImageNet, not for text-to-image models.'"
+          },
+          {
+            "field": "explained.evidence (autoencoder)",
+            "problem": "Check 2(c). The comparison omits the SD-VAE 2.x row (PSNR 24.5, SSIM 0.71, LPIPS 0.92, rFID 4.7). That is the closest baseline, and it beats SDXL-VAE on PSNR. The paper also notes SD 2.x's autoencoder used more compute. Comparing only to SD-VAE 1.x overstates the gain.",
+            "suggestion": "Add the SD-VAE 2.x numbers. Note that the paper says SD 2.x's autoencoder was improved with more compute, and that SDXL-VAE is better on PSNR/SSIM/LPIPS than 2.x but only marginally better on rFID (4.4 vs 4.7)."
+          },
+          {
+            "field": "explained.evidence (Midjourney study)",
+            "problem": "Check 2(d). The paper calls the 54.9% result a 'slight preference' for SDXL in prompt adherence, and the draft drops this qualifier. The paper also says Midjourney v5.1 was chosen because it was the best version available at the time, and that the study used 17,153 comparisons from SDXL v0.9.",
+            "suggestion": "Write: 'In a study of 17,153 prompt-adherence comparisons on PartiPrompts against Midjourney v5.1 (the latest version at the time), SDXL v0.9 was preferred 54.9% of the time; the paper describes this as a slight preference.'"
+          },
+          {
+            "field": "why_it_matters",
+            "problem": "Check 6 (unsupported facts). 'Widely used' and 'an early two-stage latent pipeline' are not in the paper text. The paper says the model is an open release and describes the refiner, but says nothing about adoption or where it sits in history.",
+            "suggestion": "Remove 'widely used' and 'early', or label them as the atlas's observation. For example: 'SDXL is an open release of a UNet-based latent diffusion model, and its refiner is a two-stage latent pipeline (the paper itself flags the two-stage design as a limitation).'"
+          },
+          {
+            "field": "summary",
+            "problem": "Check 6. 'It is the open reference text-to-image baseline for latent-diffusion work in this atlas' is an atlas-level judgment, not a claim in the paper. It is not labelled as the atlas's observation.",
+            "suggestion": "Label it as the atlas's view, e.g. 'In this atlas it serves as the open latent-diffusion baseline,' or drop it. Do not present it as a paper claim."
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "Check 5. 'Cannot reliably render long legible text' overstates the paper. The paper says the model 'still encounters difficulties when rendering long, legible text' and that text is 'occasionally' random or inconsistent.",
+            "suggestion": "Use the paper's wording: 'still has difficulty rendering long, legible text, which is sometimes random or inconsistent.'"
+          }
+        ],
+        "notes": "Most numbers (2.6B params, win rates 48.44/36.93/7.91/6.71, ImageNet ablation values, the autoencoder SDXL-VAE and SD-VAE 1.x rows, 17,153 comparisons, 54.9%) match the paper exactly. The architecture ([0,2,10] blocks, removed 8x level, penultimate-output concatenation), training schedule (600k at 256 with batch 2048, 200k at 512, offset noise 0.05), and refiner (first 200 noise scales, SDEdit-style) are correctly stated. Limitations are drawn from the paper's Appendix B and Future Work. No novelty or priority claims were found in the draft. The main problems are missing caveats on baselines and comparisons, one mechanism misstatement, and a few unsupported evaluative phrases."
+      }
+    },
+    {
+      "step": "judge-clarity",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "idea",
+            "problem": "Check 1 fails. The field has three sentences but names more than three components: scaling the UNet, scaling text conditioning, metadata conditioning (image size, crop offsets, aspect ratio), and a refiner. It also uses 'noising-denoising pass', which is not defined in this field.",
+            "suggestion": "Replace with: \"Train a larger latent diffusion model on images whose original size and crop are given as inputs, so those settings can be chosen at generation time. A second model then refines the output.\""
+          },
+          {
+            "field": "explained",
+            "problem": "Check 2 fails. Several paper-specific terms appear without a gloss at first use: SDEdit-style (in summary and method), offset noise, micro-conditioning (summary), SD-VAE 1.x, OpenCLIP ViT-bigG, LDM, UViT, Midjourney v5.1, PartiPrompts, COCO2017, IS-5k, LPIPS, PSNR, SSIM, rFID, multi-aspect finetuning, and discrete-time formulation.",
+            "suggestion": "Add short glosses at first use, for example: \"SDEdit (a method that adds some noise to an existing image and re-denoises it with a new prompt)\", \"PartiPrompts (a 1,600-prompt text-to-image benchmark)\", \"IS (Inception Score, a sample-quality metric)\", \"LPIPS (a learned perceptual image distance, lower is better)\", \"UViT (a plain transformer backbone for diffusion)\"."
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 3 fails. The win-rate sentence holds four numbers, and the autoencoder sentence holds eight. The ablation sentences give bare FID and IS pairs without saying which direction is better or what baseline the 36.53 is compared with.",
+            "suggestion": "Split the win-rate sentence: \"In a user study, the SDXL base model won 36.93% of comparisons against SD 1.5 at 7.91%, and adding the refiner raised the SDXL win rate to 48.44%.\" Split the autoencoder sentence into two: \"The new autoencoder reaches PSNR 24.7 and SSIM 0.73 on COCO2017 at 256x256, versus 23.4 and 0.69 for the SD-VAE 1.x autoencoder (higher is better).\" and \"Its LPIPS is 0.88 and rFID 4.4, against 0.96 and 5.0 (lower is better).\" For the ablation, state: \"Size conditioning gave FID-5k 36.53 (lower is better), against 39.76 when all images were used without it.\""
+          },
+          {
+            "field": "problem",
+            "problem": "Check 4 fails. It repeats points already made in before (fixed square resolution, cropped objects from random cropping). It also says discarding small images 'dropped a large share of the dataset' with no number, which is a vague word standing in for a fact.",
+            "suggestion": "Keep only the gap: \"Open latent diffusion models at the time trailed closed generators on quality and composition, and they could not produce non-square outputs or use small training images without damaging samples.\" Remove the repeated cropping and square-resolution points, and state the share of discarded images if the paper gives one."
+          },
+          {
+            "field": "why_it_matters",
+            "problem": "Check 4 fails. The first sentence restates the summary's claim that SDXL is the open reference baseline for latent diffusion. The last sentence repeats the FID-versus-human-preference point already given in evidence.",
+            "suggestion": "Cut the restated baseline claim. Make the consequence specific to this atlas: \"Any latent-diffusion entry in this atlas that reports FID or CLIP score should be read alongside this entry's human-preference result, since SDXL is the case where those metrics disagree with users.\""
+          },
+          {
+            "field": "summary",
+            "problem": "Check 6 fails. The variants SDXL base, SDXL with refiner, and SDXL v0.9 are used in evidence, but the summary calls the refinement step 'an optional SDEdit-style refinement model' and never ties the refiner to the SDXL name.",
+            "suggestion": "Write once in summary: \"...and an optional refiner, SDXL Refiner, which polishes the base model's output.\" Then use 'SDXL base' and 'SDXL Refiner' consistently, and tie v0.9 to the main name at first use (\"SDXL v0.9, an early preview of SDXL\")."
+          }
+        ],
+        "notes": "The draft is well organized, and most fields do their job. The main problems are the overloaded idea field, unglossed paper-specific terms, number-dense evidence sentences, a few overlaps between fields, and inconsistent naming of the refiner and variants. None of these is a factual judgment, which I did not assess."
+      }
+    },
+    {
+      "step": "judge-placement",
+      "output": {
+        "verdict": "pass",
+        "findings": [],
+        "notes": "Check 1 (uses vs. contributes, line-vae-latent): Keep. SDXL does more than use a VAE-latent diffusion model. It retrains the autoencoder from scratch (batch 256 instead of 9, EMA of weights) and evaluates it against SD-VAE 1.x on COCO2017 reconstruction (PSNR, SSIM, LPIPS, rFID). That is the \"trains its own aligned VAE and evaluates it against other tokenizers\" case the checklist says to keep. The UNet scaling and micro-conditioning are not part of this line's bet, but the autoencoder work is enough for membership.\n\nCheck 2 (missing line): None clearly fits the central contribution. Micro-conditioning (size, crop, aspect ratio via Fourier embeddings) has no conditioning line in the atlas; adapter-conditioning is about bolt-on side networks, which SDXL does not use. The refiner is a latent-space SDEdit-style two-stage pass, so line-cascaded-pixel does not fit because it is pixel-space. The FID-versus-human-preference discussion is a secondary point, not the main contribution, so line-evaluation is not warranted as an assignment.\n\nCheck 3 (sections): \"generation\" is the primary section. The paper is a text-to-image system paper, so this is correct. No other section applies.\n\nCheck 4 (tier): strong-followup is reasonable. SDXL is a clear, widely adopted advance over SD 1.x and 2.x within the VAE-latent arc, with a concrete ablation (ImageNet size-conditioning ablation) and a user study. Its evidence is largely author-reported user studies, which argues against anything higher, and the automated tier cannot be landmark or core anyway. Consistent with the arc's other strong-followup entries (DC-AE, HiDream-I1, Lumina-Image 2.0).\n\nCheck 5 (duplicate): No matching paper already in line-vae-latent.\n\nCheck 6 (scope): Text-to-image image generation, in scope. Not video, 3D, audio, or agent work. Not a narrow application or small benchmark tweak.\n\nDraft fields checked against the abstract and the paper's own details (2.6B parameters, [0,2,10] block distribution, Fourier-embedded size/crop/target conditioning, the 600k/200k/multi-aspect training stages, the 200-noise-scale refiner): consistent with the stated content."
+      }
+    },
+    {
+      "step": "claude-revise-judges",
+      "output": {
+        "decision": "include",
+        "reason": "In scope: a latent diffusion text-to-image model. The editor selected it as a foundational precursor, so its pre-2023 date is not a reason to reject. I accepted the reviewer's corrections: the conditioning mechanism wording, the missing ImageNet caveats, the SD-VAE 2.x row, the Midjourney 'slight preference' qualifier, the removal of 'widely used' and 'early', the softer wording on text rendering, and the clarity edits (glosses, split evidence sentences, shorter idea and problem, atlas-view labelling). Two points I did not adopt. The reviewer says SD-VAE 2.x beats SDXL-VAE on PSNR, but the paper's table shows SDXL-VAE ahead on all four metrics (PSNR 24.7 vs 24.5), so I report that and note the margins are small. I also kept 'the refinement model' rather than the suggested name 'SDXL Refiner' or the label 'early preview' for v0.9, because the paper uses neither. Placement stays line-vae-latent, since the paper retrains the autoencoder and compares it with SD-VAE 1.x and 2.x.",
+        "short": "SDXL",
+        "tier": "strong-followup",
+        "sections": [
+          "generation"
+        ],
+        "lines": [
+          "line-vae-latent"
+        ],
+        "orgs": [
+          "Stability AI"
+        ],
+        "summary": "SDXL scales the Stable Diffusion latent diffusion UNet to 2.6B parameters and adds a second text encoder. It also adds conditioning on original image size, crop offset and target size, a retrained autoencoder, and an optional refinement model that re-denoises the base model's latents. In this atlas it serves as the open latent-diffusion text-to-image baseline.",
+        "explained": {
+          "before": "Stable Diffusion 1.x and 2.x were latent diffusion models, meaning the diffusion runs in the compressed space of a pretrained autoencoder. Their UNets had about 860M parameters and one CLIP or OpenCLIP text encoder. Training used a fixed square resolution. The paper describes black-box generators as often recognized as state of the art.",
+          "problem": "Latent diffusion training needs a minimum image size. Discarding small images wastes data: in SDXL's pretraining set, 39% of images would be dropped at a 256-pixel minimum edge. Upscaling them instead leaks blur into samples. Random cropping during training also leaks into outputs as cropped objects, and outputs were limited to square images.",
+          "idea": "Train a larger latent diffusion model and give it each training image's original size and crop offset as extra inputs, so those settings can be chosen at generation time instead of leaking into samples. Add a target aspect-ratio input and fine-tune on many aspect ratios. A second model then refines the base output.",
+          "method": "The UNet has 2.6B parameters. The paper redistributes transformer blocks as 0, 2 and 10 across levels and removes the lowest, 8x-downsampling level. Text conditioning concatenates the penultimate outputs of OpenCLIP ViT-bigG and CLIP ViT-L along the channel axis, and also uses the pooled OpenCLIP embedding. Original size, crop coordinates and target size are each Fourier-embedded, concatenated into one conditioning vector, and added to the timestep embedding. The autoencoder keeps the Stable Diffusion architecture but is retrained from scratch with batch size 256 instead of 9 and with an exponential moving average of the weights. Training runs in stages: 600,000 steps at 256x256 with batch size 2048, then 200,000 steps at 512x512, then multi-aspect finetuning at about 1024x1024 pixel area with an offset-noise level of 0.05. Offset noise is a noise-schedule correction the paper says it needs for aesthetically pleasing results. The refinement model is a separate latent diffusion model in the same latent space, specialized on the first 200 noise scales. It is applied SDEdit-style: the base model's latents are noised and then denoised by the refinement model with the same prompt. The paper marks this step as optional.",
+          "evidence": "In a user study, people picked their favorite generation among four models. Win rates were 48.44% for SDXL with the refinement model, 36.93% for the SDXL base model, 7.91% for Stable Diffusion 1.5 and 6.71% for Stable Diffusion 2.1. For the size-conditioning ablation, the authors trained three class-conditional ImageNet models at 512x512. They sampled 5k images with 50 DDIM steps and guidance scale 5, and report one set of numbers with no repeated runs stated. FID-5k (lower is better) was 36.53 with size conditioning, 39.76 using all images without it, and 43.84 when training only on images with every edge at least 512 pixels. That last model had only about 70k training images, so it also differs in data amount. IS-5k (higher is better) was 215.34, 211.50 and 110.64 in the same order. The authors say FID and IS are not suitable for text-to-image models and are meaningful here only because their backbones were trained on ImageNet. For the autoencoder on COCO2017 at 256x256, SDXL-VAE reaches PSNR 24.7 and SSIM 0.73 (higher is better), against 24.5 and 0.71 for SD-VAE 2.x and 23.4 and 0.69 for SD-VAE 1.x. Its LPIPS is 0.88 and rFID 4.4 (lower is better), against 0.92 and 4.7 for SD-VAE 2.x and 0.96 and 5.0 for SD-VAE 1.x. The paper notes that SD 2.x's autoencoder was a fine-tuned version of 1.x that used more compute, while the SDXL autoencoder is trained from scratch. The rFID margin over 2.x is small. In a study of 17,153 prompt-adherence comparisons on PartiPrompts against Midjourney v5.1, which was the latest version at the time, SDXL v0.9 was preferred 54.9% of the time. The paper calls this a slight preference. On COCO zero-shot FID with 10k generated samples, SDXL is worse than SD 1.5 and 2.1 and has only slightly better CLIP score. The authors cite this as agreeing with earlier findings that these metrics do not track human preference.",
+          "limitations": "The paper calls this a preliminary analysis. The best samples need a two-stage pipeline with a second large model, which hurts memory use and sampling speed, and inference cost is higher than earlier Stable Diffusion. The model still struggles with very complex spatial prompts and hands, and shows concept bleeding between objects. It still has difficulty rendering long, legible text, which is sometimes random or inconsistent. It does not reach perfect photorealism and may reproduce social and racial biases from its training data. The authors briefly tried transformer backbones (UViT and DiT) and found no immediate benefit. The model uses a discrete-time formulation and needs offset noise.",
+          "why_it_matters": "SDXL is an open release of a UNet-based latent diffusion model, and its size and crop conditioning and multi-aspect training are recipes that can be reused on other diffusion models. The authors also say these conditioning methods are not limited to latent diffusion. The paper's own two-stage design is flagged as a limitation. Its FID and CLIP score results disagree with its human-preference results, so FID or CLIP numbers reported for other latent-diffusion entries in this atlas should be read with that in mind."
+        }
+      }
+    },
+    {
+      "step": "gpt-review-1",
+      "output": {
+        "verdict": "revise",
+        "in_scope": true,
+        "issues": [
+          {
+            "field": "reason",
+            "problem": "The rationale incorrectly dates SDXL before 2023.",
+            "paper_says": "The supplied arXiv v1 header is dated 4 July 2023. SDXL is a latent diffusion model for text-to-image synthesis."
+          },
+          {
+            "field": "explained.before",
+            "problem": "The draft attributes fixed square training to both Stable Diffusion 1.x and 2.x without support for that blanket claim.",
+            "paper_says": "Section 2.3 describes square output resolutions as common and specifies fixed-aspect, fixed-resolution pretraining for SDXL before its multi-aspect finetuning."
+          },
+          {
+            "field": "explained.problem",
+            "problem": "The draft turns potential upscaling and cropping artifacts into categorical outcomes and overstates the prevalence of square outputs as a restriction.",
+            "paper_says": "Upscaling usually introduces artifacts that may appear in generated outputs as blur. Random cropping can lead to cropped subjects, as illustrated for SD 1.5 and 2.1. Square output resolutions are common."
+          },
+          {
+            "field": "explained.method",
+            "problem": "The account of the vector added to timestep conditioning omits the pooled text embedding and the dimension-matching step.",
+            "paper_says": "Appendix J concatenates the pooled text embedding with the Fourier embeddings for original size, crop coordinates, and target size. The combined vector is mapped to the noise-level conditioning dimension before addition."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "The draft generalizes the authors’ evaluation caveat to all text-to-image models and makes ImageNet backbone training an exclusive condition for the metrics to be meaningful.",
+            "paper_says": "Section 2.2 questions FID and IS as evaluation metrics for foundational text-to-image diffusion models. It considers them reasonable for this class-conditional ImageNet experiment because their backbones were trained on ImageNet."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "The final sentence attributes a broader finding about both metrics and human preference to the cited prior work.",
+            "paper_says": "Appendix F cites prior work finding that zero-shot COCO FID is negatively correlated with visual aesthetics. In SDXL’s own COCO comparison, FID was worse and CLIP scores improved only slightly despite a clear human preference for SDXL."
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "The draft omits the base model’s occasional low local quality and the reduced control available after multi-aspect finetuning. The bias statement also omits the risk of amplification.",
+            "paper_says": "The base model sometimes produces samples with low local quality. After multi-aspect finetuning, size-conditioning effects are less apparent and crop conditioning works only within the bucket boundaries, usually 64 pixels. Appendix B says the model may exacerbate social and racial biases from large-scale training data."
+          }
+        ],
+        "notes": "The strong-followup tier fits the four-way user study against established Stable Diffusion baselines. The author’s Table 3 correction is supported. SDXL-VAE leads SD-VAE 2.x on all four reported reconstruction metrics, including the 24.7 versus 24.5 comparison. The paper supports the wording “refinement model” and identifies the Midjourney comparison model as SDXL v0.9.",
+        "model": "codex default"
+      }
+    },
+    {
+      "step": "claude-revise-1",
+      "output": {
+        "decision": "include",
+        "reason": "In scope: a latent diffusion text-to-image model. The editor selected it as a foundational precursor, and the paper is dated July 2023 (arXiv v1, 4 Jul 2023), so the date is no issue. My earlier rationale wrongly said it predates 2023; I fixed that. I accepted the reviewer's corrections on the \"before\" and \"problem\" wording (square resolution is described as common, not a blanket SD 1.x/2.x property; upscaling and cropping artifacts are things that can leak, not certainties). I also fixed the method (the pooled text embedding is concatenated with the Fourier embeddings and mapped to the noise-level dimension), the FID/IS caveat (the paper questions FID and IS for foundational text-to-image models and accepts them for the ImageNet experiment), the COCO FID attribution, and the limitations (low local quality, reduced size and crop control after multi-aspect finetuning, bias amplification). I kept the Table 3 reading, since SDXL-VAE leads SD-VAE 2.x on all four metrics (the reviewer notes agree). I kept \"refinement model\" because the paper uses that term. Placement stays line-vae-latent: the paper retrains the autoencoder and compares it with SD-VAE 1.x and 2.x.",
+        "short": "SDXL",
+        "tier": "strong-followup",
+        "sections": [
+          "generation"
+        ],
+        "lines": [
+          "line-vae-latent"
+        ],
+        "orgs": [
+          "Stability AI"
+        ],
+        "summary": "SDXL scales the Stable Diffusion latent diffusion UNet to 2.6B parameters and adds a second text encoder. It also adds conditioning on original image size, crop offset and target size, a retrained autoencoder, and an optional refinement model that re-denoises the base model's latents. In this atlas it serves as the open latent-diffusion text-to-image baseline.",
+        "explained": {
+          "before": "Stable Diffusion 1.x and 2.x were latent diffusion models, meaning the diffusion runs in the compressed space of a pretrained autoencoder. Their UNets had about 860M parameters and one CLIP or OpenCLIP text encoder. Square output resolutions such as 512x512 or 1024x1024 were the common choice for text-to-image models. The paper describes black-box generators as often recognized as state of the art.",
+          "problem": "Latent diffusion training needs a minimum image size. One option is to discard small images, which wastes data: in SDXL's pretraining set, 39% of images would be dropped at a 256-pixel minimum edge. The other is to upscale them, which usually introduces artifacts that may leak into outputs as blur. Random cropping during training can also leak into samples as cropped subjects, as the paper shows for SD 1.5 and 2.1.",
+          "idea": "Train a larger latent diffusion model and give it each training image's original size and crop offset as extra inputs, so those settings can be chosen at generation time instead of leaking into samples. Add a target aspect-ratio input and fine-tune on many aspect ratios. A second model then refines the base output.",
+          "method": "The UNet has 2.6B parameters. The paper redistributes transformer blocks as 0, 2 and 10 across levels and removes the lowest, 8x-downsampling level. Text conditioning concatenates the penultimate outputs of OpenCLIP ViT-bigG and CLIP ViT-L along the channel axis, and also uses the pooled OpenCLIP embedding. Original size, crop coordinates and target size are each Fourier-embedded and concatenated with the pooled text embedding. The combined vector is mapped to the noise-level conditioning dimension and added to the timestep embedding. The autoencoder keeps the Stable Diffusion architecture but is retrained from scratch with batch size 256 instead of 9 and with an exponential moving average of the weights. Training runs in stages: 600,000 steps at 256x256 with batch size 2048, then 200,000 steps at 512x512, then multi-aspect finetuning at about 1024x1024 pixel area with an offset-noise level of 0.05. The paper says the model requires offset noise for aesthetically pleasing results. The refinement model is a separate latent diffusion model in the same latent space, specialized on the first 200 noise scales. It is applied SDEdit-style: the base model's latents are noised and then denoised by the refinement model with the same prompt. The paper marks this step as optional.",
+          "evidence": "In a user study, people picked their favorite generation among four models. Win rates were 48.44% for SDXL with the refinement model, 36.93% for the SDXL base model, 7.91% for Stable Diffusion 1.5 and 6.71% for Stable Diffusion 2.1. For the size-conditioning ablation, the authors trained three class-conditional ImageNet models at 512x512. They sampled 5k images with 50 DDIM steps and guidance scale 5, and report one set of numbers with no repeated runs stated. FID-5k (lower is better) was 36.53 with size conditioning, 39.76 using all images without it, and 43.84 when training only on images with every edge at least 512 pixels. That last model had only about 70k training images, so it also differs in data amount. IS-5k (higher is better) was 215.34, 211.50 and 110.64 in the same order. The authors say FID and IS are not suitable for evaluating foundational text-to-image models, but remain reasonable on ImageNet because their backbones were trained on ImageNet. For the autoencoder on COCO2017 at 256x256, SDXL-VAE reaches PSNR 24.7 and SSIM 0.73 (higher is better), against 24.5 and 0.71 for SD-VAE 2.x and 23.4 and 0.69 for SD-VAE 1.x. Its LPIPS is 0.88 and rFID 4.4 (lower is better), against 0.92 and 4.7 for SD-VAE 2.x and 0.96 and 5.0 for SD-VAE 1.x. The margins over 2.x are small. The paper notes that SD 2.x's autoencoder was a fine-tuned version of 1.x that used more compute, while the SDXL autoencoder is trained from scratch. In a study of 17,153 prompt-adherence comparisons on PartiPrompts against Midjourney v5.1, which was the latest version at the time, SDXL v0.9 was preferred 54.9% of the time. The paper calls this a slight preference. On COCO zero-shot FID with 10k generated samples, SDXL is worse than SD 1.5 and 2.1 and has only slightly better CLIP score, despite clear human preference for SDXL. The authors cite prior work finding that zero-shot COCO FID is negatively correlated with visual aesthetics, and say their results back it.",
+          "limitations": "The paper calls this a preliminary analysis. The base model sometimes yields samples of low local quality, and the best samples need a two-stage pipeline with a second large model, which hurts memory use and sampling speed. Inference cost is higher than earlier Stable Diffusion. After multi-aspect finetuning, size-conditioning effects are less apparent, and crop conditioning works only within the bucket boundaries, usually 64 pixels. The model still struggles with very complex spatial prompts and hands, and shows concept bleeding between objects. It has difficulty rendering long, legible text, which is sometimes random or inconsistent. It does not reach perfect photorealism, and may exacerbate social and racial biases from its large-scale training data. The authors briefly tried transformer backbones (UViT and DiT) and found no immediate benefit. The model uses a discrete-time formulation and needs offset noise.",
+          "why_it_matters": "SDXL is an open release of a UNet-based latent diffusion model, and its size and crop conditioning and multi-aspect training are recipes that can be reused on other diffusion models. The authors also say the crop conditioning is not limited to latent diffusion. The paper's own two-stage design is flagged as a limitation. Its FID and CLIP score results disagree with its human-preference results, so FID or CLIP numbers reported for other latent-diffusion entries in this atlas should be read with that in mind."
+        }
+      }
+    },
+    {
+      "step": "gpt-review-2",
+      "output": {
+        "verdict": "revise",
+        "in_scope": true,
+        "issues": [
+          {
+            "field": "explained.before",
+            "problem": "The shared approximation of 860M obscures the two reported UNet parameter counts. Give each baseline its own count.",
+            "paper_says": "Table 1 lists 860M UNet parameters for SD 1.4/1.5 and 865M for SD 2.0/2.1."
+          },
+          {
+            "field": "explained.idea",
+            "problem": "The target conditioning takes height and width, so calling it a target aspect-ratio input loses information. The wording about settings no longer leaking into samples also overstates what the controls establish, especially after multi-aspect fine-tuning.",
+            "paper_says": "Sections 2.2 and 2.3 describe conditioning on original height and width, crop offsets, and the target bucket's height and width. Size conditioning changes apparent resolution, and crop offsets can simulate cropping at inference. After multi-aspect fine-tuning, size effects are less apparent and crop control is limited to bucket boundaries."
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "Saying the best samples need two stages asserts necessity. The final sentence also drops the aesthetic-quality qualification on the offset-noise requirement that the method field preserves.",
+            "paper_says": "Section 2.5 calls the refiner optional. Section 3 says the authors currently obtain their best samples with two stages and identifies a single stage of equal or better quality as future work. It says offset noise is required for aesthetically pleasing results."
+          },
+          {
+            "field": "explained.why_it_matters",
+            "problem": "The blanket statement that both metrics disagree with human preferences blurs two different findings. FID reverses the human ranking, while CLIP score improves slightly and fails to reflect the size of the human preference.",
+            "paper_says": "Appendix F reports worse zero-shot COCO FID than SD 1.5 and 2.1, slightly better CLIP scores, and a clear human preference for SDXL."
+          }
+        ],
+        "notes": "The arXiv v1 date of 4 July 2023 supports the revised rationale. Keep strong-followup for the documented advance over Stable Diffusion 1.5 and 2.1 in human evaluations. The retained Table 3 comparison is correct, and the autoencoder retraining and reconstruction results support the latent-representation placement.",
+        "model": "codex default"
+      }
+    },
+    {
+      "step": "opus-resolve",
+      "output": {
+        "reason": "Baseline UNet sizes given separately; target size described as height and width; leakage claim narrowed to what the paper shows; the two-stage point stated as the paper's best samples, not a necessity; FID and CLIP findings separated.",
+        "edits": [
+          {
+            "field": "explained.before",
+            "old": "Their UNets had about 860M parameters",
+            "new": "Their UNets had 860M (1.x) and 865M (2.x) parameters"
+          },
+          {
+            "field": "explained.idea",
+            "old": "so those settings can be chosen at generation time instead of leaking into samples. Add a target aspect-ratio input",
+            "new": "so those settings can be chosen at generation time, which the paper shows reduces their leakage into samples. Add a target-size (height and width) input"
+          },
+          {
+            "field": "explained.limitations",
+            "old": "and the best samples need a two-stage pipeline with a second large model",
+            "new": "and the paper's best samples come from a two-stage pipeline with a second large model"
+          },
+          {
+            "field": "explained.limitations",
+            "old": "The model uses a discrete-time formulation and needs offset noise.",
+            "new": "The model uses a discrete-time formulation and needs offset noise for aesthetically pleasing results."
+          },
+          {
+            "field": "explained.why_it_matters",
+            "old": "Its FID and CLIP score results disagree with its human-preference results, so",
+            "new": "On COCO, FID ranks SDXL below SD 1.5 and 2.1, the reverse of the human ranking, and CLIP score improves only slightly despite the clear human preference, so"
+          }
+        ]
+      },
+      "on": "2026-12-15T07:35:25+00:00"
+    }
+  ],
+  "source": "https://arxiv.org/html/2307.01952",
+  "depth": "full-text",
+  "truncated": false,
+  "outcome": "published",
+  "reason": "held; resolved by Opus: Baseline UNet sizes given separately; target size described as height and width; leakage claim narrowed to what the paper shows; the two-stage point stated as the paper's best samples, not a necessity; FID and CLIP findings separated.",
+  "paper_id": "sdxl-2023"
+}

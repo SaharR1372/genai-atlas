@@ -1,0 +1,346 @@
+{
+  "candidate": "diffusion-model-alignment-using-231112908",
+  "arxiv": "2311.12908",
+  "title": "Diffusion Model Alignment Using Direct Preference Optimization",
+  "started": "2026-12-15T07:16:23.493616+00:00",
+  "claude_model": "sonnet",
+  "judge_model": "haiku",
+  "final_model": "opus",
+  "rounds": [
+    {
+      "step": "claude-draft",
+      "output": {
+        "decision": "include",
+        "reason": "In scope: preference alignment of text-to-image diffusion models with a transferable objective. The editor note waives the date.",
+        "short": "Diffusion-DPO",
+        "tier": "strong-followup",
+        "sections": [
+          "generation"
+        ],
+        "lines": [
+          "line-rl-alignment"
+        ],
+        "orgs": [
+          "Salesforce AI",
+          "Stanford University"
+        ],
+        "summary": "Diffusion-DPO adapts Direct Preference Optimization to diffusion models, using the ELBO as a likelihood surrogate. This gives a simple offline loss on paired human preferences, with no separate reward model and no policy-gradient RL. Fine-tuning the SDXL-1.0 base model on Pick-a-Pic v2 beat both SDXL base and the larger base+refiner pipeline in human evaluation.",
+        "explained": {
+          "before": "Text-to-image diffusion models were typically trained in one stage on web-scale text-image pairs, sometimes followed by fine-tuning on curated high-quality data. Methods that did use reward signals had limits. RL approaches (DPOK, DDPO) worked on limited prompt sets and degraded as vocabulary grew. Reward-backpropagation methods (DRaFT, AlignProp) lacked stability, showed mode collapse, and struggled with rewards such as CLIP text-image alignment.",
+          "problem": "LLMs get a second alignment stage using human comparison data, but diffusion models had no method that learned stably from human preference pairs in an open-vocabulary setting. DPO could not be applied directly, because the likelihood of a diffusion model's output is intractable: it requires marginalizing over all denoising paths.",
+          "idea": "Treat the reward as defined over the whole denoising chain, and use the ELBO to get a tractable DPO objective. The result is a simple loss that rewards the model for improving its denoising of the preferred image more than of the dispreferred one, relative to a frozen reference model. The same objective can also be derived as an off-policy multi-step RL method, and as a noise-aware preference model.",
+          "method": "The loss compares noise-prediction errors of the trained model and a frozen reference model on the noised winning and losing images at a shared random timestep, with the forward process q standing in for the intractable reverse process. It is passed through a log-sigmoid with a beta scale. The authors fine-tune SD1.5 and the SDXL-1.0 base model on Pick-a-Pic v2 (851,293 pairs after dropping about 12% ties, 58,960 unique prompts), with an effective batch of 2048 pairs on 16 A100 GPUs. They use beta 2000 for SD1.5 and 5000 for SDXL, with the learning rate scaled inversely with beta. A variant ranks generated pairs with pretrained scorers (PickScore, HPSv2, CLIP, an aesthetics predictor) instead of human labels.",
+          "evidence": "In Mechanical Turk comparisons (five labelers, majority vote), DPO-SDXL was preferred over SDXL base 70.0% of the time on PartiPrompts for general preference, and 64.7% on HPSv2 prompts. Against the full SDXL base+refiner pipeline (6.6B parameters, versus 3.5B for DPO-SDXL), general-preference win rates were 69% and 64% on those two benchmarks. On HPSv2 generations the average HPSv2 reward was 28.16, which the paper says tops the leaderboard. With SDEdit on the 100-pair TEdBench, DPO-SDXL was preferred 65% of the time, SDXL 24%, with 11% draws. Training SD1.5 on PickScore-ranked pseudo-labels raised the PartiPrompts general-preference win rate from 59.8% to 63.3%, versus training on raw labels. CLIP-based AI feedback improved text-image alignment, which the paper notes DRaFT could not do. The implicit reward model reached 72.0% preference accuracy for DPO-SDXL on the Pick-a-Pic v2 validation set, which the paper says exceeds all existing recognition models on that split. Supervised fine-tuning on the preferred images helped SD1.5 (55.5% win rate over base) but hurt SDXL. Matching a single DPO generation by PickScore rejection sampling took about 10 times more inference compute on average. The authors report that DDPO from public implementations gave no stable improvement on Pick-a-Pic.",
+          "limitations": "The method is offline, and the authors expect online learning to be another driver of future performance. Preferences are not universal: the learned preference leans toward energetic, dramatic imagery, and personal or group preference tuning is left to future work. The authors say the approach inherits labeler biases and can propagate them. Pick-a-Pic includes overtly sexual prompts. Images will not always match the prompt. The authors will not release the model until extra safety filtering is added. Dreamlike-only in-distribution training improved the baseline only a little, possibly because the data subset is small. The AI-feedback variant was tested only on SD1.5.",
+          "why_it_matters": "This is the foundational recipe for applying direct preference optimization to diffusion models: a reward-model-free, offline preference loss that scales to an open vocabulary on a strong open model. It is a clear precursor for the atlas's reinforcement learning and preference alignment line. It also shows that alignment can substitute for a separate refiner stage and can be driven by AI feedback."
+        }
+      }
+    },
+    {
+      "step": "judge-correctness",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "evidence",
+            "problem": "Check 2d: The implicit-reward accuracy (72.0% for DPO-SDXL, Table 2) is stated without the paper's caveats. The paper says the v1-trained PickScore baseline has seen the evaluated Pick-a-Pic v2 validation data. The estimate also averages over 10 random t and (per S4.1) multiple (t, q_t) draws. The draft says the result 'exceeds all existing recognition models' with no qualification.",
+            "suggestion": "Add the caveat from the paper: 'Table 2 reports preference accuracy on the Pick-a-Pic v2 validation set; the v1-trained PickScore has seen this data, so its number is not a clean comparison. The DPO scores are averaged over several random timesteps.'"
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 2d: The rejection-sampling figure is presented as a flat 'about 10 times more inference compute on average'. The paper gives a mean of 13.7 (SDXL) and 25.6 (SD1.5), with medians of 3 and 7. It also says that for 7% (SDXL) and 16% (SD1.5) of prompts even 100 draws are insufficient. Those caveats are dropped.",
+            "suggestion": "Quote the paper's wording: 'mean inference compute for baseline rejection sampling to surpass the DPO-trained model is 10x higher', and add that medians are much lower (3 and 7 draws) and that for 7% (SDXL) and 16% (SD1.5) of prompts even 100 draws were insufficient."
+          },
+          {
+            "field": "problem",
+            "problem": "Check 1: 'diffusion models had no method that learned stably from human preference pairs in an open-vocabulary setting' is a universal negative that the paper does not make. The paper says 'none have demonstrated the ability to stably generalize to a fully open-vocabulary setting across an array of feedback', and it is about reward-based methods, not all preference learning. The draft also does not attribute the 'for the first time' framing the paper uses in its conclusion.",
+            "suggestion": "Narrow to the paper's wording: 'Recent reward-based diffusion alignment methods (DRaFT, AlignProp, DPOK, DDPO) had not been shown to generalize stably to an open-vocabulary setting across feedback types. The paper presents the open-vocabulary preference-learning setting as its contribution.'"
+          },
+          {
+            "field": "summary, why_it_matters",
+            "problem": "Check 3/6: 'no separate reward model' and 'reward-model-free' overstate the method. Section 5.4 shows the AI-feedback variant ranks pairs with pretrained scoring networks (HPSv2, CLIP, Aesthetic Predictor, PickScore). The paper does say the DPO objective implicitly learns a reward model (Sec. 5.5), so the claim holds only for the human-label setting.",
+            "suggestion": "Replace with: 'No separately trained reward model: the DPO objective implicitly learns one from preference pairs. The AI-feedback variant instead ranks pairs with pretrained scorers.' Apply the same change to why_it_matters."
+          }
+        ],
+        "notes": "Most numbers check out against the paper: 70.0%, 64.7%, 69%/64% vs base+refiner, 28.16, TEdBench 65/24/11, 59.8→63.3, 72.0, 55.5%, 851,293 pairs, 58,960 prompts, batch 2048 on 16 A100s, beta 2000/5000, and the 3.5B vs 6.6B parameter counts. The mechanism descriptions (frozen reference, shared timestep, forward q approximation, log-sigmoid with beta, ELBO-based derivation, RL and noise-aware derivations) are accurate. Limitations are accurately attributed, including offline, non-universal preferences, labeler bias, sexual prompts, the safety-filter release condition, the small Dreamlike subset, and the SD1.5-only AI-feedback run. The main issues are missing caveats on the Table 2 and rejection-sampling numbers, one over-broad novelty framing, and an overstatement of 'no reward model'. Affiliations and metadata are supported by the provided text. The 'strong-followup' tier is an atlas classification, not a paper claim, so I did not flag it."
+      }
+    },
+    {
+      "step": "judge-clarity",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "idea",
+            "problem": "Check 1: the third sentence adds two extra claims (an off-policy multi-step RL method and a noise-aware preference model) beyond the core bet. 'ELBO' and 'denoising chain' are not explained in this field.",
+            "suggestion": "Use two sentences: 'Derive a DPO-style loss for diffusion models by replacing the intractable likelihood with its ELBO (the variational lower bound). The model learns to denoise preferred images better than rejected ones, relative to a frozen reference model.' Move the RL and noise-aware derivations to method or why_it_matters."
+          },
+          {
+            "field": "summary",
+            "problem": "Check 2: Direct Preference Optimization, ELBO, Pick-a-Pic v2 and SDXL-1.0 are not glossed. Check 5: 'beat ... in human evaluation' does not say which judgment (general preference), so it overstates.",
+            "suggestion": "'Diffusion-DPO adapts Direct Preference Optimization (DPO, training directly on human preference pairs without a reward model) to diffusion models, using the ELBO (the variational lower bound on likelihood) as a surrogate. Fine-tuning SDXL-1.0 (a text-to-image base model) on Pick-a-Pic v2 (a dataset of human preference pairs over generated images) beat both SDXL base and the larger base+refiner pipeline on general preference in human evaluation.'"
+          },
+          {
+            "field": "before",
+            "problem": "Check 2: DPOK, DDPO, DRaFT and AlignProp are named without any gloss.",
+            "suggestion": "'RL approaches such as DPOK and DDPO (reinforcement learning with a reward signal) worked on limited prompt sets and degraded as vocabulary grew. Reward-backpropagation methods such as DRaFT and AlignProp (gradients of a reward pushed through the sampler) lacked stability, showed mode collapse, and struggled with rewards such as CLIP text-image alignment.'"
+          },
+          {
+            "field": "method",
+            "problem": "Check 2: SD1.5, SDXL-1.0, PickScore, HPSv2 and 'an aesthetics predictor' are unglossed. Check 6: 'A variant' is never named, so it cannot be tied to the main name. Check 3 (readability when read aloud): one sentence holds about six numbers (851,293; 12%; 58,960; 2048; 16 A100 GPUs).",
+            "suggestion": "Split the dataset sentence: 'Pick-a-Pic v2 (a human preference dataset) has 851,293 pairs after dropping about 12% ties, covering 58,960 unique prompts. Training used an effective batch of 2048 pairs on 16 A100 GPUs.' Gloss SD1.5 (Stable Diffusion 1.5), PickScore (a learned image-scoring model), HPSv2 (a human-preference image scorer). Name the variant: 'A variant, called Diffusion-DPO with AI feedback here, ranks generated pairs with pretrained scorers...'"
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 3: the sentence 'Against the full SDXL base+refiner pipeline ... general-preference win rates were 69% and 64% on those two benchmarks' holds six numbers and two benchmarks in one sentence.",
+            "suggestion": "'Against the full SDXL base+refiner pipeline, which has 6.6B parameters versus 3.5B for DPO-SDXL, DPO-SDXL won general preference 69% of the time on PartiPrompts.' Then: 'On HPSv2 prompts the win rate was 64%.'"
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 3: 'the average HPSv2 reward was 28.16, which the paper says tops the leaderboard' gives a bare number with no scale and no comparison score.",
+            "suggestion": "'DPO-SDXL reached an average HPSv2 reward of 28.16 (higher is better) on HPSv2 generations. The paper reports this as the top leaderboard score; the next best entry scored X.' Fill X from the paper."
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 3: 'DPO-SDXL was preferred 65% of the time, SDXL 24%, with 11% draws' has three numbers and no stated unit (votes on 100 pairs).",
+            "suggestion": "'On the 100-pair TEdBench editing set, DPO-SDXL was preferred in 65% of votes, SDXL in 24%, and 11% were draws.' Gloss TEdBench and SDEdit in the same sentence."
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 3: '72.0% preference accuracy ... exceeds all existing recognition models' names no baseline and says 'recognition models' where it means preference models. The 'versus training on raw labels' clause also dangles.",
+            "suggestion": "'The implicit reward model agreed with held-out Pick-a-Pic v2 labels 72.0% of the time. The paper says this beats every prior preference model on that split; give the best prior score.' For the PickScore sentence: 'Using PickScore to rank generated pairs as pseudo-labels, instead of human labels, raised SD1.5's PartiPrompts general-preference win rate from 59.8% to 63.3%.'"
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 3 and Check 5: 'Supervised fine-tuning ... hurt SDXL' gives no number for SDXL. 'CLIP-based AI feedback improved text-image alignment' gives no number at all, so 'improved' is vague.",
+            "suggestion": "'Supervised fine-tuning raised SD1.5's win rate over base to 55.5% but lowered SDXL's win rate to X%.' 'With CLIP-based AI feedback, SD1.5's text-image alignment score rose from A to B, where DRaFT did not improve it.' Fill A, B, X from the paper."
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 2: PartiPrompts, HPSv2 (as a benchmark), TEdBench, SDEdit and Mechanical Turk are unglossed.",
+            "suggestion": "'PartiPrompts (a text-to-image prompt benchmark), HPSv2 prompts (a prompt set for human-preference scoring), TEdBench (a text-guided image-editing benchmark), SDEdit (an image editor that starts from a noised input), and Mechanical Turk (a crowdsourcing platform with five labelers per comparison).'"
+          },
+          {
+            "field": "limitations",
+            "problem": "Check 2: Dreamlike and Pick-a-Pic are unglossed here, and the Dreamlike result is not introduced anywhere else.",
+            "suggestion": "'Training only on the Dreamlike subset (a Stable Diffusion-based image-style dataset) improved the baseline only a little, possibly because the subset is small.' Say 'the Pick-a-Pic dataset includes overtly sexual prompts' on first mention."
+          },
+          {
+            "field": "why_it_matters",
+            "problem": "Check 4: the field restates the summary ('reward-model-free, offline preference loss') and repeats evidence (refiner replacement, AI feedback) instead of stating a consequence for the atlas.",
+            "suggestion": "'For the atlas, this entry is the base recipe for preference alignment of diffusion models. Later entries that change the labels or the loss should be compared against its SDXL setup of beta 5000 and 2048-pair batches.'"
+          },
+          {
+            "field": "problem, idea, method, evidence",
+            "problem": "Check 6: the method is called 'Diffusion-DPO' in short but 'DPO-SDXL' in evidence, and bare 'DPO' in problem and idea refers to the original LLM method. Readers cannot tell which one is meant.",
+            "suggestion": "Write the first use as 'Diffusion-DPO on SDXL (written DPO-SDXL)'. Keep 'Direct Preference Optimization' or 'vanilla DPO' for the LLM method everywhere else, and use Diffusion-DPO for this paper's method in all fields."
+          }
+        ],
+        "notes": "The draft is clear in structure and each field mostly sits in the right place. The main problems are: unglossed paper-specific names in summary, before, method and evidence; dense evidence sentences with several numbers and no scale; a vague or bare number in several places; a non-repeatable idea with extra claims; and a naming mismatch between Diffusion-DPO, DPO-SDXL and the bare DPO. Verdict is fix, not reject."
+      }
+    },
+    {
+      "step": "judge-placement",
+      "output": {
+        "verdict": "pass",
+        "findings": [],
+        "notes": "Check 1 (uses vs. contributes): line-rl-alignment is kept. The paper's central contribution is a preference-optimization objective for diffusion models, trained on human comparison data and explicitly positioned against reward-based RL (DPOK, DDPO, DRaFT, AlignProp). That is the line's core bet, that a human-preference signal should replace pure likelihood as the final objective. The paper contributes to the bet rather than only using it.\n\nCheck 2 (missing line): No better-fitting line is missing. Flow matching, VAE-latent and guidance are only the substrate here. The \"noise-aware preference model\" and \"AI feedback\" angles stay within the RL/preference line.\n\nCheck 3 (sections): \"generation\" is correct. The contribution is a text-to-image generator alignment method, with no medical, unified, editing or VLM component.\n\nCheck 4 (tier): strong-followup is defensible. The evidence is a human study with five labelers per comparison, several benchmarks, and a peer-reviewed venue, which is more than author-reported. One chronology caveat: this 2023 paper predates the line's listed origin (Flow-GRPO, 2025-05). It is best read as an early precursor to the line, not a follow-up to it. The tier label still describes its evidence quality. If the atlas cares about lineage, the \"why_it_matters\" text already says \"precursor\", so no change is required.\n\nCheck 5 (duplicate): Not present in the line's existing papers (Flow-GRPO, DiffusionNFT, WeLM-Image, EditScore). Not a duplicate.\n\nCheck 6 (scope): Image generation, in scope. Not video, 3D, audio or agent work. Not a narrow application or benchmark tweak.\n\nThe summary, evidence and limitations fields are consistent with the abstract. I did not verify the specific numeric claims (win rates, 28.16 HPSv2 reward, 72.0% accuracy) against the full paper, since only the abstract was provided."
+      }
+    },
+    {
+      "step": "claude-revise-judges",
+      "output": {
+        "decision": "include",
+        "reason": "In scope: preference alignment of text-to-image diffusion models with a transferable objective, squarely on the reinforcement-learning and preference-alignment line. The editor note waives the date. Reviewer points were checked against the paper. Fixed: missing caveats on the Table 2 accuracy and the rejection-sampling figure, the universal negative in the problem statement, the overstated \"no reward model\" claim, the overloaded idea field, unglossed terms, dense number sentences, and the DPO naming mix-up. Two reviewer fill-ins are not in the paper text (the next-best HPSv2 leaderboard score, and numeric values for SDXL SFT and CLIP alignment), so the entry says the paper does not give them rather than inventing numbers. The tier is kept: the evidence is a five-labeler human study across two prompt sets, though this is the originating paper rather than a follow-up.",
+        "short": "Diffusion-DPO",
+        "tier": "strong-followup",
+        "sections": [
+          "generation"
+        ],
+        "lines": [
+          "line-rl-alignment"
+        ],
+        "orgs": [
+          "Salesforce AI",
+          "Stanford University"
+        ],
+        "summary": "Diffusion-DPO adapts Direct Preference Optimization (DPO, which trains directly on human preference pairs instead of running reinforcement learning against a separately trained reward model) to diffusion models, using the ELBO (the variational lower bound on likelihood) as a surrogate for the intractable likelihood. Fine-tuning SDXL-1.0 (a text-to-image base model) on Pick-a-Pic v2 (a dataset of human preference pairs over generated images) beat both SDXL base and the larger base+refiner pipeline on general preference in human evaluation.",
+        "explained": {
+          "before": "Text-to-image diffusion models were typically trained in one stage on web-scale text-image pairs, sometimes followed by fine-tuning on a curated high-quality dataset or on images an aesthetics classifier scored highly. Methods that did use reward signals had limits. RL approaches such as DPOK and DDPO (reinforcement learning against a reward signal) worked on limited prompt sets and degraded as vocabulary grew. Reward-backpropagation methods such as DRaFT and AlignProp (gradients of a reward pushed back through the sampler) lacked stability, suffered mode collapse, and could not improve text-image alignment with a CLIP reward.",
+          "problem": "LLMs get a second alignment stage using human comparison data, but for text-to-image diffusion the paper says none of the recent reward-based methods (DRaFT, AlignProp, DPOK, DDPO) had been shown to generalize stably to an open-vocabulary setting across different kinds of feedback. The paper presents learning from human preference pairs in that open-vocabulary setting as its contribution. Vanilla DPO from language models could not be applied directly, because a diffusion model's likelihood of an output is intractable: it requires marginalizing over all denoising paths.",
+          "idea": "Derive a DPO-style loss for diffusion models by replacing the intractable likelihood with its ELBO, the variational lower bound on likelihood. The model is trained to denoise the preferred image better than the rejected one, relative to a frozen reference copy of itself.",
+          "method": "The loss compares noise-prediction errors of the trained model and a frozen reference model on the noised winning and losing images at a shared random timestep. The forward noising process q stands in for the intractable reverse process. The difference is passed through a log-sigmoid with a beta scale, and the paper factors the constant T into beta. The authors fine-tune Stable Diffusion 1.5 (SD1.5) and the SDXL-1.0 base model. Pick-a-Pic v2 has 851,293 pairs after dropping about 12% ties, covering 58,960 unique prompts. Training used an effective batch of 2048 pairs on 16 A100 GPUs. They use beta 2000 for SD1.5 and 5000 for SDXL, with the learning rate scaled inversely with beta. The paper also derives the same objective as an off-policy multi-step RL method and as a noise-aware preference model, in the supplement. A variant, which the paper describes as learning from AI feedback, ranks generated pairs with pretrained scoring networks (PickScore, a learned human-preference image scorer; HPSv2, another human-preference scorer; CLIP; and an aesthetics predictor) instead of human labels. It is run on SD1.5 only.",
+          "evidence": "Human evaluation used Mechanical Turk (a crowdsourcing platform), with five labelers per comparison and majority vote. Against SDXL base on PartiPrompts (a text-to-image prompt benchmark), the tuned SDXL (written DPO-SDXL) was preferred 70.0% of the time for general preference, with a similar win rate on visual appeal and prompt alignment. On HPSv2 prompts (a prompt set from the HPSv2 benchmark) the general-preference win rate was 64.7%. Against the full SDXL base+refiner pipeline, which has 6.6B parameters versus 3.5B for DPO-SDXL, DPO-SDXL won general preference 69% of the time on PartiPrompts. On HPSv2 prompts the win rate was 64%. DPO-SDXL's generations scored an average HPSv2 reward of 28.16, which the paper says tops the leaderboard; the text does not give the next-best score. For editing, TEdBench (a 100-pair text-based image-editing benchmark) was run with SDEdit (an editor that starts from a noised input). Labelers preferred DPO-SDXL in 65% of votes and SDXL in 24%, with 11% draws. Using PickScore to rank generated pairs as pseudo-labels, instead of the raw human labels, raised SD1.5's PartiPrompts general-preference win rate from 59.8% to 63.3%. The paper says CLIP-based AI feedback improved text-image alignment, which it notes DRaFT could not do, but gives that result only in a figure, not as a number in the text. Table 2 reports preference accuracy on the Pick-a-Pic v2 validation set. The implicit reward model from DPO-SDXL agreed with held-out labels 72.0% of the time, against 64.2% for PickScore, 59.3% for HPSv2, 57.1% for CLIP, 51.4% for the aesthetics predictor and 60.8% for DPO-SD1.5. The paper says DPO-SDXL exceeds all existing recognition models on this split. It also notes that PickScore, trained on the earlier v1 data, has seen the evaluated data, so its number is not a clean comparison. The DPO figures are estimates averaged over 10 random timesteps. Supervised fine-tuning on the preferred images gave SD1.5 a 55.5% win rate over base, but the paper says any amount of it deteriorated SDXL; no SDXL number is given. For rejection sampling, the paper says the mean inference compute for baseline PickScore rejection sampling to surpass the DPO-trained model is 10 times higher. The means are 13.7 draws for SDXL and 25.6 for SD1.5, while the medians are much lower, 3 and 7. For 7% of prompts with SDXL and 16% with SD1.5, even 100 draws was not enough. The authors also report that DDPO from public implementations gave no stable improvement on Pick-a-Pic.",
+          "limitations": "The paper says Diffusion-DPO is an offline algorithm and expects online learning methods to drive future performance. Preferences are not universal: the learned preference leans toward energetic, dramatic imagery, and tuning to individuals or groups is left to future work. The method inherits and can propagate labeler biases, so a diverse and representative labeler pool is essential. Pick-a-Pic includes overtly sexual prompts, and generated images will not always match the prompt. The authors will not release the model until extra safety filtering is added. Training only on the Dreamlike subset (images from a fine-tuned SD1.5 model, 15% of Pick-a-Pic) gave only a small gain, perhaps because the subset is small. The AI-feedback variant was tested only on SD1.5.",
+          "why_it_matters": "For the atlas, this entry is the base recipe for preference alignment of diffusion models: an offline preference loss over winner and loser pairs, with a frozen reference model standing in for reward-model RL. Later entries that change the labels, the loss or the policy-gradient machinery should be read against its SDXL setup of beta 5000 and 2048-pair batches. It predates the line's later RL-based work and is best read as a precursor."
+        }
+      }
+    },
+    {
+      "step": "gpt-review-1",
+      "output": {
+        "verdict": "revise",
+        "in_scope": true,
+        "issues": [
+          {
+            "field": "reason",
+            "problem": "The date waiver is unnecessary. The entry already meets the atlas's 2023 cutoff.",
+            "paper_says": "The arXiv v1 header is dated 21 November 2023."
+          },
+          {
+            "field": "summary, explained.idea",
+            "problem": "Both fields describe the ELBO as a lower bound on likelihood and imply that the method directly substitutes it for the image likelihood in vanilla DPO. The idea field also implies that the preferred image must be denoised better in absolute terms.",
+            "paper_says": "The ELBO bounds the log marginal likelihood. Section 4 reformulates the objective over diffusion paths, bounds the KL term with a joint path KL, and uses forward noising to approximate intractable reverse-process sampling. Equation 14 encourages greater improvement over the frozen reference on the preferred image than on the rejected image."
+          },
+          {
+            "field": "explained.before",
+            "problem": "The draft attributes the specific CLIP failure to both DRaFT and AlignProp and omits the overtraining condition on mode collapse.",
+            "paper_says": "Supplement S1 discusses mode collapse with overtraining for reward-maximization methods and specifically cites DRaFT as reporting that it could not improve image-text alignment using CLIP as the reward."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "The editing result is presented as a share of individual votes. Use the reported comparison outcomes, including draws, and identify the SDEdit setting.",
+            "paper_says": "Section 5.3 evaluates SDEdit at noise strength 0.6 on 100 TEdBench image-text pairs and reports 65% preference for DPO-SDXL, 24% for SDXL, and 11% draws."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "The Table 2 caveat about PickScore's exposure to the evaluation data is fixed, but the comparison against all existing recognition models still extends beyond the models tested on this split.",
+            "paper_says": "The authors describe DPO-SDXL as exceeding existing recognition models on this split. Table 2 supports 72.0% accuracy for DPO-SDXL and lists PickScore, HPS, CLIP, the aesthetics predictor, and DPO-SD1.5 as comparators."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "The rejection-sampling paragraph gives the means and medians but leaves out the comparison setting and the figure's treatment of the 100-draw values.",
+            "paper_says": "Supplement S8 compares the maximum PickScore from multiple reference-model draws with the PickScore of one DPO-model draw across 500 validation prompts. Figure S4 labels the means as including 100-draw values. Even 100 draws were insufficient for 7% of SDXL prompts and 16% of SD1.5 prompts."
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "The revision adds several concessions but omits pretrained-model biases, the risk of suggestive outputs even from innocuous prompts, and the observed trade-off from aesthetics-only feedback.",
+            "paper_says": "The Ethics section identifies pretrained-model and labeler biases, risks of harmful, hateful, fake, or sexually explicit generations, and suggestive outputs from innocuous prompts. Section 5.4 reports that aesthetics feedback improved aesthetics at the expense of CLIP-measured text-image alignment."
+          },
+          {
+            "field": "explained.why_it_matters",
+            "problem": "The frozen reference is mischaracterized as a substitute for reward-model RL. The claim about the chronology of later atlas entries also lacks support in the supplied paper.",
+            "paper_says": "DPO reparameterizes reward implicitly through the learned model relative to a reference and optimizes a pairwise objective directly. The reference provides divergence control. The paper builds on earlier DPO and discusses earlier diffusion RL methods, including DDPO and DPOK."
+          }
+        ],
+        "notes": "The missing next-best HPSv2 score and the missing numeric results for SDXL supervised fine-tuning and CLIP-based alignment are handled correctly. The strong-followup tier is defensible as an advance on existing DPO and diffusion-alignment work. Ground the tier rationale in that lineage and the measured gains over both SDXL baselines across the two prompt benchmarks.",
+        "model": "codex default"
+      }
+    },
+    {
+      "step": "claude-revise-1",
+      "output": {
+        "decision": "include",
+        "reason": "In scope: preference alignment of text-to-image diffusion models with a transferable objective, squarely on the reinforcement-learning and preference-alignment line. The arXiv v1 date is 21 November 2023, so it meets the 2023 cutoff and needs no waiver. I checked each reviewer point against the paper. Fixed: the ELBO and path-bound description, the DRaFT-specific CLIP failure and the overtraining condition on mode collapse, the editing result with the SDEdit setting and draws, the Table 2 claim limited to the models listed there, the rejection-sampling setting, the missing limitations, and the mischaracterised frozen reference. I removed the unsupported chronology claim. I still do not give the next-best HPSv2 score or numeric SDXL SFT and CLIP results, because the text does not state them. The tier stays strong-followup: the work builds on DPO and earlier diffusion-alignment methods (DPOK, DDPO, DRaFT, AlignProp), and it shows human-study gains over both SDXL baselines on two prompt benchmarks.",
+        "short": "Diffusion-DPO",
+        "tier": "strong-followup",
+        "sections": [
+          "generation"
+        ],
+        "lines": [
+          "line-rl-alignment"
+        ],
+        "orgs": [
+          "Salesforce AI",
+          "Stanford University"
+        ],
+        "summary": "Diffusion-DPO adapts Direct Preference Optimization (DPO, which trains directly on human preference pairs instead of running RL against a separately trained reward model) to diffusion models. It reformulates the objective over the whole diffusion path, bounds it using the ELBO, and approximates the intractable reverse process with the forward noising process. Fine-tuning SDXL-1.0 (a text-to-image base model) on Pick-a-Pic v2 (a dataset of human preference pairs over generated images) beat both SDXL base and the larger base+refiner pipeline on general preference in human evaluation.",
+        "explained": {
+          "before": "Text-to-image diffusion models were typically trained in one stage on web-scale text-image pairs, sometimes followed by fine-tuning on a curated high-quality dataset or on images an aesthetics classifier scored highly. Methods that did use reward signals had limits. RL approaches such as DPOK and DDPO worked on limited prompt sets, and their efficacy fell as the vocabulary grew. Reward-backpropagation methods such as DRaFT and AlignProp (gradients of a reward pushed back through the sampler) lacked stability and suffered mode collapse with overtraining. The paper's supplement cites DRaFT as reporting that it could not improve image-text alignment using CLIP as the reward.",
+          "problem": "LLMs get a second alignment stage using human comparison data. For text-to-image diffusion, the paper says none of the recent reward-based methods (DRaFT, AlignProp, DPOK, DDPO) had demonstrated stable generalization to a fully open-vocabulary setting across an array of feedback. The paper presents learning from human preference pairs in that setting as its contribution. Vanilla DPO from language models could not be applied directly, because the diffusion model's likelihood of an output is intractable: it requires marginalizing over all diffusion paths that lead to it.",
+          "idea": "Define the DPO reward over the whole denoising path and bound the resulting objective, using the ELBO and a joint path KL bound. Approximate the intractable reverse-process sampling with the forward noising process. The resulting loss encourages the model to improve more, relative to a frozen reference copy of itself, at denoising the preferred image than the rejected one.",
+          "method": "The loss compares noise-prediction errors of the trained model and a frozen reference model on the noised winning and losing images at a shared random timestep. The forward noising process q stands in for the intractable reverse process. The difference, relative to the reference, is passed through a log-sigmoid with a beta scale, and the paper factors the constant T into beta. The authors fine-tune Stable Diffusion 1.5 (SD1.5) and the SDXL-1.0 base model. Pick-a-Pic v2 has 851,293 pairs after dropping about 12% ties, covering 58,960 unique prompts. Training used an effective batch of 2048 pairs on 16 A100 GPUs. They use beta 2000 for SD1.5 and 5000 for SDXL, with the learning rate scaled inversely with beta. The supplement also derives the same objective as an off-policy multi-step RL method and as a noise-aware preference model. A variant, which the paper describes as learning from AI feedback, ranks generated pairs with pretrained scoring networks (PickScore, a learned human-preference image scorer; HPSv2, another human-preference scorer; CLIP; and an aesthetics predictor) instead of human labels. It is run on SD1.5 only.",
+          "evidence": "Human evaluation used Mechanical Turk, with five labelers per comparison and majority vote. Against SDXL base on PartiPrompts (a text-to-image prompt benchmark), the tuned SDXL (DPO-SDXL) was preferred 70.0% of the time for general preference, with a similar win rate on visual appeal and prompt alignment. On HPSv2 prompts the general-preference win rate was 64.7%. Against the full SDXL base+refiner pipeline, which has 6.6B parameters versus 3.5B for DPO-SDXL, DPO-SDXL won general preference 69% of the time on PartiPrompts and 64% on HPSv2 prompts. DPO-SDXL's generations scored an average HPSv2 reward of 28.16, which the paper says tops the leaderboard; the text does not give the next-best score. For editing, SDEdit (an editor that starts from a noised input) at noise strength 0.6 was run on TEdBench, 100 real image-text pairs. Labelers preferred DPO-SDXL in 65% of comparisons and SDXL in 24%, with 11% draws. Using PickScore to rank generated pairs as pseudo-labels, instead of the raw human labels, raised SD1.5's PartiPrompts general-preference win rate from 59.8% to 63.3%. The paper says CLIP-based AI feedback improved text-image alignment, which it notes prior work could not do, but gives that result only in a figure. Table 2 reports preference accuracy on the Pick-a-Pic v2 validation set. The implicit reward model from DPO-SDXL agreed with held-out labels 72.0% of the time, against 64.2% for PickScore, 59.3% for HPSv2, 57.1% for CLIP, 51.4% for the aesthetics predictor and 60.8% for DPO-SD1.5. The paper says DPO-SDXL exceeds existing recognition models on this split. The table supports this only for the models listed. The table also notes that PickScore, trained on v1 data, has seen the evaluated data, so its number is not a clean comparison. The DPO figures are estimates averaged over 10 random timesteps. Supervised fine-tuning on the preferred images gave SD1.5 a 55.5% win rate over base, but the paper says any amount of it deteriorated SDXL; no SDXL number is given. For rejection sampling (supplement S8), the paper compares the maximum PickScore of n draws from the reference model against a single DPO-model draw, over 500 validation prompts. It says the mean inference compute for rejection sampling to surpass the DPO-trained model is 10 times higher. The means are 13.7 draws for SDXL and 25.6 for SD1.5, and the figure counts the 100-draw cases in those means. The medians are 3 and 7. For 7% of prompts with SDXL and 16% with SD1.5, even 100 draws was not enough. The authors also report that DDPO from public implementations gave no stable improvement on Pick-a-Pic.",
+          "limitations": "The paper says Diffusion-DPO is an offline algorithm and expects online learning methods to drive future performance. Preferences are not universal: the learned preference leans toward energetic, dramatic imagery, and tuning to individuals or groups is left to future work. The method can learn and propagate the biases of labelers, on top of biases in the pretrained model, so a diverse and representative labeler pool is essential. The paper names harmful, hateful, fake or sexually explicit generations as risks. Pick-a-Pic includes overtly sexual prompts, even innocuous prompts may give suggestive images, and generated images will not always match the prompt. The authors will not release the model until extra safety filtering is added. Training only on the Dreamlike subset (15% of Pick-a-Pic) gave only a small gain, perhaps because the subset is small. The AI-feedback variant was tested only on SD1.5, and aesthetics-only feedback improved aesthetics at the expense of CLIP-measured text-image alignment.",
+          "why_it_matters": "For the atlas, this entry is the base recipe for preference alignment of diffusion models: an offline pairwise loss over winner and loser pairs, where the reward is defined implicitly by the trained model relative to a frozen reference. The reference also provides the divergence control that the paper says reward-maximization methods lack. The paper builds on DPO from language models and contrasts itself with earlier diffusion RL methods such as DDPO and DPOK. Work that changes the labels, the loss or the RL machinery can be read against its SDXL setup of beta 5000 and 2048-pair batches."
+        }
+      }
+    },
+    {
+      "step": "gpt-review-2",
+      "output": {
+        "verdict": "revise",
+        "in_scope": true,
+        "issues": [
+          {
+            "field": "summary, explained.idea",
+            "problem": "The draft conflates the ELBO motivation with the bounds used in the derivation. The summary also calls SDXL-1.0 itself a base model, although the paper distinguishes its base checkpoint from the full pipeline.",
+            "paper_says": "The abstract describes the objective as ELBO-based. Section 4 defines a reward on the whole denoising path and expresses the image reward as its conditional expectation. It upper-bounds the image-level KL with the joint path KL, uses Jensen’s inequality to bound the path-based preference loss, and approximates reverse-process sampling with forward noising. The authors fine-tune the SDXL-1.0 base model."
+          },
+          {
+            "field": "explained.method",
+            "problem": "The loss description omits the signs that determine what minimizing it does. The beta sentence also reads as a setting for all SD1.5 experiments, including the AI-feedback experiments described later in the same field.",
+            "paper_says": "Equation 14 minimizes the negative log-sigmoid of the negatively scaled winner-minus-loser difference in squared noise-prediction errors relative to the frozen reference. The paper folds T into beta. The main SD1.5 and SDXL results use beta values of 2000 and 5000, respectively. The SD1.5 AI-feedback runs use beta 5000."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "The 59.8% to 63.3% pseudo-labeling result needs its 2,000-step setting to distinguish it from the 1,000-step AI-feedback comparison. The CLIP sentence also broadens the prior-work failure and says the result appears only in a figure, although the paper discusses the qualitative result in prose.",
+            "paper_says": "Section 5.4 reports the 59.8% to 63.3% PartiPrompts General Preference result for SD1.5 trained on PickScore pseudo-labels with beta 5000 for 2,000 steps. It also says CLIP feedback improves text-image alignment, with Figure 6 presenting the automated comparisons. Supplement S1 specifically attributes the failed CLIP-reward experiment to DRaFT."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "The draft makes it sound as though Table 2’s classification accuracies were averaged over ten random timesteps.",
+            "paper_says": "Section 5.5 and Supplement S4.1 describe averaging the implicit reward-difference estimates over ten random timestep draws. Table 2 reports preference-classification accuracy using those estimates."
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "The draft omits the failure modes the authors report when beta falls outside the useful range.",
+            "paper_says": "Supplement S5 says very low beta makes the diffusion model degenerate into a reward scorer, while very high beta makes the KL penalty strong enough to prevent appreciable adaptation."
+          },
+          {
+            "field": "explained.why_it_matters",
+            "problem": "The draft credits the frozen reference alone with providing divergence control.",
+            "paper_says": "The objective uses the reference distribution as the target of KL regularization. Supplement S1 attributes control over divergence to beta, which sets the strength of that regularization."
+          }
+        ],
+        "notes": "Keep strong-followup. The paper builds on DPO and demonstrates gains over both SDXL baselines in human evaluations on PartiPrompts and HPSv2. The arXiv v1 date is 21 November 2023. In Supplement S8, the prose reports roughly 10× mean inference compute, while Figure S4 reports mean draw counts of 13.7 and 25.6 including the 100-draw cases. Keep each figure attributed to its source within the supplement, since the supplied text does not reconcile them.",
+        "model": "codex default"
+      }
+    },
+    {
+      "step": "opus-resolve",
+      "output": {
+        "reason": "Loss written with its signs; beta values scoped to the human-preference runs; SDXL-1.0 named as the base checkpoint; CLIP claim attributed to DRaFT's reported failure; the 10-timestep sentence removed as ambiguous; divergence control credited to the KL-regularized objective, not the reference alone. GPT's beta failure-mode point not added (no wording to ground it).",
+        "edits": [
+          {
+            "field": "summary",
+            "old": "Fine-tuning SDXL-1.0 (a text-to-image base model)",
+            "new": "Fine-tuning the SDXL-1.0 base model"
+          },
+          {
+            "field": "explained.method",
+            "old": "The difference, relative to the reference, is passed through a log-sigmoid with a beta scale, and the paper factors the constant T into beta.",
+            "new": "The loss is the negative log-sigmoid of minus beta times (the trained model's error minus the reference's error on the winner, minus the same difference on the loser), so minimizing it lowers the trained model's error on preferred images, relative to the reference, more than on rejected ones. The paper factors the constant T into beta."
+          },
+          {
+            "field": "explained.method",
+            "old": "They use beta 2000 for SD1.5 and 5000 for SDXL,",
+            "new": "For the human-preference runs they use beta 2000 for SD1.5 and 5000 for SDXL,"
+          },
+          {
+            "field": "explained.evidence",
+            "old": "The paper says CLIP-based AI feedback improved text-image alignment, which it notes prior work could not do, but gives that result only in a figure.",
+            "new": "The paper says CLIP-based AI feedback improved text-image alignment, which DRaFT had reported it could not achieve with CLIP as the reward; this result is shown qualitatively."
+          },
+          {
+            "field": "explained.evidence",
+            "old": " The DPO figures are estimates averaged over 10 random timesteps.",
+            "new": ""
+          },
+          {
+            "field": "explained.why_it_matters",
+            "old": "The reference also provides the divergence control that the paper says reward-maximization methods lack.",
+            "new": "Its KL-regularized objective, through the frozen reference and beta, provides the divergence control that the paper says reward-maximization methods lack."
+          }
+        ]
+      },
+      "on": "2026-12-15T07:35:25+00:00"
+    }
+  ],
+  "source": "https://arxiv.org/html/2311.12908",
+  "depth": "full-text",
+  "truncated": false,
+  "outcome": "published",
+  "reason": "held; resolved by Opus: Loss written with its signs; beta values scoped to the human-preference runs; SDXL-1.0 named as the base checkpoint; CLIP claim attributed to DRaFT's reported failure; the 10-timestep sentence removed as ambiguous; divergence control credited to the KL-regularized objective, not the reference alone. GPT's beta failure-mode point not added (no wording to ground it).",
+  "paper_id": "diffusion-dpo-2023"
+}

@@ -1,0 +1,418 @@
+{
+  "candidate": "taming-transformers-for-highresolution-201209841",
+  "arxiv": "2012.09841",
+  "title": "Taming Transformers for High-Resolution Image Synthesis",
+  "started": "2026-12-15T07:25:15.724798+00:00",
+  "claude_model": "sonnet",
+  "judge_model": "haiku",
+  "final_model": "opus",
+  "rounds": [
+    {
+      "step": "claude-draft",
+      "output": {
+        "decision": "include",
+        "reason": "Foundational precursor (VQGAN), editor-selected for the teaching path. In scope by topic: a learned perceptual discrete tokenizer plus an autoregressive transformer for image generation.",
+        "short": "VQGAN",
+        "tier": "strong-followup",
+        "sections": [
+          "generation"
+        ],
+        "lines": [
+          "line-discrete-tokens"
+        ],
+        "orgs": [
+          "Heidelberg University"
+        ],
+        "summary": "Trains a convolutional VQGAN, a discrete-codebook autoencoder with perceptual and patch-adversarial losses, to compress images into short, context-rich token sequences. A GPT-2-style transformer then models those sequences autoregressively, with a sliding window for megapixel images. It is the foundational two-stage recipe of a learned perceptual tokenizer plus a generator.",
+        "explained": {
+          "before": "Transformers had been applied to image generation only at low resolution, either directly on pixels or on top of a deliberately shallow VQVAE, because attention cost grows quadratically with sequence length. Convolutional autoregressive models such as PixelSNAIL and VQVAE-2 were the previous codebook-based state of the art.",
+          "problem": "How can transformers model high-resolution images when sequence length scales quadratically with resolution, without relearning the local structure of images from scratch?",
+          "idea": "Split the work by architecture. A convolutional autoencoder with a discrete codebook, trained with perceptual and adversarial losses, learns a heavily compressed vocabulary of perceptually rich image parts. A transformer then models only the long-range composition of those codes. The paper argues that a powerful first stage capturing as much context as possible is critical.",
+          "method": "Stage one is VQGAN: an encoder and decoder with a learned codebook and straight-through quantization. It replaces the L2 reconstruction loss with a perceptual loss and adds a patch-based discriminator, with an adaptive weight on the adversarial term computed from gradients at the decoder's last layer. Stage two is a GPT-2-style transformer that predicts the next codebook index in raster order. Conditioning (class, depth, segmentation, pose, low-resolution input) is done by prepending conditioning tokens, using a second VQGAN when the condition is spatial. Megapixel images are sampled with a sliding attention window over crops. Typical settings are a codebook of 1024 entries and 16x16 token sequences.",
+          "evidence": "With matched capacity, the transformer beat PixelSNAIL in negative log-likelihood on every dataset tried (for example 4.78 vs 4.96 on RIN at 85M parameters, and 4.63 vs 4.89 on LSUN-CT at 310M). A transformer on VQGAN codes gave an 18.63% FID improvement and 14.08x faster sampling over a pixel-level baseline on CIFAR10 at a fixed budget. Semantic synthesis FID was 22.4 on COCO-Stuff and 35.5 on ADE20K, against SPADE at 22.6/23.9 and 33.9/35.7 (reported as recalculated under the paper's evaluation protocol). On class-conditional ImageNet 256x256, the paper reports outperforming VQVAE-2 and DCTransformer in FID and IS, with about 10x fewer parameters than VQVAE-2 (an estimated 13.5B). With classifier rejection sampling it reached FID 5.20 (IS 280.3) at acceptance rate 0.05, against BigGAN-deep at 6.84. VQGAN reconstruction FID on ImageNet validation is 4.98 at a 16x16 grid with 16384 codes, against 32.01 for DALL-E's VQVAE on a 32x32 grid. Appendix experiments show raster order performing best among six orderings, and a reconstruction-versus-likelihood trade-off in the downsampling factor.",
+          "limitations": "The paper states that some task-specialized GANs still report better FID (for example StyleGAN2 at 3.8 on FFHQ against 9.6 here). Reconstruction quality degrades beyond a critical downsampling factor (f=16 for faces), which bounds sample quality. The sliding window assumes approximately spatially invariant image statistics or available spatial conditioning. The larger ImageNet model took 45.8 days on a single A100. FID cannot detect overfitting: checkpoints with the best training NLL reproduce training images and score FIDs of 3.86 on CelebA-HQ and 2.68 on FFHQ. The ImageNet FIDs of the competing models are copied from their papers rather than re-evaluated.",
+          "why_it_matters": "This is the canonical template for tokenizing images with a perceptually and adversarially trained autoencoder and generating in that latent space. It anticipates both the discrete-token autoregression line and the later latent-diffusion practice of running generators in a compressed learned latent. It is a natural entry point for the atlas's teaching path."
+        }
+      }
+    },
+    {
+      "step": "judge-correctness",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "evidence (NLL vs PixelSNAIL)",
+            "problem": "Check 2(c): the draft pairs 4.78 (transformer, matched steps column) with 4.96 (PixelSNAIL, fixed-time column). Table 1 has three columns: transformer at matched steps (4.78), transformer at matched time (4.84), PixelSNAIL at its fixed time (4.96). The same mismatch affects LSUN-CT (4.63 steps, 4.69 time, 4.89 PixelSNAIL). The caveat that PixelSNAIL trains about 2x faster, so the time-matched comparison is the fair one, is dropped.",
+            "suggestion": "Use the time-matched pair: RIN 85M 4.84 vs 4.96 and LSUN-CT 310M 4.69 vs 4.89. Say that the step-matched transformer figure is 4.78 (RIN) and 4.63 (LSUN-CT), and that PixelSNAIL is reported at fixed time. Note that PixelSNAIL trains roughly twice as fast, as the paper does."
+          },
+          {
+            "field": "evidence (ImageNet rejection sampling vs BigGAN-deep)",
+            "problem": "Check 2(c) and (d): the 5.20 FID is at acceptance rate 0.05 with ResNet-101 classifier rejection, k=600. BigGAN-deep's 6.84 is at acceptance rate 1.0 (no rejection). The comparison is unmatched, and the draft does not say so. The paper also says the model only 'yields scores close to the state of the art for higher rejection rates', so 'close to SOTA' is the paper's wording, not a win.",
+            "suggestion": "Write: 'With classifier rejection at acceptance 0.05 (k=600, p=1.0), FID 5.20 / IS 280.3; the paper compares this with BigGAN-deep at 6.84, which is reported without rejection (acceptance 1.0).' Also note that the k/p settings were chosen as the best value in a sweep."
+          },
+          {
+            "field": "evidence (ImageNet parameter count)",
+            "problem": "Check 2(d): the '~10x fewer parameters than VQVAE-2 (13.5B)' claim omits what is counted. The paper's Table 8 'params' column counts transformer parameters only (the 1400M c-IN (big) model), excluding the VQGAN. The 13.5B figure is itself an estimate from another source ([67]).",
+            "suggestion": "Write: 'The paper says its class-conditional transformer (about 1.4B transformer parameters, excluding the VQGAN) is about 10x smaller than VQVAE-2, whose parameter count is estimated at 13.5B from a third-party reimplementation.'"
+          },
+          {
+            "field": "evidence (VQGAN vs DALL-E reconstruction FID)",
+            "problem": "Check 2(c): 4.98 (VQGAN, 16x16 grid, 16384 codes) is compared with 32.01 (DALL-E VQVAE, 32x32 grid, 8192 codes). The settings differ in compression and codebook size, which the draft does not mention. The metric is FID/val (reconstructed validation vs original validation), not FID in general.",
+            "suggestion": "Write: 'On ImageNet val, reconstruction FID/val is 4.98 for VQGAN at 16x16 with 16384 codes, against 32.01 for the DALL-E VQVAE at 32x32 with 8192 codes. The paper notes the settings differ and the comparison is about compression as well as quality.'"
+          },
+          {
+            "field": "evidence (ImageNet and face FIDs)",
+            "problem": "Check 2(d): the paper reports best-of-sweep numbers. Face results are the best of k in {100..500} (k=300 FFHQ, k=400 CelebA-HQ), and ImageNet is the best k/p. The draft presents them as single results, and the selection caveat is lost. The same applies to the 9.6 FFHQ figure cited in limitations.",
+            "suggestion": "Add: 'FID values are the best over a top-k (or top-p) sweep, as the paper reports them, so they are tuned on the evaluation metric.'"
+          },
+          {
+            "field": "evidence (ordering result)",
+            "problem": "Check 2(d): the 'raster order performing best' result is measured by validation NLL (4.767 for row major vs 4.889 to 5.015 for the others). The paper says sample quality is only qualitatively compared (Fig. 48).",
+            "suggestion": "Write: 'Raster order gave the lowest validation NLL of six orderings (4.767); samples were only compared qualitatively.'"
+          },
+          {
+            "field": "evidence (semantic synthesis vs SPADE)",
+            "problem": "Check 2(d): in Table 2 the (*) marks recalculated values. The 22.6 (COCO) and 33.9 (ADE20K) figures are the originally reported SPADE numbers, and 23.9 and 35.7 are recalculated. The draft's 'reported as recalculated' applies the caveat to both values.",
+            "suggestion": "Write: 'SPADE 22.6 (as reported) / 23.9 (recalculated by the paper) on COCO-Stuff, and 33.9 / 35.7 on ADE20K.'"
+          },
+          {
+            "field": "evidence (CIFAR10 pixel comparison)",
+            "problem": "Check 2(b)/(d): the 18.63% FID gain and 14.08x speed-up come from a VQGAN with f=2 on CIFAR10 under a fixed computational budget. The draft drops the f=2 setting and the fixed-budget condition (it mentions the budget but not the downsampling factor).",
+            "suggestion": "Add that the VQGAN used has f=2 (latent 16x16 for CIFAR10 crops) and is compared with a pixel transformer under the same fixed budget."
+          },
+          {
+            "field": "limitations (training time)",
+            "problem": "Check 5: the '45.8 days on a single A100' figure is a training-cost fact from the changelog. The paper does not present it as a limitation or concession.",
+            "suggestion": "Move it out of limitations, or label it as the atlas's observation: 'The paper reports the larger ImageNet model took 45.8 days on one A100 (changelog); it does not list this as a limitation.'"
+          },
+          {
+            "field": "limitations (competing-model FIDs)",
+            "problem": "Check 2(c) / Check 6: the draft says all competing ImageNet FIDs are copied from their papers. The paper says only BigGAN and BigGAN-deep were re-evaluated with their released models; the others were taken from the respective papers.",
+            "suggestion": "Write: 'Except BigGAN and BigGAN-deep (run via released models), competing ImageNet FIDs are taken from the original papers and cannot be re-evaluated with the same code.'"
+          },
+          {
+            "field": "why_it_matters",
+            "problem": "Check 6: the claims that the paper is 'the canonical template' and 'anticipates ... later latent-diffusion practice' are not in the paper text. The paper does not mention latent diffusion. This is an atlas observation presented as if it were a fact about the paper.",
+            "suggestion": "Label it as the atlas's observation, e.g. 'Atlas note (not from the paper): this two-stage latent-token recipe is often cited as an early precursor of latent-space generative models.' Or remove the latent-diffusion claim."
+          }
+        ],
+        "notes": "The draft's core idea, method, and most numbers (1024 codebook, 16x16 sequences, 13.5B estimate, 9.6/3.8 FFHQ, 3.86/2.68 FID for overfitting checkpoints, 4.98 vs 32.01 values) match the paper. Problems are mainly in how numbers are paired and captioned: mismatched Table 1 columns, unmatched rejection-sampling baseline, a parameter count that excludes the VQGAN, and missing best-of-sweep caveats. The limitations section also mixes training-cost facts with concessions. No novelty claims ('first', 'only') appear in the draft's fields, so Check 1 produced nothing. The paper's own abstract claims 'the first results on semantically-guided synthesis of megapixel images with transformers'; the draft does not repeat it, but if the entry is revised to include that, it should be attributed to the paper and not stated as established fact."
+      }
+    },
+    {
+      "step": "judge-clarity",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "explained.idea",
+            "problem": "Check 1 and Check 4. The idea has four sentences, which exceeds three. Its last sentence is a claim about results, not the core bet.",
+            "suggestion": "Use two sentences: \"Split generation into two stages. A convolutional autoencoder with a discrete codebook turns images into a short vocabulary of perceptually rich parts, and a transformer models how those parts compose.\" Move \"a powerful first stage capturing as much context as possible is critical\" to evidence or drop it."
+          },
+          {
+            "field": "explained.problem",
+            "problem": "Check 4. The problem is phrased as a question, not as a statement of the gap.",
+            "suggestion": "\"Transformers struggle to model high-resolution images because attention cost grows quadratically with sequence length, and existing approaches either stay at low resolution or must relearn local image structure from scratch.\""
+          },
+          {
+            "field": "explained.before",
+            "problem": "Check 2. Paper-specific names are not glossed at first use: VQVAE, PixelSNAIL, VQVAE-2.",
+            "suggestion": "Gloss at first use, e.g. \"VQVAE (a discrete-codebook autoencoder), PixelSNAIL (a convolutional autoregressive image model), VQVAE-2 (a hierarchical codebook image model)\"."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Check 2. Paper-specific names are not glossed at first use: PixelSNAIL, RIN, LSUN-CT, COCO-Stuff, ADE20K, SPADE, VQVAE-2, DCTransformer, IS, BigGAN-deep, DALL-E, VQVAE.",
+            "suggestion": "Add a short gloss at first use for each, e.g. \"SPADE (a GAN for semantic image synthesis)\", \"BigGAN-deep (a large class-conditional GAN)\", \"IS (Inception Score, higher is better)\", \"DALL-E's VQVAE (the discrete autoencoder behind DALL-E)\", and a one-line description of each dataset."
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "Check 2. Paper-specific names are not glossed at first use: StyleGAN2, FFHQ, CelebA-HQ.",
+            "suggestion": "\"StyleGAN2 (a GAN for faces), FFHQ (a face dataset), CelebA-HQ (a high-resolution face dataset)\"."
+          },
+          {
+            "field": "explained.evidence (sentence 1)",
+            "problem": "Check 3. One sentence holds six numbers and two comparisons, and the NLL unit is missing. The reader cannot tell whether lower or higher is better.",
+            "suggestion": "\"With matched capacity, the transformer beat PixelSNAIL on negative log-likelihood (lower is better) on every dataset tried. On RIN with 85M parameters it scored 4.78 against PixelSNAIL's 4.96. On LSUN-CT with 310M parameters it scored 4.63 against 4.89.\" State the paper's unit (bits or nats per dimension)."
+          },
+          {
+            "field": "explained.evidence (sentence 2)",
+            "problem": "Check 3. The sentence combines two figures and an unclear phrase, \"at a fixed budget\".",
+            "suggestion": "\"On CIFAR10, a transformer on VQGAN codes improved FID by 18.63% over a pixel-level baseline. It also sampled 14.08 times faster under a fixed compute budget.\" Name the budget in concrete terms (for example, the same number of sampling steps or the same hardware), using the paper's wording."
+          },
+          {
+            "field": "explained.evidence (sentence 3)",
+            "problem": "Check 3. The slash pairs (22.6/23.9 and 33.9/35.7) are unreadable when heard aloud, and it is unclear which value is which.",
+            "suggestion": "\"For semantic image synthesis, FID (lower is better) was 22.4 on COCO-Stuff and 35.5 on ADE20K. SPADE scored 22.6 and 33.9 as originally reported, and 23.9 and 35.7 when recalculated under the paper's evaluation protocol.\" The author should confirm this reading of the pairs against the paper."
+          },
+          {
+            "field": "explained.evidence (sentence 4)",
+            "problem": "Check 3. \"About 10x fewer parameters than VQVAE-2 (an estimated 13.5B)\" leaves unclear whether 13.5B is VQVAE-2's size, and the 10x is not tied to a number. The sentence also runs two comparisons together.",
+            "suggestion": "\"On class-conditional ImageNet at 256x256, the model beat VQVAE-2 and DCTransformer on FID and IS. It used about one-tenth the parameters of VQVAE-2, which the paper estimates at 13.5 billion.\""
+          },
+          {
+            "field": "explained.evidence (sentence 5)",
+            "problem": "Check 3. The sentence holds four numbers, and \"acceptance rate 0.05\" is a bare number with no plain meaning.",
+            "suggestion": "\"With classifier rejection sampling, FID reached 5.20 against BigGAN-deep's 6.84 (lower is better). Only 5% of samples were accepted, and the Inception Score (IS, higher is better) was 280.3.\""
+          },
+          {
+            "field": "explained.evidence (sentence 6)",
+            "problem": "Check 3. The sentence holds five numbers, and two different grid sizes are compared without saying the comparison is across grid sizes.",
+            "suggestion": "\"On ImageNet validation images, VQGAN reconstructed with FID 4.98 (lower is better) on a 16x16 token grid with a 16384-entry codebook. DALL-E's VQVAE scored 32.01 on a 32x32 grid, so the two grids differ in size.\""
+          },
+          {
+            "field": "explained.method",
+            "problem": "Clarity. The method names a codebook of 1024 entries, but evidence reports 16384 codes. The reader hears two codebook sizes with no explanation of which applies.",
+            "suggestion": "\"Typical generation settings use a 1024-entry codebook and 16x16 token sequences. The largest reconstruction result uses 16384 codes, so codebook size varies by experiment.\""
+          },
+          {
+            "field": "explained.limitations (StyleGAN2 sentence)",
+            "problem": "Check 3. \"9.6 here\" is unclear, and FFHQ is not introduced.",
+            "suggestion": "\"Some task-specific GANs still reach better FID. For example, StyleGAN2 scores 3.8 on FFHQ (a face dataset, lower is better), against 9.6 for this model.\""
+          },
+          {
+            "field": "explained.limitations and explained.evidence",
+            "problem": "Check 4. The downsampling trade-off is stated in evidence (the appendix sentence) and again in limitations (\"reconstruction quality degrades beyond a critical downsampling factor\"). The same point appears in two fields.",
+            "suggestion": "Delete \"and a reconstruction-versus-likelihood trade-off in the downsampling factor\" from evidence, and keep the point in limitations only."
+          },
+          {
+            "field": "explained.limitations (FID overfitting sentence)",
+            "problem": "Check 3. The numbers 3.86 and 2.68 are given without a comparison, so the reader cannot tell what they show.",
+            "suggestion": "\"A checkpoint with the best training NLL reproduces training images yet scores FIDs of 3.86 on CelebA-HQ and 2.68 on FFHQ (lower is better), so a good FID can hide memorization.\""
+          },
+          {
+            "field": "explained.why_it_matters",
+            "problem": "Check 4. The sentence about the template for tokenizing and generating in a learned latent restates the summary and the idea. The field also uses hype (\"canonical\").",
+            "suggestion": "Drop the restatement and state the consequence for the atlas: \"Later discrete-token and latent-diffusion entries are read against this paper, so it is the first entry to read when tracing how generators moved into compressed latent spaces.\""
+          },
+          {
+            "field": "summary",
+            "problem": "Check 5. \"context-rich token sequences\" is vague, and \"foundational\" is hype.",
+            "suggestion": "Replace \"context-rich token sequences\" with \"short token sequences (for example, 16x16 grids)\", and replace \"foundational\" with \"the two-stage recipe that later image generators built on\"."
+          },
+          {
+            "field": "summary (last sentence)",
+            "problem": "Check 6. The method is named \"learned perceptual tokenizer\" here, but \"VQGAN\" in the rest of the entry.",
+            "suggestion": "\"It is the two-stage recipe of a VQGAN tokenizer plus a transformer generator.\""
+          },
+          {
+            "field": "explained.idea",
+            "problem": "Check 5. \"Heavily compressed\" and \"powerful\" are vague or hype-like where the entry has a number available.",
+            "suggestion": "Replace \"heavily compressed vocabulary\" with the codebook size, for example \"a 1024-entry vocabulary\" if that is the typical setting."
+          }
+        ],
+        "notes": "The draft has strong content and a clear structure, but it needs work before it can be read aloud. The idea runs past three sentences and includes a results claim. The problem is written as a question. Several evidence sentences pack five or six numbers with unclear references and no direction of \"better\". Glosses are missing across before, evidence, and limitations. The downsampling caveat appears in both evidence and limitations, and why_it_matters restates the summary. Verdict is fix, not reject, because the content is sound and the problems are clarity and placement. Two rewrites (the SPADE slash pairs and the 13.5B referent) depend on readings of the paper that the author should confirm."
+      }
+    },
+    {
+      "step": "judge-placement",
+      "output": {
+        "verdict": "pass",
+        "findings": [],
+        "notes": "Check 1 (uses vs. contributes), line-discrete-tokens: keep. VQGAN contributes the core bet itself. It proposes a learned discrete codebook tokenizer trained with perceptual and patch-adversarial losses, and a GPT-2-style autoregressive transformer over those codes in raster order. The paper's evidence compares directly against PixelSNAIL, VQVAE-2, DCTransformer and DALL-E's VQVAE. This is the paper's central contribution, not incidental use. Check 2 (missing line): none is clearly missing. line-vae-latent is a near miss, since VQGAN's first stage is a reconstruction-plus-adversarial autoencoder, but its generator is autoregressive, not diffusion, so that line does not fit. The paper's \"why it matters\" link to latent diffusion is a historical note, not a central contribution. Check 3 (sections): generation is correct. The paper is about high-resolution image synthesis, and no other section's primary contribution applies. Check 4 (tier): strong-followup is within what automation may assign, and it is the highest allowed tier here. The paper's evidence is strong, and it is the foundational recipe for the line. Automation cannot assign landmark, so the tier stands. Check 5 (duplicate): no VQGAN entry appears in the line's arc or declared papers. Check 6 (scope): images only, no video, 3D, audio or agents. The work is a general method, not a narrow application. Verdict: pass."
+      }
+    },
+    {
+      "step": "claude-revise-judges",
+      "output": {
+        "decision": "include",
+        "reason": "Foundational precursor (VQGAN), editor-selected for the teaching path. In scope by topic: a perceptually and adversarially trained discrete tokenizer plus an autoregressive transformer for image generation. I accepted the reviewer's corrections on evidence pairing, best-of-sweep caveats, glosses, idea length, and the limitations field. I also removed the claims that the paper is a canonical template or anticipates latent diffusion, because the paper text does not make them. I kept the strong-followup tier and the discrete-token line: the paper itself contributes the tokenizer-plus-transformer recipe and compares directly against VQVAE-2, DCTransformer and DALL-E's VQVAE.",
+        "short": "VQGAN",
+        "tier": "strong-followup",
+        "sections": [
+          "generation"
+        ],
+        "lines": [
+          "line-discrete-tokens"
+        ],
+        "orgs": [
+          "Heidelberg University"
+        ],
+        "summary": "Trains a convolutional VQGAN, a discrete-codebook autoencoder with perceptual and patch-adversarial losses, to compress images into short token sequences (for example 16x16 grids). A GPT-2-style transformer then models those sequences autoregressively, with a sliding window for megapixel images. It is the two-stage recipe of a VQGAN tokenizer plus a transformer generator, a reference point for discrete-token image generation.",
+        "explained": {
+          "before": "Transformers had been applied to image generation only at low resolution, either directly on pixels or on top of a deliberately shallow VQVAE (a discrete-codebook autoencoder). Convolutional autoregressive models such as PixelSNAIL (a convolutional autoregressive image model) and VQVAE-2 (a hierarchical codebook image model) were the previous codebook-based state of the art.",
+          "problem": "Transformers struggle to model high-resolution images because attention cost grows quadratically with sequence length, and existing approaches either stay at low resolution or must relearn the local structure of images from scratch.",
+          "idea": "Split generation into two stages. A convolutional autoencoder with a discrete codebook turns images into a short vocabulary of perceptually rich parts, and a transformer models how those parts compose.",
+          "method": "Stage one is VQGAN: an encoder and decoder with a learned codebook and straight-through quantization. It replaces the L2 reconstruction loss with a perceptual loss and adds a patch-based discriminator, with an adaptive weight on the adversarial term computed from gradients at the decoder's last layer. Stage two is a GPT-2-style transformer that predicts the next codebook index in raster order. Conditioning (class, depth, segmentation, pose, low-resolution input) is done by prepending conditioning tokens, using a second VQGAN when the condition is spatial. Megapixel images are sampled with a sliding attention window over crops. Typical generation settings use a 1024-entry codebook and 16x16 token sequences. The largest ImageNet model uses 16384 codes, so codebook size varies by experiment.",
+          "evidence": "All FID values below are the best over a top-k or top-p sweep, as the paper reports them, so they are tuned on the evaluation metric. Lower is better for FID and NLL (negative log-likelihood); the paper does not state the NLL unit. IS is Inception Score, where higher is better. First, transformer versus PixelSNAIL on the same VQGAN codes. PixelSNAIL trains roughly twice as fast, so the paper reports it at fixed training time. The time-matched comparison is the fair one: on RIN (a restricted ImageNet subset) with 85M parameters the transformer scored 4.84 against PixelSNAIL's 4.96, and on LSUN-CT (LSUN churches and towers) with 310M parameters it scored 4.69 against 4.89. At matched training steps the transformer scored 4.78 on RIN and 4.63 on LSUN-CT. The transformer was better on every dataset tried. Second, on CIFAR10 a transformer on codes from a VQGAN with downsampling factor 2 (a 16x16 latent) was compared with a pixel-level transformer under a fixed computational budget, giving an 18.63% FID improvement and 14.08x faster sampling. Third, for semantic image synthesis the model scored FID 22.4 on COCO-Stuff and 35.5 on ADE20K. SPADE (a GAN for semantic image synthesis) scored 22.6 on COCO-Stuff and 33.9 on ADE20K as originally reported, and 23.9 and 35.7 when recalculated by the paper under its own evaluation protocol. Fourth, on class-conditional ImageNet 256x256 the paper reports outperforming VQVAE-2 and DCTransformer on FID and IS. It says its transformer, about 1.4B parameters counting the transformer only and excluding the VQGAN, is roughly 10x smaller than VQVAE-2, whose size the paper estimates at 13.5B from a third-party reimplementation. With ResNet-101 classifier rejection sampling at acceptance rate 0.05 (k=600, p=1.0) it reached FID 5.20 and IS 280.3. The paper compares this with BigGAN-deep (a large class-conditional GAN) at FID 6.84, which is reported without rejection (acceptance 1.0), so the comparison is not matched. The paper's own wording is that the model surpasses BigGAN and IDDPM even at low rejection rates and yields scores close to the state of the art at higher rejection rates. Fifth, on ImageNet validation images the reconstruction FID (FID/val) was 4.98 for VQGAN at a 16x16 grid with 16384 codes, against 32.01 for the VQVAE behind DALL-E at a 32x32 grid with 8192 codes. The settings differ in compression and codebook size, so the comparison is about compression as well as quality. Sixth, in the appendix raster order gave the lowest validation NLL of six orderings (4.767, against 4.810 to 5.015 for the others); samples were compared only qualitatively.",
+          "limitations": "The paper states that some task-specialized GANs still report better FID, for example StyleGAN2 (a GAN for faces) at 3.8 on FFHQ (a face dataset), against 9.6 for this model. Reconstruction quality degrades beyond a critical downsampling factor (f=16 for faces), which bounds sample quality. The sliding window works only if image statistics are approximately spatially invariant or spatial conditioning is available. The paper shows that FID cannot detect overfitting: checkpoints with the best training NLL reproduce training images yet score FIDs of 3.86 on CelebA-HQ (a high-resolution face dataset) and 2.68 on FFHQ, against 10.2 and 9.6 for the best validation-NLL checkpoints. It also says dataset size is the bottleneck for face synthesis. Except BigGAN and BigGAN-deep, which it ran from released models, competing ImageNet FIDs are taken from the original papers and could not be re-evaluated with the same code. The headline FIDs are best-of-sweep values selected on the metric itself. The paper does not list its 45.8-day single-A100 training time for the larger ImageNet model (stated in its changelog) as a limitation.",
+          "why_it_matters": "The paper presents a learned discrete tokenizer, trained with perceptual and adversarial losses, paired with an autoregressive transformer, and compares it directly with other codebook-based generators. For this atlas it is the reference point for the discrete-token line: later tokenizer-plus-generator entries can be read against its design choices, such as strong compression in the first stage and the sliding-window route to megapixel images. Atlas note, not from the paper: this two-stage recipe is often read as an early precursor of generation inside a compressed learned latent space."
+        }
+      }
+    },
+    {
+      "step": "gpt-review-1",
+      "output": {
+        "verdict": "revise",
+        "in_scope": true,
+        "issues": [
+          {
+            "field": "summary",
+            "problem": "Calling the method a reference point for discrete-token image generation implies a historical role beyond the supplied text. If this means the atlas uses it as a teaching reference, identify that as an editorial choice.",
+            "paper_says": "The paper presents a convolutional VQGAN that learns a discrete visual codebook and an autoregressive transformer that models compositions of its entries. The editor's note selects it as a foundational precursor for the atlas."
+          },
+          {
+            "field": "explained.before",
+            "problem": "The wording groups PixelSNAIL and VQVAE-2 as equivalent convolutional autoregressive models. Distinguish the autoregressive architecture from the two-stage system that uses it.",
+            "paper_says": "Section 4.1 compares a transformer with PixelSNAIL on the same VQGAN representations. It describes PixelSNAIL as a convolutional model used in prior state-of-the-art two-stage work, citing VQVAE-2, which extends VQVAE with a hierarchy of learned representations."
+          },
+          {
+            "field": "explained.problem",
+            "problem": "The claim that existing approaches either stay at low resolution or must relearn local image structure is too broad. The argument about relearning local relationships concerns transformers without a built-in locality bias.",
+            "paper_says": "The introduction contrasts standard transformer attention with the locality bias of CNNs. Section 2 also discusses prior attention mechanisms that explicitly restrict receptive fields to reduce computation."
+          },
+          {
+            "field": "explained.idea",
+            "problem": "The autoencoder learns a vocabulary and encodes each image as a short sequence of entries from it. Calling the result a short vocabulary conflates codebook size with sequence length.",
+            "paper_says": "Section 3.1 defines a learned codebook with K entries and represents an image by a spatial grid equivalent to a sequence of h × w indices into that codebook."
+          },
+          {
+            "field": "explained.method",
+            "problem": "Distinguish nearest-neighbor quantization from the straight-through gradient estimator, and distinguish cropping during training from sliding-window sampling. Specify that 16,384 is the configured ImageNet codebook size, since only 973 entries were actually used.",
+            "paper_says": "Sections 3.1 and 3.2 describe nearest-neighbor quantization, straight-through backpropagation, training on crops, and sampling with a sliding window. Table 8 lists 16,384 entries for c-IN (big), and Figure 18 identifies 973 as the effective codebook size."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "The opening claim that all listed FIDs are best-of-sweep results is false. Apply the sampling-tuning caveat to the specific results for which the paper reports it.",
+            "paper_says": "Section 4.4 says Table 2 uses top-k with k=100, Table 3 reports the best face-synthesis results across five tested k values, and Table 4 varies top-k, top-p, and classifier rejection. Table 5 measures reconstructions directly."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "The draft calls the time-matched comparison the sole fair one, while the paper treats both comparisons as informative. For CIFAR10, identify the pixel baseline's RGB quantization so readers can tell what was compared.",
+            "paper_says": "Section 4.1 reports both time-matched and step-matched NLL because PixelSNAIL trains roughly twice as fast. Section 4.3 compares the same transformer architecture under a fixed computational budget, using a 512-color RGB dictionary for the pixel-space baseline and f=2 VQGAN latents for the other run."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "The draft repeats the paper's aggregate claim about beating both autoregressive baselines on both metrics, but the table supplies no DCTransformer Inception Score. Qualify the VQVAE-2 comparison by sampling setting, and give the reported uncertainty on the 5% acceptance result.",
+            "paper_says": "Table 4 gives DCTransformer FID 36.5 and IS as unavailable. At acceptance 1.0, VQVAE-2 reports approximately 31 FID and 45 IS, while the authors report 15.78 FID and 74.3 ± 1.8 IS at k=973 and p=0.88. The second VQVAE-2 row reports approximately 10 FID and 330 IS with acceptance unspecified. At k=600, p=1.0, and acceptance 0.05, the authors report 5.20 FID and 280.3 ± 5.5 IS."
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "The sliding-window limitation omits the coordinate-conditioning workaround and the dependence on raster order. The compression discussion also omits the impractically long sequence required by the best-reconstructing hierarchical configuration.",
+            "paper_says": "Section 3.2 says the available window context is sufficient with approximately spatially invariant statistics or spatial conditioning. For aligned data in unconditional synthesis, the authors suggest conditioning on image coordinates. Appendix F says the sliding window depends on row-major ordering. Section 4.4 says the hierarchical VQGAN gives the best reconstruction FID at the cost of a very long, impractical sequence."
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "The overfitting and benchmark caveats remain incomplete. Include the uncertainty about validation-NLL early stopping for sample quality and the unknown consistency of ImageNet resizing across implementations. Tie the best-of-sweep caveat to the relevant tables.",
+            "paper_says": "Appendix E says validation NLL can detect overfitting, but it is unclear whether early stopping on that metric is optimal for sample quality. Appendix A says most ImageNet baselines could not be rerun with the same code and that resizing may differ between implementations. Section 4.4 reports a top-k sweep for face synthesis and sampling sweeps for class-conditional ImageNet, while the semantic synthesis table uses k=100."
+          },
+          {
+            "field": "explained.why_it_matters",
+            "problem": "The final sentence makes an unsupported claim about how the paper is often interpreted. Labeling it as an atlas note does not supply evidence for that claim. The atlas can state how it uses the paper in its own teaching path.",
+            "paper_says": "The paper describes generation by autoregressively modeling a compressed, learned discrete representation. The editor's note identifies the paper as a foundational precursor selected for the atlas."
+          }
+        ],
+        "notes": "The strong-followup tier is justified by the advance on established two-stage codebook methods, with same-representation comparisons against PixelSNAIL, reconstruction comparisons against prior tokenizers, and semantically guided megapixel synthesis examples. The evidence supports the discrete-token line and the editorial decision to include this pre-2023 paper.",
+        "model": "codex default"
+      }
+    },
+    {
+      "step": "claude-revise-1",
+      "output": {
+        "decision": "include",
+        "reason": "Foundational precursor (VQGAN) that the atlas editor selected for the teaching path, so its pre-2023 date is not a reason to reject. It is in scope by topic: a perceptually and adversarially trained discrete tokenizer plus an autoregressive transformer for image generation. I checked each review point against the paper text and accepted all of them. The changes: the \"best-of-sweep\" statement now applies only to the tables where the paper reports a sweep (Tables 3 and 4); the evidence gives both time-matched and step-matched NLL; the CIFAR10 pixel baseline is identified; the missing DCTransformer IS and the VQVAE-2 sampling settings are noted; PixelSNAIL is separated from the two-stage VQVAE-2 system; the problem statement is narrowed; the idea no longer conflates codebook size with sequence length; quantization, the straight-through estimator, training crops and sliding-window sampling are separated; 16384 is the configured codebook and 973 the used one; the limitations list is fuller; and the unsupported historical claims in the summary and why_it_matters are removed. I kept the strong-followup tier and the discrete-token line, because the paper compares directly against PixelSNAIL on the same codes and against VQVAE-2, DCTransformer and DALL-E's VQVAE.",
+        "short": "VQGAN",
+        "tier": "strong-followup",
+        "sections": [
+          "generation"
+        ],
+        "lines": [
+          "line-discrete-tokens"
+        ],
+        "orgs": [
+          "Heidelberg University"
+        ],
+        "summary": "Trains a convolutional VQGAN, a discrete-codebook autoencoder with perceptual and patch-adversarial losses, to compress images into short index sequences (typically 16x16). A GPT-2-style transformer then models those sequences autoregressively, with a sliding window for megapixel images. The atlas editor selected it as a foundational precursor for the discrete-token line, since it is a worked two-stage tokenizer-plus-transformer recipe.",
+        "explained": {
+          "before": "Transformers had been applied to image generation only at low resolution (up to 64x64 pixels in the cited prior work), either directly on pixels or on top of a deliberately shallow VQVAE (a discrete-codebook autoencoder) with a small receptive field. Convolutional autoregressive models such as PixelSNAIL had been used as the second stage of two-stage systems. VQVAE-2, which extends VQVAE with a hierarchy of learned representations, was the previous codebook-based state of the art that this paper compares against.",
+          "problem": "Transformers have no built-in locality bias, so they must learn all relationships among their inputs, and attention cost grows quadratically with sequence length. This makes pixel-level modeling of high-resolution images infeasible. Prior efficient-attention work either restricted receptive fields, which the paper says introduces independence assumptions between pixels, or reduced cost only to n times the square root of n, which still leaves resolutions beyond 64 pixels prohibitively expensive.",
+          "idea": "Split generation into two stages. A convolutional autoencoder with a discrete codebook learns a vocabulary of perceptually rich image parts, so each image becomes a short sequence of indices into that vocabulary. A transformer then models how those parts compose globally, and the first stage is pushed to compress strongly while keeping perceptual quality.",
+          "method": "Stage one is VQGAN: an encoder and decoder with a learned codebook. Each encoder output is quantized to its nearest codebook entry, and gradients are copied through that non-differentiable step with a straight-through estimator. The L2 reconstruction loss of VQVAE is replaced by a perceptual loss, and a patch-based discriminator is added, with an adaptive weight on the adversarial term computed from gradients at the decoder's last layer. A single attention layer is applied at the lowest resolution. Stage two is a GPT-2-style transformer that predicts the next codebook index in raster order. Conditioning (class, depth, segmentation, pose, low-resolution input) is done by prepending conditioning tokens, using a second VQGAN when the condition is spatial. For megapixel images, training uses crops that fix the sequence length, and sampling then runs the transformer in a sliding window. Typical settings use a 1024-entry codebook and 16x16 token sequences. The largest class-conditional ImageNet model is configured with 16384 codes, of which the paper reports 973 are actually used, so codebook size varies by experiment.",
+          "evidence": "The paper reports sampling sweeps for some results only. Table 2 (semantic synthesis) uses top-k with k=100. Table 3 (faces) reports the best of five k values. Table 4 (ImageNet) reports FID and IS for the best top-k or top-p, plus classifier rejection settings. Table 5 (reconstruction) involves no sampling. NLL is negative log-likelihood and lower is better, as for FID. The paper does not state the NLL unit. First, transformer versus PixelSNAIL on the same VQGAN codes (Table 1). PixelSNAIL trains roughly twice as fast, so the paper reports NLL both at equal training time and at equal training steps. On RIN (a restricted ImageNet subset) with 85M parameters the transformer scored 4.84 at PixelSNAIL's training time and 4.78 at equal steps, against PixelSNAIL's 4.96. On LSUN-CT (LSUN churches and towers) with 310M parameters it scored 4.69 and 4.63, against 4.89. The transformer was better on all five tasks listed. Second, on CIFAR10 the same transformer architecture trained on f=2 VQGAN codes (a 16x16 latent) was compared with one trained on a pixel-level dictionary of 512 RGB values, under a fixed computational budget. The paper reports an 18.63% FID improvement and 14.08x faster sampling. Third, for semantic image synthesis at 256x256 the model scored FID 22.4 on COCO-Stuff and 35.5 on ADE20K. SPADE scored 22.6 and 33.9 as originally reported, and 23.9 and 35.7 when recalculated under the paper's evaluation protocol, so the model is slightly worse than SPADE's originally reported ADE20K number. Fourth, on class-conditional ImageNet 256x256 with a transformer of about 1.4B parameters (the paper says about 10x fewer than VQVAE-2's estimated 13.5B, an estimate based on a third-party reimplementation), Table 4 lists FID 15.78 and IS 74.3 +/- 1.8 at k=973, p=0.88 with acceptance rate 1.0. VQVAE-2 is listed at about 31 FID and about 45 IS at acceptance 1.0, and DCTransformer at FID 36.5 with no IS available. A second VQVAE-2 row (about 10 FID, about 330 IS) has no acceptance rate given. With ResNet-101 classifier rejection at acceptance rate 0.05 (k=600, p=1.0) the model reached FID 5.20 and IS 280.3 +/- 5.5. BigGAN-deep is listed at FID 6.84 and IS 203.6 at acceptance 1.0, so that comparison is not matched. The paper's wording is that the model outperforms the other autoregressive approaches (VQVAE-2, DCTransformer) on FID and IS, surpasses BigGAN and IDDPM even at low rejection rates, and gets close to the state of the art at higher rejection rates. Fifth, reconstruction FID on ImageNet validation images (Table 5) was 4.98 for VQGAN with a 16x16 grid and 16384 codes, against 32.01 for the VQVAE behind DALL-E with a 32x32 grid and 8192 codes. The two differ in compression and codebook size as well as in training losses, so the gap reflects both. The hierarchical VQGAN setting gives the best reconstruction FID (1.45) but at the cost of a very long, impractical sequence. Sixth, in the appendix, raster order gave the lowest validation NLL of six orderings (4.767, against 4.810 to 5.015 for the others), and samples were compared only qualitatively.",
+          "limitations": "The paper states that some task-specialized GANs still report better FID, for example StyleGAN2 at 3.8 on FFHQ against 9.6 for this model. Reconstruction quality degrades beyond a critical downsampling factor (f=16 for faces), which bounds sample quality, and the best-reconstructing hierarchical configuration needs an impractically long sequence. The sliding window works only if image statistics are approximately spatially invariant or spatial conditioning is available. For unconditional synthesis on aligned data the authors suggest conditioning on image coordinates, which the text proposes but does not evaluate. The sliding window also depends on row-major ordering. The paper shows that FID cannot detect overfitting: checkpoints with the best training NLL reproduce training images yet score FIDs of 3.86 on CelebA-HQ and 2.68 on FFHQ, against 10.2 and 9.6 for the best validation-NLL checkpoints. It adds that it is unclear whether early stopping on validation NLL is optimal for sample quality, and that dataset size is the bottleneck for face synthesis. Except BigGAN and BigGAN-deep, which it ran from released models, the competing ImageNet numbers come from the original papers and could not be re-evaluated with the same code, and different implementations may resize ImageNet images differently. The face results (Table 3) and ImageNet results (Table 4) are best-of-sweep values selected on the metric. The paper does not list its compute cost as a limitation; its changelog states 45.8 days on a single A100 for the larger ImageNet model.",
+          "why_it_matters": "The paper presents a learned discrete tokenizer, trained with perceptual and adversarial losses, paired with an autoregressive transformer, and compares it directly with other codebook-based generators. The atlas editor selected it as a foundational precursor for the teaching path. It gives a concrete reference for the discrete-token line: strong first-stage compression so the transformer sees short sequences, and a sliding-window route to megapixel images that later tokenizer-plus-generator entries can be read against."
+        }
+      }
+    },
+    {
+      "step": "gpt-review-2",
+      "output": {
+        "verdict": "revise",
+        "in_scope": true,
+        "issues": [
+          {
+            "field": "explained.before",
+            "problem": "The 64×64 ceiling omits the cited prior result using a shallow VQVAE. Also narrow the VQVAE-2 state-of-the-art claim to the benchmark and model family the paper names.",
+            "paper_says": "Section 3 cites promising prior transformer generation results up to 64×64. Section 2 separately says the shallow VQVAE in [8] was used to encode images up to 192×192. Section 4.4 identifies VQVAE-2 as the previous state of the art for autoregressive class-conditional ImageNet synthesis."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "The draft repeats the paper's broad FID and IS claim in a way that implies both metrics are available for DCTransformer. State which comparisons Table 4 supports and give BigGAN-deep's reported IS uncertainty.",
+            "paper_says": "At acceptance 1.0, the model's k=973, p=0.88 setting gives FID 15.78 and IS 74.3 ± 1.8. VQVAE-2 reports approximately 31 FID and 45 IS at the same acceptance rate. DCTransformer reports FID 36.5 and no IS. BigGAN-deep reports FID 6.84 and IS 203.6 ± 2.6 at acceptance 1.0."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Saying the reconstruction FID gap reflects both the configuration and the training losses assigns causes that this comparison does not isolate.",
+            "paper_says": "Table 5 reports validation reconstruction FID 4.98 for VQGAN with a 16×16 grid and 16,384 entries, and 32.01 for DALL-E's VQVAE with a 32×32 grid and 8,192 entries. Appendix C also shows a qualitative comparison at matched compression and codebook size."
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "Calling the face and ImageNet results best-of-sweep values selected on the metric treats all of Table 4 as if it followed the same selection rule as Table 3.",
+            "paper_says": "For Table 3, the authors tested five top-k values and reported their best face results. Table 4 gives separate FID and IS results for multiple top-k, top-p, and classifier-rejection settings. The lowest FID and highest IS occur in different rows."
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "Scope the statement that FID cannot detect overfitting to the memorization observed in the face experiments.",
+            "paper_says": "Appendix E reports that the face checkpoints with the best training NLL reproduced training examples while obtaining lower FIDs than the checkpoints with the best validation NLL. The authors conclude that FID failed to detect this overfitting."
+          }
+        ],
+        "notes": "The editor's precursor exception applies, and the topic is in scope. The strong-followup tier is supported by the same-code PixelSNAIL comparison across five tasks and the demonstrated advance in high-resolution synthesis. Keep the 5% acceptance rate next to the 5.20 ImageNet FID wherever that result appears.",
+        "model": "codex default"
+      }
+    },
+    {
+      "step": "opus-resolve",
+      "output": {
+        "reason": "64x64 limit attached to pixel-level work only; VQVAE-2 described as the comparison model, not a general state of the art; DCTransformer's missing IS noted; reconstruction gap no longer assigned causes; best-of-sweep wording matched to each table; FID-overfitting claim scoped to the face experiments. BigGAN-deep's IS uncertainty not added (value not in the draft).",
+        "edits": [
+          {
+            "field": "explained.before",
+            "old": "Transformers had been applied to image generation only at low resolution (up to 64x64 pixels in the cited prior work), either directly on pixels or on top of",
+            "new": "Transformers had been applied to image generation mostly at low resolution, either directly on pixels (up to 64x64 in the cited prior work) or on top of"
+          },
+          {
+            "field": "explained.before",
+            "old": "was the previous codebook-based state of the art that this paper compares against.",
+            "new": "is the codebook-based model this paper compares against on class-conditional ImageNet."
+          },
+          {
+            "field": "explained.evidence",
+            "old": "outperforms the other autoregressive approaches (VQVAE-2, DCTransformer) on FID and IS,",
+            "new": "outperforms the other autoregressive approaches (VQVAE-2, DCTransformer) on FID and IS (Table 4 gives no IS for DCTransformer),"
+          },
+          {
+            "field": "explained.evidence",
+            "old": "so the gap reflects both.",
+            "new": "so the comparison does not isolate which factor accounts for the gap."
+          },
+          {
+            "field": "explained.limitations",
+            "old": "The face results (Table 3) and ImageNet results (Table 4) are best-of-sweep values selected on the metric.",
+            "new": "The face results (Table 3) are the best of five top-k values, and the ImageNet results (Table 4) are reported for the best top-k or top-p setting."
+          },
+          {
+            "field": "explained.limitations",
+            "old": "The paper shows that FID cannot detect overfitting:",
+            "new": "In the face experiments the paper shows FID failing to detect overfitting:"
+          }
+        ]
+      },
+      "on": "2026-12-15T07:35:27+00:00"
+    }
+  ],
+  "source": "https://arxiv.org/html/2012.09841",
+  "depth": "full-text",
+  "truncated": false,
+  "outcome": "published",
+  "reason": "held; resolved by Opus: 64x64 limit attached to pixel-level work only; VQVAE-2 described as the comparison model, not a general state of the art; DCTransformer's missing IS noted; reconstruction gap no longer assigned causes; best-of-sweep wording matched to each table; FID-overfitting claim scoped to the face experiments. BigGAN-deep's IS uncertainty not added (value not in the draft).",
+  "paper_id": "vqgan-2020"
+}
