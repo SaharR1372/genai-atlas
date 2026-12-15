@@ -252,6 +252,25 @@ def entry_tier(tier: str, paper_date: str, today: date | None = None) -> str:
     return "strong-followup" if tier == "emerging" and months > 12 else tier
 
 
+_VENUE = re.compile(
+    r"\b(NeurIPS|NIPS|ICLR|ICML|CVPR|ICCV|ECCV|AAAI|IJCAI|WACV|MICCAI|TPAMI|TMLR|IJCV|SIGGRAPH Asia|SIGGRAPH)"
+    r"[\s'’]*(20\d\d)", re.I)
+_JOURNALS = {"TPAMI", "TMLR", "IJCV"}
+
+
+def entry_venue(comment: str) -> dict:
+    """The venue from the authors' arXiv comment ("Accepted at ICLR 2025"), else an arXiv preprint.
+    A workshop mention is never read as the main conference."""
+    m = _VENUE.search(comment or "")
+    if not m or re.search(r"workshop", comment, re.I):
+        return {"name": "arXiv", "status": "preprint"}
+    name = next(v for v in ["NeurIPS", "NIPS", "ICLR", "ICML", "CVPR", "ICCV", "ECCV", "AAAI", "IJCAI", "WACV",
+                            "MICCAI", "TPAMI", "TMLR", "IJCV", "SIGGRAPH Asia", "SIGGRAPH"]
+                if v.lower() == m.group(1).lower())
+    name = "NeurIPS" if name == "NIPS" else name
+    return {"name": f"{name} {m.group(2)}", "status": "journal" if name in _JOURNALS else "conference"}
+
+
 def build_entry(meta: dict, draft: dict, src: sources.Source, abstract: str) -> dict:
     year = (meta.get("date") or "")[:4] or str(date.today().year)
     explained = {k: draft["explained"][k].strip() for k in EXPLAINED_FIELDS
@@ -264,7 +283,7 @@ def build_entry(meta: dict, draft: dict, src: sources.Source, abstract: str) -> 
         "short": draft["short"],
         "arxiv": str(meta["arxiv"]),
         "date": meta.get("date") or "",
-        "venue": {"name": "arXiv", "status": "preprint"},
+        "venue": entry_venue(meta.get("comment") or ""),
         "orgs": draft["orgs"],
         "authors": meta.get("authors") or [],
         "tier": entry_tier(draft["tier"], meta.get("date") or ""),

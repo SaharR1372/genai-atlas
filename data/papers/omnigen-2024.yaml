@@ -1,0 +1,134 @@
+id: omnigen-2024
+type: paper
+title: 'OmniGen: Unified Image Generation'
+short: OmniGen
+arxiv: '2409.11340'
+date: 2024-09
+venue:
+  name: CVPR 2025
+  status: conference
+orgs:
+- Beijing Academy of Artificial Intelligence
+authors:
+- Shitao Xiao
+- Yueze Wang
+- Junjie Zhou
+- Huaying Yuan
+- Xingrun Xing
+- Ruiran Yan
+- Chaofan Li
+- Shuting Wang
+tier: strong-followup
+sections:
+- generation
+- editing
+- unified
+axes:
+  architecture:
+  - single-stream-dit
+  conditioning:
+  - joint-attention
+  - sequence-concat
+lines:
+- line-adapter-conditioning
+- line-diffusion-backbones
+- line-editing-unified
+- line-in-context-editing
+- line-personalization
+links:
+  code: null
+  weights: null
+  project: null
+  pdf: https://arxiv.org/pdf/2409.11340
+status:
+  code: none
+  weights: none
+  verified: true
+  verified_on: '2026-12-15'
+  verified_by: pipeline (Claude sonnet drafted, GPT via Codex checked); held, resolved and published by
+    Opus
+summary: OmniGen is a 3.8B diffusion model made of a frozen SDXL VAE (the image autoencoder from the SDXL
+  diffusion model) and a transformer initialized from Phi-3 (a language model). It takes interleaved text
+  and image prompts and handles text-to-image, editing, subject-driven generation and visually conditioned
+  generation, including following a reference pose. It also handles classic vision tasks such as pose
+  recognition and segmentation in one model, with no ControlNet-style plugins or extra encoders. Its training
+  set, X2I (the authors' multi-task dataset), puts these tasks into one format and holds about 0.1 billion
+  images.
+explanation: null
+explained:
+  before: Text-to-image diffusion models such as the SD series, DALL-E and Imagen were strong at one task.
+    Extensions added specific capabilities, and the paper describes the workflows they needed. ControlNet
+    needs a detector to extract a condition and then a matching condition module. InstantID needs a face
+    detector and a face encoder and handles only single-person images. For editing, a user loads another
+    model such as InstructPix2Pix. Concurrent unified multimodal models such as Transfusion and Show-O,
+    as the paper describes them, covered a limited range of image generation tasks, mainly text-to-image.
+  problem: The paper argues that the task-specific extensions for visual control and editing extend Stable
+    Diffusion by modifying its architecture, so a complex job means loading several models and running
+    intermediate steps. It describes a universal foundation model for image generation that follows arbitrary
+    multimodal instructions as largely unexplored. It also says a readily available, large-scale, diverse
+    dataset for such training had yet to emerge.
+  idea: Put the image tasks the authors collected into one input format and let one pretrained language-model
+    transformer act as the diffusion denoiser. In the basic dataset subsets the prompt is plain text for
+    text-to-image and interleaved text and images for the other tasks; few-shot inputs, built for every
+    task including text-to-image, add one demonstration example. An image comes out. The transformer reads
+    the conditions itself, so no task-specific plugins or condition encoders are needed. The paper argues
+    that training on the mixed multi-task data transfers knowledge between tasks.
+  method: The model has an SDXL VAE and a transformer initialized from Phi-3, and only the VAE is frozen
+    during training. Text uses the Phi-3 tokenizer. Image latents are patchified with patch size 2 and
+    wrapped in img tags (special tokens that mark where each image starts and ends in the sequence), and
+    a timestep embedding goes at the end of the sequence. No task-specific tokens are used. Attention
+    is causal across the sequence but bidirectional within each image. Training uses a rectified-flow
+    velocity regression loss (the model predicts the straight-line velocity between noise and data). For
+    editing, the authors intend to amplify the loss on changed regions. Eq. 2 gives unchanged locations
+    weight 1 and every changed location the same weight, the reciprocal of the squared norm of the full
+    input-target latent difference ||x - x'||^2 (not a per-location quantity), so the text's claim of
+    significantly higher weight is the authors' stated intent and the printed equation does not guarantee
+    a weight above 1. Training goes through five resolution stages on 104 A800 GPUs. The X2I dataset covers
+    text-to-image, editing, virtual try-on, style transfer, MultiGen visual conditions (Canny, HED, depth,
+    skeleton, bounding box, segmentation), subject-driven data (GRIT-Entity with 6M pairs and a web images
+    set of 533K pairs), low and high level vision tasks, and few-shot inputs that add one demonstration
+    example. The default inference setting is 50 steps with classifier-free guidance on text and image.
+    A kv-cache is available to accelerate inference.
+  evidence: 'On GenEval (an object-focused text-to-image benchmark), OmniGen scores 0.70 overall in Table
+    2. The listed SD3 scores 0.68 and DALLE-3 scores 0.67. The paper compares against the previously reported
+    results of other models. The table lists OmniGen at 3.8B parameters and SD3 at 8.0B plus 4.7B for
+    its frozen text encoders. On EMU-Edit test data (an instruction-editing benchmark), OmniGen gets CLIP-T
+    0.231 (instruction following) and CLIP-I 0.829 (preserving the source image), both higher is better.
+    EMU-Edit gets 0.231 and 0.859, MagicBrush gets 0.222 and 0.838, and Null-Text gets a higher CLIP-T
+    of 0.236. The paper calls this comparable to the current state-of-the-art models. On DreamBench (subject-driven
+    generation), OmniGen gets CLIP-T 0.315, higher than every listed baseline including DreamBooth at
+    0.305 and SuTI at 0.304. Its CLIP-I of 0.801 is below Kosmos-G at 0.847, SuTI at 0.819 and DreamBooth
+    at 0.803. The paper notes OmniGen uses one reference image with no per-subject fine-tuning, unlike
+    DreamBooth, and says Kosmos-G nearly replicates the reference image, which raises its CLIP-I. On controllable
+    generation, scored with the ControlNet++ dataset and script, OmniGen scores 38.96 on Canny edge F1
+    (higher is better) against ControlNet++''s 37.04. On HED edge SSIM (higher is better) it scores 0.8332
+    against 0.8097. On segmentation mIoU (higher is better) it trails at 40.06 against 43.64. On depth
+    RMSE (lower is better) it trails at 31.71 against 28.32. In the ablations, plain causal attention
+    gives distorted images, and without the weighted loss the model tends to copy the input in editing.
+    Replacing the VAE with CLIP for input images changes little (Table 5). Most other evidence is qualitative:
+    task composition, one-step pose-following without a detector, in-context segmentation of unseen FSS
+    objects, reasoning-based editing, and chain-of-thought drawing.'
+  limitations: The paper states that text rendering is limited and long text is not generated accurately.
+    Outputs can contain undesired details such as abnormal hands, and facial similarity in subject-driven
+    generation is not on par with the specialized PuLID-FLUX. The model is sensitive to text prompts,
+    and detailed descriptions typically give higher-quality images. Unseen image types such as surface
+    normal maps are hard to process. Because of resource constraints, training used at most three input
+    images, so long image sequences are not handled, and few-shot training used only one demonstration.
+    Image quality is below the latest FLUX model, which the authors attribute to a lack of high-quality
+    image data and insufficient model size. The authors say OmniGen's computer-vision capabilities are
+    not intended to surpass task-specific state-of-the-art models. In the chain-of-thought drawing experiment,
+    the final image quality did not surpass that of the original model, and the step-by-step process can
+    add erroneous modifications that leave the final image in disarray.
+  why_it_matters: It is a reference point for whether one transformer reading a mixed text and image prompt
+    can replace adapters and detector pipelines for editing, subject-driven and control tasks. The authors
+    present it as an initial step toward a foundation model for universal image generation and say they
+    will open-source the model, code and data. The evidence here is author-reported and mixed on control
+    tasks, so it supplies a comparison point and not a settled result.
+  depth: full-text
+abstract: 'The emergence of Large Language Models (LLMs) has unified language generation tasks and revolutionized
+  human-machine interaction. However, in the realm of image generation, a unified model capable of handling
+  various tasks within a single framework remains largely unexplored. In this work, we introduce OmniGen,
+  a new diffusion model for unified image generation. OmniGen is characterized by the following features:
+  1) Unification: OmniGen not only demonstrates text-to-image generation capabilities but also inherently
+  supports various downstream tasks, such as image editing, subject-driven generation, and visual-conditional
+  generation. 2) Simplicity: The architecture of OmniGen is highly simpli'

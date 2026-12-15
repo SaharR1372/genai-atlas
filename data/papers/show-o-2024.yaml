@@ -1,0 +1,126 @@
+id: show-o-2024
+type: paper
+title: 'Show-o: One Single Transformer to Unify Multimodal Understanding and Generation'
+short: Show-o
+arxiv: '2408.12528'
+date: 2024-08
+venue:
+  name: ICLR 2025
+  status: conference
+orgs:
+- ByteDance
+- Show Lab, National University of Singapore
+authors:
+- Jinheng Xie
+- Weijia Mao
+- Zechen Bai
+- David Junhao Zhang
+- Weihao Wang
+- Kevin Qinghong Lin
+- Yuchao Gu
+- Zhijie Chen
+tier: core
+sections:
+- unified
+axes:
+  objective:
+  - masked-token-prediction
+  conditioning:
+  - joint-attention
+lines:
+- line-discrete-tokens
+- line-unified-models
+links:
+  code: null
+  weights: null
+  project: null
+  pdf: https://arxiv.org/pdf/2408.12528
+status:
+  code: none
+  weights: none
+  verified: true
+  verified_on: '2026-12-15'
+  verified_by: pipeline (Claude sonnet drafted, GPT via Codex checked); held, resolved and published by
+    Opus
+summary: Show-o is one transformer, built on the 1.3-billion-parameter language model Phi-1.5, that predicts
+  text autoregressively and generates images as discrete tokens by filling in masked tokens in parallel,
+  in the style of MaskGIT. The paper calls its understanding results comparable to a matched LLaVA baseline,
+  but the default discrete-token model trails that baseline on most benchmarks, and the variant that feeds
+  CLIP-ViT features to the understanding side is closer. On GenEval, default Show-o scores 0.68 overall
+  against 0.62 for SD3 (d=24, 2B). The paper also says it needs about 20 times fewer sampling steps than
+  autoregressive models at 512 by 512 (50 versus a cited 1,024).
+explanation: null
+explained:
+  before: Prior unified understanding-and-generation systems mostly assembled separate parts. NExT-GPT,
+    for example, uses a base language model for understanding but needs an additional pre-trained diffusion
+    model to generate images, and the paper cites SEED-X and DreamLLM as examples that involve continuous
+    diffusion. Other work, such as VL-GPT and the Sun et al. papers, uses continuous representations interleaved
+    with text tokens for autoregressive modeling. Chameleon showed that one transformer can generate both
+    text and image tokens purely autoregressively, which the paper says requires a large number of sampling
+    steps because of causal attention.
+  problem: 'Unified models that handle understanding and generation usually rely on separate parts. Chameleon
+    had already shown that one transformer can do both by modeling text and image tokens autoregressively,
+    but the paper says it is less clear whether images should also be generated token by token: that needs
+    many sampling steps, and diffusion models have shown superior visual generation. The open question
+    is whether one transformer can combine autoregressive text modeling with diffusion-based image modeling.'
+  idea: Put text and image tokens in one sequence and one transformer. Predict text one token at a time,
+    and generate image tokens by unmasking them in parallel, which the paper treats as a simplified discrete
+    diffusion in the style of MaskGIT. A single attention pattern, causal for text and full for image
+    tokens, switches between the two according to the format of the input sequence.
+  method: 'Show-o starts from the pre-trained language model Phi-1.5 (1.3B parameters), prepends QK-Norm
+    to each attention layer, and adds 8,192 new learnable embeddings for discrete image tokens. Image
+    tokens come from a lookup-free quantizer trained following MAGVIT-v2, with a codebook of 8,192, and
+    256 by 256 images become 16 by 16 tokens. A unified prompt format uses task tokens such as MMU and
+    T2I to cover understanding, text-to-image generation and mixed-modality sequences. The omni-attention
+    mechanism applies causal attention to text tokens and full attention to image tokens. The loss is
+    the mask-token-prediction term plus a constant alpha times the next-token-prediction term on text.
+    Training has three stages: image-token embedding and pixel-dependency learning, image-text alignment,
+    and fine-tuning on high-quality data. For text-to-image inference, all image positions start as mask
+    tokens and are iteratively replaced over T steps using classifier-free guidance and a MaskGIT-style
+    mask schedule. For inpainting, only the image tokens to be replaced are masked.'
+  evidence: Understanding is compared against LLaVA-v1.5-Phi-1.5, which the paper trains as an understanding-only
+    baseline on the same language model. The paper says Show-o is comparable to it, but the default discrete-token
+    Show-o trails it on most benchmarks. POPE is 80.0 against 84.1, MME 1097.2 against 1128.0, Flickr30k
+    62.5 against 69.6, VQAv2 69.4 against 75.3, and MMMU 26.7 against 30.7. GQA is the exception, at 58.0
+    against 56.5. Show-o‡ uses continuous CLIP-ViT features as understanding input only, and the paper's
+    generation setup uses discrete tokens. It scores 84.5 on POPE, 1232.9 on MME, 67.6 on Flickr30k, 74.7
+    on VQAv2, 61.0 on GQA and 27.4 on MMMU. It therefore exceeds the baseline on POPE (84.5 vs 84.1),
+    MME (1232.9 vs 1128.0) and GQA (61.0 vs 56.5), and trails it on Flickr30k, VQAv2 and MMMU. In an ablation
+    using a Show-o pre-trained on about 35M image-text pairs at 256 by 256, discrete MAGVIT-v2 tokens
+    without unified pre-training do much worse than continuous MAGVIT-v2 features on most benchmarks (Flickr30k
+    4.5 against 12.3), although MMMU is higher for the discrete variant (28.1 against 24.6). CLIP-ViT
+    continuous features perform significantly better than MAGVIT-v2 features. The authors attribute the
+    discrete gap to insufficient alignment data in LLaVA-style datasets, and CLIP-ViT's advantage to its
+    larger pre-training set (400M against 35M) and its image-text matching objective. Raising data from
+    35M to 2.0B pairs at 256 by 256 improved POPE, MME, Flickr30k, VQAv2 and GQA, but MMMU moved from
+    25.1 to 25.0. Raising resolution to 512 by 512 then brought MMMU to 26.7. For generation, zero-shot
+    FID-30K on MSCOCO (lower is better) is 9.24 with 35M training images. The paper reports this as better
+    than GLIDE (12.24) and DALL·E 2 (10.39), while GigaGAN (9.09), Imagen (7.27) and RAPHAEL (6.61) score
+    lower. On GenEval (higher overall is better), default Show-o scores 0.68 overall and Show-o‡ 0.69,
+    against 0.62 for SD3 (d=24, 2B), 0.55 for SDXL and 0.37 for LDM. The paper states that Show-o needs
+    about 20 times fewer sampling steps than autoregressive models. It cites 1,024 steps for those models
+    at 512 by 512 with a downsampling rate of 16, against a 50-step Show-o example. This is a cited figure,
+    not a matched run. Inpainting and extrapolation are shown qualitatively without additional fine-tuning.
+    Mask-free editing is also shown qualitatively. Mixed-modality keyframe generation was trained on GenHowTo,
+    and video understanding and generation come from fine-tuning, again with qualitative examples.
+  limitations: The paper states that the current Show-o sometimes cannot accurately recognize text or
+    count object instances, and has trouble generating correct belongings such as skis for each skier.
+    It attributes this to limited data from public datasets and automatically generated captions. It also
+    notes that FID on MSCOCO may not be a comprehensively accurate measure of fidelity, because generation
+    models are commonly fine-tuned on aesthetic images that do not match the MSCOCO distribution. In its
+    ablation it reports that unified pre-training has a small negative effect on the CLIP-ViT-based understanding
+    variant, with marginal declines on most benchmarks. The authors' explanation for the weaker discrete-token
+    results is insufficient alignment data.
+  why_it_matters: For this atlas, Show-o is a single-transformer unified model that treats text autoregressively
+    and images with discrete mask-prediction diffusion, with no external diffusion decoder or separate
+    text encoder. Its discrete-versus-continuous understanding ablation is a concrete data point on whether
+    discrete image tokens are enough for understanding, and the paper itself finds continuous CLIP-ViT
+    inputs perform better.
+  depth: full-text
+abstract: 'We present a unified transformer, i.e., Show-o, that unifies multimodal understanding and generation.
+  Unlike fully autoregressive models, Show-o unifies autoregressive and (discrete) diffusion modeling
+  to adaptively handle inputs and outputs of various and mixed modalities. The unified model flexibly
+  supports a wide range of vision-language tasks including visual question-answering, text-to-image generation,
+  text-guided inpainting/extrapolation, and mixed-modality generation. Across various benchmarks, it demonstrates
+  comparable or superior performance to existing individual models with an equivalent or larger number
+  of parameters tailored for understanding or generation. This significantly '

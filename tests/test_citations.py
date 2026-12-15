@@ -51,3 +51,12 @@ def test_emerging_only_for_recent_papers():
     assert curate.entry_tier("emerging", "2026-09", today) == "emerging"
     assert curate.entry_tier("watchlist", "2015-03", today) == "watchlist"
     assert curate.entry_tier("emerging", "", today) == "emerging"
+
+
+def test_venue_from_arxiv_comment():
+    from pipeline import curate
+    assert curate.entry_venue("ICLR 2025") == {"name": "ICLR 2025", "status": "conference"}
+    assert curate.entry_venue("Accepted in Neurips 2022") == {"name": "NeurIPS 2022", "status": "conference"}
+    assert curate.entry_venue("CVPR 2024 Workshop on Generative Models") == {"name": "arXiv", "status": "preprint"}
+    assert curate.entry_venue("Code at github.com/x") == {"name": "arXiv", "status": "preprint"}
+    assert curate.entry_venue("TPAMI 2024") == {"name": "TPAMI 2024", "status": "journal"}

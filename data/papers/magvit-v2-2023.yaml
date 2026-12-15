@@ -1,0 +1,125 @@
+id: magvit-v2-2023
+type: paper
+title: Language Model Beats Diffusion -- Tokenizer is Key to Visual Generation
+short: MAGVIT-v2
+arxiv: '2310.05737'
+date: 2023-10
+venue:
+  name: ICLR 2024
+  status: conference
+orgs:
+- Google
+- Carnegie Mellon University
+authors:
+- Lijun Yu
+- José Lezama
+- Nitesh B. Gundavarapu
+- Luca Versari
+- Kihyuk Sohn
+- David Minnen
+- Yong Cheng
+- Vighnesh Birodkar
+tier: strong-followup
+sections:
+- generation
+axes:
+  objective:
+  - masked-token-prediction
+lines:
+- line-discrete-tokens
+links:
+  code: null
+  weights: null
+  project: null
+  pdf: https://arxiv.org/pdf/2310.05737
+status:
+  code: none
+  weights: none
+  verified: true
+  verified_on: '2026-12-15'
+  verified_by: pipeline (Claude sonnet drafted, GPT via Codex checked); held, resolved and published by
+    Opus
+summary: MAGVIT-v2 is a joint image and video tokenizer built on lookup-free quantization (LFQ), which
+  removes the codebook embedding lookup. In the paper's 128x128 ImageNet test, reconstruction and generation
+  both keep improving as vocabulary grows, and the default vocabulary is 2^18. With classifier-free guidance,
+  a roughly 307M-parameter masked language model using it reaches FID 1.91 on ImageNet 512x512 against
+  2.65 for VDM++ (2B parameters, 512 steps). Without guidance it is slightly behind VDM++ (3.07 vs 2.99),
+  and the authors suggest that a primary reason language models lag diffusion is the lack of a good visual
+  representation, which they test by giving a masked language model an improved visual tokenizer, without
+  claiming language models are superior.
+explanation: null
+explained:
+  before: Masked and autoregressive language models over discrete visual tokens trailed diffusion models
+    on ImageNet. At 256x256 the paper cites FID 3.41 for the best language model (Contextual RQ-Transformer,
+    without guidance) against 1.79 for the best diffusion model (MDT, with guidance and marked as using
+    extra training data), where lower FID is better. The paper says most language models for visual generation
+    used vocabularies of around 1-8k. The previous top video tokenizer, MAGVIT, struggled to tokenize
+    images and often flickered on longer videos.
+  problem: The paper notes that enlarging the vocabulary can improve reconstruction, but in its VQ experiment
+    at 128x128 on ImageNet, generation FID first improves and then deteriorates as the vocabulary grows.
+    The authors suggest this may help explain why typical vocabularies are around 1-8k. The prior video
+    tokenizer also handled single images poorly.
+  idea: Reduce the codebook embedding dimension to zero. The learned codebook is replaced by an integer
+    set, and in the simple variant each latent dimension is quantized to its sign, so a token is a bit
+    pattern and no embedding lookup is needed. In the paper's 128x128 ImageNet test with a 306-372M-parameter
+    masked language model, both reconstruction and generation FID keep improving as the LFQ vocabulary
+    grows, unlike VQ. A causal 3D CNN design lets one vocabulary cover images and video, and the default
+    vocabulary is 2^18.
+  method: The tokenizer builds on MAGVIT within the VQ-VAE framework, but LFQ replaces the learned embedding
+    table with an integer set and omits the codebook loss. LFQ adds an entropy penalty to encourage codebook
+    use, with a weight that starts 3x higher and decays to 0.1 within 2k steps. Training uses the standard
+    reconstruction, GAN, perceptual and commitment losses, plus LeCAM regularization for improved stability.
+    The encoder and decoder are causal 3D CNNs, so the first frame is tokenized independently and a single
+    image works as a one-frame video. Other changes are strided-convolution downsamplers, depth-to-space
+    upsamplers, late temporal downsampling, 3D blur pooling in the discriminator downsampling, and adaptive
+    group normalization in the decoder. Generation uses the same masked-language-model transformer backbone
+    as MAGVIT, trained with the new tokenizer, with the 2^18 vocabulary factorized into two 2^9 heads
+    and weight tying. The image tokenizers are trained on ImageNet. The video tokenizer is inflated from
+    a 128x128 image tokenizer and trained on Kinetics-600.
+  evidence: On ImageNet 512x512 with classifier-free guidance, MAGVIT-v2 reaches FID 1.91 against 2.65
+    for VDM++, which the paper reports as 28% lower, with 307M parameters and 64 steps against 2B parameters
+    and 512 steps for VDM++. Without guidance its FID is 4.61 at 12 steps and 3.07 at 64 steps. At 64
+    steps this is slightly behind VDM++ at 2.99 and ahead of simple diffusion at 3.54 and RIN at 3.95.
+    At 256x256 with guidance its FID is 1.78 against 1.79 for MDT, which Table 7 marks as using extra
+    training data and which runs 250 steps against 64. The paper says the margin narrows at this resolution.
+    At 256x256 without guidance its FID is 3.65, behind VDM++ at 2.40. Ablations on ImageNet 128x128 image
+    tokenization take FID from 2.65 for MAGVIT to 2.48 with LFQ, to 1.34 with the large vocabulary, and
+    to 1.15 with all changes. Figure 1 shows LFQ improving both reconstruction and generation FID as vocabulary
+    grows, which VQ does not. The video results are secondary. On Kinetics-600 frame prediction, FVD (lower
+    is better) is 5.2 ± 0.2 at 12 steps and 4.3 ± 0.1 at 24 steps, against 9.9 ± 0.3 for MAGVIT at 12
+    steps. The diffusion baselines there are Video Diffusion at 16.2 ± 0.3 and RIN at 10.8. On UCF-101
+    class-conditional generation, FVD is 58 ± 3 at 24 steps against 76 ± 2 for MAGVIT at 12 steps, with
+    no diffusion baseline in that table. The compression study is also secondary. In a study with 16 raters
+    on 30 MCL-JCV videos, raters preferred MAGVIT-v2 over MAGVIT, HEVC and VVC (video codecs) at multiple
+    bit rates, which the text does not name. At 0.0384 bits per pixel, LPIPS (lower is better) is 0.104
+    against 0.153 for VVC. At the same rate its PSNR is 26.18 against 32.65 for VVC and 30.10 for HEVC,
+    and its MS-SSIM is 0.894 against 0.966 and 0.943. The paper describes it as on par with VVC. Using
+    decoded tokens as input to a frozen ViViT trained on raw pixels gives classification accuracy (x100)
+    of 62.40 on SSv2 against 63.08 for raw pixels, 75.34 on Kinetics-400 against 76.13, and 77.93 on Kinetics-600
+    against 78.92.
+  limitations: The entropy term of LFQ is approximated with sub-groups of dimensions for vocabularies
+    above 2^18, where direct estimation is memory bound. The paper says it studies only the simplest LFQ
+    variant, with independent binary dimensions, and that other variants merit further research. It notes
+    that standard codecs may render local details more accurately than neural models, that further research
+    is needed to run the model efficiently on CPUs, and that its action-recognition numbers are still
+    worse than the state of the art. It says its goal was a video tokenizer, that text-to-image results
+    may be out of scope, and that text-to-video results are not yet available. It also says comparing
+    text-conditioned models scientifically is hard because datasets and training conditions vary and some
+    data are proprietary. The paper's own tables show MAGVIT-v2 trailing VDM++ on unguided FID at both
+    ImageNet resolutions, so its ImageNet lead depends on guidance. The method section also identifies
+    consistent, realistic video motion as an unsolved challenge.
+  why_it_matters: For the discrete-token line, the paper shows that in its tested setup vocabulary size
+    can be scaled with LFQ instead of staying in the 1-8k range common in prior work, and that one tokenizer
+    can cover images and video. On ImageNet 512x512, guided MAGVIT-v2 (FID 1.91, 307M parameters, 64 steps)
+    beats the diffusion baselines in Table 2, including VDM++ at 2.65 with 2B parameters and 512 steps.
+    The paper says the compared models share the same ImageNet training data, comparable model size and
+    training budget, but Table 2 flags DiT-XL/2 as using extra data. The unguided comparison with VDM++
+    is close at 512x512 (3.07 vs 2.99) and unfavorable at 256x256 (3.65 vs 2.40).
+  depth: full-text
+abstract: While Large Language Models (LLMs) are the dominant models for generative tasks in language,
+  they do not perform as well as diffusion models on image and video generation. To effectively use LLMs
+  for visual generation, one crucial component is the visual tokenizer that maps pixel-space inputs to
+  discrete tokens appropriate for LLM learning. In this paper, we introduce MAGVIT-v2, a video tokenizer
+  designed to generate concise and expressive tokens for both videos and images using a common token vocabulary.
+  Equipped with this new tokenizer, we show that LLMs outperform diffusion models on standard image and
+  video generation benchmarks including ImageNet and Kinetics. In addition, we demonstrat

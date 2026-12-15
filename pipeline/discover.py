@@ -35,6 +35,7 @@ class Candidate:
     categories: list[str] = field(default_factory=list)
     source: str = "arxiv"
     hf_upvotes: int | None = None
+    comment: str = ""
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -74,6 +75,7 @@ def _parse_feed(xml_text: str, source: str) -> list[Candidate]:
                     c.get("term", "") for c in entry.findall("{http://arxiv.org/schemas/atom}category")
                 ],
                 source=source,
+                comment=_clean(entry.findtext("{http://arxiv.org/schemas/atom}comment", default="")),
             )
         )
     return out
