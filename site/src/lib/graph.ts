@@ -73,6 +73,11 @@ export function isMedical(n: GraphNode): boolean {
   return (n.sections ?? []).includes("medical");
 }
 
+/** Where a problem is shown: medical problems live on /medical, the rest on /problems. */
+export function problemHref(p: GraphNode): string {
+  return isMedical(p) ? `/medical#${p.id}` : `/problems#${p.id}`;
+}
+
 function bySettledness(a: GraphNode, b: GraphNode): number {
   return (
     STATUS_ORDER.indexOf(a.data.status) - STATUS_ORDER.indexOf(b.data.status) ||

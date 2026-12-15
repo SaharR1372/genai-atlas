@@ -1,14 +1,12 @@
 # Audit log
 
 ## Where we are
-- **Phase:** 7 (site check), next. Phase 6 (teaching path) is done.
-- **Phase 6 result:** syllabus in `teaching/` (off-site, D031); all 30 foundational papers
-  published with venues and tiers; four new lines (`line-denoising-diffusion`,
-  `line-diffusion-backbones`, `line-distillation`, `line-personalization`); every foundational
-  paper placed in an arc; changed lines re-checked with the Phase 5 text checker.
-- **Next step:** Phase 7: local build (`site/`, nvm node, `python3` -> 3.12 on PATH), broken
-  links, every page renders, graph consistency, and the prose written directly in site pages
-  (home, compare, section pages), which Phase 5 did not cover. Write `docs/audit/phase7.md`.
+- **All seven phases are done** (2026-12-15). Reports: `phase1.md` … `phase7.md`.
+- **Left over (placement, not correctness):** 7 papers in no line and 13 that declare a line but sit
+  in no arc (`phase7.md`); Phase 3 items (Seedream 4, Resurrect-MAR, GenFirst, PAE, Latent
+  Diffusability, FlatDINO, SANA-Sprint, RF-Solver, Stable Flow); the JUICE held sentence.
+- **Re-run after big changes:** `python3 scripts/check_site.py` after a site build;
+  `scripts/audit_text.py check --ids …` on changed lines or narratives.
 
 ## Entries (newest last)
 
@@ -197,4 +195,17 @@
   Diffusion-DPO; LDM "negligible quality cost" contradicted by its FID; MAE was not a precursor
   of DINO; CFG vs GLIDE order). Re-check: 2 false positives and 1 reorder, resolved by Opus
   (`docs/audit/text/*.fix.json`). Validate OK, 69 tests, site builds.
+
+### 2026-12-15 · Phase 7 done (Opus 5.5)
+- Built the site locally (341 pages) and added `scripts/check_site.py` (links, anchors, base path,
+  pages per entity, render smells).
+- Live-site bugs: the four notebooks and ten run images were 404 because their gitignored outputs
+  were only ever made on the GPU server. `scripts/build_static_assets.py` now renders them in the
+  deploy. Five MDX links to `/problems/<id>` fixed to anchors, and medical problem links now go to
+  `/medical#<id>`.
+- Template prose: the home and updates pages still described the old pipeline (every three days,
+  nothing added automatically). Fixed, along with "six" design questions, two overstated
+  `/compare` claims, the medical page's "nobody has tested", over-generalized single-seed findings
+  on `/runs`, the 2023-2026 footer and missing timeline eras. Details in `phase7.md`.
+- Graph consistent with the data. Placement leftovers are listed in `phase7.md`.
 
