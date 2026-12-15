@@ -1,20 +1,14 @@
 # Audit log
 
 ## Where we are
-- **Phase:** 6 (teaching path), in progress. The syllabus is written (`teaching/syllabus.md`). Under
-  D031 it stays off the site; the foundational papers join the site.
-- **Foundational papers:** 12 of 30 are published (2026-12-15 01:45 run added ADD, score SDE, NCSN,
-  Textual Inversion, ADM, PixArt-α; venue/tier not yet set). Held, to resolve with
-  `scripts/publish_held.py`: SDEdit, VQ-VAE, MaskGIT, Null-text Inversion, DMD. Not yet run: 13.
-  Earlier: 6 of 30 were published (DDPM, VQGAN, SDXL, Parti, Diffusion-DPO,
-  U-ViT). Venues come from Semantic Scholar; Opus set the tiers. The other 24 are queued locally
-  (`data/monitor/candidates`, `_review.foundational`). The batch stopped on GPT's (codex) usage
-  limit, which resets 2026-12-15 04:00.
-- **Next step:** after the reset, run `bash <scratch>/found-batch.sh` again (it is the curate
-  command with `--only` over the foundational candidates, PATH including nvm's codex, and
-  CURATE_MAX_PER_DAY=40). Resolve held papers with `scripts/publish_held.py`, set venue and tier,
-  then build the four new lines and place every new paper in its arc.
-- **Blocked on:** GPT usage limit until 04:00.
+- **Phase:** 7 (site check), next. Phase 6 (teaching path) is done.
+- **Phase 6 result:** syllabus in `teaching/` (off-site, D031); all 30 foundational papers
+  published with venues and tiers; four new lines (`line-denoising-diffusion`,
+  `line-diffusion-backbones`, `line-distillation`, `line-personalization`); every foundational
+  paper placed in an arc; changed lines re-checked with the Phase 5 text checker.
+- **Next step:** Phase 7: local build (`site/`, nvm node, `python3` -> 3.12 on PATH), broken
+  links, every page renders, graph consistency, and the prose written directly in site pages
+  (home, compare, section pages), which Phase 5 did not cover. Write `docs/audit/phase7.md`.
 
 ## Entries (newest last)
 
@@ -179,4 +173,28 @@
   `scripts/publish_held.py`, which appends Opus's edits and reasons to the curation log; the logs
   are copied to `docs/audit/foundational/`. Points that would need text Opus could not ground
   were dropped, not added.
+
+### 2026-12-15 · Phase 6 done (Opus 5.5)
+- The last 13 foundational papers ran on 2026-12-15 (GPT available again). All 13 were held after
+  two GPT rounds on precision points (scope of a claim, a missing qualifier, a number without
+  its protocol). Opus applied each remaining point against the paper text with
+  `scripts/publish_held.py`; edits and reasons are in `docs/audit/foundational/<candidate>.json`.
+  The same was done earlier for SDEdit, VQ-VAE, MaskGIT, Null-text and DMD. 30 of 30 published.
+- Venues from Semantic Scholar; Progressive Distillation's (ICLR 2022) from its arXiv comment.
+  LlamaGen and LCM stay arXiv preprints. Tiers set by Opus: landmark for VQ-VAE, VQGAN, DDPM,
+  DDIM, score SDE, ADM, EDM, DreamBooth, Consistency Models; strong-followup for U-ViT and LADD;
+  core for the rest.
+- New lines: denoising diffusion (objective; NCSN, DDPM, DDIM, score SDE, ADM, EDM), diffusion
+  backbones (architecture; ADM, U-ViT, DiT, SDXL, PixArt-α), distillation (inference;
+  progressive distillation, consistency models, LCM, ADD, DMD, LADD, SANA-Sprint), personalization
+  (conditioning; Textual Inversion, DreamBooth, InstantID, PuLID).
+- Placed in existing lines: VQ-VAE, VQGAN, MaskGIT, Parti, MUSE, LlamaGen in discrete-tokens
+  (since moved to 2020-12); DINO as origin of self-distillation; DDIM, SDEdit, Null-text as
+  precursors in editing-inversion; ImageReward, DDPO, Diffusion-DPO in rl-alignment (since
+  2023-04) and ImageReward in evaluation; SDXL in vae-latent; ADM and GLIDE in guidance-sampling.
+- Text check (Haiku) on the 12 new or changed lines: 5 errors, all fixed by Opus (distillation's
+  bet did not fit DMD or consistency training; rl-alignment's definition did not fit
+  Diffusion-DPO; LDM "negligible quality cost" contradicted by its FID; MAE was not a precursor
+  of DINO; CFG vs GLIDE order). Re-check: 2 false positives and 1 reorder, resolved by Opus
+  (`docs/audit/text/*.fix.json`). Validate OK, 69 tests, site builds.
 
