@@ -11,6 +11,7 @@ export type GraphNode = {
   tier: string | null;
   date: string | null;
   axes: Record<string, string[]> | null;
+  citations?: number;
   data: Record<string, any>;
 };
 

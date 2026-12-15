@@ -133,14 +133,18 @@ if [ ! -f "$TEXTCHECK_STAMP" ] || [ -n "$(find "$TEXTCHECK_STAMP" -mtime +6 2>/d
       --kind transition --kind problem | tee -a "$LOG_DIR/textcheck-last.txt"
   grep -q "usage limit" "$LOG_DIR/textcheck-last.txt" || touch "$TEXTCHECK_STAMP"
 fi
+# 3d. Weekly citation refresh (D035): only picks which star the home-page sky map names in each
+#     research line. The script itself skips counts younger than six days.
+"$PY" scripts/fetch_citations.py | tee "$LOG_DIR/citations-last.txt" || true
+
 "$PY" scripts/validate.py | tail -1
 
 # 4. Published papers and their placements go to main.
-if [ -n "$(git status --porcelain -- data/papers data/lines data/concepts data/paths content docs/audit/text)" ]; then
+if [ -n "$(git status --porcelain -- data/papers data/lines data/concepts data/paths data/citations.json content docs/audit/text)" ]; then
   n=$(git status --porcelain -- data/papers | grep -c '^??' || true)
   m=$(grep -c '^   applied' "$LOG_DIR/organize-last.txt" || true)
   "$PY" scripts/build_graph.py >/dev/null
-  git add data/papers data/lines data/concepts data/paths content docs/audit/text
+  git add data/papers data/lines data/concepts data/paths data/citations.json content docs/audit/text
   git commit -q -m "Living update: $n new papers, $m placed in the atlas structure (Claude and GPT reviewed)"
   git push -q origin main
   echo "pushed to main: $n new papers, $m placements"

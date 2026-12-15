@@ -62,6 +62,10 @@ def load_yaml(f: Path):
 def build(data_dir: Path = DATA_DIR) -> dict:
     nodes = []
     edges = []
+    # Citation counts (scripts/fetch_citations.py, refreshed weekly) only pick which star the
+    # home-page sky map labels in each research line; they never rank or filter content.
+    cites_file = data_dir / "citations.json"
+    cites = json.loads(cites_file.read_text()) if cites_file.exists() else {}
 
     for dirname in NODE_DIRS:
         d = data_dir / dirname
@@ -82,6 +86,8 @@ def build(data_dir: Path = DATA_DIR) -> dict:
                 "axes": entity.get("axes"),
                 "data": entity,
             }
+            if dirname == "papers" and entity["id"] in cites:
+                node["citations"] = cites[entity["id"]].get("count")
             nodes.append(node)
 
     relations_dir = data_dir / "relations"

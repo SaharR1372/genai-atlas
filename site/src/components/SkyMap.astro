@@ -1,0 +1,282 @@
+---
+// Home-page sky map (D035). Every paper in the atlas is a star: x is its date, its row is its
+// topic. A paper with several topics has a star in each of their rows, joined by a faint tie.
+// Threads join consecutive papers of a research line; light moves along them forward in time.
+// In each line, the most-cited paper of the line's own (not precursor, not challenger) is named.
+// Built from graph.json at build time, so a newly published paper is a new star on the next deploy.
+import { nodesByType, allLines } from "../lib/graph";
+
+const ROWS = [
+  { id: "vfm", name: "Vision foundation models", short: "Vision encoders" },
+  { id: "vlm", name: "Vision-language models", short: "Vision-language" },
+  { id: "unified", name: "Unified models", short: "Unified models" },
+  { id: "rae", name: "Representation-space generation", short: "Representation space" },
+  { id: "generation", name: "Image generation", short: "Image generation" },
+  { id: "editing", name: "Image editing", short: "Image editing" },
+  { id: "medical", name: "Medical imaging", short: "Medical imaging" },
+];
+const rowOf = (s: string) => ROWS.findIndex((r) => r.id === s);
+const TIERS = ["landmark", "core", "strong-followup", "emerging", "watchlist"];
+
+const papers = nodesByType("papers")
+  .filter((p) => p.date)
+  .sort((a, b) => String(a.date).localeCompare(String(b.date)));
+const index = new Map(papers.map((p, i) => [p.id, i]));
+const yearOf = (d: string) => {
+  const [y, m] = String(d).split("-").map(Number);
+  return y + ((m || 1) - 1) / 12;
+};
+
+const lines = allLines();
+const linesOf = new Map<string, string[]>();
+const labelled = new Set<string>();
+const LINES = lines.map((l) => {
+  const arc = ((l.data.arc ?? []) as { paper: string; role: string }[]).filter((a) => index.has(a.paper));
+  arc.forEach((a) => linesOf.set(a.paper, [...(linesOf.get(a.paper) ?? []), String(l.data.name ?? l.label)]));
+  const own = arc.filter((a) => a.role !== "precursor" && a.role !== "challenge");
+  // Most-cited first. A landmark whose count is not known yet ranks first: "landmark" is the
+  // atlas's own judgment that a paper is well known, and a missing count must not demote it.
+  const score = (id: string) => {
+    const p = papers[index.get(id)!];
+    if (p.citations == null) return p.tier === "landmark" ? Number.MAX_SAFE_INTEGER : -1;
+    return p.citations * 10 + (p.tier === "landmark" ? 5 : 0);
+  };
+  const best = own.map((a) => a.paper).filter((id) => !labelled.has(id)).sort((a, b) => score(b) - score(a))[0];
+  if (best) labelled.add(best);
+  const row = rowOf(((l.data.sections ?? []) as string[])[0] ?? "generation");
+  const order = arc.map((a) => index.get(a.paper)!).sort((a, b) => a - b);
+  return { row: row < 0 ? 4 : row, arc: order };
+});
+
+const PAPERS = papers.map((p) => {
+  const rows = ((p.sections ?? []) as string[]).map(rowOf).filter((r) => r >= 0);
+  return {
+    id: p.id,
+    t: String(p.data.title ?? p.label),
+    s: String(p.data.short ?? ""),
+    y: yearOf(String(p.date)),
+    r: rows.length ? [...new Set(rows)] : [4],
+    k: Math.max(0, TIERS.indexOf(String(p.tier))),
+    c: p.citations ?? null,
+    l: labelled.has(p.id) ? 2 : p.tier === "landmark" ? 1 : 0,
+    n: (linesOf.get(p.id) ?? []).slice(0, 3),
+  };
+});
+const payload = JSON.stringify({ rows: ROWS.map((r) => r.short), papers: PAPERS, lines: LINES, base: import.meta.env.BASE_URL });
+const count = PAPERS.length;
+---
+<section class="sky" aria-label="Sky map of the atlas">
+  <canvas class="sky-canvas" role="img"
+    aria-label={`Sky map: ${count} papers placed by date and topic, joined by their research lines.`}></canvas>
+  <div class="sky-inner container">
+    <div class="sky-text">
+      <slot />
+    </div>
+    <div class="sky-plot" aria-hidden="true"></div>
+  </div>
+  <p class="sky-caption container">
+    Each star is one of the {count} papers in the atlas, placed by date and topic; a paper in several topics
+    has a star in each. Threads join the papers of a research line in date order, and the named star in
+    each line is its most-cited paper (other landmarks are named where there is room). Hover a star to see it, click to open it.
+  </p>
+  <div class="sky-tip" hidden></div>
+  <script type="application/json" class="sky-data" set:html={payload}></script>
+</section>
+
+<style>
+  .sky {
+    position: relative;
+    width: 100vw;
+    margin-left: calc(50% - 50vw);
+    margin-top: -2rem;
+    margin-bottom: 2.5rem;
+    background: #0b0d14;
+    color: #eceef0;
+    overflow: hidden;
+  }
+  .sky-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .sky-inner {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 8fr);
+    gap: 2rem;
+    min-height: 34rem;
+    padding-top: 3.5rem;
+  }
+  .sky-text { position: relative; z-index: 1; pointer-events: none; }
+  .sky-text :global(a), .sky-text :global(button) { pointer-events: auto; }
+  .sky-plot { min-height: 30rem; }
+  .sky-caption {
+    position: relative;
+    margin: 0 auto;
+    padding-bottom: 1.5rem;
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    line-height: 1.6;
+    color: #8f95a8;
+    pointer-events: none;
+  }
+  .sky-tip {
+    position: absolute;
+    z-index: 2;
+    max-width: 20rem;
+    padding: 0.55rem 0.7rem;
+    border: 1px solid #3a3f52;
+    border-radius: 8px;
+    background: #141826;
+    color: #eceef0;
+    font-size: 0.8rem;
+    line-height: 1.45;
+    pointer-events: none;
+  }
+  @media (max-width: 900px) {
+    .sky-inner { grid-template-columns: minmax(0, 1fr); min-height: 0; padding-top: 2.5rem; }
+    .sky-plot { min-height: 24rem; }
+  }
+</style>
+
+<script>
+  const COLS = ["#7fce93", "#a7acb8", "#e3b563", "#c1a8ec", "#8fb0e8", "#7fd0c4", "#e78ca3"];
+  const TIER_R = [4.4, 3, 2.5, 2.2, 2];
+
+  // Stable pseudo-random from a paper id, so a star never moves when other papers are added.
+  function hash(s: string, salt: number) {
+    let h = 2166136261 ^ salt;
+    for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+    return ((h >>> 0) % 10000) / 10000;
+  }
+
+  for (const sky of document.querySelectorAll<HTMLElement>(".sky")) {
+    const data = JSON.parse(sky.querySelector(".sky-data")!.textContent!);
+    const cv = sky.querySelector<HTMLCanvasElement>(".sky-canvas")!;
+    const plot = sky.querySelector<HTMLElement>(".sky-plot")!;
+    const tip = sky.querySelector<HTMLElement>(".sky-tip")!;
+    const g = cv.getContext("2d")!;
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const base = String(data.base).replace(/\/?$/, "/");
+    const maxY = Math.max(...data.papers.map((p: any) => p.y)) + 0.6;
+    let W = 0, H = 0, stars: any[] = [], threads: any[] = [], ties: any[] = [], dust: number[][] = [];
+    let narrow = false, box = { x: 0, y: 0, w: 0, h: 0 }, hover: any = null, raf = 0, visible = true;
+
+    // Years before 2020 are few, so they share the first sixth of the axis.
+    const ux = (y: number) => (y < 2020 ? 0.16 * Math.max(0, y - 2012) / 8 : 0.16 + 0.84 * (y - 2020) / (maxY - 2020));
+    const X = (y: number) => box.x + ux(y) * box.w;
+    const rowH = () => box.h / data.rows.length;
+    const rowY = (r: number) => box.y + (r + 0.5) * rowH();
+
+    function layout() {
+      const r = sky.getBoundingClientRect(), pr = plot.getBoundingClientRect();
+      W = r.width; H = r.height;
+      const dpr = window.devicePixelRatio || 1;
+      cv.width = W * dpr; cv.height = H * dpr;
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const x0 = pr.left - r.left + 10;
+      narrow = W < 760;
+      box = { x: x0, y: pr.top - r.top + 8, w: Math.max(200, W - (narrow ? 24 : 200) - x0), h: pr.height - 40 };
+      const jit = rowH() * 0.36;
+      stars = []; ties = [];
+      const at: Record<string, any[]> = {};
+      data.papers.forEach((p: any, i: number) => {
+        const x = X(p.y) + (hash(p.id, 1) - 0.5) * 8;
+        const mine = p.r.map((row: number, k: number) => ({ p, i, row, x, y: rowY(row) + (hash(p.id, 2 + k) - 0.5) * 2 * jit, ph: hash(p.id, 9) * 6.28 }));
+        at[i] = mine; stars.push(...mine);
+        for (let k = 1; k < mine.length; k++) ties.push([mine[k - 1], mine[k]]);
+      });
+      threads = [];
+      data.lines.forEach((l: any) => {
+        const pick = (i: number) => at[i].find((s: any) => s.row === l.row) ?? at[i][0];
+        for (let k = 1; k < l.arc.length; k++) {
+          const a = pick(l.arc[k - 1]), b = pick(l.arc[k]);
+          threads.push({ a, b, cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 - Math.min(40, Math.abs(b.x - a.x) * 0.2) - 6, col: COLS[l.row], ph: hash(a.p.id + b.p.id, 3) });
+        }
+      });
+      dust = Array.from({ length: Math.round(W * H / 4500) }, (_, i) => [hash("d" + i, 4) * W, hash("d" + i, 5) * H, hash("d" + i, 6) * 0.9 + 0.2, hash("d" + i, 7) * 6.28]);
+    }
+
+    function curve(t: any, u: number) {
+      const v = 1 - u;
+      return [v * v * t.a.x + 2 * v * u * t.cx + u * u * t.b.x, v * v * t.a.y + 2 * v * u * t.cy + u * u * t.b.y];
+    }
+
+    function draw(ms: number) {
+      const t = ms / 1000;
+      g.clearRect(0, 0, W, H);
+      for (const [x, y, r, ph] of dust) { g.globalAlpha = 0.2 + 0.15 * Math.sin(t * 0.6 + ph); g.fillStyle = "#9aa3bd"; g.fillRect(x, y, r, r); }
+      g.font = "11px 'JetBrains Mono', monospace";
+      g.globalAlpha = 1; g.fillStyle = "#5d6478"; g.textAlign = "center";
+      let lastX = -1e9;
+      for (let y = 2013; y < maxY; y++) {
+        const x = X(y);
+        if (x - lastX < 42) continue;
+        lastX = x; g.fillRect(x, box.y + box.h + 4, 1, 5); g.fillText(String(y), x, box.y + box.h + 22);
+      }
+      g.textAlign = "left";
+      data.rows.forEach((name: string, r: number) => { g.globalAlpha = 0.75; g.fillStyle = COLS[r]; if (narrow) g.fillText(name, box.x, rowY(r) - rowH() / 2 + 10); else g.fillText(name, box.x + box.w + 22, rowY(r) + 4); });
+      g.lineWidth = 1;
+      for (const [a, b] of ties) { g.globalAlpha = 0.06; g.strokeStyle = "#c9cdd8"; g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke(); }
+      for (const th of threads) {
+        g.globalAlpha = 0.16; g.strokeStyle = th.col; g.beginPath(); g.moveTo(th.a.x, th.a.y); g.quadraticCurveTo(th.cx, th.cy, th.b.x, th.b.y); g.stroke();
+        if (!still) {
+          const u = (t * 0.1 + th.ph) % 1;
+          for (let k = 0; k < 5; k++) {
+            const [x, y] = curve(th, Math.max(0, u - k * 0.03));
+            g.globalAlpha = 0.75 * (1 - k / 5) * Math.sin(Math.PI * u); g.fillStyle = th.col;
+            g.beginPath(); g.arc(x, y, 1.7 - k * 0.2, 0, 6.283); g.fill();
+          }
+        }
+      }
+      const boxes: number[][] = [];
+      // Each line's named paper first, then other landmarks where there is room.
+      const named = stars.filter((s) => s.p.l).sort((a, b) => b.p.l - a.p.l || (b.p.c ?? 0) - (a.p.c ?? 0));
+      for (const s of stars) {
+        const r = TIER_R[s.p.k] * (hover && hover.p === s.p ? 1.6 : 1), tw = still ? 1 : 0.75 + 0.25 * Math.sin(t * 1.2 + s.ph);
+        if (s.p.k === 0) { g.globalAlpha = 0.16 * tw; g.fillStyle = COLS[s.row]; g.beginPath(); g.arc(s.x, s.y, r * 3.2, 0, 6.283); g.fill(); }
+        g.globalAlpha = tw; g.fillStyle = s.p.k === 0 ? "#ffffff" : COLS[s.row];
+        g.beginPath(); g.arc(s.x, s.y, r, 0, 6.283); g.fill();
+      }
+      g.globalAlpha = 0.8; g.fillStyle = "#dfe3ec";
+      for (const s of named) {
+        if (s !== stars.find((o) => o.p === s.p)) continue;
+        const w = g.measureText(s.p.s).width, b = [s.x + 7, s.y - 15, w, 13];
+        if (b[0] + w > box.x + box.w + 12) { b[0] = s.x - 7 - w; }
+        if (boxes.some((o) => b[0] < o[0] + o[2] + 4 && o[0] < b[0] + b[2] + 4 && b[1] < o[1] + o[3] && o[1] < b[1] + b[3])) continue;
+        boxes.push(b);
+        g.globalAlpha = 0.9; g.lineWidth = 3; g.strokeStyle = "#0b0d14"; g.strokeText(s.p.s, b[0], s.y - 5);
+        g.fillStyle = "#e6e9f0"; g.fillText(s.p.s, b[0], s.y - 5);
+      }
+      g.globalAlpha = 1;
+      if (!still && visible) raf = requestAnimationFrame(draw);
+    }
+
+    function restart() { cancelAnimationFrame(raf); raf = requestAnimationFrame(draw); }
+    layout(); restart();
+    new ResizeObserver(() => { layout(); restart(); }).observe(sky);
+    new IntersectionObserver(([e]) => { visible = e.isIntersecting && !document.hidden; if (visible) restart(); }).observe(sky);
+    document.addEventListener("visibilitychange", () => { visible = !document.hidden; if (visible) restart(); });
+
+    function nearest(ev: MouseEvent) {
+      const r = sky.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
+      let best: any = null, d = 100;
+      for (const s of stars) { const e = (s.x - x) ** 2 + (s.y - y) ** 2; if (e < d) { d = e; best = s; } }
+      return best;
+    }
+    sky.addEventListener("mousemove", (ev) => {
+      const s = nearest(ev);
+      if (s === hover) return;
+      hover = s; sky.style.cursor = s ? "pointer" : "";
+      if (!s) { tip.hidden = true; if (still) draw(0); return; }
+      const year = Math.floor(s.p.y), cites = s.p.c == null ? "" : ` · ${s.p.c.toLocaleString()} citations`;
+      tip.textContent = "";
+      const title = document.createElement("strong"); title.textContent = s.p.t; tip.append(title);
+      const meta = document.createElement("div"); meta.style.color = "#a4a9b8";
+      meta.textContent = `${year} · ${["landmark", "core", "strong follow-up", "emerging", "watchlist"][s.p.k]}${cites}`; tip.append(meta);
+      if (s.p.n.length) { const ln = document.createElement("div"); ln.style.color = "#a4a9b8"; ln.textContent = s.p.n.join(" · "); tip.append(ln); }
+      tip.hidden = false;
+      const left = Math.max(8, Math.min(s.x + 14, W - 330));
+      tip.style.left = `${left}px`; tip.style.top = `${Math.max(8, s.y - 10)}px`;
+      if (still) draw(0);
+    });
+    sky.addEventListener("mouseleave", () => { hover = null; tip.hidden = true; sky.style.cursor = ""; });
+    sky.addEventListener("click", (ev) => { const s = nearest(ev); if (s && !(ev.target as HTMLElement).closest("a")) location.href = `${base}papers/${s.p.id}/`; });
+  }
+</script>
