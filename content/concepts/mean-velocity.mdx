@@ -1,0 +1,34 @@
+---
+id: mean-velocity
+title: Average (mean) velocity
+---
+
+## The idea
+
+A flow-matching network predicts the instantaneous velocity at a point, which is the direction the path is heading right now. Following that direction for a large step goes wrong whenever the path curves, which is why flow models need many small steps. Average-velocity methods change what the network predicts. Instead of the direction right now, the network predicts the average velocity over a whole time interval, which is exactly the displacement needed to jump across that interval. If the network can do this for the full interval from noise to data, one evaluation produces an image. The difficulty is training it, because the true average velocity involves an integral that is not available as a training target.
+
+## How it works
+
+[MeanFlow](/papers/meanflow-2025) uses the path $z_t = (1-t)\,x + t\,\epsilon$, so data is at $t=0$ and noise at $t=1$, and the instantaneous velocity of the conditional path is $v = \epsilon - x$. It defines the average velocity between times $r$ and $t$ as
+
+$$u(z_t, r, t) = \frac{1}{t-r}\int_r^t v(z_\tau, \tau)\, d\tau .$$
+
+Differentiating $(t-r)\,u$ with respect to $t$ gives the MeanFlow identity, which relates average and instantaneous velocity without the integral:
+
+$$u(z_t, r, t) = v(z_t, t) - (t-r)\,\frac{d}{dt}\,u(z_t, r, t),$$
+
+where the total derivative is a Jacobian-vector product of $u$ along the tangent $(v, 0, 1)$. A network $u_\theta(z_t, r, t)$ is trained to satisfy it by regressing onto a target built from itself:
+
+$$\mathcal{L}(\theta) = \mathbb{E}\,\big\| u_\theta(z_t, r, t) - \text{sg}(u_{\text{tgt}}) \big\|^2, \quad u_{\text{tgt}} = v - (t-r)\big(v\,\partial_z u_\theta + \partial_t u_\theta\big),$$
+
+with $\text{sg}$ a stop-gradient, so no second-order backpropagation is needed. The only ground-truth signal is the conditional velocity $v$ from flow matching. When $r = t$ the correction term vanishes and the loss is the ordinary [flow matching](/concepts/flow-matching) loss. Sampling replaces the integral by the learned average: $z_r = z_t - (t-r)\,u_\theta(z_t, r, t)$, and one-step generation is $z_0 = z_1 - u_\theta(z_1, 0, 1)$.
+
+[Shortcut models](/papers/shortcut-2024) reach a related object from a different direction. They condition the network on the step size $d$ and output a "shortcut" direction $s(x_t, t, d)$ such that $x_{t+d} = x_t + s\,d$, which is the average velocity over the step. Their notation has data at $t=1$ and noise at $t=0$. Training combines flow matching at the smallest step with a self-consistency target for step $2d$: one large shortcut should equal the average of two consecutive half-size shortcuts, $s(x_t,t,2d) = \tfrac12 s(x_t,t,d) + \tfrac12 s(x_{t+d}',t+d,d)$, using the model's own stop-gradient prediction.
+
+## Where it shows up
+
+Both are in [the natively few-step line](/lines/line-one-step-objectives), together with [IMM](/papers/imm-2025), which instead matches distributions between marginals of an interpolant with a moment-matching loss and, with a single particle and the negative squared-L2 energy kernel, reduces to the [consistency model](/concepts/consistency-models) loss. MeanFlow reports FID 3.43 at one function evaluation on ImageNet 256x256, trained from scratch with no distillation (240 epochs), and 2.20 at two evaluations with a longer 1000-epoch run, against DiT-XL at 2.27 and SiT-XL at 2.06 in the paper's table (2.15 in its text) with 250 steps and guidance (same XL/2 backbone; not a compute-matched comparison). Shortcut models were trained in a latent space with a DiT backbone. With DiT-XL they reach FID 10.6 at one step and 3.8 at 128 steps on ImageNet 256, with classifier-free guidance used only at the smallest step size. The two are separate papers with different training setups, so the gap between 10.6 and 3.43 is not a controlled comparison. IMM reports 1.99 FID at 8 steps with DiT-XL/2 and guidance 1.5.
+
+## Trade-offs and limits
+
+The target needs a Jacobian-vector product through the network, which MeanFlow describes as a single backward-pass-like computation, and the training target is a moving one because the network supplies its own derivatives. An ablation in the paper shows that training only on $r = t$ (plain flow matching) gives no usable one-step results, so the mix of $r \ne t$ samples matters. Guidance is baked into the learned field in MeanFlow, so one-step sampling needs no second evaluation. In shortcut models the guidance scale must be fixed before training, and the authors concede a gap remains between one-step and many-step quality. All results here are on class-conditional ImageNet, or on CelebA-HQ in the shortcut paper, not on text-to-image. Compared with [consistency models](/concepts/consistency-models), which predict where a trajectory ends, an average velocity is defined for any pair of times, and MeanFlow says its identity follows from the definition with no extra consistency constraint. Whether these objectives scale to frontier text-to-image remains open; see also [drifting](/concepts/drifting) for a different route to one-step generation.

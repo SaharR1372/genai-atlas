@@ -1,0 +1,28 @@
+---
+id: cfg
+title: Classifier-free guidance
+---
+
+## The idea
+
+[Classifier guidance](/concepts/classifier-guidance) sharpens a diffusion model's output toward a condition by borrowing gradients from a separate classifier. Classifier-free guidance (CFG) gets the same effect from the diffusion model alone. During training, the condition (a class label or a text prompt) is randomly thrown away some of the time, so one network learns both to generate with the condition and to generate without it. At sampling time we run the network twice, once with the condition and once without, and push the result *away from* the unconditional prediction and *toward* the conditional one. The further we push, the more the image obeys the condition and the less varied the images are.
+
+## How it works
+
+[Ho and Salimans](/papers/cfg-2022) train one network $\epsilon_\theta(z_\lambda,c)$ that predicts the noise in $z_\lambda$ (the noisy image at log signal-to-noise ratio $\lambda$) given a condition $c$. In training, $c$ is replaced by a null token $\varnothing$ with probability $p_{\mathrm{uncond}}$; the loss is the usual noise-prediction loss from [the diffusion objective](/concepts/diffusion-objective). At sampling, with guidance weight $w$, the prediction used in place of $\epsilon_\theta(z_\lambda,c)$ is
+
+$$\tilde\epsilon_\theta(z_\lambda,c)=(1+w)\,\epsilon_\theta(z_\lambda,c)-w\,\epsilon_\theta(z_\lambda)=\epsilon_\theta(z_\lambda)+(1+w)\big(\epsilon_\theta(z_\lambda,c)-\epsilon_\theta(z_\lambda)\big),$$
+
+where $\epsilon_\theta(z_\lambda)=\epsilon_\theta(z_\lambda,\varnothing)$ is the unconditional prediction. The difference of the two predictions is the direction that the condition adds; the formula extrapolates past the conditional prediction, along that direction, away from the unconditional one. The weight $w=0$ is ordinary conditional sampling. The paper's sampler can be swapped for another, such as DDIM.
+
+Why this resembles classifier guidance: classifier guidance samples from $p(z\mid c)\,p(c\mid z)^w$. By Bayes' rule an *implicit classifier* $p^i(c\mid z)\propto p(z\mid c)/p(z)$ exists, and the difference of the two score estimates is its gradient (up to the scale in the noise-prediction parameterization). The paper cautions that the learned scores are not exact, so the formula is inspired by this classifier rather than equal to the gradient of one, and that the sampler cannot be read as an adversarial attack on a classifier.
+
+**Notation differs between papers.** [GLIDE](/papers/glide-2021) writes $\hat\epsilon=\epsilon_\theta(x_t\mid\varnothing)+s\,(\epsilon_\theta(x_t\mid c)-\epsilon_\theta(x_t\mid\varnothing))$ with scale $s$. This is the same formula with $s=1+w$, so "scale 1" in GLIDE's notation is no guidance and "$w=0$" in the original.
+
+## Where it shows up
+
+The CFG paper evaluates on class-conditional ImageNet (area-downsampled, 64x64 and 128x128), finds the best FID at small guidance ($w=0.1$ or $0.3$, depending on the dataset) and the best Inception score at strong guidance ($w\ge4$), with a monotone trade between the two. It is framed as a proof of concept, not a record attempt. GLIDE then took it from class labels to free-form text: it replaced captions with an empty sequence (20% of the time in its fine-tuning stage), and in a human evaluation raters preferred classifier-free guidance over CLIP guidance on photorealism and caption similarity. The paper's arXiv posting (2022-07) is later than GLIDE (2021-12), which already used it (a short version of the paper appeared at the NeurIPS 2021 Workshop on Deep Generative Models). In the atlas, [the guidance and sampling line](/lines/line-guidance-sampling) treats most later work as refinements of it: [guidance interval](/papers/guidance-interval-2024) (guidance is harmful early and pointless late, so apply it in a middle interval), [CFG++](/papers/cfgpp-2024) (oversaturation as guidance pushing samples off the data manifold), [autoguidance](/papers/autoguidance-2024) (guide with a weaker version of the same model instead of an unconditional one), [APG](/papers/apg-2024) (splits the update into parallel and orthogonal parts), and [rectified CFG](/papers/rectified-cfg-2025) (a replacement for flow models, since the diffusion-era formulation is mismatched to straight-path transport).
+
+## Trade-offs and limits
+
+Each sampling step needs two forward passes (conditional and unconditional), which the authors flag as a disadvantage against a classifier that can be smaller and faster. On their ImageNet 128x128 model, the $T=256$ setting outperforms ADM-G, which used about 256 steps, but costs twice the evaluations per step; the evaluation-matched $T=128$ setting underperforms ADM-G on FID. Guidance trades diversity for fidelity, and strong weights oversaturate, which is the motivation for the follow-up papers above. Condition dropout lets one model serve both roles, but guidance is bounded by what the trained model already represents, and guidance methods that avoid the unconditional branch, such as autoguidance, need a separately trained guiding model.

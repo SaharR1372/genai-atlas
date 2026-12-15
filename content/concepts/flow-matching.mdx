@@ -1,0 +1,32 @@
+---
+id: flow-matching
+title: Flow matching / rectified flow
+---
+
+## The idea
+
+A generative model has to turn noise into images. Diffusion models do this by learning to undo a gradual noising process. Flow matching takes a more direct route: pick a simple path from each noise sample to a data sample, such as a straight line, and train a network to predict the direction of travel along that path at every point and time. That direction is a velocity, so the network is a velocity field. To generate an image, start from pure noise and follow the velocity field for a number of small steps, like integrating a differential equation. Training is plain regression, with no simulation of the flow during training, and the path is a design choice instead of a consequence of a noising schedule.
+
+## How it works
+
+Take a noise sample $x_0 \sim \mathcal{N}(0, I)$ and a data sample $x_1$. [Lipman et al. (2023)](/papers/flow-matching-2023) define a conditional probability path for each data sample. In the optimal-transport case it is a straight line: the mean moves linearly from $0$ to $x_1$ while the standard deviation shrinks linearly from $1$ to a small $\sigma_{\min}$. Taking $\sigma_{\min} \to 0$, the point at time $t \in [0,1]$ and the velocity of that point are
+
+$$x_t = (1-t)\,x_0 + t\,x_1, \qquad \frac{d x_t}{dt} = x_1 - x_0 .$$
+
+The conditional flow matching loss regresses the network $v_\theta(x, t)$ onto this per-example velocity:
+
+$$\mathcal{L}_{\text{CFM}}(\theta) = \mathbb{E}_{t,\,x_0,\,x_1}\,\big\| v_\theta(x_t, t) - (x_1 - x_0) \big\|^2 .$$
+
+Lipman et al. prove that this per-example loss has the same gradient with respect to $\theta$ as the intractable loss that regresses the true marginal velocity field, so the network learns the marginal field: the average of $x_1 - x_0$ over all pairs whose path passes through the current point. [Rectified flow](/papers/rectified-flow-2023) (Liu et al., 2022) derives the same least-squares objective independently, with the same linear interpolation. Both use $t=0$ for noise and $t=1$ for data. [SiT](/papers/sit-2024), [SD3](/papers/sd3-2024), and [MeanFlow](/papers/meanflow-2025) reverse this, with $t=0$ at data and $t=1$ at noise, so the sign of the velocity flips.
+
+Sampling draws $x_0$ from the Gaussian and integrates $\frac{dx}{dt} = v_\theta(x,t)$ from $t=0$ to $t=1$ with an ODE solver. The simplest solver is Euler: $x_{t+\Delta t} = x_t + \Delta t\, v_\theta(x_t, t)$. Each step is one network evaluation.
+
+The relation to diffusion is a matter of path and weighting. Lipman et al. show the Gaussian diffusion paths are special cases of their family, and that the straight optimal-transport path seems to train faster and sample in fewer steps than the diffusion paths. SD3 writes the same thing as a weighted noise-prediction loss: its rectified-flow loss can be written as a reweighted noise-prediction loss. SiT separates the pieces: the path, the prediction target, and the sampler can each be changed on their own (see the [interpolant framework](/concepts/interpolant-framework)).
+
+## Where it shows up
+
+Flow matching and rectified flow are the origin of [the flow matching line](/lines/line-flow-matching). Rectified flow adds reflow: train a new flow on the noise and data pairs produced by the first flow, which straightens the paths so that few Euler steps suffice. SiT reports SiT-XL beating DiT-XL at matched size and compute, with the caveat that the gain comes from the whole recipe (continuous time, velocity target, linear interpolant, sampler). SD3 takes rectified flow to 8B-parameter text-to-image models and samples timesteps from a logit-normal distribution so training focuses on intermediate noise levels. Its large formulation study found this sampler, with location 0 and scale 1, had the best average rank among the compared formulations. Many later concepts in the atlas start from a flow-matching network: [average velocity](/concepts/mean-velocity), [transition matching](/concepts/transition-matching), and [online RL](/concepts/online-rl) all modify or build on the velocity field.
+
+## Trade-offs and limits
+
+The straight path is straight for each noise and data pair, but the network learns the average over pairs, and that marginal field can still curve. Lipman et al. note that the conditional OT path being optimal does not make the marginal field an optimal-transport solution. [The shortcut paper](/papers/shortcut-2024) makes the practical point: following the predicted average direction with a large step lands at an average of several plausible images, so one-step sampling from a plain flow-matching model fails without further work, which is what reflow, [distillation](/concepts/few-step-distillation), and the [natively few-step objectives](/lines/line-one-step-objectives) address. Dropping the diffusion machinery also drops its theory of noise-level weighting; SD3's timestep sampler is one way to put that choice back. Whether path straightness in theory carries over to a given latent space is an open question the atlas tracks as `transport-path-straightness`. A flow-matching model is deterministic once started, which matters for [online RL](/concepts/online-rl), where exploration needs randomness. Compared with [diffusion-style prediction](/concepts/diffusion-objective), the paper reports that the straight path seems to train faster and sample in fewer steps, and the evidence for quality gains comes from combined recipes, not from the loss alone.

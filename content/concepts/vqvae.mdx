@@ -1,0 +1,30 @@
+---
+id: vqvae
+title: VQ-VAE / VQGAN
+---
+
+## The idea
+
+Language models work on discrete tokens drawn from a fixed vocabulary. To reuse that machinery for images, you need a way to turn an image into a short sequence of token ids and back. A VQ-VAE does this with an autoencoder whose bottleneck is a **codebook**: a learned table of vectors. Each spot in the encoder's output is replaced by its closest codebook entry, so the image becomes a grid of integer indices. A second model, such as a transformer, can then learn to generate those indices one at a time. VQGAN is the version that made this practical for larger images by training the autoencoder with perceptual and adversarial losses.
+
+## How it works
+
+In [van den Oord et al., 2017](https://arxiv.org/abs/1711.00937), the codebook is $e \in \mathbb{R}^{K\times D}$: $K$ entries of dimension $D$. The encoder output $z_e(x)$ is quantized by nearest-neighbor lookup, $z_q(x) = e_k$ with $k = \arg\min_j \|z_e(x) - e_j\|_2$, and the decoder receives $z_q(x)$.
+
+Nearest-neighbor lookup has no gradient, so the paper uses a **straight-through** estimator: in the backward pass the gradient at the decoder input is copied unchanged to the encoder output. The codebook gets no gradient from reconstruction, so two extra terms are added:
+
+$$L = L_{\text{rec}} + \|\text{sg}[z_e(x)] - e\|_2^2 + \beta\,\|z_e(x) - \text{sg}[e]\|_2^2$$
+
+Here $L_{\text{rec}}$ is the reconstruction loss (the paper writes it as $\log p(x\mid z_q(x))$) and $\text{sg}$ is the stop-gradient operator, the identity in the forward pass with zero gradient. The second term pulls codebook entries toward the encoder outputs assigned to them. The third, the **commitment loss**, keeps the encoder output from drifting away from the codebook. The paper uses $\beta = 0.25$ and reports little change for $\beta$ from 0.1 to 2.0. Because the prior over codes is held uniform during training, the KL term is constant and ignored; a PixelCNN or WaveNet prior is fitted over the codes afterward.
+
+[VQGAN (Esser et al., 2020)](/papers/vqgan-2020) keeps this quantizer but replaces the reconstruction term with a perceptual loss and adds a patch-based discriminator, weighted by an adaptive factor computed from gradients at the decoder's last layer. Then a GPT-2-style transformer models the index sequence in raster order.
+
+## Where it shows up
+
+[VQ-VAE](/papers/vq-vae-2017) and [VQGAN](/papers/vqgan-2020) both sit in the [discrete-token line](/lines/line-discrete-tokens). Typical VQGAN settings use a 1024-entry codebook and 16x16 token sequences. [LDM](/papers/ldm-2022) borrowed the quantizer as one of its two regularizers for a diffusion latent (see [VAE latent](/concepts/vae-latent)). [TokenFlow](/papers/tokenflow-2024) is a later codebook design (see [hybrid semantic + detail codebooks](/concepts/hybrid-semantic-detail)).
+
+## Trade-offs and limits
+
+VQ-VAE's authors report 4.67 bits/dim on CIFAR10 against 4.51 for a continuous VAE with the same architecture, so the discrete code costs some likelihood. They also say the straight-through gradient and the likelihood are approximations, and that ImageNet reconstructions look slightly blurrier than the originals, which is what VQGAN's perceptual and adversarial losses target.
+
+VQGAN's paper states that reconstruction quality degrades beyond a critical downsampling factor (f=16 for faces), which bounds sample quality, and that its best-reconstructing hierarchical setting gives an impractically long sequence. Its ImageNet codebook of 16384 entries used only 973 codes. Unlike the continuous [VAE latent](/concepts/vae-latent), a discrete code pairs with generators that predict indices, as in [raster AR](/concepts/raster-ar) or [masked-token prediction](/concepts/masked-token-prediction).

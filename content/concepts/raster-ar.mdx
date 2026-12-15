@@ -1,0 +1,26 @@
+---
+id: raster-ar
+title: Next-token (raster-order) autoregression
+---
+
+## The idea
+
+Language models write text one token at a time, each token predicted from everything before it. The same recipe works for images if the image is first turned into a sequence of discrete tokens, which is what a [VQ tokenizer](/concepts/vqvae) does: it compresses the image into a grid of integer codes from a learned codebook. Raster-order autoregression reads that grid left to right, top to bottom, like text, and trains a transformer to predict each code from the codes before it. To generate, the model samples one code at a time, and a decoder turns the finished grid back into pixels. The appeal is that images can reuse the architecture, training loss and scaling habits of language models.
+
+## How it works
+
+There are two stages. First a tokenizer maps an image to a grid of indices. In [VQGAN](/papers/vqgan-2020) this is a convolutional autoencoder with a codebook, trained with perceptual and patch-adversarial losses. Then the grid is flattened in a fixed order into a sequence $s=(s_1,\dots,s_N)$ and a transformer models its likelihood with the chain rule:
+
+$$p(s)=\prod_{i=1}^{N} p(s_i \mid s_{<i}), \qquad \mathcal{L}_{\text{Transformer}}=\mathbb{E}_{x\sim p(x)}\big[-\log p(s)\big].$$
+
+Here $s_i$ is the codebook index at position $i$ and $s_{<i}$ are all earlier positions in the chosen order. This is ordinary cross-entropy over the codebook, using teacher forcing: during training the model sees the true earlier tokens. Conditioning on $c$ (a class label, or text) just adds it to the context, $p(s\mid c)=\prod_i p(s_i\mid s_{<i},c)$. [VQGAN](/papers/vqgan-2020) prepends the condition to the sequence. [Parti](/papers/parti-2022) instead uses an encoder-decoder transformer: a text encoder reads the prompt and a causally masked decoder predicts 1024 image tokens (a 32x32 grid for a 256x256 image) from a ViT-VQGAN tokenizer. The paper reports that at 350M to 750M parameters the encoder-decoder variant beat a decoder-only one. [LlamaGen](/papers/llamagen-2024) goes the other way and uses a plain Llama-style decoder (RMSNorm, SwiGLU, 2D rotary position embeddings) on a retuned tokenizer, with class conditioning given as the first token. It also borrows [classifier-free guidance](/concepts/cfg) from diffusion.
+
+The transformer's attention cost limits the sequence length. VQGAN handles megapixel images by training on crops and sampling with a sliding attention window.
+
+## Where it shows up
+
+This is the baseline objective of [the discrete-token line](/lines/line-discrete-tokens). [VQGAN](/papers/vqgan-2020) (2020) is the worked two-stage recipe. [Parti](/papers/parti-2022) scales it to 20B parameters for text-to-image and reports zero-shot FID 7.23 on MS-COCO, close to Imagen's 7.27 (different model families and budgets, so not a matched comparison). [LlamaGen](/papers/llamagen-2024) reports FID 2.18 for its 3.1B model with guidance 1.65 on class-conditional ImageNet (Table 6; 384x384 samples resized to 256x256), against 2.27 for DiT-XL/2. The later concepts [masked token prediction](/concepts/masked-token-prediction), [next-scale autoregression](/concepts/next-scale-ar) and [continuous tokens](/concepts/continuous-tokens) each change one piece of this recipe.
+
+## Trade-offs and limits
+
+Generation takes one network evaluation per token, so a 256-token image needs 256 sequential steps (1024 for Parti). Key-value caching helps but the step count is fixed by the grid size. The raster order is also arbitrary for images: each token sees only the tokens earlier in raster order (every row above, plus those to its left in its own row), so the model cannot condition on the rest of the canvas, and flattening a 2D grid separates vertical neighbors. [MaskGIT](/papers/maskgit-2022) attacks the speed and one-directional context; [VAR](/papers/var-2024) changes the unit of prediction from a token to a scale. Quality is also capped by the tokenizer, because every image must pass through a finite codebook. [Fluid](/papers/fluid-2024) compares raster-order discrete models with random-order continuous models in text-to-image scaling and reports that the raster-order discrete models plateau near 1B parameters while the random-order continuous ones keep improving to 3B.

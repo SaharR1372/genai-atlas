@@ -1,0 +1,28 @@
+---
+id: normalizing-flow
+title: Normalizing flow
+---
+
+## The idea
+
+A normalizing flow turns a simple distribution, such as Gaussian noise, into the data distribution through a chain of steps that can each be undone exactly. Because every step is invertible, we can run it forward (image to noise) to score how likely an image is, and backward (noise to image) to generate one. Training is straightforward maximum likelihood, with no adversarial game and no variational bound: the model gives the exact probability of every image. The price is that every layer must be built so that it is invertible and its change of volume can be computed cheaply, which restricts what architectures are allowed.
+
+## How it works
+
+Let $f$ be an invertible map from data $x$ to a latent $h=f(x)$ of the same dimension, with a simple prior $p_H$ (a Gaussian). The change-of-variables rule gives the exact density, as written in [NICE](https://arxiv.org/abs/1410.8516) ([Dinh et al., 2014](https://arxiv.org/abs/1410.8516)):
+
+$$p_X(x)=p_H\big(f(x)\big)\,\Big|\det\frac{\partial f(x)}{\partial x}\Big|.$$
+
+Training maximizes $\log p_X(x)$ on data. The design problem is making both the inverse and the Jacobian determinant cheap. NICE used *coupling layers*; [RealNVP](https://arxiv.org/abs/1605.08803) (Dinh et al., 2016) generalized them to the affine coupling layer: split the input into $x_{1:d}$ and $x_{d+1:D}$, keep the first part, and transform the rest by
+
+$$y_{1:d}=x_{1:d},\qquad y_{d+1:D}=x_{d+1:D}\odot\exp\big(s(x_{1:d})\big)+t(x_{1:d}),$$
+
+with $s$ and $t$ arbitrary networks. The Jacobian is triangular, so its determinant is $\exp\big(\sum_j s(x_{1:d})_j\big)$, and the inverse is immediate, however complex $s$ and $t$ are. RealNVP stacks such layers with checkerboard and channel-wise masks and a multi-scale structure. [Glow](https://arxiv.org/abs/1807.03039) (Kingma and Dhariwal, 2018) adds an activation normalization layer and an invertible $1\times1$ convolution in each step. Sampling runs the inverse from a draw of the prior.
+
+## Where it shows up
+
+Flows are background until the line the atlas calls [the normalizing-flow revival](/lines/line-normalizing-flows). [TarFlow](/papers/tarflow-2024) (2024-12) makes each flow block a causal Vision Transformer over image patches, a block autoregressive affine transform in which each token is shifted and scaled using only the tokens before it, with the ordering alternating between blocks. Trained end to end by maximum likelihood with noise augmentation, a score-based denoising step at sampling time and a guidance method, it reports ImageNet 64x64 conditional FID of 2.66 to 2.90 (guidance weight searched on FID), inside the 1.55 to 2.92 range the atlas records for the paper's diffusion baselines, with a gap at 128x128. [STARFlow](/papers/starflow-2025) (2025-06) scales this to high resolution in a pretrained autoencoder's latent space; on ImageNet-256 switching from pixels to latent lowers FID from 4.69 to 2.40 (its Table 1). Flows also meet diffusion directly: [Score SDE](/papers/score-sde-2020)'s probability flow ODE is a continuous invertible map and uses the same change-of-variables machinery to compute exact likelihoods.
+
+## Trade-offs and limits
+
+Invertibility gives exact likelihood for the flow itself and an inverse by construction, which matters for editing and inverse problems; standard diffusion training optimizes a variational bound, though Score SDE's probability flow ODE does recover exact likelihoods. TarFlow's sampling is inevitably sequential along the autoregression direction, and its authors say efficient sampling was not the focus. STARFlow's latent system maximizes an ELBO with a frozen encoder, so its pixel-space objective is a bound, not exact, and its training needs noise injection and a separately fine-tuned decoder. Per the atlas, flows are far less validated than diffusion at frontier scale, and both flow papers cited here, TarFlow and STARFlow, are from one lab (Apple), with no independent replication found, so the narrow evidence base is itself a limit. Compare [diffusion](/concepts/diffusion-objective) and [flow matching](/concepts/flow-matching), which share the "transform noise to data" picture without requiring an invertible architecture.

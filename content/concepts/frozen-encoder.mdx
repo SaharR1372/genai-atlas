@@ -1,0 +1,26 @@
+---
+id: frozen-encoder
+title: Frozen encoder + trained decoder
+---
+
+## The idea
+
+Every latent-diffusion system needs a space to generate in. The usual route trains an autoencoder from scratch so that the space is good at reconstructing pixels. The frozen-encoder idea does the opposite: take a vision model that was already trained for understanding (DINOv2, SigLIP 2, MAE), never touch its weights, and use its output features as the latent. Only a decoder is trained, to turn those features back into pixels. The generator then works in a space that already knows what is in the image.
+
+## How it works
+
+The [Representation Autoencoder (RAE)](https://arxiv.org/abs/2510.11690) pairs a frozen encoder $E$ with a trained decoder $D$. The paper uses DINOv2-B, SigLIP2-B or MAE-B as $E$ and a ViT-XL as $D$, trained with L1, LPIPS and adversarial losses. Unlike a [VAE latent](/concepts/vae-latent), this keeps roughly 256 tokens for a 256x256 image but each token has high dimension (768 channels).
+
+Three things were needed to make diffusion work in that space:
+
+- **Width.** The denoiser's width must reach the token dimension (see [DiT^DH](/concepts/dit-dh)).
+- **A dimension-dependent noise shift.** Using the resolution shift of Esser et al., the shifted timestep is $t_m = \frac{\alpha t_n}{1+(\alpha-1)t_n}$ with $\alpha = \sqrt{m/n}$, where $n$ and $m$ are the base and actual input dimensions. In the paper this took gFID from 23.08 to 4.81.
+- **Noise-augmented decoding.** The decoder sees only the finitely many clean latents of the training set, but must decode diffusion samples, which are not exactly on that set. Training $D$ on latents plus Gaussian noise took gFID from 4.81 to 4.28.
+
+## Where it shows up
+
+[RAE](/papers/rae-2025) is a key development of [representation-space generation](/lines/line-representation-latent). [SVG](/papers/svg-2025) reached a related conclusion in the same month with frozen DINOv3, adding a small trained residual encoder for fine detail. Earlier, [unCLIP](/papers/unclip-2022) generated into a frozen CLIP embedding, although with a different recipe. RAE reports reconstruction FID of 0.49 for DINOv2-B with a ViT-XL decoder, against 0.62 for SD-VAE. Linear-probe accuracy on ImageNet is inherited from the encoder, while SD-VAE's is about 8%.
+
+## Trade-offs and limits
+
+Freezing the encoder means the decoder carries the whole fidelity burden, because features trained for understanding discard high-frequency detail. This is why the atlas flags the open problem of [semantic latents losing detail needed for editing](/problems#semantic-latent-detail-loss), and why the [hybrid line](/lines/line-latent-hybrid) tries to add detail back. The latent is also high-dimensional, which complicates sampling and distillation: [one 2026 study in the atlas](/papers/distilling-rae-2026) finds these latents strongly anisotropic. The alternative that keeps a trained encoder but aligns either the latent or the denoiser's hidden states with a foundation model's features is [representation alignment](/concepts/representation-alignment). RAE's ablations bound the claim: raw pixels at the same token dimension (768) reach far worse FID, so high dimensionality alone does not explain the result.

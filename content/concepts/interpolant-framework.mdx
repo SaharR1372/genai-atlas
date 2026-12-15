@@ -1,0 +1,38 @@
+---
+id: interpolant-framework
+title: Stochastic interpolant framework
+---
+
+## The idea
+
+Diffusion models and flow matching models look like different families, but both start from the same picture: a noisy version of an image is a blend of the clean image and random noise, and the blend changes with time. The interpolant framework makes that blend explicit and treats everything around it as a separate setting. You choose how the clean image and the noise are mixed over time (the interpolant), what the network predicts (noise, score, or velocity), and how you sample (a deterministic ODE or a stochastic SDE). Classic diffusion and flow matching then become two particular combinations of settings, and you can change one setting at a time and see what it does.
+
+## How it works
+
+The [SiT paper](/papers/sit-2024) writes the general process as
+
+$$x_t = \alpha_t\, x_* + \sigma_t\, \varepsilon, \qquad t \in [0,1],$$
+
+where $x_*$ is a data sample, $\varepsilon \sim \mathcal{N}(0, I)$ is noise, and $\alpha_t$ and $\sigma_t$ are differentiable schedules with $\alpha_0 = \sigma_1 = 1$ and $\alpha_1 = \sigma_0 = 0$. This convention puts data at $t=0$ and noise at $t=1$, the opposite of the original [flow matching](/concepts/flow-matching) paper. Two interpolants SiT tests are the linear one, $\alpha_t = 1-t$ and $\sigma_t = t$, and the generalized variance-preserving (GVP) one, $\alpha_t = \cos(\tfrac{\pi}{2}t)$ and $\sigma_t = \sin(\tfrac{\pi}{2}t)$. Standard score-based diffusion (SBDM-VP in the paper) defines $\alpha_t$ and $\sigma_t$ indirectly through a forward SDE, which fixes them; the interpolant view drops that link and allows any schedule satisfying the stated conditions.
+
+Given the interpolant, the velocity is the conditional expectation of the path's time derivative,
+
+$$v(x,t) = \mathbb{E}\big[\dot\alpha_t\, x_* + \dot\sigma_t\, \varepsilon \,\big|\, x_t = x\big],$$
+
+and it is learned by regression:
+
+$$\mathcal{L}_v(\theta) = \int_0^1 \mathbb{E}\,\big\| v_\theta(x_t, t) - \dot\alpha_t\, x_* - \dot\sigma_t\, \varepsilon \big\|^2\, dt .$$
+
+The score $s(x,t) = \nabla \log p_t(x)$ is linearly related to the velocity, so one network is enough. Sampling then has two forms with the same marginal distributions at every time: the probability-flow ODE $\dot X_t = v(X_t, t)$, and the reverse-time SDE
+
+$$dX_t = v(X_t,t)\,dt - \tfrac12 w_t\, s(X_t,t)\,dt + \sqrt{w_t}\, d\bar W_t,$$
+
+with $\bar W_t$ a reverse-time Wiener process. The diffusion coefficient $w_t \ge 0$ can be any nonnegative function and is chosen after training, because it does not change $v$ or $s$. The idea comes from the stochastic interpolants work of Albergo and colleagues, cited by SiT as [Albergo, Boffi and Vanden-Eijnden (2023)](https://arxiv.org/abs/2303.08797). The earlier [Albergo and Vanden-Eijnden paper](https://arxiv.org/abs/2209.15571) builds normalizing flows from interpolants and gets a quadratic loss for the velocity.
+
+## Where it shows up
+
+SiT is the atlas paper that turns the framework into an experiment. It keeps the [DiT](/concepts/dit) backbone fixed and changes one choice at a time on ImageNet 256x256. On SiT-B at 400K steps, moving from a discrete-time DDPM noise-prediction baseline (FID 44.2) to a velocity target under the same variance-preserving path gives 39.8. Switching to the linear interpolant gives 34.8 and to GVP gives 34.6. Sampling with an SDE using the KL-optimal diffusion coefficient lowers the GVP model to 32.9. SiT-XL, with [classifier-free guidance](/concepts/cfg) 1.5 and the SDE sampler, reaches FID-50K 2.06 at 256x256 (7M training steps) against DiT-XL's 2.27, and 2.62 against 3.04 at 512x512 (3M training steps). It sits in [the flow matching line](/lines/line-flow-matching) as evidence. [SD3](/papers/sd3-2024) uses a linear path with a velocity target at text-to-image scale.
+
+## Trade-offs and limits
+
+The framework is a lens and a recipe for ablations; it does not by itself say which combination to use. SiT's own finding is that the best diffusion coefficient depends on the prediction target and the interpolant, so each configuration needs checking. The ODE sampler converges faster with fewer function evaluations, while the SDE reaches a lower final FID with a larger budget. Some choices are numerically fragile: for the linear and GVP interpolants the KL-optimal $w_t$ diverges as $t \to 1$, so the SDE is hard to integrate near the noise end, and SiT-XL uses a regularized version. The evidence is ImageNet class-conditional generation at two resolutions, with the exact DiT architecture. The ordering of the design choices measured there is not a guarantee for text-to-image models. SiT's gain over DiT comes from combining the best choice at each design axis, and the one-at-a-time ablations attribute part of it to the prediction target, the interpolant and the sampler.

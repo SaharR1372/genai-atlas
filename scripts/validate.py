@@ -307,6 +307,14 @@ def run(data_dir: Path = DATA_DIR, content_dir: Path = CONTENT_DIR, root: Path =
             for pid in entity.get("key_papers", []):
                 check_id_exists(pid, f"{src} transition.key_papers -> '{pid}'", {"papers"})
 
+        elif etype == "concepts":
+            for pid in entity.get("introduced_by", []) or []:
+                check_id_exists(pid, f"{src} concept.introduced_by -> '{pid}'", {"papers"})
+            for cid in entity.get("prerequisites", []) or []:
+                check_id_exists(cid, f"{src} concept.prerequisites -> '{cid}'", {"concepts"})
+                if cid == entity["id"]:
+                    errors.append(f"{src}: a concept cannot be its own prerequisite")
+
         elif etype == "paths":
             for step in entity.get("steps", []):
                 check_id_exists(step["id"], f"{src} path.steps -> '{step['id']}'")

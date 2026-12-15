@@ -1,0 +1,28 @@
+---
+id: pixels
+title: Pixels
+---
+
+## The idea
+
+The simplest way to generate an image with a diffusion model is to give it exactly what an image is: a grid of pixel values. The noise is added to the pixels, and the network denoises pixels. No separate compressor (tokenizer or autoencoder) is trained first, and there is no learned latent space to go wrong. The catch is size. A $256\times256$ RGB image has nearly 200,000 numbers, and every denoising step has to process all of them, so much of the history of pixel-space generation is about managing resolution.
+
+## How it works
+
+The objective is the one from [the diffusion objective](/concepts/diffusion-objective), applied directly to image values scaled to $[-1,1]$. [DDPM](/papers/ddpm-2020) did this on CIFAR10 ($32\times32$) and on $256\times256$ images (LSUN, CelebA-HQ) with a [UNet](/concepts/unet). [ADM](/papers/adm-classifier-guidance-2021) pushed pixel diffusion to ImageNet at 128, 256 and 512 pixels and, with [classifier guidance](/concepts/classifier-guidance), reported FIDs of 2.97, 4.59 and 7.72 respectively.
+
+Three strategies for resolution appear in the atlas.
+
+**Cascades.** Generate small, then super-resolve with further diffusion models. [CDM](/papers/cdm-2021) chains a $32\times32$ base model, a $32\to64$ super-resolution model, and a $64\to128$ or $64\to256$ model. Its key addition is *conditioning augmentation*: during training the low-resolution input is corrupted (Gaussian noise at low resolutions, Gaussian blur at 128 and 256), so the super-resolution stage tolerates artifacts in what an earlier stage generated which limits how errors compound. ADM likewise uses two-stage upsampling (64 to 256, 128 to 512) and reports that it combines with guidance. [Imagen](/papers/imagen-2022) applies the pattern to text-to-image with a 64x64 base and two super-resolution stages to 1024x1024.
+
+**One shifted model.** [Simple diffusion](/papers/simple-diffusion-2023) asks whether one end-to-end model can match cascades and latent diffusion. Its changes: shift the noise schedule with resolution, $\mathrm{SNR}_{\text{shift}}(d\times d)(t)=\mathrm{SNR}_{64\times64}(t)\cdot(64/d)^2$, so a larger image is corrupted as much as a $64\times64$ one would be at the same time; put extra capacity at the $16\times16$ feature maps; add dropout but not at the highest resolution; downsample at high resolution. The paper argues for comparability, not that cascades are unnecessary.
+
+**Single-stage pixel transformers.** The 2025-2026 [pixel-space line](/lines/line-pixel-space) drops both the tokenizer and the cascade: [PixNerd](/papers/pixnerd-2025) and [JiT](/papers/jit-2025) generate pixels with one model, JiT arguing that predicting the clean image on large patches (rather than the noise) makes a plain transformer competitive.
+
+## Where it shows up
+
+Lines: [cascaded and multiscale pixel diffusion](/lines/line-cascaded-pixel) (2021 onward, marked superseded in attention rather than refuted) and [single-stage pixel transformers](/lines/line-pixel-space) (marked contested). Other pixel-space entries include [hdit](/papers/hdit-2024), [SiD2](/papers/sid2-2024) and [PixelFlow](/papers/pixelflow-2025). The alternative is to diffuse in a compressed [VAE latent](/concepts/vae-latent), which is the premise of the VAE-latent lines in the atlas.
+
+## Trade-offs and limits
+
+Pixels remove the tokenizer's failure modes and its reconstruction ceiling, and there is no mismatch between real and generated latents. The cost is compute: attention cost still scales badly with resolution, and several papers in the single-stage line exist only to patch that. A cascade avoids full-resolution work in early stages but adds moving parts and, as in CDM, uses conditioning augmentation to control compounding errors. Most headline FIDs for the single-stage line are class-conditional ImageNet, with thinner text-to-image evidence. [PixelDiT](/papers/pixeldit-2026) states that no mature training recipe exists for pixel data and noise distributions. Whether pixels or latents win at scale is an open question the atlas tracks as contested, so treat any single FID comparison across the two with care.

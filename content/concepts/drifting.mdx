@@ -1,0 +1,32 @@
+---
+id: drifting
+title: Drifting field
+---
+
+## The idea
+
+Diffusion and flow models generate by iteration at sampling time: a network is called many times, each call nudging the sample toward the data. Drifting models move that iteration into training. The generator is a single network that maps noise straight to an image, and sampling is one call. During training, the distribution of the generator's outputs is gradually pushed toward the data distribution, step by step over the course of optimization. The push is defined by a drifting field: for each generated sample, it says which way to move, pulled toward real images and pushed away from other generated images. When the generated distribution matches the data, the field is zero and training has nothing left to fix.
+
+## How it works
+
+[Deng et al. (2026)](/papers/drifting-2026) let a network $f$ map noise $\epsilon$ to an output $x = f(\epsilon)$. The distribution of outputs is the pushforward $q = f_\# p_\epsilon$, and the goal is $q \approx p_{\text{data}}$. As training updates $f$, each sample drifts: $x_{i+1} = x_i + V_{p,q_i}(x_i)$, where $V_{p,q}$ is the drifting field, which depends on the data distribution $p$ and the current output distribution $q$.
+
+The key requirement is an equilibrium. If the field is anti-symmetric, $V_{p,q}(x) = -V_{q,p}(x)$, then $q = p$ implies $V = 0$ everywhere. The converse is not true in general; the paper gives conditions for its kernelized field under which near-zero drift implies near-matching distributions. The paper's concrete field is built from attraction and repulsion in the style of mean shift. With a kernel $k$ and normalizers $Z_p, Z_q$,
+
+$$V_{p,q}(x) = \frac{1}{Z_p Z_q}\, \mathbb{E}_{y^+ \sim p,\; y^- \sim q}\big[\, k(x, y^+)\, k(x, y^-)\, (y^+ - y^-)\,\big],$$
+
+with $y^+$ a real sample and $y^-$ a generated sample. This equals attraction toward the data minus attraction toward the model's own samples, which acts as repulsion.
+
+At the equilibrium the generator satisfies $f(\epsilon) = f(\epsilon) + V(f(\epsilon))$, which motivates a fixed-point training loss with a stop-gradient on the target:
+
+$$\mathcal{L} = \mathbb{E}_\epsilon \Big[ \big\| f_\theta(\epsilon) - \text{sg}\big( f_\theta(\epsilon) + V_{p,q_\theta}(f_\theta(\epsilon)) \big) \big\|^2 \Big].$$
+
+The loss value equals the squared norm of the field, but because $V$ depends on a distribution the optimizer does not backpropagate through it. It moves each output toward its frozen drifted version. On images the paper applies the loss in the feature space of an image encoder $\phi$, with $\phi(y^+)$ and $\phi(y^-)$ as positives and negatives. The encoder is used only during training, not at inference. Sampling is one forward pass of $f$.
+
+## Where it shows up
+
+Drifting belongs to [the natively few-step line](/lines/line-one-step-objectives). The paper reports FID 1.54 on ImageNet 256x256 in latent space and 1.61 in pixel space, at one function evaluation and trained from scratch. The 1.54 uses an encoder fine-tuned with class labels, and 1.72 is the figure without that fine-tuning at the same training length. Two later papers extend it in limited ways. [Distilling into RAE latents](/papers/distilling-rae-2026) applies a drifting-style objective to distill a pretrained flow model into a one-step generator in the [semantic latents](/concepts/semantic-latent) of a representation autoencoder (RAE), reaching FID 1.48 after 16 epochs of distillation on ImageNet 256x256. [Second-order drifting](/papers/second-order-drifting-2026) studies the training dynamics and adds an auxiliary velocity term; its image evidence is only MNIST, where it trails a consistency-model baseline, so it is a theoretical contribution about the objective and says little about natural-image generation.
+
+## Trade-offs and limits
+
+The generator is trained against the data and its own samples, with no teacher and no multi-step inference, which resembles a [GAN](/concepts/gan) in using a single-pass generator judged by a loss. The paper states the difference: it does not rely on adversarial optimization. Its costs are different. The authors could not make the method work on ImageNet without a feature encoder, and attribute this to the variance of the kernel-based drift estimate growing with dimension. The encoder is frozen and cannot adapt to the generator, quality depends on its architecture, and experiments are class-conditional ImageNet. The equilibrium argument is one-directional, as noted above. Training from scratch inside RAE latents is not solved: the distillation paper's from-scratch attempt reaches FID 7.04 and still lags, and it relies on many same-class positive samples per update, which may limit text-to-image use. Compared with [flow matching](/concepts/flow-matching), drifting has no sampling-time iteration at all: it is one step by construction, and there is no velocity field to integrate.

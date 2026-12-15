@@ -1,0 +1,28 @@
+---
+id: deterministic-sampling
+title: Deterministic (DDIM) sampling
+---
+
+## The idea
+
+A [diffusion model](/concepts/diffusion-objective) trained as in DDPM is usually sampled by a long chain that injects fresh random noise at every step, which takes around a thousand network calls. DDIM observes that the training objective never depended on that particular chain. The same trained network can be used in a different sampler that adds no fresh noise at all: the final image is then fully determined by the starting noise, and the sampler can skip most steps. The result is similar quality in a small fraction of the steps, and, because the map from noise to image is deterministic, also a way to run the process backward and turn an image into noise.
+
+## How it works
+
+[DDIM](/papers/ddim-2020) generalizes the forward process to a family of non-Markovian ones (each step may depend on $x_0$ as well as $x_{t-1}$) that have the same marginals as DDPM's. Their variational objectives equal a weighted version of DDPM's training objective plus a constant, so no retraining is needed. DDIM writes $\alpha_t$ for what DDPM calls $\bar\alpha_t$ (the cumulative product); this page follows DDIM's notation in this section. Given $x_t$, the sampler computes
+
+$$x_{t-1}=\sqrt{\alpha_{t-1}}\underbrace{\Big(\tfrac{x_t-\sqrt{1-\alpha_t}\,\epsilon_\theta(x_t)}{\sqrt{\alpha_t}}\Big)}_{\text{predicted }x_0}+\sqrt{1-\alpha_{t-1}-\sigma_t^2}\;\epsilon_\theta(x_t)+\sigma_t\,\epsilon_t .$$
+
+The first term is the network's current guess of the clean image, the second points back toward $x_t$, and the third is fresh noise with std $\sigma_t$. Setting $\sigma_t=\eta\sqrt{(1-\alpha_{t-1})/(1-\alpha_t)}\sqrt{1-\alpha_t/\alpha_{t-1}}$ gives DDPM at $\eta=1$ and the deterministic DDIM at $\eta=0$. Because the objective only fixes the marginals, one can step along a sub-sequence of times $\tau\subset\{1,\dots,T\}$, which is what makes it fast. The paper reports quality comparable to 1000-step DDPM within 20 to 100 steps, a 10x to 50x speed-up, on CIFAR10 and CelebA; at small step counts $\eta=0$ gave the best FID in its Table 1.
+
+With $\eta=0$ the update is an Euler step of an ODE, which DDIM relates to the *probability flow ODE* of [Score SDE](/papers/score-sde-2020) (it is equivalent to a special case). Two consequences follow. The same starting noise keeps most high-level features similar whatever the number of steps, and interpolating starting noises gives semantically smooth interpolations. And the ODE can be integrated in reverse to *encode* an image into $x_T$; on CIFAR-10 the reconstruction error fell as the number of steps grew.
+
+[EDM](/papers/edm-2022) treats the sampler as its own design axis. It writes the ODE as $dx/dt=-\dot\sigma\,\sigma\,\nabla_x\log p(x;\sigma)$, argues $\sigma(t)=t$ is the best schedule (also DDIM's), and solves it with Heun's second-order method, which uses one extra network call per step to correct for curvature. Together with its schedule choices, EDM reports reducing the network evaluations needed to reach high-quality results by 7.3x for the CIFAR-10 VP model, 300x for the pretrained unconditional CIFAR-10 VE model, and 3.2x for the DDIM setup on ImageNet-64, with no retraining.
+
+## Where it shows up
+
+[The denoising diffusion line](/lines/line-denoising-diffusion) lists DDIM as the "same network, shorter trajectory" improvement. Its invertibility is the basis of [the inversion line](/lines/line-editing-inversion) for editing real images (see the [inversion concept](/concepts/inversion)). Few-step work on [distillation](/lines/line-distillation) starts from the observation that sampling and training can be separated. [ADM](/papers/adm-classifier-guidance-2021) uses DDIM with 25 steps for guided sampling, and [classifier guidance](/concepts/classifier-guidance) needs a score-based adjustment to work with a deterministic sampler.
+
+## Trade-offs and limits
+
+Determinism buys speed, invertibility and consistency, but not free quality. EDM notes that deterministic sampling tends to give worse output than stochastic sampling that re-injects noise at each step, because fresh noise corrects earlier errors; it proposes a stochastic sampler for that reason, and also finds that too much stochasticity loses detail and oversaturates color. DDIM's quality gain over DDPM is at small step counts; at 1000 steps the two are close. Even 20 steps is still dozens of network calls, which is why [few-step distillation](/concepts/few-step-distillation) and one-step objectives exist.

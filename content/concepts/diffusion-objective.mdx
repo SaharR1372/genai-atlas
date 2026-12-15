@@ -1,0 +1,43 @@
+---
+id: diffusion-objective
+title: Diffusion (epsilon/v/x0-prediction)
+---
+
+## The idea
+
+Destroying an image is easy: add a little random noise, then a little more, until nothing but static is left. Diffusion models learn to run that film backward. During training, we take a real image, corrupt it with a random amount of noise, and ask a neural network to look at the noisy result and say what noise was added. To generate, we start from pure static and repeatedly ask the network what noise it sees, subtract some of it, and repeat. The network is trained with a plain regression loss (a squared error), with no adversarial game and no hard-to-compute likelihood. Most image generators in this atlas build on this recipe or on a close relative of it, such as [flow matching](/concepts/flow-matching).
+
+## How it works
+
+**Forward (noising) process.** [DDPM](/papers/ddpm-2020) fixes a chain of $T=1000$ small Gaussian steps, $q(x_t\mid x_{t-1})=\mathcal N\big(\sqrt{1-\beta_t}\,x_{t-1},\ \beta_t I\big)$, with the variances $\beta_t$ rising linearly from $10^{-4}$ to $0.02$ and pixel values scaled to $[-1,1]$. Because every step is Gaussian, we can jump straight to any step. With $\alpha_t=1-\beta_t$ and $\bar\alpha_t=\prod_{s\le t}\alpha_s$,
+
+$$x_t=\sqrt{\bar\alpha_t}\,x_0+\sqrt{1-\bar\alpha_t}\,\epsilon,\qquad \epsilon\sim\mathcal N(0,I).$$
+
+Here $x_0$ is the clean image, $x_t$ its noisy version at step $t$, and $\epsilon$ the noise. At $t=T$ the image is almost pure noise.
+
+**Epsilon-prediction loss.** A network $\epsilon_\theta(x_t,t)$ receives the noisy image and the step $t$ and predicts $\epsilon$. DDPM's simplified loss is
+
+$$L_{\mathrm{simple}}(\theta)=\mathbb E_{t,x_0,\epsilon}\Big[\big\|\epsilon-\epsilon_\theta\big(\sqrt{\bar\alpha_t}\,x_0+\sqrt{1-\bar\alpha_t}\,\epsilon,\ t\big)\big\|^2\Big],$$
+
+with $t$ uniform on $1,\dots,T$. One training step is: pick an image, pick $t$, draw $\epsilon$, form $x_t$, take a gradient step on the squared error. DDPM derives this by dropping the per-step weights from the variational bound; the result emphasizes harder, noisier steps and gave better samples than the true bound, though the true bound gave better codelengths.
+
+**Sampling.** Start at $x_T\sim\mathcal N(0,I)$ and, for $t=T,\dots,1$, compute
+$x_{t-1}=\frac{1}{\sqrt{\alpha_t}}\Big(x_t-\frac{\beta_t}{\sqrt{1-\bar\alpha_t}}\,\epsilon_\theta(x_t,t)\Big)+\sigma_t z$, with $z\sim\mathcal N(0,I)$. That is 1000 network evaluations in DDPM.
+
+**Other targets.** The network could predict the clean image instead. The two are interchangeable through $\hat x_0=(x_t-\sqrt{1-\bar\alpha_t}\,\epsilon_\theta)/\sqrt{\bar\alpha_t}$, but the choice changes what the loss emphasizes: DDPM reports that predicting $x_0$ gave worse samples in its early experiments. [EDM](/papers/edm-2022) treats this as a design choice. It writes the denoiser as $D_\theta(x;\sigma)=c_{\mathrm{skip}}(\sigma)\,x+c_{\mathrm{out}}(\sigma)\,F_\theta(c_{\mathrm{in}}(\sigma)\,x;\,c_{\mathrm{noise}}(\sigma))$, where $F_\theta$ is the raw network, so the network can effectively estimate the clean image, the noise, or a mix, depending on the noise level $\sigma$. A third target, the "v" parameterization, comes from [progressive distillation](/papers/progressive-distillation-2022). Writing the noisy sample as $z_t=\alpha_t x+\sigma_t\epsilon$ (so $\alpha_t=\sqrt{\bar\alpha_t}$ and $\sigma_t=\sqrt{1-\bar\alpha_t}$ in DDPM's notation), the network predicts $v\equiv\alpha_t\epsilon-\sigma_t x$, and the clean image is recovered as $\hat x=\alpha_t z_t-\sigma_t\hat v$. That paper proposed it because predicting $\epsilon$ becomes unusable at very low signal-to-noise ratio, where few-step students operate; [simple diffusion](/papers/simple-diffusion-2023) is one later user.
+
+**The score view.** The *score* $\nabla_x\log p(x)$ is a vector pointing toward higher data density. [NCSN](/papers/ncsn-2019) trains one network $s_\theta(x,\sigma)\approx\nabla_x\log q_\sigma(x)$ to estimate the score of the data blurred with Gaussian noise of std $\sigma$, over a geometric ladder of levels (for images, $L=10$ levels from $\sigma=1$ down to $0.01$), and samples by annealed Langevin dynamics: noisy gradient-following that moves down the ladder. The two views are the same quantity seen differently: $\epsilon_\theta(x_t,t)\approx-\sqrt{1-\bar\alpha_t}\,\nabla_{x_t}\log p(x_t)$ (as written in the [ADM](/papers/adm-classifier-guidance-2021) paper), and EDM states $\nabla_x\log p(x;\sigma)=(D(x;\sigma)-x)/\sigma^2$. Predicting the noise is estimating the score up to a scale.
+
+**The continuous-time view.** [Score SDE](/papers/score-sde-2020) writes noising as a stochastic differential equation $dx=f(x,t)\,dt+g(t)\,dw$ ($w$ is Brownian motion) and shows that reversing time gives another SDE that needs only the score:
+
+$$dx=\big[f(x,t)-g(t)^2\nabla_x\log p_t(x)\big]dt+g(t)\,d\bar w.$$
+
+NCSN's noising is a discretization of one such SDE (variance-exploding) and DDPM's of another (variance-preserving); DDPM's ancestral sampler discretizes the reverse variance-preserving SDE. The same paper gives a deterministic twin, the *probability flow ODE*, $dx=\big[f-\tfrac12 g^2\nabla_x\log p_t\big]dt$, whose trajectories share the SDE's marginal densities. EDM writes it as $dx=-\dot\sigma(t)\,\sigma(t)\,\nabla_x\log p(x;\sigma(t))\,dt$. Sampling from it is the subject of [deterministic sampling](/concepts/deterministic-sampling).
+
+## Where it shows up
+
+[NCSN](/papers/ncsn-2019) (2019) came first with the score view, [DDPM](/papers/ddpm-2020) (2020) with noise prediction and high-quality pixel-space samples, and [Score SDE](/papers/score-sde-2020) joined them into one continuous framework. [DDIM](/papers/ddim-2020) reuses DDPM's trained network with a different sampler, [ADM](/papers/adm-classifier-guidance-2021) tunes the [UNet](/concepts/unet) and adds [guidance](/concepts/classifier-guidance), and EDM separates sampler, noise schedule, preconditioning, loss weighting and training noise distribution. All of this is [the denoising diffusion line](/lines/line-denoising-diffusion). Later objectives on the same axis, such as [flow matching](/concepts/flow-matching), change what the network regresses, and the diffusion-vs-flow comparison is the line's open front ([flow-matching line](/lines/line-flow-matching)).
+
+## Trade-offs and limits
+
+Training is stable and simple, but sampling is slow by default: DDPM needs 1000 sequential network calls, which motivated faster samplers, [distillation](/lines/line-distillation) and one-step objectives. Results depend on choices of noise schedule and loss weighting that EDM showed were entangled in earlier work. Which prediction target works best depends on the setting; the [pixel-space line](/lines/line-pixel-space) records one paper arguing that epsilon-prediction, rather than pixels themselves, caused earlier instability, with x-prediction working better on large patches. That is a claim from one line of papers, not a settled rule.

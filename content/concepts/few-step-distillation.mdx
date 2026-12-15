@@ -1,0 +1,32 @@
+---
+id: few-step-distillation
+title: Few-step distillation
+---
+
+## The idea
+
+A trained diffusion or flow model makes an image by running its network tens or hundreds of times. Distillation trains a second network, the student, to get the same kind of image in one to four network evaluations, using the original network, the teacher, as the source of supervision. The methods differ in what the student is asked to match. It can copy the teacher's outputs, it can be made consistent with the teacher's sampling trajectories, or it can be pushed until the distribution of its images looks like the teacher's, without copying any single output. That choice shapes the training signal, the cost, and the failure modes.
+
+## How it works
+
+All of these methods start from a teacher that defines a probability-flow ODE or a sampler. They differ in the loss.
+
+**Matching the teacher's outputs.** [Progressive distillation](/papers/progressive-distillation-2022) trains a student to take one deterministic [DDIM](/concepts/deterministic-sampling) step that lands where two teacher steps land. The student is initialized from the teacher, trained with a denoising-style loss against a target obtained by inverting that DDIM update, and the process repeats with the student as the next teacher, halving the step count each round. The paper notes exact matching is possible only for a deterministic sampler, because two stochastic DDPM steps form a distribution one DDPM step cannot represent.
+
+**Matching trajectories.** [Consistency distillation](/concepts/consistency-models) asks the student to give the same output at two adjacent points on a teacher trajectory:
+
+$$\mathcal{L}_{\text{CD}} = \mathbb{E}\big[\lambda\, d\big(f_\theta(x_{t_{n+1}}, t_{n+1}),\; f_{\theta^-}(\hat{x}^{\phi}_{t_n}, t_n)\big)\big],$$
+
+where $\hat{x}^{\phi}_{t_n}$ comes from one teacher ODE step, $f_{\theta^-}$ is a moving-average copy of the student, and $d$ is a distance. [LCM](/papers/lcm-2023) runs this in Stable Diffusion's latent space with the guidance scale as an input and a skipping interval between the matched time steps. [SANA-Sprint](/papers/sana-sprint-2025) uses the continuous-time version, after rewriting a flow-matching teacher into a compatible parameterization.
+
+**Matching the output distribution.** [DMD](/papers/dmd-2023) does not compare outputs one by one. It updates the one-step generator with the difference between a frozen real-data score (the teacher's) and a continually trained fake-data score fitted to the generator's own outputs, plus a light regression loss to precomputed teacher outputs that guards against dropped modes. [ADD](/papers/add-2023) combines an adversarial loss, from a discriminator on a frozen ViT feature network, with a distillation loss against the frozen teacher's denoised prediction. [LADD](/papers/ladd-2024) moves the adversarial term into latent space, using the teacher's own features as the discriminator backbone and training on latents the teacher generates, so no separate teacher-matching loss is needed for text-to-image. SANA-Sprint adds a latent adversarial term to its consistency loss.
+
+The groups overlap, since ADD and SANA-Sprint mix signals. Several of these methods (progressive distillation, consistency distillation, ADD, DMD, SANA-Sprint) initialize the student from teacher weights.
+
+## Where it shows up
+
+This is the content of [the distillation line](/lines/line-distillation), which runs from progressive distillation (4 steps or 1) through LCM, ADD, DMD, LADD and SANA-Sprint. Reported results, each in its own setting and not matched across papers: progressive distillation reaches FID 3.00 at 4 steps and 9.12 at 1 step on CIFAR-10; DMD reaches 2.62 FID in one step on ImageNet 64x64 and 11.49 on zero-shot COCO-30k from a Stable Diffusion 1.5 teacher; ADD-XL at one step is preferred to LCM-XL at four steps in a user study on 100 PartiPrompts prompts; LADD turns the 8B SD3 into SD3-Turbo. The contrast cases in the atlas are the [natively few-step objectives](/lines/line-one-step-objectives), which skip the teacher.
+
+## Trade-offs and limits
+
+Nearly every method depends on a strong multi-step teacher and inherits its limits, and adds a second training stage. DMD's own comparison shows the cost: its one-step COCO FID of 11.49 trails its teacher's 8.78 at guidance 3, and the authors note a small remaining gap to long-sampling teachers. ADD reports lower sample diversity than its teacher. LADD reports that four-step SD3-Turbo matches SD3's image quality at the expense of prompt alignment. Methods differ in practical cost: DMD needs a trained fake-score copy alongside the generator, which the paper notes takes substantial memory, and its regression loss needs precomputed noise-image pairs from the teacher. Adversarial terms need tuning; SANA-Sprint reports adversarial loss alone is unstable and combining it with consistency gives FID 8.11 against 8.93 for consistency alone (two-step ablation). Whether distillation stays the main route to few-step sampling is the open question: [average velocity](/concepts/mean-velocity) and [drifting](/concepts/drifting) train one-step generators from scratch, though mostly on class-conditional ImageNet, while distillation already works on large text-to-image models.

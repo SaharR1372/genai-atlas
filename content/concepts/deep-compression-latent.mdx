@@ -1,0 +1,24 @@
+---
+id: deep-compression-latent
+title: Deep-compression latent
+---
+
+## The idea
+
+A latent diffusion transformer pays for every token it processes. Standard autoencoders shrink each side of the image by 8, so a 512x512 image becomes a 64x64 grid, and transformers usually shrink it further by grouping latent positions into patches. The Deep Compression Autoencoder (DC-AE) moves that shrinking into the autoencoder: it compresses each side by 32, 64 or even 128, so the diffusion model sees far fewer tokens. The difficulty is that ordinary autoencoders reconstruct badly at those ratios.
+
+## How it works
+
+[Chen et al., 2024](https://arxiv.org/abs/2410.10733) first show the problem. SD-VAE's reconstruction FID on ImageNet 256x256 degrades from 0.90 to 28.3 going from f8 to f64 (here $f$ is the spatial compression ratio). Giving the encoder and decoder extra stages while holding the latent size fixed did not help, since the added stages did worse than a plain space-to-channel operation. The authors read this as an optimization difficulty, not a capacity limit.
+
+**Residual autoencoding.** Space-to-channel reshapes $H\times W\times C$ into $\frac{H}{p}\times\frac{W}{p}\times p^2 C$ with no parameters. Each downsample block gets a non-parametric shortcut of this kind (followed by channel averaging), and the learned layers only fit the residual on top of it. Upsampling mirrors this with channel-to-space and channel duplication.
+
+**Decoupled high-resolution adaptation.** Three phases: (1) train the full autoencoder at 256x256; (2) tune only the encoder's head layers and the decoder's input layers at high resolution, to adapt the latent space to it at lower memory cost; (3) fine-tune only the decoder's head layers at low resolution with a GAN loss, because training the GAN directly at high resolution was unstable. The autoencoder is deterministic, not variational.
+
+## Where it shows up
+
+[DC-AE](/papers/dcae-2024) is in the [VAE-latent line](/lines/line-vae-latent), where the atlas reads it as headroom along the compression axis, the opposite pole from [RAE's](/papers/rae-2025) high-dimensional, low-compression latents (the DC-AE paper itself does not discuss RAE). The name f64c128 means 64x spatial compression with 128 latent channels. On ImageNet 512x512, the paper reports rFID 0.22 for DC-AE-f64c128 against 16.84 for SD-VAE at that setting. With UViT-H at 30 NFE, DC-AE-f64 with patch size 1 gives 64 tokens per 512x512 image, against 1,024 for SD-VAE-f8 with patch size 2, and 19.1x higher inference throughput (H100, TensorRT). FID with guidance is 3.01 against 3.55 at the same schedule; DC-AE trained 4x longer reaches 2.66, which is not a matched comparison.
+
+## Trade-offs and limits
+
+Fewer tokens come with more channels, and that can cost generation quality for small models: DC-AE-f64 is worse than SD-VAE-f8 on UViT-S, which the authors conjecture is because the larger channel count needs more model capacity. Unguided FID on UViT-H was also worse (13.96 against 11.04). The experiments cover only images. Compression does not address the latent's lack of semantic structure; that is the separate problem addressed by [representation alignment](/concepts/representation-alignment) and [semantic latents](/concepts/semantic-latent). The baseline concept is [VAE latent](/concepts/vae-latent).

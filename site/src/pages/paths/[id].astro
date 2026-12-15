@@ -1,0 +1,63 @@
+---
+import Base from "../../layouts/Base.astro";
+import { nodesByType, nodeById } from "../../lib/graph";
+
+export function getStaticPaths() {
+  return nodesByType("paths").map((p) => ({ params: { id: p.id } }));
+}
+
+const { id } = Astro.params;
+const path = nodeById(id as string)!;
+const d = path.data;
+
+const KIND: Record<string, { label: string; href: (id: string) => string }> = {
+  papers: { label: "Paper", href: (x) => `/papers/${x}` },
+  concepts: { label: "Concept", href: (x) => `/concepts/${x}` },
+  lines: { label: "Research line", href: (x) => `/lines/${x}` },
+  transitions: { label: "Transition", href: (x) => `/transitions/${x}` },
+};
+
+const steps = (d.steps as { id: string; why: string }[]).map((s, i) => {
+  const n = nodeById(s.id);
+  const kind = KIND[n?.nodeType ?? ""] ?? { label: n?.nodeType ?? "", href: () => "#" };
+  const title = n?.nodeType === "papers" ? (n.data.short ?? n.label) : (n?.data.name ?? n?.label ?? s.id);
+  const sub = n?.nodeType === "papers" ? n.label : (n?.data.one_line ?? "");
+  return { i: i + 1, why: s.why, kind: kind.label, href: kind.href(s.id), title, sub, date: n?.nodeType === "papers" ? n.date : null };
+});
+
+const others = nodesByType("paths")
+  .filter((p) => p.id !== path.id)
+  .sort((a, b) => (a.data.order ?? 99) - (b.data.order ?? 99));
+---
+<Base title={d.title} description={d.description ?? d.audience}>
+  <p class="badge" style="margin-bottom:0.75rem;"><a href="/paths">Learning path</a></p>
+  <h1 style="font-size:1.9rem; margin:0 0 0.6rem;">{d.title}</h1>
+  {d.description && <p class="measure" style="font-size:1.06rem; margin:0 0 0.6rem;">{d.description}</p>}
+  <p class="measure" style="color:var(--text-muted); margin:0 0 2.25rem;"><strong>For:</strong> {d.audience}</p>
+
+  <ol style="list-style:none; padding:0; margin:0 0 3rem; display:flex; flex-direction:column; gap:0.9rem;">
+    {steps.map((s) => (
+      <li class="card" style="display:grid; grid-template-columns:2.4rem 1fr; gap:0.75rem; align-items:start;">
+        <span style="font-family:var(--font-mono); font-size:1.3rem; color:var(--text-muted);">{s.i}</span>
+        <div>
+          <div style="display:flex; align-items:baseline; gap:0.5rem; flex-wrap:wrap; margin-bottom:0.25rem;">
+            <a href={s.href} style="font-weight:600; font-size:1.02rem;">{s.title}</a>
+            <span class="badge">{s.kind}</span>
+            {s.date && <span style="font-size:0.8rem; color:var(--text-muted); font-family:var(--font-mono);">{s.date.slice(0, 7)}</span>}
+          </div>
+          {s.sub && <p style="margin:0 0 0.35rem; font-size:0.85rem; color:var(--text-muted);">{s.sub}</p>}
+          <p style="margin:0; font-size:0.95rem;">{s.why}</p>
+        </div>
+      </li>
+    ))}
+  </ol>
+
+  {others.length > 0 && (
+    <section>
+      <h2 style="font-size:0.85rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.05em; margin:0 0 0.75rem;">Other paths</h2>
+      <ul style="margin:0; padding-left:1.2rem;">
+        {others.map((p) => <li><a href={`/paths/${p.id}`}>{p.data.title}</a></li>)}
+      </ul>
+    </section>
+  )}
+</Base>

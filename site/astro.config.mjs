@@ -2,6 +2,8 @@ import { defineConfig } from "astro/config";
 import mdx from "@astrojs/mdx";
 import sitemap from "@astrojs/sitemap";
 import baseHref from "./base-href.mjs";
+import remarkMath from "remark-math";
+import rehypeKatex from "rehype-katex";
 
 // See docs/blueprint.md section 5 (Decision D002) for the stack rationale.
 // Astro's own major version has moved past the "Astro 5" the blueprint assumed when
@@ -16,5 +18,7 @@ export default defineConfig({
   trailingSlash: "ignore",
     // A public research site should be discoverable; the sitemap is generated from
   // the same routes Astro builds, so it cannot drift from what actually exists.
+  // Concept explanations carry equations ($...$ inline, $$...$$ display), rendered to HTML at build time.
+  markdown: { remarkPlugins: [remarkMath], rehypePlugins: [rehypeKatex] },
   integrations: [mdx(), sitemap(), baseHref()],
 });

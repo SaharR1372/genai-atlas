@@ -44,9 +44,81 @@ export function getStaticPaths() {
   return sections.map((s) => ({ params: { section: s.section }, props: s }));
 }
 
+// Reading order: each topic's lines grouped into stages, earliest prerequisite first.
+// A line in the topic but in no stage is still listed, under "Also in this topic".
+type Stage = { title: string; intro: string; lines: string[] };
+const GUIDE: Record<string, { path?: string; stages: Stage[] }> = {
+  generation: {
+    path: "start-here-foundations",
+    stages: [
+      { title: "1 · The objective: what the network learns to do", intro: "Every generator is trained toward some target. Start with denoising diffusion; flow matching is its straight-path successor; the rest are alternatives and refinements.",
+        lines: ["line-denoising-diffusion", "line-flow-matching", "line-one-step-objectives", "line-normalizing-flows", "line-transition-matching"] },
+      { title: "2 · The network inside the denoiser", intro: "From convolutional U-Nets to plain transformers over patches.",
+        lines: ["line-diffusion-backbones"] },
+      { title: "3 · The space it generates in", intro: "The atlas's central question. Ordered from pixels, through a reconstruction latent, to a foundation model's features.",
+        lines: ["line-cascaded-pixel", "line-pixel-space", "line-vae-latent", "line-aligned-vae-latent", "line-latent-hybrid", "line-representation-latent"] },
+      { title: "4 · Tokens instead of noise", intro: "The autoregressive family: generate an image the way a language model generates text.",
+        lines: ["line-discrete-tokens", "line-continuous-tokens"] },
+      { title: "5 · Sampling: guidance and speed", intro: "What happens after training: steering samples toward the prompt, and cutting the number of steps.",
+        lines: ["line-guidance-sampling", "line-distillation"] },
+      { title: "6 · Control, personalization and alignment", intro: "Steering a trained model with more than a prompt, teaching it new subjects, and fine-tuning it toward what people prefer.",
+        lines: ["line-adapter-conditioning", "line-personalization", "line-rl-alignment", "line-agentic-generation"] },
+      { title: "7 · Measuring it", intro: "Whether the scores track what they claim.", lines: ["line-evaluation"] },
+    ],
+  },
+  rae: {
+    path: "dit-to-rae-in-12-steps",
+    stages: [
+      { title: "1 · The encoders being borrowed", intro: "Self-supervised features that the methods below align to or generate inside.", lines: ["line-self-distillation"] },
+      { title: "2 · How much meaning the latent carries", intro: "From a reconstruction latent nudged toward semantics, to hybrids, to a frozen encoder's features; pixel space is the no-latent contrast.",
+        lines: ["line-aligned-vae-latent", "line-latent-hybrid", "line-representation-latent", "line-pixel-space"] },
+      { title: "3 · Editing in that space", intro: "The newest question: does a semantic latent help editing too?", lines: ["line-editing-representation-latent"] },
+    ],
+  },
+  editing: {
+    path: "image-editing",
+    stages: [
+      { title: "1 · Training-free: change how the model samples", intro: "Take a model trained only for generation and edit with it. First recover the noise behind a real image (inversion); then intervene in attention and features while regenerating.",
+        lines: ["line-editing-inversion", "line-editing-attention"] },
+      { title: "2 · Trained editors and control adapters", intro: "Train a model specifically to follow edit instructions, or add a side network that injects a control signal into a frozen model.",
+        lines: ["line-editing-vae-latent", "line-adapter-conditioning"] },
+      { title: "3 · Editing inside one model's sequence", intro: "Put the reference image into the model's own token sequence and let attention do the work, up to general multimodal models for which editing is one task among many.",
+        lines: ["line-in-context-editing", "line-editing-unified"] },
+      { title: "4 · The frontier", intro: "Editing inside a foundation model's feature space.", lines: ["line-editing-representation-latent"] },
+      { title: "5 · Measuring and improving edits", intro: "Benchmarks that check whether edits do what was asked and leave the rest alone, and reward-based fine-tuning.",
+        lines: ["line-evaluation", "line-rl-alignment"] },
+    ],
+  },
+  unified: {
+    stages: [
+      { title: "How much is shared", intro: "Start with the unified-models line, which sorts systems by what they actually share; the other two lines are pieces of it.",
+        lines: ["line-unified-models", "line-continuous-tokens", "line-editing-unified"] },
+    ],
+  },
+  vfm: {
+    stages: [
+      { title: "Three ways to learn visual features", intro: "Align images to captions, predict a slowly updated teacher, or distil several such models into one.",
+        lines: ["line-contrastive-language", "line-self-distillation", "line-agglomerative"] },
+    ],
+  },
+  vlm: {
+    stages: [
+      { title: "How vision reaches a language model", intro: "The encoder comes first; then three ways to connect it to the language model.",
+        lines: ["line-contrastive-language", "line-cross-attention-vlm", "line-encoder-projector", "line-native-resolution-vlm"] },
+    ],
+  },
+};
+
 const { section, name, lede, question } = Astro.props;
 
 const lines = allLines().filter((l) => (l.sections ?? []).includes(section));
+const guide = GUIDE[section] ?? { stages: [] };
+const stages = guide.stages
+  .map((s) => ({ ...s, nodes: s.lines.map((id) => lines.find((l) => l.id === id)).filter(Boolean) as typeof lines }))
+  .filter((s) => s.nodes.length > 0);
+const staged = new Set(stages.flatMap((s) => s.nodes.map((l) => l.id)));
+const unstaged = lines.filter((l) => !staged.has(l.id));
+const guidePath = guide.path ? nodeById(guide.path) : null;
 const papers = allNodes()
   .filter((n) => n.nodeType === "papers" && (n.sections ?? []).includes(section))
   .sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""));
@@ -78,20 +150,38 @@ const unlined = papers.filter((p) => (p.data.lines ?? []).length === 0);
     </div>
   ) : (
     <>
+      {guidePath && (
+        <a class="card" href={`/paths/${guidePath.id}`} style="display:block; margin-bottom:2rem;">
+          <span class="badge" style="margin-right:0.5rem;">Learning path</span>
+          <strong>{guidePath.data.title}</strong>
+          <span style="color:var(--text-muted);"> · a guided reading order through this topic &rarr;</span>
+        </a>
+      )}
+
       {lines.length > 0 && (
         <section style="margin-bottom:3rem;">
-          <h2 style="font-size:1.35rem; margin:0 0 1rem;">Research lines here</h2>
-          <div style="display:flex; flex-direction:column; gap:1rem;">
-            {lines.map((l) => (
-              <a class="card section-border" style={`--section-color: var(--section-${section}); display:block;`} href={`/lines/${l.id}`}>
-                <div style="display:flex; align-items:baseline; gap:0.6rem; flex-wrap:wrap; margin-bottom:0.35rem;">
-                  <h3 style="font-size:1.1rem; margin:0;">{l.data.name}</h3>
-                  <span class="badge">{l.data.status}</span>
-                </div>
-                <p style="margin:0;">{l.data.one_line}</p>
-              </a>
-            ))}
-          </div>
+          <h2 style="font-size:1.35rem; margin:0 0 0.4rem;">Research lines, in reading order</h2>
+          <p class="measure" style="margin:0 0 1.5rem; color:var(--text-muted);">
+            Each line follows one idea from its origin to what is still open. Read the stages in order.
+          </p>
+          {[...stages, ...(unstaged.length ? [{ title: "Also in this topic", intro: "", nodes: unstaged }] : [])].map((st) => (
+            <div style="margin-bottom:2rem;">
+              <h3 style="font-size:1.08rem; margin:0 0 0.3rem; font-family:var(--font-heading);">{st.title}</h3>
+              {st.intro && <p class="measure" style="margin:0 0 0.8rem; font-size:0.93rem; color:var(--text-muted);">{st.intro}</p>}
+              <div style="display:flex; flex-direction:column; gap:0.75rem;">
+                {st.nodes.map((l) => (
+                  <a class="card section-border" style={`--section-color: var(--section-${section}); display:block; padding:0.8rem 1rem;`} href={`/lines/${l.id}`}>
+                    <div style="display:flex; align-items:baseline; gap:0.6rem; flex-wrap:wrap; margin-bottom:0.3rem;">
+                      <h4 style="font-size:1.02rem; margin:0;">{l.data.name}</h4>
+                      <span class="badge">{l.data.status}</span>
+                      <span style="font-size:0.78rem; color:var(--text-muted); font-family:var(--font-mono);">since {l.data.since}</span>
+                    </div>
+                    <p style="margin:0; font-size:0.93rem;">{l.data.one_line}</p>
+                  </a>
+                ))}
+              </div>
+            </div>
+          ))}
         </section>
       )}
 

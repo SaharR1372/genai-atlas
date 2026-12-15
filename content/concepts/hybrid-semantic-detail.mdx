@@ -1,0 +1,24 @@
+---
+id: hybrid-semantic-detail
+title: Hybrid semantic + detail codebook
+---
+
+## The idea
+
+Understanding an image (answering questions about it) and generating one need different information. A tokenizer tuned for pixel reconstruction keeps fine texture but little meaning; a tokenizer tuned to mimic CLIP keeps meaning but reconstructs poorly. Instead of forcing one code to do both jobs, the hybrid idea keeps two specialized representations, a semantic one and a pixel-detail one, and ties them together so every token carries both.
+
+## How it works
+
+[TokenFlow](https://arxiv.org/abs/2412.03069) (Qu et al., 2024) is a discrete tokenizer with two encoders and two codebooks. A semantic encoder, initialized from a text-aligned teacher (CLIP ViT-B/14, ViTamin-XL, or SigLIP-SO400M depending on model size) and trained with an L2 loss against teacher features, produces $\hat z_{\text{sem}}$. A pixel encoder, trained with L2 reconstruction, LPIPS and adversarial losses, produces $\hat z_{\text{pix}}$. Each has its own codebook. The key is a **shared index**: a single index $i^*$ is chosen for both by minimizing a weighted sum of the two distances,
+
+$$i^* = \arg\min_i \big( d_{\text{sem},i} + w_{\text{dis}}\, d_{\text{pix},i} \big)$$
+
+where $d_{\text{sem},i}$ and $d_{\text{pix},i}$ are the distances from the two encoded features to entry $i$ of their respective codebooks and $w_{\text{dis}}$ balances them (set to 1.0 throughout). Retrieving that one index returns a semantic feature and a pixel feature at once, so the two codebooks stay aligned through the index mapping, not through a shared latent. The quantizer is the same nearest-neighbor idea as [VQ-VAE](/concepts/vqvae); a multi-scale structure enlarges the effective codebook.
+
+## Where it shows up
+
+[TokenFlow](/papers/tokenflow-2024) is the precursor in the [latent-hybrid line](/lines/line-latent-hybrid), motivated by a unified understanding-and-generation model. It reports reconstruction FID 0.63 on ImageNet 50k validation at 384x384 (against 1.25 for VILA-U) and, with the same Vicuna-13B backbone as LLaVA-1.5 13B, an understanding average of 64.0 against 62.9. For generation it reports GenEval 0.55 at 256x256, which the paper positions as comparable to SDXL's 0.55 at 1024x1024; steps and resolution are not matched. Later entries in the line combine semantic and detail information by other means: the 2026 papers [LV-RAE](/papers/lvrae-2026), [FlatDINO](/papers/flatdino-2026) and [DecQ](/papers/decq-2026) add detail back to [frozen-encoder](/concepts/frozen-encoder) features or compress them with a VAE, so the line is not tied to the dual-codebook form.
+
+## Trade-offs and limits
+
+TokenFlow's authors concede a remaining understanding gap between its discrete tokens and the continuous CLIP teacher (6.3% at 224x224, narrowing to 2.9% at 384x384), which they attribute to vector quantization. They validate understanding and generation separately, not jointly. More generally, the atlas notes that this is the youngest and least replicated line, with more moving parts and no agreement on the right mechanism. The alternative on the same axis is a single [semantic latent](/concepts/semantic-latent), which is simpler but leaves detail to the decoder.

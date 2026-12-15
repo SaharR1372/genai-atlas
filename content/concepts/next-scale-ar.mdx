@@ -1,0 +1,24 @@
+---
+id: next-scale-ar
+title: Next-scale autoregression
+---
+
+## The idea
+
+[Raster-order autoregression](/concepts/raster-ar) turns an image into a one-dimensional sequence of tokens and predicts them one by one. That ordering is unnatural for images: neighbors in the grid end up far apart in the sequence, and every token costs a network pass. Next-scale autoregression changes what counts as one step. The image is represented as a pyramid of token maps from a tiny one up to full resolution, and the model predicts a whole map at a time, each map conditioned on all the coarser ones. It paints the global layout first and then refines detail, the way a sketch becomes a drawing.
+
+## How it works
+
+[VAR](/papers/var-2024) first quantizes an image feature map $f$ into $K$ token maps $(r_1,\dots,r_K)$ with increasing resolutions $h_k\times w_k$, the last matching the resolution of $f$ (see [multi-scale tokens](/concepts/multiscale-tokens)). Each $r_k\in[V]^{h_k\times w_k}$ is a grid of codebook indices. The autoregressive likelihood is taken over scales, not positions:
+
+$$p(r_1,r_2,\dots,r_K)=\prod_{k=1}^{K}p\big(r_k\mid r_1,\dots,r_{k-1}\big).$$
+
+During step $k$ all $h_k\times w_k$ tokens of $r_k$ are generated in parallel, conditioned on the prefix $r_{<k}$ and a position embedding for scale $k$. The transformer is trained with an ordinary cross-entropy loss, using a block-wise causal attention mask so that $r_k$ attends only to $r_{\le k}$. At inference the mask is not needed and key-value caching is used. Within a scale there is no ordering among tokens: they are sampled in parallel from the same prefix.
+
+## Where it shows up
+
+[VAR](/papers/var-2024) (2024) is the paper that defines it, and it sits in [the discrete-token line](/lines/line-discrete-tokens). The paper's rejection-sampling variant, VAR-d30-re, reports FID 1.73 and IS 350.2 on class-conditional ImageNet 256x256, improving its autoregressive baseline's FID from 18.65, and describes the model as about 20 times faster than VQGAN and ViT-VQGAN. The paper's headline comparison with DiT also involves different model sizes and sampling settings, so treat it as a result for those specific configurations rather than a matched comparison of the two approaches. The authors also report power-law scaling of loss with model size and zero-shot inpainting, outpainting and editing. VAR shares with [masked token prediction](/concepts/masked-token-prediction) the idea of generating many tokens per step, but its parallelism comes from a fixed coarse-to-fine hierarchy rather than from model confidence.
+
+## Trade-offs and limits
+
+The paper argues raster order breaks three things: the premise that each token depends only on earlier ones, spatial locality after flattening, and cost. It gives the cost of generating an $n\times n$ token grid as $\mathcal{O}(n^2)$ autoregressive steps and $\mathcal{O}(n^6)$ compute for the raster approach, against $\mathcal{O}(n^4)$ for VAR (proofs in its appendix). The price is a specialized tokenizer: VAR needs the multi-scale quantizer, so a standard single-scale VQ tokenizer does not directly provide the multi-scale token maps it needs. The number of sequential steps is the number of scales $K$, not one per token. Tokens are still discrete, so quantization error remains in the pipeline; the [continuous-token](/concepts/continuous-tokens) line removes that instead of changing the order. The paper evaluates class-conditional ImageNet; text-conditional behavior is outside what VAR itself reports.
