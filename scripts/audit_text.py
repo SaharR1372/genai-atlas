@@ -124,6 +124,27 @@ def documents(kinds: list[str]) -> list[dict]:
     return docs
 
 
+def changed_since(since: str) -> set[Path]:
+    """Files under data/ and content/ changed in commits since `since` (a date like 7.days or a
+    git ref), plus uncommitted changes."""
+    import subprocess
+    rng = ["--since", since] if not re.match(r"^[0-9a-f]{7,40}$|^HEAD|^origin/", since) else [f"{since}..HEAD"]
+    out = subprocess.run(["git", "log", *rng, "--name-only", "--format=", "--", "data", "content"],
+                         capture_output=True, text=True, cwd=ROOT).stdout.split()
+    out += subprocess.run(["git", "diff", "--name-only", "HEAD", "--", "data", "content"],
+                          capture_output=True, text=True, cwd=ROOT).stdout.split()
+    return {ROOT / f for f in out}
+
+
+def archive_results(doc_id: str) -> None:
+    """Move a document's earlier check/fix results aside, so it is checked afresh."""
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d")
+    for suffix in ("check", "fix"):
+        f = OUT / f"{doc_id}.{suffix}.json"
+        if f.exists():
+            f.rename(OUT / f"{doc_id}.{suffix}-{stamp}.json")
+
+
 def atlas_ids() -> tuple[set, set, set]:
     papers = {f.stem for f in (config.DATA / "papers").glob("*.yaml")}
     lines = {f.stem for f in (config.DATA / "lines").glob("*.yaml")}
@@ -299,11 +320,20 @@ def main() -> int:
     ap.add_argument("--kind", action="append", default=[])
     ap.add_argument("--ids", nargs="*", default=[])
     ap.add_argument("--workers", type=int, default=3)
+    ap.add_argument("--changed-since", metavar="WHEN",
+                    help="only documents whose files changed since WHEN (e.g. 7.days, a commit); "
+                         "with `check`, their earlier results are archived so they are re-checked")
     args = ap.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
     docs = documents(args.kind or KINDS)
     if args.ids:
         docs = [d for d in docs if d["id"] in args.ids]
+    if args.changed_since:
+        changed = changed_since(args.changed_since)
+        docs = [d for d in docs if any(f in changed for f in d["files"])]
+        if args.step == "check":
+            for d in docs:
+                archive_results(d["id"])
     suffix = "check" if args.step == "check" else "fix"
     todo = [d for d in docs if not (OUT / f"{d['id']}.{suffix}.json").exists()
             and (args.step == "check" or (OUT / f"{d['id']}.check.json").exists())]

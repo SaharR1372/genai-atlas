@@ -168,8 +168,12 @@ def _paper_block(meta: dict, src: sources.Source) -> dict:
     return {"type": "text", "text": f"<paper>\n{header}{src.text}\n</paper>"}
 
 
-def claude_draft(system, block, schema) -> dict:
-    return _claude(system, block, "Write the atlas entry for this paper, or reject it.", schema)
+def claude_draft(system, block, schema, held_reason: str | None = None) -> dict:
+    prompt = "Write the atlas entry for this paper, or reject it."
+    if held_reason:
+        prompt += ("\n\nAn earlier review chain held this paper's entry for this reason; make sure "
+                   f"the new entry does not repeat the problem:\n<held_reason>\n{held_reason}\n</held_reason>")
+    return _claude(system, block, prompt, schema)
 
 
 def claude_revise(system, block, schema, draft, review,
@@ -301,6 +305,18 @@ def known_arxiv() -> set[str]:
     return ids
 
 
+HELD_RETRY_DAYS = 3
+
+
+def retry_due(cur: dict, today: date | None = None) -> bool:
+    """A held paper gets one automatic second run (D034), a few days later, with the hold reason
+    given to the drafter. Papers that failed twice, or were already retried, stay held."""
+    if cur.get("retried") or cur.get("reason") == "failed twice" or not cur.get("on"):
+        return False
+    held_on = date.fromisoformat(str(cur["on"]))
+    return ((today or date.today()) - held_on).days >= HELD_RETRY_DAYS
+
+
 def queue(include_held: bool = False) -> list[tuple[float, object, dict]]:
     items = []
     known = known_arxiv()
@@ -311,7 +327,8 @@ def queue(include_held: bool = False) -> list[tuple[float, object, dict]]:
             # already published: a stale copy of the queue brought it back (2026-12-12)
             f.unlink()
             continue
-        if (rev.get("curation") or {}).get("status") == "held" and not include_held:
+        if (rev.get("curation") or {}).get("status") == "held" and not include_held \
+                and not retry_due(rev["curation"]):
             continue
         items.append((float(rev.get("score", 0)), f, doc))
     items.sort(key=lambda t: t[0], reverse=True)
@@ -330,7 +347,12 @@ def curate_one(path, doc, lines, schema, system, dry_run) -> dict:
     log.update(source=src.origin, depth=src.depth, truncated=src.truncated)
     block = _paper_block(meta, src)
 
-    draft = claude_draft(system, block, schema)
+    prev = (doc.get("_review") or {}).get("curation") or {}
+    retrying = prev.get("status") == "held"
+    if retrying:
+        log["retry_of_hold"] = prev.get("reason", "")
+    draft = (claude_draft(system, block, schema, held_reason=prev.get("reason", ""))
+             if retrying else claude_draft(system, block, schema))
     log["rounds"].append({"step": "claude-draft", "output": draft})
     outcome, reason = "held", "reviewers did not agree within the round limit"
 
@@ -398,7 +420,8 @@ def curate_one(path, doc, lines, schema, system, dry_run) -> dict:
         path.unlink()
     if outcome == "held" and not dry_run:
         doc.setdefault("_review", {})["curation"] = {
-            "status": "held", "reason": reason, "on": date.today().isoformat()}
+            "status": "held", "reason": reason, "on": date.today().isoformat(),
+            "retried": retrying}
         path.write_text(yaml.safe_dump(doc, sort_keys=False, allow_unicode=True, width=100))
 
     log.update(outcome=outcome, reason=reason)

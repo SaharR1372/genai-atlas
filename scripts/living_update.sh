@@ -15,7 +15,8 @@
 #   2. every 3 days: discover new candidates (window = time since the last run, minimum 4 days)
 #   3. curate at most 2 a day: Claude drafts, GPT fact-checks, Claude revises, GPT re-checks,
 #      Claude gives final approval
-#   4. push approved papers to main (which triggers the site deploy)
+#   3b. organize: place published papers into line arcs and tag concepts (same review chain, D034)
+#   4. push approved papers and placements to main (which triggers the site deploy)
 #   5. push the remaining queue and the review logs to the queue branch
 set -euo pipefail
 
@@ -116,16 +117,33 @@ fi
 if [ "$DISCOVER" = "1" ]; then "$PY" -m pipeline.run; else echo "discovery not due; curating only"; fi
 # CURATE_ARGS passes options through, e.g. CURATE_ARGS="--requeue welm-image-2026"
 "$PY" -m pipeline.curate ${CURATE_ARGS:-} | tee "$LOG_DIR/curate-last.txt"
+# 3b. Organize (D034): place published papers into line arcs and tag their concepts, through
+#     the same chain (Claude proposes, GPT reviews, Claude approves). At most
+#     ORGANIZE_MAX_PER_DAY papers (default 3); today's new paper goes first.
+"$PY" -m pipeline.organize ${ORGANIZE_ARGS:-} | tee "$LOG_DIR/organize-last.txt"
+
+# 3c. Weekly correctness check (D034): every line, concept, path and narrative that changed in
+#     the last 8 days (by the organizer or by hand) is fact-checked (Claude Haiku) and fixed against
+#     the papers' full texts (Claude Sonnet); a fix is kept only if a fresh check then passes.
+TEXTCHECK_STAMP="$LOG_DIR/textcheck-last"
+if [ ! -f "$TEXTCHECK_STAMP" ] || [ -n "$(find "$TEXTCHECK_STAMP" -mtime +6 2>/dev/null)" ]; then
+  "$PY" scripts/audit_text.py check --changed-since 8.days --kind line --kind concept --kind path \
+      --kind transition --kind problem | tee "$LOG_DIR/textcheck-last.txt"
+  "$PY" scripts/audit_text.py fix --changed-since 8.days --kind line --kind concept --kind path \
+      --kind transition --kind problem | tee -a "$LOG_DIR/textcheck-last.txt"
+  grep -q "usage limit" "$LOG_DIR/textcheck-last.txt" || touch "$TEXTCHECK_STAMP"
+fi
 "$PY" scripts/validate.py | tail -1
 
-# 4. Published papers go to main.
-if [ -n "$(git status --porcelain -- data/papers)" ]; then
-  n=$(git status --porcelain -- data/papers | grep -c . || true)
+# 4. Published papers and their placements go to main.
+if [ -n "$(git status --porcelain -- data/papers data/lines data/concepts data/paths content docs/audit/text)" ]; then
+  n=$(git status --porcelain -- data/papers | grep -c '^??' || true)
+  m=$(grep -c '^   applied' "$LOG_DIR/organize-last.txt" || true)
   "$PY" scripts/build_graph.py >/dev/null
-  git add data/papers
-  git commit -q -m "Living update: $n papers curated by Claude, checked by GPT (new or re-curated)"
+  git add data/papers data/lines data/concepts data/paths content docs/audit/text
+  git commit -q -m "Living update: $n new papers, $m placed in the atlas structure (Claude and GPT reviewed)"
   git push -q origin main
-  echo "pushed $n new papers to main"
+  echo "pushed to main: $n new papers, $m placements"
 fi
 
 # 5. The queue and review logs go to the queue branch (a working area, never merged).

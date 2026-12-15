@@ -69,29 +69,36 @@ _gpt_down: str | None = None  # why GPT was given up on in this process, if it w
 
 def review(paper_text: str, draft: dict, round_no: int) -> dict:
     """Fact-check the draft with GPT through the Codex CLI, or with Claude when GPT is unavailable."""
+    payload = (f"{paper_text}\n\nReview round {round_no}. The draft entry:\n"
+               f"<draft>\n{json.dumps(draft, indent=2, ensure_ascii=False)}\n</draft>")
+    return second_opinion(INSTRUCTIONS, payload)
+
+
+def second_opinion(instructions: str, payload: str, schema: dict | None = None) -> dict:
+    """Run a review prompt on GPT (Codex CLI), falling back to Claude when GPT is unavailable.
+    Shared by paper curation and by the organizer (D034), so both get the same GPT-then-Claude
+    behaviour and record which model actually reviewed."""
     global _gpt_down
     import shutil
 
     from .llm_cli import CLIError, claude_json, codex_json
 
-    payload = (f"{paper_text}\n\nReview round {round_no}. The draft entry:\n"
-               f"<draft>\n{json.dumps(draft, indent=2, ensure_ascii=False)}\n</draft>")
-    task = (INSTRUCTIONS + "\n\nThe paper text and the draft are in the <stdin> block. "
+    schema = schema or REVIEW_SCHEMA
+    task = (instructions + "\n\nEverything to review is in the <stdin> block. "
             "Do not use any tools, files, or the web; judge only from that text. "
             "Reply with the JSON review only.")
     if _gpt_down is None and not shutil.which("codex"):
         _gpt_down = "codex not installed"
     if _gpt_down is None:
         try:
-            result = codex_json(task, payload, REVIEW_SCHEMA)
+            result = codex_json(task, payload, schema)
             result["model"] = os.environ.get("OPENAI_MODEL") or "codex default"
             return result
         except CLIError as e:  # usage limit, signed out, or a codex failure
             _gpt_down = str(e)[:200]
             print(f"   GPT unavailable, reviewing with Claude {FALLBACK_MODEL}: {_gpt_down[:120]}")
     # claude_json raises UsageLimit itself if Claude is also out, which stops the run cleanly.
-    result = claude_json(INSTRUCTIONS, payload, "Review the draft entry as instructed. The paper text and "
-                         "the draft are on stdin. Reply with the JSON review only.", REVIEW_SCHEMA,
-                         model=FALLBACK_MODEL)
+    result = claude_json(instructions, payload, "Review as instructed. Everything to review is on "
+                         "stdin. Reply with the JSON review only.", schema, model=FALLBACK_MODEL)
     result["model"] = f"claude {FALLBACK_MODEL} (GPT unavailable: {_gpt_down[:80]})"
     return result

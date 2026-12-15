@@ -1,0 +1,188 @@
+"""
+Offline tests for the organizer (D034) and the held-paper retry. Every model call is a stub;
+the atlas data is a temporary copy, so the real repo is never written.
+"""
+import shutil
+import sys
+from datetime import date
+from pathlib import Path
+
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from pipeline import config, curate, organize  # noqa: E402
+
+LINE = """id: line-test
+type: line
+name: Test line
+primary_axis: objective
+one_line: A test bet.
+status: emerging
+since: 2024-01
+arc:
+- paper: old-2024
+  role: origin
+  note: The origin.
+- paper: mid-2025
+  role: improvement
+  note: An improvement.
+- paper: late-2026
+  role: challenge
+  note: A limitation.
+competes_with: []
+"""
+
+PAPER = """id: new-2025
+type: paper
+title: New Paper
+short: New
+date: 2025-06
+tier: emerging
+sections:
+- generation
+lines:
+- line-test
+links:
+  code: null
+summary: A new paper.
+"""
+
+
+@pytest.fixture
+def data(tmp_path, monkeypatch):
+    d = tmp_path / "data"
+    for sub in ("lines", "papers", "concepts"):
+        (d / sub).mkdir(parents=True)
+    (d / "lines" / "line-test.yaml").write_text(LINE)
+    (d / "papers" / "new-2025.yaml").write_text(PAPER)
+    for pid, when in (("old-2024", "2024-01"), ("mid-2025", "2025-01"), ("late-2026", "2026-01")):
+        (d / "papers" / f"{pid}.yaml").write_text(
+            f"id: {pid}\ntype: paper\ntitle: T\ndate: {when}\nlines:\n- line-test\naxes:\n  objective:\n  - fm\n")
+    (d / "concepts" / "fm.yaml").write_text("id: fm\ntype: concept\nname: FM\naxis: objective\none_line: x\n")
+    monkeypatch.setattr(config, "DATA", d)
+    monkeypatch.setattr(organize, "LOG_DIR", d / "monitor" / "organize")
+    monkeypatch.setattr(organize, "validates", lambda: (True, ""))
+    return d
+
+
+def proposal(action="add", role="improvement"):
+    axes = {k: [] for k in organize.AXIS_KEYS}
+    axes["objective"] = ["fm"]
+    return {"placements": [{"line": "line-test", "action": action, "role": role,
+                            "note": "Adds a test idea (preprint).", "reason": "contributes"}],
+            "axes": axes, "suggestions": "", "reason": "ok"}
+
+
+def stub_chain(monkeypatch, prop, verdicts=("approve",), final="approve"):
+    calls = {"review": 0}
+    monkeypatch.setattr(organize, "propose", lambda *a: prop)
+    monkeypatch.setattr(organize, "revise", lambda *a: prop)
+
+    def review(*a):
+        v = verdicts[min(calls["review"], len(verdicts) - 1)]
+        calls["review"] += 1
+        return {"verdict": v, "in_scope": True, "notes": "",
+                "issues": [] if v == "approve" else [{"field": "note", "problem": "p", "paper_says": "q"}]}
+    monkeypatch.setattr(organize, "review", review)
+    monkeypatch.setattr(organize, "final", lambda *a: {"decision": final, "reason": "checked"})
+    return calls
+
+
+def test_candidates_find_unplaced_and_untagged(data):
+    assert organize.candidates(organize.atlas()) == ["new-2025"]
+
+
+def test_approved_placement_is_inserted_in_role_and_date_order(data, monkeypatch):
+    stub_chain(monkeypatch, proposal())
+    log = organize.organize_one(organize.atlas(), "new-2025")
+    assert log["outcome"] == "applied", log["reason"]
+    text = (data / "lines" / "line-test.yaml").read_text()
+    arc = yaml.safe_load(text)["arc"]
+    assert [s["paper"] for s in arc] == ["old-2024", "mid-2025", "new-2025", "late-2026"]
+    assert text.startswith(LINE.split("arc:")[0]) and text.endswith("competes_with: []\n")
+    paper = yaml.safe_load((data / "papers" / "new-2025.yaml").read_text())
+    assert paper["axes"] == {"objective": ["fm"]} and paper["lines"] == ["line-test"]
+    # logged, so it is not reconsidered tomorrow
+    assert organize.candidates(organize.atlas()) == []
+
+
+def test_new_role_goes_after_earlier_roles(data, monkeypatch):
+    stub_chain(monkeypatch, proposal(role="scaling"))
+    organize.organize_one(organize.atlas(), "new-2025")
+    arc = yaml.safe_load((data / "lines" / "line-test.yaml").read_text())["arc"]
+    assert [s["paper"] for s in arc] == ["old-2024", "mid-2025", "new-2025", "late-2026"]
+
+
+def test_final_hold_writes_nothing(data, monkeypatch):
+    stub_chain(monkeypatch, proposal(), final="hold")
+    before = (data / "lines" / "line-test.yaml").read_text()
+    log = organize.organize_one(organize.atlas(), "new-2025")
+    assert log["outcome"] == "held"
+    assert (data / "lines" / "line-test.yaml").read_text() == before
+
+
+def test_unresolved_review_is_held(data, monkeypatch):
+    calls = stub_chain(monkeypatch, proposal(), verdicts=("revise", "revise"))
+    log = organize.organize_one(organize.atlas(), "new-2025")
+    assert log["outcome"] == "held" and calls["review"] == organize.REVIEW_ROUNDS
+
+
+def test_failed_validation_reverts(data, monkeypatch):
+    stub_chain(monkeypatch, proposal())
+    monkeypatch.setattr(organize, "validates", lambda: (False, "boom"))
+    before = {f: f.read_text() for f in data.rglob("*.yaml")}
+    log = organize.organize_one(organize.atlas(), "new-2025")
+    assert log["outcome"] == "held" and "validation" in log["reason"]
+    assert {f: f.read_text() for f in before} == before
+
+
+def test_leave_out_with_no_new_tags_is_no_change(data, monkeypatch):
+    p = proposal(action="leave-out")
+    p["axes"]["objective"] = []
+    stub_chain(monkeypatch, p)
+    assert organize.organize_one(organize.atlas(), "new-2025")["outcome"] == "no-change"
+
+
+def test_set_top_level_replaces_existing_block():
+    text = "id: x\naxes:\n  objective:\n  - a\nlines:\n- l\n"
+    out = organize.set_top_level(text, "axes", {"objective": ["b"]}, before="lines")
+    assert yaml.safe_load(out) == {"id": "x", "axes": {"objective": ["b"]}, "lines": ["l"]}
+
+
+def test_held_paper_is_retried_once_after_a_wait():
+    today = date(2026, 12, 20)
+    assert curate.retry_due({"status": "held", "reason": "overclaim", "on": "2026-12-15"}, today)
+    assert not curate.retry_due({"status": "held", "reason": "overclaim", "on": "2026-12-19"}, today)
+    assert not curate.retry_due({"status": "held", "reason": "x", "on": "2026-12-01", "retried": True}, today)
+    assert not curate.retry_due({"status": "held", "reason": "failed twice", "on": "2026-12-01"}, today)
+
+
+def test_held_decision_is_retried_once(data, monkeypatch):
+    stub_chain(monkeypatch, proposal(), final="hold")
+    organize.organize_one(organize.atlas(), "new-2025")
+    assert organize.decided("new-2025")                       # not again the same day
+    assert not organize.decided("new-2025", date(2099, 1, 1))  # due after the wait
+    stub_chain(monkeypatch, proposal(), final="hold")
+    log = organize.organize_one(organize.atlas(), "new-2025")
+    assert log["retried"] and organize.decided("new-2025", date(2099, 1, 1))
+
+
+def test_context_marks_lines_that_already_hold_the_paper(data):
+    ctx = organize.context(organize.atlas(), "mid-2025")
+    assert "ALREADY IN THIS ARC as improvement" in ctx
+
+
+def test_add_queues_a_paper_first(tmp_path, monkeypatch):
+    from pipeline import add, discover
+    monkeypatch.setattr(config, "CANDIDATES", tmp_path / "cand")
+    monkeypatch.setattr(add, "fetch_meta", lambda a: discover.Candidate(
+        arxiv=a, title="A Test Paper Title", abstract="abs", authors=["X"], published="2026-11-02"))
+    stem = add.add("2611.00001v2", foundational=True)
+    doc = yaml.safe_load((config.CANDIDATES / f"{stem}.yaml").read_text())
+    assert doc["arxiv"] == "2611.00001" and doc["_review"]["score"] == 99.0
+    assert doc["_review"]["foundational"] is True
+    with pytest.raises(SystemExit):
+        add.add("2406.06525")  # LlamaGen is already published
