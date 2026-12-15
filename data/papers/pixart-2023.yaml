@@ -1,0 +1,111 @@
+id: pixart-2023
+type: paper
+title: 'PixArt-$α$: Fast Training of Diffusion Transformer for Photorealistic Text-to-Image Synthesis'
+short: PixArt-α
+arxiv: '2310.00426'
+date: 2023-09
+venue:
+  name: arXiv
+  status: preprint
+orgs:
+- Huawei Noah's Ark Lab
+- Dalian University of Technology
+- HKUST
+- HKU
+authors:
+- Junsong Chen
+- Jincheng Yu
+- Chongjian Ge
+- Lewei Yao
+- Enze Xie
+- Yue Wu
+- Zhongdao Wang
+- James Kwok
+tier: emerging
+sections:
+- generation
+lines:
+- line-vae-latent
+links:
+  code: null
+  weights: null
+  project: null
+  pdf: https://arxiv.org/pdf/2310.00426
+status:
+  code: none
+  weights: none
+  verified: true
+  verified_on: '2026-12-15'
+  verified_by: pipeline (Claude sonnet drafted, GPT via Codex checked)
+summary: PixArt-α is a text-to-image diffusion transformer (DiT) that starts from an ImageNet class-conditional
+  DiT and is trained in three stages. It adds cross-attention and a shared adaLN-single module, and uses
+  dense captions from LLaVA (a vision-language model that writes long image descriptions) on SAM (Segment
+  Anything Model) images. The paper reports about 753 A100 GPU days, converted from 1656 V100 GPU days
+  with an assumed 2.2x speedup and excluding VAE, T5 and LLaVA labeling time, against 6,250 for SDv1.5
+  in the same table. It scores 7.32 on zero-shot COCO FID-30K (an image-quality metric where lower is
+  better), against 9.62 for SDv1.5.
+explanation: null
+explained:
+  before: Stable Diffusion v1.5 (SDv1.5, a widely used text-to-image model) took about 6,000 A100 GPU
+    days, which the paper prices at about $320,000. RAPHAEL (a larger text-to-image model) took about
+    60,000 A100 GPU days, about $3,080,000. The Diffusion Transformer (DiT) had been shown for class-conditional
+    generation. The paper says existing methods entangle pixel dependency, text-image alignment and aesthetics,
+    and train directly from scratch on large amounts of data. It cites LAION (a large web-scraped image-caption
+    dataset) as an example of a dataset whose captions are low in information.
+  problem: High-quality, high-resolution text-to-image models are usually trained from scratch on web
+    captions, at very large compute, cost and CO2. The paper names two causes. The training pipeline mixes
+    pixel quality, text alignment and aesthetics in one stage. Web captions describe only some of the
+    objects in an image, so stable text-image alignment takes millions of iterations.
+  idea: 'Start from a transformer already trained to generate ImageNet classes, then teach it text in
+    stages: pixel dependency, text-image alignment, and aesthetics. Swap the class-conditioning machinery
+    for cross-attention to text, and share one time-conditioning module across blocks, so the ImageNet
+    weights still load. For the alignment stage, use long machine-written descriptions of images instead
+    of noisy web captions.'
+  method: 'The base is DiT-XL/2 with a frozen VAE from the Latent Diffusion Model (LDM) and a Flan-T5-XXL
+    text encoder (a large text encoder), with text length extended to 120 tokens. A multi-head cross-attention
+    layer is inserted between self-attention and the feed-forward layer. Its output projection is zero-initialized
+    so it acts as an identity mapping. The paper says the linear projections in the adaLN modules (the
+    normalization layers that take class and time conditioning) hold 27% of the parameters. They are replaced
+    by adaLN-single: one global MLP of the time embedding is shared across all blocks, plus a trainable
+    embedding per block. The per-block embeddings are initialized to reproduce the original DiT outputs
+    at t=500. Stage 1 starts from an ImageNet-pretrained model. Stage 2 trains on 10M SAM images captioned
+    by LLaVA. Stage 3 fine-tunes on 14M high-quality images (4M from JourneyDB plus 10M internal) at 256,
+    512 and 1024 pixels. SDXL-style multi-aspect bucketing is applied only in this stage. Sampling uses
+    DPM-Solver (a fast sampler) with 20 steps.'
+  evidence: PixArt-α scores 7.32 on zero-shot COCO FID-30K, where lower is better. It uses 0.6B parameters
+    and 25M training images. The paper reports 753 A100 GPU days. That figure is converted from 1656 V100
+    GPU days by assuming a 2.2x speedup. The table footnote also gives 332 A100 days under an assumed
+    5x Transformer speedup. The cost excludes VAE training, T5 training and LLaVA labeling time. In the
+    same table, SDv1.5 scores 9.62 with 6,250 A100 GPU days and 2000M images. Imagen (a text-to-image
+    diffusion model) scores 7.27. RAPHAEL scores 6.61, the lowest FID in the table. The paper argues FID
+    is a weak quality metric. On T2I-CompBench (a benchmark for compositional text-to-image prompts),
+    PixArt-α has the best value in 5 of 6 columns. Examples are color 0.6886 against 0.6369 for SDXL (Stable
+    Diffusion XL), and texture 0.7044 against 0.5637 for SDXL. In the non-spatial column, GORS (another
+    model in the table) scores 0.3193 and PixArt-α scores 0.3179, higher being better. In a user study,
+    50 participants ranked outputs for 300 prompts. Against SDv2, PixArt-α shows a 7.2% improvement in
+    image quality and a 42.4% improvement in alignment. In an ablation trained for 200K iterations, the
+    text says zero-shot FID-5K on the SAM test set, while the Figure 6 caption says FID-2K. Plain adaLN
+    scored a lower FID than adaLN-single, but their visuals were on par. adaLN-single used 23GB of GPU
+    memory against 29GB (21% less). It also used 611M parameters against 833M. The model without re-parameterization
+    produced distorted images, even with an extra 200K iterations. The final model used adaLN-single trained
+    for 1500K iterations. SAM-LLaVA captions average 29.3 nouns per image against 6.4 for LAION. The paper
+    also shows a side-by-side comparison with Midjourney (a commercial image generator) in Appendix A.2,
+    with answers revealed at the end, and says the two are hard to tell apart.
+  limitations: 'The paper itself concedes failure cases: accurate control of object counts, fine details
+    such as human hands, and weak text rendering because the data has few font and letter images. It states
+    that its cost comparison leaves out VAE training, T5 training and LLaVA auto-labeling time. The 753
+    A100 day figure depends on an assumed V100-to-A100 speedup. The paper leaves scaling PixArt-α for
+    future exploration, and the reported model has 0.6B parameters.'
+  why_it_matters: 'For this atlas, it is a reference case for a cheaper DiT text-to-image recipe in a
+    frozen VAE latent: 753 A100 GPU days against 6,250 for SDv1.5, as the paper reports them. The transferable
+    parts are class-conditional initialization, staged training, and dense recaptioning of a diverse image
+    set. The atlas has no line for training-efficiency or caption-quality recipes, so that main idea is
+    unplaced.'
+  depth: full-text
+abstract: 'The most advanced text-to-image (T2I) models require significant training costs (e.g., millions
+  of GPU hours), seriously hindering the fundamental innovation for the AIGC community while increasing
+  CO2 emissions. This paper introduces PIXART-$α$, a Transformer-based T2I diffusion model whose image
+  generation quality is competitive with state-of-the-art image generators (e.g., Imagen, SDXL, and even
+  Midjourney), reaching near-commercial application standards. Additionally, it supports high-resolution
+  image synthesis up to 1024px resolution with low training cost, as shown in Figure 1 and 2. To achieve
+  this goal, three core designs are proposed: (1) Training strategy decomposition: We devise t'

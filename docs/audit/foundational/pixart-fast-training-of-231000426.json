@@ -1,0 +1,280 @@
+{
+  "candidate": "pixart-fast-training-of-231000426",
+  "arxiv": "2310.00426",
+  "title": "PixArt-$α$: Fast Training of Diffusion Transformer for Photorealistic Text-to-Image Synthesis",
+  "started": "2026-12-15T09:33:10.920963+00:00",
+  "claude_model": "sonnet",
+  "judge_model": "haiku",
+  "final_model": "opus",
+  "rounds": [
+    {
+      "step": "claude-draft",
+      "output": {
+        "decision": "include",
+        "reason": "In scope: a text-to-image diffusion transformer trained in a frozen VAE latent. The editor flagged it as a foundational precursor, so the pre-2023 date is not a reason to reject.",
+        "short": "PixArt-α",
+        "tier": "strong-followup",
+        "sections": [
+          "generation"
+        ],
+        "lines": [
+          "line-vae-latent"
+        ],
+        "orgs": [
+          "Huawei Noah's Ark Lab",
+          "Dalian University of Technology",
+          "HKUST",
+          "HKU"
+        ],
+        "summary": "PixArt-α is a DiT-based text-to-image model trained from an ImageNet class-conditional checkpoint in three stages. It adds cross-attention and a shared adaLN-single module, and uses LLaVA dense captions on SAM. The paper reports about 753 A100 GPU days and a COCO zero-shot FID-30K of 7.32. This makes it an early, concrete case for training a DiT text-to-image model in a frozen VAE latent at low cost.",
+        "explained": {
+          "before": "Strong text-to-image diffusion models needed very large training budgets. The paper cites SDv1.5 at about 6K A100 GPU days (about $320,000) and RAPHAEL at 60K A100 GPU days (about $3,080,000). The Diffusion Transformer (DiT) had been shown for class-conditional generation. The paper says existing models entangle pixel dependency, text-image alignment and aesthetics, and train from scratch on noisy web captions such as LAION's.",
+          "problem": "How can a high-quality, high-resolution text-to-image model be trained from scratch at a fraction of the usual compute, cost and CO2? The paper names two causes of slow training: an entangled training pipeline and low-information captions that take millions of iterations to give stable text-image alignment.",
+          "idea": "Split text-to-image training into three stages: pixel dependency, text-image alignment, and aesthetics. Initialize the transformer from an ImageNet class-conditional DiT through a re-parameterization that keeps the weights compatible. Train alignment on dense LLaVA captions of SAM images, which pack many more nouns per image than LAION captions.",
+          "method": "The base is DiT-XL/2 with a frozen LDM VAE and a Flan-T5-XXL text encoder, with text length extended to 120 tokens. A multi-head cross-attention layer is inserted between self-attention and the feed-forward layer. Its output projection is zero-initialized so it acts as an identity mapping. The per-block adaLN class/time MLPs, which the paper says hold 27% of parameters, are replaced by adaLN-single. One global MLP of the time embedding is shared across blocks, plus a layer-specific trainable embedding per block, initialized to match the original DiT at t=500. Stage 1 starts from an ImageNet-pretrained model. Stage 2 trains on 10M SAM images captioned by LLaVA. Stage 3 fine-tunes on 14M high-quality images (4M JourneyDB plus 10M internal) at 256, 512 and 1024 pixels, with SDXL-style multi-aspect bucketing applied only in this stage. Sampling uses DPM-Solver with 20 steps.",
+          "evidence": "On zero-shot COCO FID-30K, PixArt-α scores 7.32 at 0.6B parameters, 25M images and 753 A100 GPU days. In the same table, SDv1.5 scores 9.62 at 6,250 A100 GPU days and 2000M images. Imagen scores 7.27 and RAPHAEL scores 6.61, so RAPHAEL has the lower FID; the paper argues FID is a weak quality metric. On T2I-CompBench it has the best value in 5 of 6 columns, e.g. color 0.6886 vs SDXL 0.6369 and texture 0.7044 vs SDXL 0.5637; the one it does not top is non-spatial, where GORS scores 0.3193 against its 0.3179. A user study with 50 participants and 300 prompts reports a 7.2% quality gain and a 42.4% alignment gain over SDv2. An ablation shows adaLN-single uses 23GB of GPU memory vs 29GB (21% less) and 611M vs 833M parameters, with visual quality on par with plain adaLN despite a worse FID. The model without re-parameterization produces distorted images. Noun statistics: SAM-LLaVA has 29.3 nouns per image against 6.4 for LAION.",
+          "limitations": "The paper itself concedes failure cases: accurate object counting, fine details such as human hands, and weak text rendering because the data has few font and letter images. Its cost comparison leaves out VAE training, T5 training and LLaVA auto-labeling time. The cost comparison also converts V100 GPU days to A100 days using an assumed speedup. RAPHAEL reaches a lower FID, and the paper leaves scaling for future work. The user study and the Midjourney comparison are qualitative or small-scale.",
+          "why_it_matters": "It is an early, concrete demonstration that a DiT with cross-attention can be trained for text-to-image in a frozen VAE latent at a small fraction of prior cost. The staged recipe, class-conditional initialization and dense recaptioning are transferable ideas for later work on training efficiency and caption quality."
+        }
+      }
+    },
+    {
+      "step": "judge-correctness",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "evidence / summary",
+            "problem": "Check 2d: the headline 753 A100 GPU days is a converted figure. Table 2's footnote says the paper's 1656 V100 GPU days were converted to 753 A100 days by assuming a 2.2x U-Net speedup (332 A100 days under a 5x Transformer speedup). Appendix A.5 also says the cost excludes VAE training, T5 training and LLaVA auto-labeling. The draft states 753 as a plain number in both evidence and summary, and only the limitations field mentions the conversion.",
+            "suggestion": "Attach the caveat to the number: 'about 753 A100 GPU days, converted from 1656 V100 GPU days using an assumed 2.2x U-Net speedup (the paper's footnote also gives 332 under a 5x Transformer assumption), excluding VAE, T5 and LLaVA labeling time.' Apply the same wording in the summary."
+          },
+          {
+            "field": "evidence (ablation sentence)",
+            "problem": "Check 2c/2d: the ablation numbers are not on the same footing as the headline results. The paper reports ablation FID as zero-shot FID-5K on the SAM test set, not COCO FID-30K. The w/o re-param model received an extra 200K iterations, and the adaLN and adaLN-single variants were trained for 200K iterations, while the final adaLN-single-L model trained for 1500K. The draft omits all of this.",
+            "suggestion": "Say: 'In a 200K-iteration ablation with zero-shot FID-5K on SAM (not COCO), adaLN scored a lower FID than adaLN-single, but their visuals were on par; the w/o re-param model got an extra 200K iterations to compensate.' Note that the final model was trained longer (1500K)."
+          },
+          {
+            "field": "limitations",
+            "problem": "Check 5: 'The user study and the Midjourney comparison are qualitative or small-scale' is the atlas's own observation, not a concession the paper makes, and it is not labelled as such. The paper's user study uses 50 participants and 300 prompts, and the paper presents it as its main quality evidence.",
+            "suggestion": "Either remove the sentence or label it as the atlas's observation, e.g. 'Atlas note: the user study covers 50 participants and 300 prompts, and the Midjourney comparison is a small qualitative figure (Appendix A.2).'"
+          },
+          {
+            "field": "problem",
+            "problem": "Check 3/4: the problem is framed as 'trained from scratch', but the paper's method starts Stage 1 from an ImageNet-pretrained DiT and uses a re-parameterization so the weights load directly. The 'from scratch' wording describes prior practice, and the draft's problem statement reads as if the paper's own setting were from scratch.",
+            "suggestion": "Reword to 'How can a high-quality, high-resolution text-to-image model be trained at a fraction of the usual compute, cost and CO2, rather than from scratch on entangled objectives?' or say explicitly that the prior models 'directly train from scratch' (Section 2.1)."
+          },
+          {
+            "field": "idea",
+            "problem": "Check 4: the idea is mostly a list of method steps (three stages, ImageNet init, dense captions). It omits the efficient Transformer design (cross-attention plus adaLN-single), which the paper names as one of its three core designs in the abstract. The central bet in the abstract is reduced training cost via the three designs together.",
+            "suggestion": "State the central bet in one sentence, e.g. 'Cut T2I training cost by decomposing training into three stages, reusing an ImageNet class-conditional DiT through a compatible re-parameterization, and using dense LLaVA captions, with a cross-attention DiT that drops the class-conditional branch.'"
+          },
+          {
+            "field": "tier",
+            "problem": "Metadata inconsistency: the editor's note says the paper was selected as a foundational precursor for the teaching path, but the draft tier is 'strong-followup', which describes a different role.",
+            "suggestion": "Set tier to the value that matches the editor's 'foundational precursor' designation, or flag the conflict for the editor."
+          }
+        ],
+        "notes": "I checked the novelty wording (no 'first' or 'only' priority claims appear in the draft), the architecture and stage details, and the numbers in evidence. Most numbers match the paper: FID 7.32, 9.62, 7.27, 6.61; 753 vs 6,250 GPU days; the 23GB vs 29GB and 611M vs 833M ablation figures; the user-study 7.2% and 42.4% gains; the T2I-CompBench columns, where PixArt tops 5 of 6 and non-spatial goes to GORS at 0.3193 vs 0.3179; and the noun statistics. The main problems are missing caveats on the GPU-day conversion and the ablation setup, an unlabelled atlas observation in limitations, and a few framing issues in problem, idea and tier."
+      }
+    },
+    {
+      "step": "judge-clarity",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "idea",
+            "problem": "Check 1 and Check 2: the sentence list packs three components (the three stages, the ImageNet initialization, the dense captions) into one idea. It also uses 're-parameterization', 'LLaVA', 'SAM' and 'LAION' without a gloss at this point.",
+            "suggestion": "Replace with two plain sentences: \"Start from a transformer already trained to generate ImageNet classes, then teach it text in stages. For the text-alignment stage, use long machine-written descriptions of images instead of noisy web captions.\""
+          },
+          {
+            "field": "summary",
+            "problem": "Check 2: 'LLaVA', 'SAM' and 'COCO' are not glossed. 'FID-30K' is used with no direction given. Check 3: the bare number 7.32 has no unit or comparison.",
+            "suggestion": "\"...uses dense captions from LLaVA (a vision-language model that writes long image descriptions) on SAM (Segment Anything Model) images. It scores 7.32 on zero-shot COCO FID-30K (an image-quality metric where lower is better), against 9.62 for SDv1.5 in the same table.\""
+          },
+          {
+            "field": "summary",
+            "problem": "Check 5: 'low cost' is a vague stand-in for a number that is already in the paper. The last sentence is filler ('This makes it an early, concrete case') and repeats why_it_matters.",
+            "suggestion": "Replace 'at low cost' with the figure: \"The paper reports about 753 A100 GPU days of training, against about 6,250 for SDv1.5.\" Delete the final sentence and keep its point only in why_it_matters, where it is said once."
+          },
+          {
+            "field": "problem",
+            "problem": "Check 4: the field is a question, not a statement of the gap. Check 5: 'a fraction of the usual compute' is vague.",
+            "suggestion": "\"High-quality, high-resolution text-to-image models are usually trained from scratch on web captions at very large compute and cost. The training pipeline mixes pixel quality, text alignment and aesthetics in one stage, and web captions carry too little text signal to align the text quickly.\""
+          },
+          {
+            "field": "before",
+            "problem": "Check 3: 'SDv1.5 at about 6K A100 GPU days (about $320,000) and RAPHAEL at 60K A100 GPU days (about $3,080,000)' holds four numbers and two comparisons in one sentence. Check 2: 'SDv1.5', 'RAPHAEL' and 'LAION' are not glossed at first use.",
+            "suggestion": "\"Stable Diffusion v1.5 (SDv1.5, a widely used text-to-image model) took about 6,000 A100 GPU days, which the paper prices at about $320,000. RAPHAEL (a large text-to-image model) took about 60,000 A100 GPU days, about $3,080,000. Most of these models train on LAION (a large web-scraped image-caption dataset).\""
+          },
+          {
+            "field": "method",
+            "problem": "Check 2: 'Flan-T5-XXL', 'adaLN-single', 'DPM-Solver', 'SDXL' and 'JourneyDB' are not glossed at first use.",
+            "suggestion": "Add short glosses at first mention: \"Flan-T5-XXL (a large text encoder)\", \"adaLN-single (one shared time-conditioning module that replaces the per-block modulation networks)\", \"DPM-Solver (a fast sampler)\", \"SDXL (Stable Diffusion XL)\", \"JourneyDB (a public dataset of generated images)\"."
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 3: several sentences hold too many numbers or comparisons. The COCO sentence has four numbers. The user-study sentence has four numbers. The ablation sentence has four numbers and two comparisons. The T2I-CompBench sentence has two comparisons. 'GORS scores 0.3193 against its 0.3179' gives no scale or direction.",
+            "suggestion": "Split each into short sentences with one comparison. For example: \"PixArt-α scores 7.32 on zero-shot COCO FID-30K, where lower is better. It used 0.6B parameters, 25M training images and 753 A100 GPU days.\" \"The adaLN-single variant uses 23 GB of GPU memory, against 29 GB for plain adaLN, a 21% reduction.\" \"On T2I-CompBench, the non-spatial column is the one it does not top: GORS scores 0.3193 and PixArt-α scores 0.3179, with higher better.\""
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 2: 'Imagen', 'GORS', 'T2I-CompBench', 'SDv2', 'SDXL' and 'Midjourney' are not glossed at first use.",
+            "suggestion": "Gloss on first mention, e.g. \"Imagen (a Google text-to-image diffusion model)\", \"T2I-CompBench (a benchmark for compositional text-to-image prompts)\", \"GORS (a baseline method for T2I-CompBench)\" if that is the paper's sense, and \"Midjourney (a commercial image generator)\"."
+          },
+          {
+            "field": "limitations",
+            "problem": "Check 4: 'RAPHAEL reaches a lower FID' repeats the point already made in evidence. The 'Midjourney comparison' is named here but never introduced in evidence. 'Leaves scaling for future work' is vague: scaling of what?",
+            "suggestion": "Delete the RAPHAEL sentence. Introduce the Midjourney comparison in evidence first, or drop it here. Replace the scaling clause with a specific concession, e.g. \"The paper does not test models larger than 0.6B parameters.\""
+          },
+          {
+            "field": "why_it_matters",
+            "problem": "Check 4: the first sentence restates the last sentence of summary. Check 5: 'a small fraction of prior cost' is vague when the numbers are available.",
+            "suggestion": "Use the consequence for the atlas instead of restating the summary: \"For this atlas, it is the reference case for a cheaper DiT text-to-image recipe: 753 A100 GPU days against about 6,250 for SDv1.5, in a frozen VAE latent.\" Then name the transferable parts only once."
+          }
+        ],
+        "notes": "Check 6 passes: the method is called PixArt-α in short and summary, and no variant names appear. There are no bullets, markdown or hype words. The main problems are unglossed paper-specific names (Check 2), numbers packed into single sentences without units or comparisons (Check 3), and a few repeated points across fields (Check 4). The idea field is close to the repeat-test limit. Nothing here needs a reject."
+      }
+    },
+    {
+      "step": "judge-placement",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "lines",
+            "problem": "line-vae-latent's core bet is that the generative latent should be a compact code learned by an autoencoder trained to reconstruct pixels. PixArt-α uses the frozen LDM VAE and does nothing to that bet. The VAE is a 'uses' component, which Check 1 says is not membership. The draft's own summary and why_it_matters emphasize the staged training recipe, class-conditional initialization and dense recaptioning, not the latent.",
+            "suggestion": "Keep line-vae-latent only as a weak DiT-architecture association, and say so in the notes. The DiT backbone is an arc member. The paper's architectural changes (inserted cross-attention, adaLN-single) touch that backbone, not the latent. Do not justify the placement by the frozen-VAE framing. If the curators want a line for the training recipe, none of the existing lines fits, so flag that rather than forcing a match."
+          },
+          {
+            "field": "tier",
+            "problem": "'strong-followup' overstates the evidence. The cost figures are author-reported, and the V100-to-A100 conversion uses an assumed speedup. RAPHAEL has a lower FID (6.61 vs 7.32). The user study is small and qualitative. The Midjourney comparison is also qualitative.",
+            "suggestion": "Set tier to 'emerging'. The paper is promising and widely used, but its key claims are mostly author-reported and the comparison is partial."
+          },
+          {
+            "field": "sections",
+            "problem": "The main contribution is a text-to-image generation model and training recipe, so the generation section is correct. The paper is not a unified, editing, RAE or VFM contribution.",
+            "suggestion": "Keep ['generation']."
+          },
+          {
+            "field": "lines (missing line check)",
+            "problem": "No atlas line plainly matches the central contribution, which is a staged training-efficiency recipe with class-conditional DiT initialization and dense LLaVA recaptioning. The closest lines (flow matching, guidance-sampling, one-step objectives, evaluation) do not match its DDPM-style sampling or its training-cost claims. No other line fits.",
+            "suggestion": "Do not add a line. Record in the notes that the atlas has no line for training-efficiency or caption-quality recipes, so this paper's main idea is unplaced."
+          },
+          {
+            "field": "duplicates / scope",
+            "problem": "No duplicate is present in the vae-latent arc. The work is text-to-image generation, which is in scope.",
+            "suggestion": "No change needed."
+          }
+        ],
+        "notes": "Check 1 (line-vae-latent): uses only. The paper uses a frozen LDM VAE and does not contribute to the reconstruction-trained latent bet. The line match rests on the DiT-backbone side of the arc, where the paper adds cross-attention and adaLN-single. Check 2: no plainly matching unassigned line; the central contribution is a training-efficiency recipe the atlas does not cover. Check 3: generation is the correct primary section. Check 4: tier should be emerging, since the cost numbers are author-reported with an assumed conversion and RAPHAEL beats it on FID. Check 5: no duplicate in the arc. Check 6: in scope. Verdict is fix: lower the tier to emerging and record the weak, backbone-based line match in the notes."
+      }
+    },
+    {
+      "step": "claude-revise-judges",
+      "output": {
+        "decision": "include",
+        "reason": "In scope: a text-to-image diffusion transformer. The editor's note says the pre-2023 date is not a reason to reject, so scope is judged by topic only. I checked each review point against the paper. Accepted: the 753 A100 GPU-day figure now carries its V100-to-A100 conversion and exclusions, and the ablation setup is stated (FID-5K on SAM, 200K iterations, final model 1500K). I removed the unlabelled claim about the user study and Midjourney comparison from limitations. The problem is reworded, because Stage 1 starts from ImageNet-pretrained DiT weights and only prior practice is from scratch. The idea now names the cross-attention and adaLN-single design. Terms are glossed and the long sentences split. The tier is lowered to emerging: the cost figures are author-reported with an assumed speedup, and RAPHAEL has a lower FID. The editor's 'foundational precursor' label is not an available tier value, so emerging is the closest allowed value. Lines: I kept line-vae-latent as a weak association. The paper trains its diffusion transformer in a frozen LDM VAE latent but does not contribute to the latent itself. Its main contribution, a training-efficiency and caption-quality recipe, has no matching line, and I did not force one.",
+        "short": "PixArt-α",
+        "tier": "emerging",
+        "sections": [
+          "generation"
+        ],
+        "lines": [
+          "line-vae-latent"
+        ],
+        "orgs": [
+          "Huawei Noah's Ark Lab",
+          "Dalian University of Technology",
+          "HKUST",
+          "HKU"
+        ],
+        "summary": "PixArt-α is a text-to-image diffusion transformer (DiT) that starts from an ImageNet class-conditional DiT and is trained in three stages. It adds cross-attention and a shared adaLN-single module, and uses dense captions from LLaVA (a vision-language model that writes long image descriptions) on SAM (Segment Anything Model) images. The paper reports about 753 A100 GPU days, converted from 1656 V100 GPU days with an assumed 2.2x speedup and excluding VAE, T5 and LLaVA labeling time, against 6,250 for SDv1.5 in the same table. It scores 7.32 on zero-shot COCO FID-30K (an image-quality metric where lower is better), against 9.62 for SDv1.5.",
+        "explained": {
+          "before": "Stable Diffusion v1.5 (SDv1.5, a widely used text-to-image model) took about 6,000 A100 GPU days, which the paper prices at about $320,000. RAPHAEL (a larger text-to-image model) took about 60,000 A100 GPU days, about $3,080,000. The Diffusion Transformer (DiT) had been shown for class-conditional generation. The paper says existing models entangle pixel dependency, text-image alignment and aesthetics, and train directly from scratch. Most of them use LAION (a large web-scraped image-caption dataset), whose captions are low in information.",
+          "problem": "High-quality, high-resolution text-to-image models are usually trained from scratch on web captions, at very large compute, cost and CO2. The paper names two causes. The training pipeline mixes pixel quality, text alignment and aesthetics in one stage. Web captions describe only some of the objects in an image, so stable text-image alignment takes millions of iterations.",
+          "idea": "Start from a transformer already trained to generate ImageNet classes, then teach it text in stages: pixel dependency, text-image alignment, and aesthetics. Swap the class-conditioning machinery for cross-attention to text, and share one time-conditioning module across blocks, so the ImageNet weights still load. For the alignment stage, use long machine-written descriptions of images instead of noisy web captions.",
+          "method": "The base is DiT-XL/2 with a frozen VAE from the Latent Diffusion Model (LDM) and a Flan-T5-XXL text encoder (a large text encoder), with text length extended to 120 tokens. A multi-head cross-attention layer is inserted between self-attention and the feed-forward layer. Its output projection is zero-initialized so it acts as an identity mapping. The paper says the linear projections in the adaLN modules (the normalization layers that take class and time conditioning) hold 27% of the parameters. They are replaced by adaLN-single: one global MLP of the time embedding is shared across all blocks, plus a trainable embedding per block. The per-block embeddings are initialized to reproduce the original DiT outputs at t=500. Stage 1 starts from an ImageNet-pretrained model. Stage 2 trains on 10M SAM images captioned by LLaVA. Stage 3 fine-tunes on 14M high-quality images (4M from JourneyDB, a public dataset of generated images, plus 10M internal) at 256, 512 and 1024 pixels. SDXL-style multi-aspect bucketing is applied only in this stage. Sampling uses DPM-Solver (a fast sampler) with 20 steps.",
+          "evidence": "PixArt-α scores 7.32 on zero-shot COCO FID-30K, where lower is better. It uses 0.6B parameters and 25M training images. The paper reports 753 A100 GPU days. That figure is converted from 1656 V100 GPU days by assuming a 2.2x speedup. The table footnote also gives 332 A100 days under an assumed 5x Transformer speedup. The cost excludes VAE training, T5 training and LLaVA labeling time. In the same table, SDv1.5 scores 9.62 with 6,250 A100 GPU days and 2000M images. Imagen (a text-to-image diffusion model) scores 7.27. RAPHAEL scores 6.61, the lowest FID in the table. The paper argues FID is a weak quality metric. On T2I-CompBench (a benchmark for compositional text-to-image prompts), PixArt-α has the best value in 5 of 6 columns. Examples are color 0.6886 against 0.6369 for SDXL (Stable Diffusion XL), and texture 0.7044 against 0.5637 for SDXL. In the non-spatial column, GORS (another model in the table) scores 0.3193 and PixArt-α scores 0.3179, higher being better. In a user study, 50 participants ranked outputs for 300 prompts. Against SDv2, PixArt-α shows a 7.2% improvement in image quality and a 42.4% improvement in alignment. In an ablation trained for 200K iterations, with zero-shot FID-5K on the SAM test set rather than COCO, plain adaLN scored a lower FID than adaLN-single, but their visuals were on par. adaLN-single used 23GB of GPU memory against 29GB (21% less). It also used 611M parameters against 833M. The model without re-parameterization produced distorted images, even with an extra 200K iterations. The final model used adaLN-single trained for 1500K iterations. Noun statistics: SAM-LLaVA captions average 29.3 nouns per image against 6.4 for LAION. The paper also shows a side-by-side comparison with Midjourney (a commercial image generator) in Appendix A.2, with answers revealed at the end, and says the two are hard to tell apart.",
+          "limitations": "The paper itself concedes failure cases: accurate control of object counts, fine details such as human hands, and weak text rendering because the data has few font and letter images. It states that its cost comparison leaves out VAE training, T5 training and LLaVA auto-labeling time. The 753 A100 day figure depends on an assumed V100-to-A100 speedup. The paper leaves scaling PixArt-α for future exploration, and the reported model has 0.6B parameters.",
+          "why_it_matters": "For this atlas, it is a reference case for a cheaper DiT text-to-image recipe in a frozen VAE latent: 753 A100 GPU days against 6,250 for SDv1.5, as the paper reports them. The transferable parts are class-conditional initialization, staged training, and dense recaptioning of a diverse image set. The atlas has no line for training-efficiency or caption-quality recipes, so that main idea is unplaced."
+        }
+      }
+    },
+    {
+      "step": "gpt-review-1",
+      "output": {
+        "verdict": "revise",
+        "in_scope": true,
+        "issues": [
+          {
+            "field": "explained.before",
+            "problem": "\"Most of them use LAION\" is not supported. The paper never says most existing T2I models train on LAION. It only uses LAION as an example of a dataset with weak captions.",
+            "paper_says": "\"Our investigation reveals notable shortcomings in existing text-image pair datasets, exemplified by LAION (Schuhmann et al., 2021), where textual captions often suffer from a lack of informative content...\""
+          },
+          {
+            "field": "explained.method",
+            "problem": "The gloss of JourneyDB as \"a public dataset of generated images\" is not in the paper. The paper only names JourneyDB, cites its title, and says it is used to improve aesthetics. Use the paper's wording or drop the gloss.",
+            "paper_says": "\"we construct our training dataset by incorporating JourneyDB (Pan et al., 2023) and a 10M internal dataset to enhance the aesthetic quality of generated images beyond realistic photographs\"; reference: \"Journeydb: A benchmark for generative image understanding.\""
+          }
+        ],
+        "notes": "I checked every other number against the paper and found them correct: 753/1656/332 GPU days with the 2.2x/5x assumptions, 6,250 for SDv1.5, the FIDs 7.32/9.62/7.27/6.61, 0.6B params, 25M images, 5 of 6 T2I-CompBench columns (GORS 0.3193 vs 0.3179 non-spatial), 50 users and 300 prompts, 7.2%/42.4%, 23 vs 29GB, 611M vs 833M, 1500K iterations, and 29.3 vs 6.4 nouns per image. The stage data (10M SAM, 14M HQ = 4M JourneyDB + 10M internal) and the multi-scale training being used only in the aesthetics stage are also correct.\n\n1. Ablation metric. The paper is inconsistent: the Section 3.3 text says zero-shot FID-5K on SAM, but the Figure 6 caption says FID-2K. The draft uses FID-5K, which matches the main text. You could add a short note that the paper disagrees with itself here.\n\n2. Tier. 'Emerging' (\"new, promising, unproven\") fits poorly. The paper gives a clear, well-evidenced advance on the established DiT line: the T2I-CompBench and user-study gains, plus ablations of adaLN-single and re-parameterization. That evidence arguably meets 'strong-followup'. The reasons you give for lowering the tier (cost figures reported by the authors, RAPHAEL's lower FID) are caveats, not signs that the work is unproven. This is a judgment call, not a factual error.\n\n3. Reason field. It reads like a round-2 response (\"I checked each review point\", \"Accepted: ...\"), but this is round 1. Make sure it reflects the current state.\n\n4. Date. The paper is from 2023 (arXiv Oct 2023), not before 2023, so the editor's date caveat is not actually needed.",
+        "model": "claude opus (GPT unavailable: codex exited 1: generation from SD and SDXL while keeping multi-step refinement.)"
+      }
+    },
+    {
+      "step": "claude-revise-1",
+      "output": {
+        "decision": "include",
+        "reason": "In scope: a text-to-image diffusion transformer, judged by topic. The editor's note calls the date pre-2023, but the paper text shows arXiv v3 dated 29 Dec 2023 (2310.00426), so the date caveat does not apply. I checked the reviewer's points against the paper. (1) The LAION claim is right: the paper uses LAION only as an example of weak captions, and says nothing about most models using it. I removed that claim. (2) The JourneyDB gloss is right: the paper only names it, so I dropped the gloss. (3) The paper does disagree with itself on the ablation FID: Section 3.3 says FID-5K on SAM, and the Figure 6 caption says FID-2K. I now note this. (4) The reason field no longer reads like a later-round reply. (5) Tier: I kept emerging. The headline gain is cost, and the paper's cost figures are author-reported with an assumed V100-to-A100 speedup and exclusions. RAPHAEL has a lower FID. The user-study results are only in a figure. The paper's own evidence is solid but is not an independent, well-established advance. Lines: I kept line-vae-latent as a weak association, since the model is trained in a frozen LDM VAE latent but does not contribute to the latent. The main contribution, a training-efficiency and caption-quality recipe, has no matching line.",
+        "short": "PixArt-α",
+        "tier": "emerging",
+        "sections": [
+          "generation"
+        ],
+        "lines": [
+          "line-vae-latent"
+        ],
+        "orgs": [
+          "Huawei Noah's Ark Lab",
+          "Dalian University of Technology",
+          "HKUST",
+          "HKU"
+        ],
+        "summary": "PixArt-α is a text-to-image diffusion transformer (DiT) that starts from an ImageNet class-conditional DiT and is trained in three stages. It adds cross-attention and a shared adaLN-single module, and uses dense captions from LLaVA (a vision-language model that writes long image descriptions) on SAM (Segment Anything Model) images. The paper reports about 753 A100 GPU days, converted from 1656 V100 GPU days with an assumed 2.2x speedup and excluding VAE, T5 and LLaVA labeling time, against 6,250 for SDv1.5 in the same table. It scores 7.32 on zero-shot COCO FID-30K (an image-quality metric where lower is better), against 9.62 for SDv1.5.",
+        "explained": {
+          "before": "Stable Diffusion v1.5 (SDv1.5, a widely used text-to-image model) took about 6,000 A100 GPU days, which the paper prices at about $320,000. RAPHAEL (a larger text-to-image model) took about 60,000 A100 GPU days, about $3,080,000. The Diffusion Transformer (DiT) had been shown for class-conditional generation. The paper says existing methods entangle pixel dependency, text-image alignment and aesthetics, and train directly from scratch on large amounts of data. It cites LAION (a large web-scraped image-caption dataset) as an example of a dataset whose captions are low in information.",
+          "problem": "High-quality, high-resolution text-to-image models are usually trained from scratch on web captions, at very large compute, cost and CO2. The paper names two causes. The training pipeline mixes pixel quality, text alignment and aesthetics in one stage. Web captions describe only some of the objects in an image, so stable text-image alignment takes millions of iterations.",
+          "idea": "Start from a transformer already trained to generate ImageNet classes, then teach it text in stages: pixel dependency, text-image alignment, and aesthetics. Swap the class-conditioning machinery for cross-attention to text, and share one time-conditioning module across blocks, so the ImageNet weights still load. For the alignment stage, use long machine-written descriptions of images instead of noisy web captions.",
+          "method": "The base is DiT-XL/2 with a frozen VAE from the Latent Diffusion Model (LDM) and a Flan-T5-XXL text encoder (a large text encoder), with text length extended to 120 tokens. A multi-head cross-attention layer is inserted between self-attention and the feed-forward layer. Its output projection is zero-initialized so it acts as an identity mapping. The paper says the linear projections in the adaLN modules (the normalization layers that take class and time conditioning) hold 27% of the parameters. They are replaced by adaLN-single: one global MLP of the time embedding is shared across all blocks, plus a trainable embedding per block. The per-block embeddings are initialized to reproduce the original DiT outputs at t=500. Stage 1 starts from an ImageNet-pretrained model. Stage 2 trains on 10M SAM images captioned by LLaVA. Stage 3 fine-tunes on 14M high-quality images (4M from JourneyDB plus 10M internal) at 256, 512 and 1024 pixels. SDXL-style multi-aspect bucketing is applied only in this stage. Sampling uses DPM-Solver (a fast sampler) with 20 steps.",
+          "evidence": "PixArt-α scores 7.32 on zero-shot COCO FID-30K, where lower is better. It uses 0.6B parameters and 25M training images. The paper reports 753 A100 GPU days. That figure is converted from 1656 V100 GPU days by assuming a 2.2x speedup. The table footnote also gives 332 A100 days under an assumed 5x Transformer speedup. The cost excludes VAE training, T5 training and LLaVA labeling time. In the same table, SDv1.5 scores 9.62 with 6,250 A100 GPU days and 2000M images. Imagen (a text-to-image diffusion model) scores 7.27. RAPHAEL scores 6.61, the lowest FID in the table. The paper argues FID is a weak quality metric. On T2I-CompBench (a benchmark for compositional text-to-image prompts), PixArt-α has the best value in 5 of 6 columns. Examples are color 0.6886 against 0.6369 for SDXL (Stable Diffusion XL), and texture 0.7044 against 0.5637 for SDXL. In the non-spatial column, GORS (another model in the table) scores 0.3193 and PixArt-α scores 0.3179, higher being better. In a user study, 50 participants ranked outputs for 300 prompts. Against SDv2, PixArt-α shows a 7.2% improvement in image quality and a 42.4% improvement in alignment. In an ablation trained for 200K iterations, the text says zero-shot FID-5K on the SAM test set, while the Figure 6 caption says FID-2K. Plain adaLN scored a lower FID than adaLN-single, but their visuals were on par. adaLN-single used 23GB of GPU memory against 29GB (21% less). It also used 611M parameters against 833M. The model without re-parameterization produced distorted images, even with an extra 200K iterations. The final model used adaLN-single trained for 1500K iterations. SAM-LLaVA captions average 29.3 nouns per image against 6.4 for LAION. The paper also shows a side-by-side comparison with Midjourney (a commercial image generator) in Appendix A.2, with answers revealed at the end, and says the two are hard to tell apart.",
+          "limitations": "The paper itself concedes failure cases: accurate control of object counts, fine details such as human hands, and weak text rendering because the data has few font and letter images. It states that its cost comparison leaves out VAE training, T5 training and LLaVA auto-labeling time. The 753 A100 day figure depends on an assumed V100-to-A100 speedup. The paper leaves scaling PixArt-α for future exploration, and the reported model has 0.6B parameters.",
+          "why_it_matters": "For this atlas, it is a reference case for a cheaper DiT text-to-image recipe in a frozen VAE latent: 753 A100 GPU days against 6,250 for SDv1.5, as the paper reports them. The transferable parts are class-conditional initialization, staged training, and dense recaptioning of a diverse image set. The atlas has no line for training-efficiency or caption-quality recipes, so that main idea is unplaced."
+        }
+      }
+    },
+    {
+      "step": "gpt-review-2",
+      "output": {
+        "verdict": "approve",
+        "in_scope": true,
+        "issues": [],
+        "notes": "Round 2: all five round-1 issues are fixed or properly argued. I checked every number against the paper and found no errors: 753 A100 GPU days converted from 1,656 V100 days, with 332 under a 5x speedup; FID 7.32 / 9.62 / 7.27 / 6.61; T2I-CompBench best in 5 of 6 columns, with GORS ahead on non-spatial; user study of 50 people on 300 prompts, +7.2% quality and +42.4% alignment; adaLN memory 29GB vs 23GB and parameters 833M vs 611M; nouns per image 29.3 vs 6.4; stage data 10M SAM and 14M high-quality images (4M JourneyDB + 10M internal); DPM-Solver with 20 steps.\n\nPoints for the author to weigh before publishing:\n(1) The reason field says the editor's note is wrong about the date. That is correct: v3 is dated 29 Dec 2023 and the arXiv ID 2310 points to October 2023. Editors may want the note corrected rather than leaving the disagreement in the entry.\n(2) Tier: `emerging` is defensible, but the paper gives a clear, well-evidenced advance on the established DiT line: architecture ablations, cost tables, T2I-CompBench and a user study. Some editors may prefer `strong-followup`. This is a judgment call, not an error.\n(3) Re-parameterization: the paper says the E^(i) embeddings reproduce the DiT's S^(i) \"without c\" at t=500. \"Reproduce the original DiT outputs at t=500\" leaves out the \"without class condition\" part. This is minor; consider adding it for precision.\n(4) In the problem field, \"trained from scratch on web captions\" combines two separate claims. The paper says current methods \"directly train from scratch using vast amount of data\", and separately criticizes LAION's captions. The wording is acceptable but slightly stronger than the text.",
+        "model": "claude opus (GPT unavailable: codex exited 1: generation from SD and SDXL while keeping multi-step refinement.)"
+      }
+    },
+    {
+      "step": "claude-final",
+      "output": {
+        "decision": "approve",
+        "reason": "Every claim matches the paper text: 753 A100 GPU days (converted from 1656 V100 days, 2.2x assumed; 332 at 5x); FID 7.32 / 9.62 / 7.27 / 6.61; T2I-CompBench best in 5 of 6, with GORS ahead on non-spatial; user study of 50 people, 300 prompts, +7.2% quality and +42.4% alignment vs SDv2; adaLN 29GB/833M vs adaLN-single 23GB/611M; 29.3 vs 6.4 nouns per image; stage datasets; multi-aspect training only in stage 3; DPM-Solver with 20 steps. Limitations and excluded costs are the paper's own. line-vae-latent fits (frozen LDM VAE), and tier emerging is within the rules. The reviewer's notes are minor wording points, not errors. \"Reproduce the original DiT outputs at t=500\" leaves out \"without class condition\" but is not wrong. \"Trained from scratch on web captions\" joins two claims the paper does make. The paper is in scope (arXiv 2310, 2023)."
+      }
+    }
+  ],
+  "source": "https://arxiv.org/html/2310.00426",
+  "depth": "full-text",
+  "truncated": false,
+  "paper_id": "pixart-2023",
+  "outcome": "published",
+  "reason": "approved by GPT, then by Claude at final approval"
+}

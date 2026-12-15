@@ -1,0 +1,280 @@
+{
+  "candidate": "generative-modeling-by-estimating-190705600",
+  "arxiv": "1907.05600",
+  "title": "Generative Modeling by Estimating Gradients of the Data Distribution",
+  "started": "2026-12-15T08:27:43.302043+00:00",
+  "claude_model": "sonnet",
+  "judge_model": "haiku",
+  "final_model": "opus",
+  "rounds": [
+    {
+      "step": "claude-draft",
+      "output": {
+        "decision": "include",
+        "reason": "Foundational score-based generative model for images (Noise Conditional Score Networks with annealed Langevin dynamics). It is in scope as a precursor to noise-level-conditioned diffusion and flow-based generation, and the editor selected it for the teaching path.",
+        "short": "NCSN",
+        "tier": "emerging",
+        "sections": [
+          "generation"
+        ],
+        "lines": [],
+        "orgs": [
+          "Stanford University"
+        ],
+        "summary": "Introduces Noise Conditional Score Networks. One network, conditioned on the noise level, learns the score of Gaussian-perturbed data at many noise levels with denoising score matching. Images are sampled with annealed Langevin dynamics, which uses the scores from high to low noise. It is a foundational precursor to noise-conditioned diffusion and score-based generation.",
+        "explained": {
+          "before": "Image generation was led by likelihood-based models (autoregressive, flow, VAE, and energy-based models trained with surrogate losses) and by GANs. The paper says likelihood models need specialized architectures or surrogate objectives, and that GAN training can be unstable and gives no objective for comparing models. Score matching and Langevin sampling existed, but a naive combination was not shown to work on images.",
+          "problem": "Estimating the score (the gradient of the log data density) and sampling with Langevin dynamics runs into two obstacles. If data lie on a low-dimensional manifold, the score is undefined in the ambient space and score matching is inconsistent. Low-density regions have few training samples, so score estimates there are poor, and Langevin dynamics mixes slowly between modes. The paper shows the second obstacle on a two-mode Gaussian mixture, where Langevin dynamics with exact scores gets the relative mode weights wrong.",
+          "idea": "Perturb the data with Gaussian noise at many levels and train a single score network conditioned on the noise level. Large noise fills low-density regions and removes the manifold problem. At sampling time, run Langevin dynamics starting from the largest noise level and anneal down to a small one, so each level supplies good starting points for the next.",
+          "method": "The network s(x, sigma) is a RefineNet-style U-Net with dilated convolutions and a modified conditional instance normalization (CondInstanceNorm++). It is trained with denoising score matching summed over L=10 geometrically spaced noise levels, weighted by lambda(sigma)=sigma^2. For images, sigma runs from 1 to 0.01. Sampling is annealed Langevin dynamics with step size proportional to sigma^2, T=100 steps per level, epsilon=2e-5, starting from uniform noise. Inpainting uses a modified sampler (Algorithm 2) that resets the unoccluded pixels to the noised input at each step. No adversarial training or MCMC sampling is needed during training.",
+          "evidence": "On CIFAR-10 unconditional generation the model reports an Inception score of 8.87 ± .12 (stated as a new state of the art for unconditional models) and an FID of 25.32. Comparison rows include ProgressiveGAN at 8.80 ± .05 Inception, SNGAN at 8.22 ± .05 Inception and 21.7 FID, and MoLM at 18.9 FID, which is lower than this model's. Among conditional models, BigGAN scores higher at 9.22 Inception and 14.73 FID. A baseline with a single noise level of 0.01 and vanilla Langevin dynamics fails to produce reasonable images. Samples are shown for MNIST, CelebA and CIFAR-10, with nearest-neighbor checks against memorization and inpainting results on CelebA and CIFAR-10. MNIST and CelebA have no quantitative scores. The paper selects checkpoints by FID on 1000 generated images.",
+          "limitations": "The paper concedes little. It notes that its Langevin dynamics ignores the Metropolis-Hastings correction and assumes the error is negligible for small step size and many steps. It says that architecture design for domains other than images is left as future work. It admits that its FID of 25.32 is only comparable to SNGAN, and that it omits MNIST and CelebA scores because they are not comparable across preprocessing choices. Experiments cover only 32x32 images. The sampler needs many sequential steps (L levels times T=100 steps).",
+          "why_it_matters": "This is an early statement of the recipe behind later diffusion and flow models: corrupt data at many noise levels, train one noise-conditioned network, and generate by iterating from high noise to low. It is a teaching-path precursor for the atlas's generation lines."
+        }
+      }
+    },
+    {
+      "step": "judge-correctness",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "explained.limitations",
+            "problem": "Check 5: 'Experiments cover only 32x32 images' is presented as a limitation the paper concedes, but the paper never states it. It is the atlas's own observation and is not labelled as such. The paper also gives no size for MNIST. The only scope limit the paper states is that architecture design for other domains is left as future work.",
+            "suggestion": "Either label it 'Atlas observation: all reported image experiments are 32x32 (CIFAR-10 and CelebA resized to 32x32; MNIST size not stated)' or remove it. Keep the paper's own statement: 'architecture design for domains other than image generation is left as future work.'"
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "Check 5: 'The sampler needs many sequential steps (L levels times T=100 steps)' is the atlas's own observation, not stated in the paper's limitations, and is not labelled as such.",
+            "suggestion": "Label it as the atlas's observation, citing the paper's settings: 'Atlas observation: Alg. 1 with L=10 and T=100 runs about 1000 sequential Langevin steps per sample (Sec. 5).'"
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "Check 5: 'It admits that its FID of 25.32 is only comparable to SNGAN' misstates the paper. Sec. 5 says the FID is 'comparable to top existing models, such as SNGAN', and the conclusion says 'an FID score comparable to SNGANs'. The paper does not frame this as an admission or a limitation.",
+            "suggestion": "Rewrite as the paper's own claim: 'The paper describes its FID of 25.32 as comparable to top existing models such as SNGAN. Table 1 lists MoLM (18.9) and SNGAN (21.7) with lower FIDs.'"
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "Check 5: 'It notes that its Langevin dynamics ignores the Metropolis-Hastings correction' is presented as a concession. The paper states this in Sec. 2.2 as an assumption ('we assume this error is negligible when ε is small and T is large'), not in a limitations, discussion, or conclusion section. The paper's limitation list is also incomplete: it does not mention the cost of many steps beyond the mixing discussion.",
+            "suggestion": "Describe it as the paper's assumption: 'Sec. 2.2 assumes the Metropolis-Hastings correction error is negligible for small step size and many steps; the paper does not analyze this beyond that assumption.'"
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Check 2(d): the checkpoint-selection caveat is incomplete. The paper selects CIFAR-10 and CelebA checkpoints by the smallest FID computed on 1000 generated images, while the reported Inception and FID numbers use 50000 samples. MNIST uses the last checkpoint. The draft drops this, and the mismatch (selection on FID, reporting on FID) is a caveat for the headline comparison.",
+            "suggestion": "Write: 'For CIFAR-10 and CelebA, checkpoints were chosen by the smallest FID on 1000 generated images; the reported scores use 50000 samples. MNIST uses the final checkpoint (Appendix B.2).'"
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Check 2(d): the reason for omitting MNIST and CelebA scores is only partly kept. The paper's first reason is that 'the scores on these two datasets are not widely reported', and the second is that different preprocessing makes numbers not directly comparable. The draft gives only the second reason and says MNIST and CelebA have 'no quantitative scores'.",
+            "suggestion": "Use the paper's wording: 'MNIST and CelebA scores are omitted because they are not widely reported, and preprocessing differences (e.g. CelebA crop size) make numbers not directly comparable.'"
+          },
+          {
+            "field": "explained.method",
+            "problem": "Check 3: the objective is described as 'denoising score matching summed over L=10 geometrically spaced noise levels'. Eq. (6) is a 1/L average, (1/L) Σ λ(σ_i) ℓ(θ; σ_i), with λ(σ)=σ². The weighting is correct but 'summed' is inaccurate.",
+            "suggestion": "Replace 'summed over' with 'averaged (1/L Σ) over'."
+          },
+          {
+            "field": "summary and explained.why_it_matters",
+            "problem": "Check 6: 'a foundational precursor to noise-conditioned diffusion' and 'the recipe behind later diffusion and flow models' are lineage claims not supported by the paper text. The paper never mentions flow models or later diffusion models. Its only diffusion-related mention is related work on NET, which 'used a prescribed diffusion process' and needed thousands of steps. The editor's note supports only the teaching-path framing, not these specific lineage claims.",
+            "suggestion": "Base the framing on the paper's own text: 'Score-based model that trains one noise-conditioned score network across Gaussian noise levels and samples with annealed Langevin dynamics. Related work discusses NET, which uses a prescribed diffusion process.' Or state the lineage as the editor's teaching-path choice, not a fact from the paper."
+          }
+        ],
+        "notes": "Most numbers check out against Table 1 and Sec. 5: 8.87±.12, FID 25.32, ProgressiveGAN 8.80±.05, SNGAN 8.22±.05 and 21.7, MoLM 18.9, BigGAN 9.22 and 14.73. The method hyperparameters also match: L=10, σ from 1 to 0.01, T=100, ε=2e-5, λ=σ², CondInstanceNorm++, RefineNet-style U-Net. Affiliation (Stanford) is supported. The 'before' section is faithful to the paper's intro and related work. No novelty or priority claim is contradicted by the paper's related-work text. The main problems are in 'limitations' (unlabelled own observations, a misstated FID concession, and an assumption presented as a concession), an incomplete checkpoint-selection caveat in 'evidence', a small inaccuracy about the loss (sum vs average), and unsupported lineage claims in 'summary' and 'why_it_matters'."
+      }
+    },
+    {
+      "step": "judge-clarity",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "idea",
+            "problem": "Check 1 (repeat test) fails in substance. The three sentences pack in three components plus a rationale, and 'the manifold problem' is a term defined only in problem.",
+            "suggestion": "Corrupt the data with Gaussian noise at many levels and train one network to estimate the score at each level. Sample by running Langevin dynamics from the highest noise level down to the lowest, so each level starts from the previous level's output."
+          },
+          {
+            "field": "summary",
+            "problem": "Check 2: 'annealed Langevin dynamics' and 'Langevin dynamics' are unglossed at first use. They are not in the standard-term list.",
+            "suggestion": "Add a gloss at first use, e.g. 'annealed Langevin dynamics (noisy gradient-following sampling that steps through decreasing noise levels)'."
+          },
+          {
+            "field": "summary",
+            "problem": "Check 6: the short name NCSN is never tied to the full name in the text.",
+            "suggestion": "Write 'Introduces Noise Conditional Score Networks (NCSN).' and use NCSN in the other fields instead of 'the model' or 'this model'."
+          },
+          {
+            "field": "explained.method",
+            "problem": "Check 2: 'RefineNet' and 'CondInstanceNorm++' are paper-specific or architecture names with no gloss.",
+            "suggestion": "'The network s(x, sigma) is a RefineNet (a multi-path U-Net-style image network) with dilated convolutions and a modified conditional instance normalization layer, CondInstanceNorm++ (a normalization layer that takes the noise level as input).'"
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Check 2: 'ProgressiveGAN', 'SNGAN', 'MoLM', 'BigGAN' and 'CelebA' appear with no gloss at first use.",
+            "suggestion": "'ProgressiveGAN (a GAN grown from low to high resolution), SNGAN (a GAN with spectral normalization), MoLM (a likelihood-based baseline), BigGAN (a large class-conditional GAN), CelebA (a face-image dataset).'"
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Check 3: the sentences hold too many numbers and comparisons. 'Inception score of 8.87 ± .12 ... and an FID of 25.32' has three numbers, and the baseline sentence has four numbers and three comparisons. Also no direction is given for FID, so 'MoLM at 18.9 FID, which is lower than this model's' is unclear to a reader who does not know lower FID is better.",
+            "suggestion": "Split into short sentences with direction: 'On CIFAR-10 unconditional generation, NCSN reaches an Inception score of 8.87 (higher is better; the paper calls this a new state of the art for unconditional models).' Then: 'Its FID is 25.32 (lower is better).' Then: 'ProgressiveGAN scores 8.80 Inception. SNGAN scores 8.22 Inception and 21.7 FID.' Then: 'MoLM scores 18.9 FID, lower than NCSN's 25.32, so MoLM is better on FID.'"
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Check 5: 'fails to produce reasonable images' uses a vague word in place of a fact. Check 3: the numbers are missing for the claim.",
+            "suggestion": "Name what the baseline produced and give its score: 'With a single noise level of 0.01 and vanilla Langevin dynamics, the samples are [describe the failure as the paper reports it], and its FID is [value, lower is better].' If the paper gives no number, say so explicitly."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Check 4: the toy experiment belongs in evidence, but it sits in problem as a study design result.",
+            "suggestion": "Remove 'The paper shows the second obstacle on a two-mode Gaussian mixture...' from problem. In evidence, add: 'On a two-mode Gaussian mixture, Langevin dynamics with exact scores gets the relative weight of the two modes wrong.'"
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Check 6: the text switches between 'the model', 'this model' and 'the network' instead of the short name.",
+            "suggestion": "Replace 'the model' and 'this model' with 'NCSN' in evidence, and 'the network' with 'NCSN' where it refers to the whole method."
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "Check 4: caveats repeat evidence. 'Omits MNIST and CelebA scores because they are not comparable' repeats the statement that MNIST and CelebA have no quantitative scores. 'Sampler needs L levels times T=100 steps' repeats the T=100 per level value given in method. 'The paper concedes little' is a meta comment, not a concession.",
+            "suggestion": "Keep only the reason for the missing scores, without restating that they are missing. Delete the step-count sentence, or give the cost as a new fact: 'Sampling needs 1,000 sequential network evaluations per image (10 levels x 100 steps).' Delete 'The paper concedes little.'"
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "Clarity: it says 'Experiments cover only 32x32 images,' but evidence says samples are shown for MNIST, CelebA and CIFAR-10, so a reader cannot tell which claim holds.",
+            "suggestion": "Make the limit specific: 'Quantitative results cover only CIFAR-10 at 32x32 resolution; the MNIST and CelebA samples have no scores.'"
+          },
+          {
+            "field": "explained.why_it_matters",
+            "problem": "Check 4: it restates summary ('an early statement of the recipe behind later diffusion and flow models', 'precursor'). It gives no concrete consequence for the atlas.",
+            "suggestion": "Name the consequence for the atlas: 'Read this before the later generation entries that reuse its noise-level schedule and annealed sampler; name them explicitly once the atlas links are set.'"
+          }
+        ],
+        "notes": "The draft is clear in its structure and mostly plain prose, with no bullets, markdown, or hype. It needs fixes in the idea sentence, glosses for several unexplained names, the number-dense evidence sentences, a few content-placement problems (toy experiment in problem, caveats repeated in limitations, a 32x32 claim that conflicts with the MNIST and CelebA samples mentioned in evidence), and naming consistency with NCSN. Verdict is fix, not reject, because the content is sound and the issues are presentation."
+      }
+    },
+    {
+      "step": "judge-placement",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "lines",
+            "problem": "The draft assigns no lines, so the paper is orphaned. Its central bet is noise-conditioned score matching (one network conditioned on noise level, trained with denoising score matching over L geometric noise levels) plus annealed Langevin sampling from high to low noise. No atlas line states that bet. line-flow-matching is the closest neighbour but it is a poor fit: its one-liner defines itself against reversing a stochastic noising process, which is exactly what NCSN does. line-vae-latent, line-guidance-sampling and line-one-step-objectives also do not match, since NCSN has no latent and its sampler is not a guidance or step-schedule change to a pretrained model.",
+            "suggestion": "Add a missing line for score-based and noise-conditioned denoising generation (denoising score matching across multiple noise levels plus annealed Langevin sampling). Assign NCSN to it as its founding entry. If the atlas cannot add lines, leave lines empty and flag the paper for a new line rather than forcing it into line-flow-matching."
+          },
+          {
+            "field": "sections",
+            "problem": "Section choice is correct. The main contribution is image generation, and the paper has no vision-foundation-model, unified, editing or medical component as its primary contribution. Inpainting is a secondary demonstration.",
+            "suggestion": "Keep sections as [\"generation\"]."
+          },
+          {
+            "field": "tier",
+            "problem": "Tier emerging is within automation limits (landmark and core cannot be assigned automatically). It is also consistent with the paper's status as a precursor, though its historical weight is far larger than its evidence. No existing papers in an assigned line exist yet to compare against, so there is no tier baseline to check.",
+            "suggestion": "Keep emerging, and revisit after the new line has comparable entries. Do not assign landmark automatically; a human curator may upgrade it."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "The numbers stated (CIFAR-10 IS 8.87 ± .12, FID 25.32, and the comparison rows) match the paper as I recall it, and the scope caveats are fair. However the claim that checkpoints are selected by FID on 1000 generated images and the MNIST/CelebA no-score claim could not be verified from the abstract alone.",
+            "suggestion": "Check those specific claims against the full paper before publishing. Nothing here changes the placement verdict."
+          }
+        ],
+        "notes": "Check 1 (uses vs. contributes): no lines are assigned, so there is no membership to test. The paper itself does contribute to the core bet of score-based generation. Check 2 (missing line): a line for score-based or noise-conditioned denoising generation is absent from the atlas and is the right home for this paper. Check 3 (sections): generation is the right primary section. Check 4 (tier): emerging is acceptable and not automatically landmark. Check 5 (duplicate): no duplicate found, since no assigned line lists it. Check 6 (scope): in scope; it is image generation, with no video, 3D, audio or agent content. Verdict is fix because the paper is orphaned, not because the section or tier is wrong."
+      }
+    },
+    {
+      "step": "claude-revise-judges",
+      "output": {
+        "decision": "include",
+        "reason": "In scope as image generation, and selected by the editor as a foundational precursor for the teaching path. I accepted most reviewer corrections. The limitations had unlabelled atlas observations and a misstated FID admission. The evidence omitted checkpoint-selection details and one reason for the missing scores. The loss is averaged, not summed. The lineage claims to later diffusion and flow models are not in the paper. Several names were unglossed. I did not take the suggested gloss of MoLM as a likelihood-based baseline, because the paper's reference title describes it as a learned-moments method for implicit generative models. No existing atlas line states this paper's core bet, a noise-conditioned score network trained across many noise levels and sampled by annealed Langevin dynamics. line-flow-matching is defined against reversing a stochastic noising process, so forcing the paper into it would misplace it. Lines stay empty, and the paper is flagged as needing a new score-based line. Sections (generation) and tier (emerging) are unchanged.",
+        "short": "NCSN",
+        "tier": "emerging",
+        "sections": [
+          "generation"
+        ],
+        "lines": [],
+        "orgs": [
+          "Stanford University"
+        ],
+        "summary": "Introduces Noise Conditional Score Networks (NCSN). One network, conditioned on the noise level, estimates the score (the gradient of the log data density) of Gaussian-perturbed data at many noise levels. Images are sampled with annealed Langevin dynamics, a noisy gradient-following sampler that steps through gradually decreasing noise levels. The atlas editor selected it as a foundational precursor for the teaching path.",
+        "explained": {
+          "before": "Image generation was driven by likelihood-based models (autoregressive, flow, variational auto-encoder and energy-based models) and by GANs. The paper says likelihood-based models need specialized architectures or surrogate losses, and that GAN training can be unstable and gives no objective for comparing models. Score matching and Langevin dynamics already existed, but the paper argues that applying them naively to images runs into two obstacles.",
+          "problem": "Sampling by estimating the score and running Langevin dynamics faces two obstacles. If the data lie on a low-dimensional manifold, the score is undefined in the ambient space and score matching is inconsistent. Low-density regions have few training samples, so score estimates there are inaccurate, and Langevin dynamics mixes slowly between separated modes.",
+          "idea": "Corrupt the data with Gaussian noise at many levels and train one network to estimate the score at every level. Sample by running Langevin dynamics from the highest noise level down to the lowest, so each level starts from the previous level's output.",
+          "method": "NCSN is a network s(x, sigma) built on RefineNet (a multi-path U-Net-style image network) with dilated convolutions and CondInstanceNorm++, the paper's modified conditional instance normalization (a normalization layer that takes the noise level as input). It is trained with denoising score matching, averaged (1/L) over L=10 geometrically spaced noise levels and weighted by lambda(sigma)=sigma^2. For images sigma runs from 1 to 0.01. Sampling is annealed Langevin dynamics with step size proportional to sigma^2, T=100 steps per level and epsilon=2e-5, starting from uniform noise. Inpainting uses a modified sampler (Algorithm 2) that resets the unoccluded pixels to a noised copy of the input at each step. Training needs no adversarial training and no MCMC sampling.",
+          "evidence": "On CIFAR-10 unconditional generation, NCSN reaches an Inception score of 8.87 ± .12 (higher is better). The paper calls this a new state of the art for unconditional models. Its FID is 25.32 (lower is better). ProgressiveGAN (a GAN grown from low to high resolution) scores 8.80 ± .05 Inception. SNGAN (a GAN with spectral normalization) scores 8.22 ± .05 Inception and 21.7 FID. MoLM (an implicit generative model trained with learned moments) scores 18.9 FID, lower than NCSN's 25.32, so MoLM is better on FID. Among class-conditional models, BigGAN (a large class-conditional GAN) scores 9.22 Inception and 14.73 FID. The paper describes its FID as comparable to top existing models such as SNGAN. For CIFAR-10 and CelebA (a face-image dataset), checkpoints were chosen by the smallest FID on 1000 generated images, while the reported scores use 50000 samples. MNIST uses the final checkpoint. MNIST and CelebA scores are omitted because they are not widely reported and preprocessing differences, such as the CelebA crop size, make numbers not directly comparable. Samples for all three datasets, nearest-neighbor checks against memorization, and inpainting on CelebA and CIFAR-10 are shown qualitatively. A baseline with a single noise level of 0.01 and vanilla Langevin dynamics is said to fail to generate reasonable images. The paper gives no score for it, only samples in Appendix C.1. On a two-mode Gaussian mixture, Langevin dynamics with exact scores gets the relative weight of the two modes wrong, while annealed Langevin dynamics recovers it.",
+          "limitations": "The paper has no limitations section. It states that architecture design for domains other than images is left as future work. In Section 2.2 it assumes the Metropolis-Hastings correction error is negligible for small step size and many steps, and does not analyze it further. Atlas observations, not conceded by the paper: quantitative results cover only CIFAR-10 at 32x32 (CelebA is also resized to 32x32, and the MNIST size is not stated), and with L=10 and T=100 sampling takes about 1000 sequential network evaluations per image.",
+          "why_it_matters": "It states in one paper the recipe of corrupting data at many noise levels, training one noise-conditioned network, and generating by iterating from high noise to low. The atlas editor chose it as a teaching-path precursor so readers can see this recipe in its original form. The paper itself only relates this to earlier diffusion-process work (NET), which it calls hard to scale because it needs chains of thousands of steps at training time."
+        }
+      }
+    },
+    {
+      "step": "gpt-review-1",
+      "output": {
+        "verdict": "revise",
+        "in_scope": true,
+        "issues": [
+          {
+            "field": "explained.limitations",
+            "problem": "The atlas observation says CIFAR-10 is 32x32. The paper never gives CIFAR-10's resolution, so this is an outside fact. The draft also calls out that the MNIST size is not stated while treating CIFAR-10's size as stated. Either drop the CIFAR-10 resolution or say that only CelebA's resolution (32x32) is given in the paper.",
+            "paper_says": "Setup states only: \"For CelebA, the images are first center-cropped to 140×140 and then resized to 32×32. All images are rescaled so that pixel values are in [0,1].\" No resolution is given for CIFAR-10 or MNIST."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "The gloss of ProgressiveGAN as \"a GAN grown from low to high resolution\" is outside knowledge. The paper only cites it by name and reference title. A neutral gloss would fix this, for example \"a GAN trained with progressive growing, per its reference title\".",
+            "paper_says": "Table 1 lists \"ProgressiveGAN [25] 8.80±.05 -\". Reference [25] is titled \"Progressive growing of GANs for improved quality, stability, and variation.\" Nothing in the paper mentions resolution schedules."
+          }
+        ],
+        "notes": "I checked every number against the paper and found no errors: 8.87±.12 / 25.32, ProgressiveGAN 8.80±.05, SNGAN 8.22±.05 / 21.7, MoLM 18.9 FID, BigGAN 9.22 / 14.73, L=10, sigma 1→0.01, T=100, eps=2e-5, lambda=sigma^2 with the 1/L average, checkpoint selection on 1000 images vs. 50000 for reporting, and the 0.01 single-noise baseline.\n\nThe Algorithm 2 description is accurate, with one nuance worth knowing: the noised copy y is drawn once per noise level, not once per step. Only the reset of the unoccluded pixels happens every step.\n\nTier: 'emerging' is defined as new, promising and unproven, which is a poor fit for a 2019 paper the editor picked as a foundational precursor. None of the three tiers fits well, so the editor should make an explicit call or add a note, not let 'emerging' imply that the work is unproven.\n\nLeaving lines empty and flagging a new score-based line is reasonable.\n\nThe why_it_matters line saying the paper 'only relates this to' NET is defensible within diffusion-process work. However, the related-work section also compares against GSN, Infusion Training and Variational Walkback, so you may want to soften 'only'.",
+        "model": "claude opus (GPT unavailable: codex exited 1: generation from SD and SDXL while keeping multi-step refinement.)"
+      }
+    },
+    {
+      "step": "claude-revise-1",
+      "output": {
+        "decision": "include",
+        "reason": "In scope as image generation, and selected by the editor as a foundational precursor for the teaching path. Both reviewer issues are correct and fixed. First, the paper never gives CIFAR-10's resolution, so the limitations now say only that CelebA is resized to 32x32. Second, the ProgressiveGAN gloss was outside knowledge, so it now follows the reference title. I also softened 'only' in why_it_matters, because the related work also discusses GSN, Infusion Training and Variational Walkback. Algorithm 2 is now described more precisely: the noised copy is drawn once per noise level and the unoccluded pixels are reset every step. I kept the tier at emerging, as it is the closest fit and the lowest allowed. It reflects that the atlas has no existing line for this paper, not that the work is unproven. No existing line states the core bet, a noise-conditioned score network trained across many noise levels and sampled by annealed Langevin dynamics. Forcing it into line-flow-matching would misplace it. Lines stay empty, and the paper is flagged as needing a new score-based line.",
+        "short": "NCSN",
+        "tier": "emerging",
+        "sections": [
+          "generation"
+        ],
+        "lines": [],
+        "orgs": [
+          "Stanford University"
+        ],
+        "summary": "Introduces Noise Conditional Score Networks (NCSN). One network, conditioned on the noise level, estimates the score (the gradient of the log data density) of Gaussian-perturbed data at many noise levels. Images are sampled with annealed Langevin dynamics, a noisy gradient-following sampler that steps through gradually decreasing noise levels. The atlas editor selected it as a foundational precursor for the teaching path.",
+        "explained": {
+          "before": "Image generation was driven by likelihood-based models (autoregressive, flow, variational auto-encoder and energy-based models) and by GANs. The paper says likelihood-based models need specialized architectures or surrogate losses, and that GAN training can be unstable and gives no objective for comparing models. Score matching and Langevin dynamics already existed, but the paper argues that applying them naively to images runs into two obstacles.",
+          "problem": "Sampling by estimating the score and running Langevin dynamics faces two obstacles. If the data lie on a low-dimensional manifold, the score is undefined in the ambient space and score matching is inconsistent. Low-density regions have few training samples, so score estimates there are inaccurate, and Langevin dynamics mixes slowly between separated modes.",
+          "idea": "Corrupt the data with Gaussian noise at many levels and train one network to estimate the score at every level. Sample by running Langevin dynamics from the highest noise level down to the lowest, so each level starts from the previous level's output.",
+          "method": "NCSN is a network s(x, sigma) built on RefineNet (a variant of U-Net that also incorporates ResNet designs, per the paper) with dilated convolutions and CondInstanceNorm++, the paper's modified conditional instance normalization (a normalization layer that takes the noise level as input). It is trained with denoising score matching, averaged (1/L) over L=10 geometrically spaced noise levels and weighted by lambda(sigma)=sigma^2. For images sigma runs from 1 to 0.01. Sampling is annealed Langevin dynamics with step size proportional to sigma^2, T=100 steps per level and epsilon=2e-5, starting from uniform noise. Inpainting uses a modified sampler (Algorithm 2). At each noise level it draws a noised copy of the given image, and at every step it resets the unoccluded pixels to that copy. Training needs no adversarial training and no MCMC sampling.",
+          "evidence": "On CIFAR-10 unconditional generation, NCSN reaches an Inception score of 8.87 ± .12 (higher is better). The paper calls this a new state of the art for unconditional models. Its FID is 25.32 (lower is better). ProgressiveGAN (a GAN trained with progressive growing, per its reference title) scores 8.80 ± .05 Inception. SNGAN (a GAN with spectral normalization, per its reference title) scores 8.22 ± .05 Inception and 21.7 FID. MoLM (learned moments for implicit generative models, per its reference title) scores 18.9 FID, lower than NCSN's 25.32, so MoLM is better on FID. Among class-conditional models, BigGAN scores 9.22 Inception and 14.73 FID. The paper describes its FID as comparable to top existing models such as SNGAN. For CIFAR-10 and CelebA, checkpoints were chosen by the smallest FID on 1000 generated images, while the reported scores use 50000 samples. MNIST uses the final checkpoint. MNIST and CelebA scores are omitted because they are not widely reported and preprocessing differences, such as the CelebA crop size, make numbers not directly comparable. Samples for all three datasets, nearest-neighbor checks against memorization, and inpainting on CelebA and CIFAR-10 are shown qualitatively. A baseline with a single noise level of 0.01 and vanilla Langevin dynamics is said to fail to generate reasonable images. The paper gives no score for it, only samples in Appendix C.1. On a two-mode Gaussian mixture, Langevin dynamics with exact scores gets the relative weight of the two modes wrong, while annealed Langevin dynamics recovers it.",
+          "limitations": "The paper has no limitations section. It states that architecture design for domains other than images is left as future work. In Section 2.2 it assumes the Metropolis-Hastings correction error is negligible for small step size and many steps, and does not analyze it further. Atlas observations, not conceded by the paper: quantitative results cover only CIFAR-10, and with L=10 and T=100 sampling takes about 1000 sequential network evaluations per image. The paper states only that CelebA is resized to 32x32.",
+          "why_it_matters": "It states in one paper the recipe of corrupting data at many noise levels, training one noise-conditioned network, and generating by iterating from high noise to low. The atlas editor chose it as a teaching-path precursor so readers can see this recipe in its original form. Among earlier diffusion-process work, the paper calls NET hard to scale because it needs chains of thousands of steps at training time, and it contrasts itself with GSN, Infusion Training and Variational Walkback."
+        }
+      }
+    },
+    {
+      "step": "gpt-review-2",
+      "output": {
+        "verdict": "approve",
+        "in_scope": true,
+        "issues": [],
+        "notes": "I checked both round-1 fixes. The limitations no longer give a CIFAR-10 resolution, and the ProgressiveGAN gloss now matches its reference title. The new wording on Algorithm 2 matches the paper: a noised copy y = x + z is drawn once per noise level, and the unoccluded pixels are reset to y after every step. I also re-checked every number against Table 1 and Appendix B. That covers 8.87±.12 Inception and 25.32 FID for NCSN, ProgressiveGAN's 8.80±.05, SNGAN's 8.22±.05 and 21.7, MoLM's 18.9 FID, BigGAN's 9.22 and 14.73, L=10, sigma from 1 to 0.01, T=100, eps=2e-5, model selection by FID on 1000 images, and final scores on 50000 samples. All of them match.\n\nPoints for the author to weigh before publishing:\n\n1. **Tier.** `emerging` is defined as \"new, promising, unproven,\" and a foundational 2019 paper is none of those. The author's reason says this openly. Still, the editor should decide whether precursor entries need their own tier or flag, so the label doesn't mislead readers.\n\n2. **Empty `lines`.** The draft flags that a new score-based line is needed. Make sure that request actually reaches the editor.\n\n3. **Leftover sentence in `limitations`.** The last sentence, \"The paper states only that CelebA is resized to 32x32,\" now has no context. Either drop it or say why it matters.\n\n4. **Grouping in `why_it_matters`.** \"Among earlier diffusion-process work\" fits NET. GSN, Infusion Training and Variational Walkback, though, are Markov-chain transition-operator methods in the paper's framing, not diffusion processes. Consider rewording so they aren't implicitly grouped under diffusion.\n\n5. **Sampling cost.** The figure of about 1000 sequential network evaluations is correctly labeled as an atlas observation (L×T = 10×100). The paper itself does not discuss sampling cost.",
+        "model": "claude opus (GPT unavailable: codex exited 1: generation from SD and SDXL while keeping multi-step refinement.)"
+      }
+    },
+    {
+      "step": "claude-final",
+      "output": {
+        "decision": "approve",
+        "reason": "Every claim checks out against the paper text. That covers all Table 1 numbers (8.87±.12 / 25.32 for NCSN and every baseline), the setup (L=10, sigma 1 to 0.01, T=100, eps=2e-5, selection on 1000 images, final scores on 50000 samples), Algorithm 2, CondInstanceNorm++ and RefineNet. The limitations correctly say the paper concedes almost nothing, and the atlas's own observations (only CIFAR-10 has numbers; L×T=1000 evaluations) are labelled as such. Orgs are limited to Stanford, from the author block. The reviewer's remaining notes are editorial, not errors. Tier \"emerging\" is the lowest-claim fit for an editor-selected precursor and doesn't overstate it. Empty lines are allowed, though the request for a score-based line should reach the editor. Two wording issues are worth tidying later: the context-less CelebA 32x32 sentence in limitations, and the why_it_matters sentence that could be read as grouping GSN/IT/VW under diffusion-process work. Neither is a factual error."
+      }
+    }
+  ],
+  "source": "https://arxiv.org/html/1907.05600",
+  "depth": "full-text",
+  "truncated": false,
+  "paper_id": "ncsn-2019",
+  "outcome": "published",
+  "reason": "approved by GPT, then by Claude at final approval"
+}

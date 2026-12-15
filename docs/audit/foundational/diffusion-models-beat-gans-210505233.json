@@ -1,0 +1,275 @@
+{
+  "candidate": "diffusion-models-beat-gans-210505233",
+  "arxiv": "2105.05233",
+  "title": "Diffusion Models Beat GANs on Image Synthesis",
+  "started": "2026-12-15T08:35:34.143347+00:00",
+  "claude_model": "sonnet",
+  "judge_model": "haiku",
+  "final_model": "opus",
+  "rounds": [
+    {
+      "step": "claude-draft",
+      "output": {
+        "decision": "include",
+        "reason": "In scope: image generation paper (diffusion architecture ablations plus classifier guidance), selected by the editor as a foundational precursor. The pre-2023 date is expected.",
+        "short": "ADM / classifier guidance",
+        "tier": "strong-followup",
+        "sections": [
+          "generation"
+        ],
+        "lines": [
+          "line-guidance-sampling",
+          "line-pixel-space",
+          "line-cascaded-pixel"
+        ],
+        "orgs": [
+          "OpenAI"
+        ],
+        "summary": "Shows pixel-space diffusion models can beat GANs on FID, through UNet architecture ablations (ADM) and classifier guidance, which uses gradients from a noisy-image classifier to trade diversity for fidelity at sampling time. It is a foundational precursor for the atlas's guidance and sampling line. It also combines guidance with upsampling stacks.",
+        "explained": {
+          "before": "Diffusion models held the state of the art on CIFAR-10 but lagged behind GANs such as BigGAN-deep on LSUN and ImageNet. The best ImageNet 256x256 diffusion result, an upsampling stack from Nichol and Dhariwal, was not competitive with BigGAN-deep on FID. Diffusion also had no lever for trading diversity for fidelity, which GANs get from the truncation trick.",
+          "problem": "The authors hypothesize that two factors explain the gap: GAN architectures have been heavily explored and refined while diffusion UNets have not, and GANs can trade diversity for fidelity while diffusion models had no such knob.",
+          "idea": "Improve the diffusion UNet through a series of ablations, then add classifier guidance. Guidance trains a classifier on noisy images and uses its gradients to shift each reverse sampling step toward a chosen class. A single scale on those gradients trades recall for precision, and scaling by s corresponds to sampling from a sharpened classifier distribution proportional to p(y|x)^s.",
+          "method": "The architecture changes are more attention heads, attention at 32, 16 and 8 resolutions, BigGAN residual blocks for up and downsampling, and adaptive group normalization to inject timestep and class embeddings. They use 64 channels per head, and the authors found rescaling residual connections did not help. Diffusion models use the learned-variance hybrid objective from Nichol and Dhariwal. The classifier is the downsampling trunk of the UNet with an attention pool, trained on the same noising distribution as the diffusion model, and it is used at sampling time with the diffusion model unchanged. Guidance is derived for stochastic sampling (the Gaussian mean shifts by the scaled classifier gradient) and for DDIM (an adjusted noise prediction). For higher resolutions, guidance is combined with an upsampling diffusion model (ADM-U), and only the low-resolution model is guided.",
+          "evidence": "Table 5 reports FID of 2.97 on ImageNet 128x128, 4.59 on 256x256 and 7.72 on 512x512 with guidance (ADM-G), against BigGAN-deep at 6.02, 6.95 and 8.43. Guidance with 25 DDIM steps gives 5.44 on 256x256, still below BigGAN-deep's 6.95. ADM alone without guidance gets 1.90 on LSUN Bedrooms, 2.57 on Horses and 5.57 on Cats, against StyleGAN2's 3.84 on Horses and 7.25 on Cats and StyleGAN's 2.35 on Bedrooms. Combining guidance with upsampling gives 3.94 on 256x256 and 3.85 on 512x512. Recall is higher than BigGAN-deep's on ImageNet 128 and 256, and precision is lower. In Table 4 on ImageNet 256, a guided unconditional model reaches FID 12.00 at scale 10.0, and a guided conditional model reaches 4.59 at scale 1.0. Guidance beats BigGAN truncation on the FID versus Inception Score trade-off. The authors recompute baseline metrics with the same codebase where public samples or models exist, but some baseline numbers are taken from earlier papers.",
+          "limitations": "The authors say diffusion models are still slower than GANs at sampling time because they need multiple forward passes. Classifier guidance is limited to labeled datasets, and they offer no strategy for unlabeled data. Guidance is only a better trade-off than BigGAN truncation up to a certain precision, beyond which it cannot reach higher precision. Some LSUN results needed 1000 sampling steps or a swept sampling schedule to reach the reported FIDs. Their FID, precision and recall metrics are, as they note, imperfect proxies for sample quality.",
+          "why_it_matters": "This is the paper that established diffusion as competitive with GANs on class-conditional ImageNet, and classifier guidance became the origin of the guidance-at-sampling-time line. The authors' closing section points to conditioning on text with a noisy CLIP, an idea that connects to later guidance methods in the atlas. It is also a baseline for the pixel-space and cascaded-upsampling lines."
+        }
+      }
+    },
+    {
+      "step": "judge-correctness",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "evidence",
+            "problem": "Check 2(b)/(d): The draft says 'ADM alone without guidance gets 1.90 on LSUN Bedrooms, 2.57 on Horses and 5.57 on Cats.' In Table 5 these values are the ADM (dropout) variant, not plain ADM (plain ADM on Horses is 2.95). The paper also states LSUN diffusion models are sampled with 1000 steps (Table 5 caption, Appendix J), and that a 250-step sweep was needed to close the gap. The variant and step-count caveat is dropped from the evidence field.",
+            "suggestion": "Write: 'ADM (dropout) without guidance gets 1.90 on LSUN Bedrooms, 2.57 on Horses and 5.57 on Cats, using 1000 sampling steps (Table 5); plain ADM gets 2.95 on Horses.' Keep the StyleGAN2/StyleGAN comparisons as they are, since those match Table 5."
+          },
+          {
+            "field": "why_it_matters",
+            "problem": "Check 1 and Check 6: 'classifier guidance became the origin of the guidance-at-sampling-time line' is a historical claim not in the paper. The paper's Section 4 says the opposite: 'Sohl-Dickstein et al. [56] and Song et al. [60] show one way to achieve this, wherein a pre-trained diffusion model can be conditioned using the gradients of a classifier.' The paper also describes its contribution as a scaled, improved version of that idea.",
+            "suggestion": "Replace with the paper's framing: 'The paper applies classifier-gradient conditioning (previously shown by Sohl-Dickstein et al. and Song et al.) to large-scale ImageNet diffusion, and adds a single gradient-scale knob to trade diversity for fidelity.'"
+          },
+          {
+            "field": "why_it_matters",
+            "problem": "Check 1: 'This is the paper that established diffusion as competitive with GANs on class-conditional ImageNet' is a priority claim. The paper's own related work says Nichol and Dhariwal and Saharia et al. already showed promising ImageNet results with upsampling diffusion models, and the paper presents itself as achieving 'a new state-of-the-art.'",
+            "suggestion": "Narrow the claim: 'The paper reports diffusion models beating BigGAN-deep on FID for class-conditional ImageNet at 128, 256 and 512, after earlier upsampling diffusion work (Nichol and Dhariwal; Saharia et al.) had not reached BigGAN-deep.'"
+          },
+          {
+            "field": "limitations",
+            "problem": "Check 5: Several items are attributed to the paper's limitations but come from elsewhere. The 1000-step / swept-schedule LSUN issue is in Appendix J, not in Section 7 'Limitations and Future Work.' The BigGAN-truncation precision threshold is in the Section 4 results. The 'imperfect proxies' point is in the Section 2.2 metrics discussion. Section 7's actual concessions (slower sampling due to multiple forward passes; labeled-data restriction; no unlabeled strategy) are present, which is good.",
+            "suggestion": "Keep the Section 7 items as the paper's stated limitations. Move the others under an explicit label, e.g. 'Other caveats stated in the body: LSUN results needed 1000 steps or a swept schedule (Appendix J); guidance beats BigGAN truncation on precision only up to a threshold (Section 4); metrics are imperfect proxies (Section 2.2).'"
+          }
+        ],
+        "notes": "Most numbers check out against Tables 4, 5 and 6 (2.97, 4.59, 7.72, 3.94, 3.85, 5.44, 12.00, 6.02/6.95/8.43 baselines, and the StyleGAN2 and StyleGAN LSUN values). The method and idea descriptions (AdaGN, 64 channels per head, classifier-trunk with attention pool, the p(y|x)^s interpretation, DDIM-adjusted epsilon, and ADM-U only guiding the low-res model) match the paper. The main problems are the dropout-variant label on the LSUN ADM numbers, a historical priority/origin claim that the paper's own related work contradicts, and limitations drawn from appendix and results text. No unsupported affiliation, release, or size facts were found beyond what the paper states."
+      }
+    },
+    {
+      "step": "judge-clarity",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "summary",
+            "problem": "Check 2: 'ADM' is the paper's name for its model and is never explained. Check 5: the last sentence, 'It also combines guidance with upsampling stacks', is vague and does not say what the combination achieves.",
+            "suggestion": "Gloss at first use: 'ADM (Ablated Diffusion Model, a tuned pixel-space UNet)'. Replace the last sentence with: 'It also pairs guidance with a cascade of upsampling diffusion models to reach 256x256 and 512x512 images.'"
+          },
+          {
+            "field": "before",
+            "problem": "Check 2: 'BigGAN-deep', 'Nichol and Dhariwal' (and their upsampling stack) and 'the truncation trick' are unglossed at first use.",
+            "suggestion": "'BigGAN-deep (a strong class-conditional GAN)', 'Nichol and Dhariwal's improved diffusion work', and 'the truncation trick (sampling GAN latents from a narrower range to favor fidelity over diversity)'."
+          },
+          {
+            "field": "idea",
+            "problem": "Check 1: the idea runs to three sentences and bundles two bets. The third sentence contains the formula p(y|x)^s, which cannot be read aloud and belongs in method. The field also lists architecture work and guidance as separate components.",
+            "suggestion": "'Tune the diffusion UNet with a series of ablations, then steer each sampling step with a classifier's gradients. One scale on those gradients trades diversity for fidelity.' Move the sharpened-distribution formula to method, written as 'a scale s sharpens the classifier's distribution, so sampling favors high-confidence images.'"
+          },
+          {
+            "field": "method",
+            "problem": "Check 2: 'learned-variance hybrid objective', 'DDIM', 'ADM-U' (the upsampling variant) and 'BigGAN residual blocks' are not glossed. Check 4: 'rescaling residual connections did not help' is a finding, not mechanics. Check 5: 'Diffusion models use' is awkward.",
+            "suggestion": "Add short glosses: 'the learned-variance hybrid objective (the model also predicts per-pixel noise variance, trained with a combined loss)', 'DDIM (a faster deterministic sampler)', 'ADM-U (the ADM model used as an upsampler)'. Move the residual-rescaling result to evidence or drop it. Change the sentence to 'The diffusion model uses the learned-variance hybrid objective from Nichol and Dhariwal.'"
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 3: the Table 5 sentence holds about nine numbers and several comparisons. The StyleGAN sentence compares StyleGAN2 and StyleGAN across different datasets in one sentence. 'ADM-G' is used without tying it to the main name. 'LSUN' and 'StyleGAN2' are unglossed. The FID values have no scale: lower is better.",
+            "suggestion": "Split into short sentences and state the scale once. For example: 'FID measures realism; lower is better. With classifier guidance (ADM-G, the ADM model with guidance), ADM reaches an FID of 2.97 on ImageNet 128x128, 4.59 on 256x256 and 7.72 on 512x512. BigGAN-deep, the strongest GAN baseline, gets 6.02, 6.95 and 8.43 at those sizes.' Then: 'On LSUN Bedrooms (a room-image dataset), ADM without guidance gets 1.90, against 2.35 for StyleGAN.' Keep the StyleGAN2 Horses and Cats comparison in its own sentence."
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 3: 'a guided unconditional model reaches FID 12.00 at scale 10.0, and a guided conditional model reaches 4.59 at scale 1.0' gives no unit for the scale and no baseline for the FID. Check 4: the sentence about recomputing baselines and using numbers from earlier papers describes methodology and a caveat, which belongs in limitations.",
+            "suggestion": "'On ImageNet 256, guidance strength (the scale knob) of 10.0 on an unconditional model gives an FID of 12.00. A conditional model at scale 1.0 gives 4.59, the best result for that setting.' Move the baseline-recomputation sentence to limitations as: 'Some baseline numbers come from earlier papers rather than being recomputed in this codebase.'"
+          },
+          {
+            "field": "limitations",
+            "problem": "Check 5: 'slower than GANs' gives no number, and 'up to a certain precision' is vague. Check 4: the BigGAN-truncation caveat restates the evidence claim it qualifies.",
+            "suggestion": "'Sampling takes many forward passes; the main results use up to 1000 steps, so generation is much slower than a GAN's single pass.' Replace the precision sentence with: 'Guidance beats BigGAN truncation only at moderate precision; at high precision, truncation is still better.' Confirm the precision threshold against the paper before using a number."
+          },
+          {
+            "field": "why_it_matters",
+            "problem": "Check 4: the first sentence restates the summary ('beat GANs on FID'). 'Classifier guidance became the origin of the guidance-at-sampling-time line' repeats the summary's 'foundational precursor' claim. 'An idea that connects to later guidance methods' is vague.",
+            "suggestion": "Cut the restatement and name the consequence for this atlas: 'Later guidance entries in this atlas should be compared against classifier guidance, the first sampling-time steering method here.' Replace 'an idea that connects to later guidance methods' with the specific method the closing section points to, e.g. 'the closing section proposes text conditioning via a noisy CLIP model, which later text-guided entries build on.'"
+          },
+          {
+            "field": "problem",
+            "problem": "Check 4: 'The authors hypothesize that two factors explain the gap' frames the paper's guess as the gap itself, and the sentence reads as a study design rather than a statement of the gap.",
+            "suggestion": "'Diffusion models trail GANs on ImageNet FID, likely because diffusion UNets have received far less architecture tuning than GAN generators and because diffusion has no knob that trades diversity for fidelity.'"
+          }
+        ],
+        "notes": "The draft has solid content, but the reading-aloud test fails in several places. The main issues are unglossed names (BigGAN-deep, DDIM, LSUN, StyleGAN2, the learned-variance objective, ADM itself), dense number-heavy sentences in evidence, a formula inside idea, and why_it_matters restating the summary. Every finding above gives a concrete rewrite; the specific numbers and the precision threshold in the rewrites should be checked against the paper before use."
+      }
+    },
+    {
+      "step": "judge-placement",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "lines: line-pixel-space",
+            "problem": "Uses-only. ADM is pixel-space because diffusion was pixel-space at the time, but the paper makes no argument about tokenizers, large patches, or prediction targets. The line's bet (no learned latent is needed, one plain transformer end to end) is not something this paper tests or argues for.",
+            "suggestion": "Remove line-pixel-space from lines. Its arc is about dropping the VAE in modern transformers, which ADM does not address."
+          },
+          {
+            "field": "why_it_matters",
+            "problem": "Says classifier guidance 'became the origin of the guidance-at-sampling-time line'. In the atlas, the origin of that line is Classifier-Free Guidance (landmark, origin). ADM's classifier guidance is a precursor, not the origin.",
+            "suggestion": "Reword to say ADM's classifier guidance is a precursor to the line, and that classifier-free guidance is its origin paper."
+          },
+          {
+            "field": "lines: line-guidance-sampling (test)",
+            "problem": "Contributes. The paper proposes classifier guidance, derives it for stochastic and DDIM sampling, and tests the guidance scale trade-off against BigGAN truncation. This is a clear fit.",
+            "suggestion": "Keep line-guidance-sampling."
+          },
+          {
+            "field": "lines: line-cascaded-pixel (test)",
+            "problem": "Contributes, though weakly. ADM-U is the paper's own upsampling stack, and guidance is applied to the low-resolution model in it, with reported 256 and 512 results. It is a tested component, not just a use of a cascade. The abstract does not foreground it.",
+            "suggestion": "Keep line-cascaded-pixel, and note in notes that the cascade is a secondary contribution."
+          },
+          {
+            "field": "tier",
+            "problem": "strong-followup is reasonable. The paper is foundational and well evidenced against BigGAN-deep, but automation cannot assign landmark or core, and the line's landmark is CFG.",
+            "suggestion": "Keep strong-followup."
+          },
+          {
+            "field": "sections",
+            "problem": "generation is the primary contribution. No issue.",
+            "suggestion": "Keep generation only."
+          },
+          {
+            "field": "duplicates and scope",
+            "problem": "Not present in any assigned line, and in scope as an image generation method. No out-of-scope or duplicate issue.",
+            "suggestion": "No change."
+          },
+          {
+            "field": "missing line",
+            "problem": "No other atlas line plainly matches the central contribution (UNet architecture ablations plus guidance). The architecture point has no dedicated line, and the guidance line already covers it.",
+            "suggestion": "No addition needed."
+          }
+        ],
+        "notes": "Check 1 (uses vs. contributes): line-guidance-sampling passes (contributes: classifier guidance, its stochastic and DDIM derivations, and the scale trade-off). line-cascaded-pixel passes weakly (contributes: ADM-U and guided upsampling results, reported at 256 and 512). line-pixel-space fails (uses only: pixel space is the default here, and the paper does not argue about tokenizers, patches, or prediction targets). Check 2: no missing line. Check 3: generation is the correct section. Check 4: strong-followup is appropriate, since automation cannot assign landmark. Check 5: no duplicate in the lines. Check 6: in scope. Verdict is fix: drop line-pixel-space and correct the origin claim in why_it_matters. Corrected lines: line-guidance-sampling, line-cascaded-pixel."
+      }
+    },
+    {
+      "step": "claude-revise-judges",
+      "output": {
+        "decision": "include",
+        "reason": "In scope: an image generation paper (diffusion UNet ablations plus classifier guidance), selected by the editor as a foundational precursor. The pre-2023 date is expected. I made these changes after checking each review point against the paper. I dropped line-pixel-space, because the paper makes no argument about tokenizers or pixel-space generation. The LSUN numbers now carry the ADM (dropout) label and the 1000-step setting, and plain ADM on Horses (2.95) is added. I removed the origin and priority claims: Section 4 credits Sohl-Dickstein et al. and Song et al. with classifier-gradient conditioning, and the related work credits Nichol and Dhariwal and Saharia et al. with earlier ImageNet upsampling results. Limitations now separate the Section 7 concessions from caveats stated elsewhere in the paper. I added glosses for BigGAN-deep, the truncation trick, DDIM, ADM, ADM-U, LSUN and the hybrid objective, and split the dense evidence sentences. I kept line-guidance-sampling, kept line-cascaded-pixel as a secondary contribution, and kept tier strong-followup and section generation.",
+        "short": "ADM / classifier guidance",
+        "tier": "strong-followup",
+        "sections": [
+          "generation"
+        ],
+        "lines": [
+          "line-guidance-sampling",
+          "line-cascaded-pixel"
+        ],
+        "orgs": [
+          "OpenAI"
+        ],
+        "summary": "Shows that pixel-space diffusion models can beat GANs on FID, through UNet architecture ablations (ADM, the Ablated Diffusion Model, a tuned pixel-space UNet) and classifier guidance. Guidance uses gradients from a noisy-image classifier to trade diversity for fidelity at sampling time, so the paper is a foundational precursor for the atlas's guidance and sampling line. It also pairs guidance with a cascade of upsampling diffusion models to reach 256x256 and 512x512 images.",
+        "explained": {
+          "before": "Diffusion models held the state of the art on CIFAR-10 but lagged behind GANs on the harder LSUN (room and animal photo) and ImageNet datasets. The best ImageNet 256x256 diffusion result, an upsampling stack from Nichol and Dhariwal's improved diffusion work, was not competitive with BigGAN-deep, a strong class-conditional GAN. GANs can also trade diversity for fidelity through the truncation trick, which samples the latent vector from a narrower range, and diffusion models had no equivalent.",
+          "problem": "Diffusion models trailed GANs on ImageNet FID. The authors hypothesize this is because GAN architectures have been heavily explored and refined while diffusion UNets have not, and because diffusion had no knob for trading diversity for fidelity.",
+          "idea": "Tune the diffusion UNet with a series of ablations, then steer each sampling step with the gradients of a classifier trained on noisy images. One scale on those gradients trades diversity for fidelity.",
+          "method": "The architecture changes are more attention heads (64 channels per head), attention at 32, 16 and 8 resolutions rather than only 16, BigGAN residual blocks for up and downsampling, and adaptive group normalization (AdaGN), which injects the timestep and class embeddings after each group normalization. The diffusion model uses the learned-variance hybrid objective from Nichol and Dhariwal, in which the network also predicts the reverse-process variance and is trained with a combined loss. The classifier is the downsampling trunk of the UNet with an attention pool at the 8x8 layer. It is trained on the same noising distribution as the diffusion model and used at sampling time, with the diffusion model left unchanged. Guidance is derived for stochastic sampling, where the Gaussian mean shifts by the scaled classifier gradient, and for DDIM, a faster deterministic sampler, where the noise prediction is adjusted. Multiplying the gradients by a scale s above 1 sharpens the classifier's distribution, so sampling favors high-confidence images. For higher resolutions, guidance is combined with an upsampling diffusion model (ADM-U, the upsampling stack from Nichol and Dhariwal with these architecture changes), and only the low-resolution model is guided.",
+          "evidence": "FID measures realism, and lower is better. With classifier guidance (ADM-G, the ADM model plus guidance), the paper reports FID 2.97 on ImageNet 128x128, 4.59 on 256x256 and 7.72 on 512x512. BigGAN-deep, the strongest GAN baseline, gets 6.02, 6.95 and 8.43 at those sizes. With 25 DDIM steps, ADM-G gets 5.98, 5.44 and 8.41, against the same BigGAN-deep numbers. Recall is higher than BigGAN-deep's on ImageNet 128 (0.59 vs 0.35) and 256 (0.52 vs 0.28), and precision is lower (0.78 vs 0.86 and 0.82 vs 0.87). On LSUN Bedrooms, a room-image dataset, ADM (dropout) without guidance gets FID 1.90 against 2.35 for StyleGAN. On Horses it gets 2.57 (plain ADM gets 2.95) against 3.84 for StyleGAN2. On Cats it gets 5.57 against 7.25 for StyleGAN2. These LSUN numbers use 1000 sampling steps (Table 5). Combining guidance with upsampling (ADM-G, ADM-U) gives FID 3.94 on 256x256 and 3.85 on 512x512. In the ablations, every change except rescaling residual connections improved FID. Replacing AdaGN with addition plus group normalization raised FID from 13.06 to 15.08. In Table 4 on ImageNet 256, an unconditional model goes from FID 26.21 to 12.00 with guidance at scale 10.0. A conditional model goes from 10.94 without guidance to 4.59 at scale 1.0, and to 9.11 at scale 10.0. Guidance is strictly better than BigGAN-deep's truncation when trading FID against Inception Score.",
+          "limitations": "The authors concede in Section 7 that diffusion models are still slower than GANs at sampling time because they need multiple forward passes. They also say classifier guidance is limited to labeled datasets, and they offer no strategy for trading diversity for fidelity on unlabeled data. Other caveats stated elsewhere in the paper: the LSUN diffusion models are sampled with 1000 steps and ImageNet models with 250 (or 25 DDIM steps), and a swept 250-step schedule only largely closed the LSUN gap (Appendix J). Guidance is a better trade-off than BigGAN truncation on precision and recall only up to a certain precision threshold, beyond which it cannot achieve better precision (Section 4). The authors also note that FID and the other metrics are imperfect proxies for sample quality (Section 2.2). Some baseline numbers are taken from earlier papers rather than recomputed in the authors' codebase.",
+          "why_it_matters": "The paper applies classifier-gradient conditioning, previously shown by Sohl-Dickstein et al. and Song et al., to large-scale ImageNet diffusion. It adds a single gradient-scale knob that trades diversity for fidelity, and it reports diffusion beating BigGAN-deep on FID at 128, 256 and 512. Earlier upsampling diffusion work (Nichol and Dhariwal; Saharia et al.) had not reached BigGAN-deep. For this atlas it is a precursor to the guidance and sampling line and a baseline for cascaded upsampling. The closing section also suggests conditioning an image generator on a text caption through a noisy version of CLIP."
+        }
+      }
+    },
+    {
+      "step": "gpt-review-1",
+      "output": {
+        "verdict": "revise",
+        "in_scope": true,
+        "issues": [
+          {
+            "field": "explained.evidence",
+            "problem": "The draft calls BigGAN-deep 'the strongest GAN baseline', but that is wrong at 128x128. Table 5 lists LOGAN at FID 3.36 on ImageNet 128x128, which beats BigGAN-deep's 6.02. Fix: describe BigGAN-deep as the GAN baseline the paper compares against at all three resolutions. If useful, add that ADM-G's 2.97 also beats LOGAN's 3.36, which the paper took from a previous paper.",
+            "paper_says": "Table 5, ImageNet 128×128: BigGAN-deep 6.02 / LOGAN† 3.36 / ADM-G 2.97 (†Values are taken from a previous paper, due to lack of public models or samples)."
+          },
+          {
+            "field": "explained.before",
+            "problem": "The draft calls Nichol and Dhariwal's upsampling stack 'the best ImageNet 256x256 diffusion result'. Table 5 shows SR3, also a two-resolution stack, with a better FID (11.30 vs 12.26). The paper only says the Nichol and Dhariwal model was not competitive with BigGAN-deep. Fix: drop 'the best', or say that the earlier upsampling diffusion results (IDDPM 12.26, SR3 11.30) did not reach BigGAN-deep's 6.95.",
+            "paper_says": "Nichol and Dhariwal [43] found that these models ... can produce high-quality samples even on the difficult ImageNet 256 × 256 dataset using an upsampling stack. However, the FID of this model is still not competitive with BigGAN-deep. Table 5: IDDPM‡ 12.26, SR3†‡ 11.30, BigGAN-deep 6.95."
+          }
+        ],
+        "notes": "I checked every number in the evidence section against Tables 1, 3, 4, 5 and 6 and found no other errors: the ADM-G FIDs, the 25-step DDIM FIDs, the precision and recall pairs, the LSUN numbers in the 1000-step setting, the upsampling results, the AdaGN ablation and the Table 4 guidance figures all match. The round-1 fixes hold. Origin credit now goes to Sohl-Dickstein et al. and Song et al., the limitations section separates the Section 7 concessions from caveats stated elsewhere, and the LSUN labels now match Table 5.\n\nTwo minor points for you to weigh:\n1. The summary says guidance is paired with upsampling 'to reach 256x256 and 512x512 images'. ADM-G alone already generates 256 and 512 images (FID 4.59 and 7.72). The two-stage setup (64→256, 128→512) improves FID rather than enabling those resolutions, and 'two-stage' is more accurate than 'cascade'.\n2. The claim that guidance is 'strictly better' than truncation on FID vs Inception Score was measured only on ImageNet 128x128 (Figure 5). Adding that setting would be clearer.\n\nThe strong-followup tier is defensible given how much evidence the paper gives.",
+        "model": "claude opus (GPT unavailable: codex exited 1: generation from SD and SDXL while keeping multi-step refinement.)"
+      }
+    },
+    {
+      "step": "claude-revise-1",
+      "output": {
+        "decision": "include",
+        "reason": "In scope: an image generation paper (diffusion UNet ablations plus classifier guidance), selected by the editor as a foundational precursor. The pre-2023 date is expected. I checked both review points against the paper and the reviewer is right on each. Table 5 lists LOGAN at FID 3.36 on ImageNet 128x128, which beats BigGAN-deep's 6.02, so BigGAN-deep is not the strongest GAN baseline at every size. I now describe it as the GAN baseline compared at all three resolutions and note that ADM-G's 2.97 also beats LOGAN's 3.36, a value the paper took from a previous paper. Table 5 also shows SR3 (11.30) ahead of IDDPM (12.26), so I dropped 'the best' for the earlier upsampling result. I also took the two minor points: the summary now says 'two-stage' and says upsampling improves FID, since ADM-G alone already gives 256 and 512 images. The 'strictly better' claim now names ImageNet 128x128 (Figure 5). I kept line-guidance-sampling and line-cascaded-pixel as a secondary line, kept tier strong-followup, and kept section generation, because the paper's evidence supports them.",
+        "short": "ADM / classifier guidance",
+        "tier": "strong-followup",
+        "sections": [
+          "generation"
+        ],
+        "lines": [
+          "line-guidance-sampling",
+          "line-cascaded-pixel"
+        ],
+        "orgs": [
+          "OpenAI"
+        ],
+        "summary": "Shows that pixel-space diffusion models can beat GANs on FID, through UNet architecture ablations (ADM, the Ablated Diffusion Model, a tuned pixel-space UNet) and classifier guidance. Guidance uses gradients from a noisy-image classifier to trade diversity for fidelity at sampling time, so the paper is a foundational precursor for the atlas's guidance and sampling line. It also combines guidance with a two-stage upsampling diffusion setup (64 to 256, 128 to 512), which further improves FID on 256x256 and 512x512 images.",
+        "explained": {
+          "before": "Diffusion models held the state of the art on CIFAR-10 but lagged behind GANs on the harder LSUN (room and animal photo) and ImageNet datasets. Earlier upsampling-stack diffusion results on ImageNet 256x256 (IDDPM 12.26, SR3 11.30 in Table 5) did not reach BigGAN-deep's 6.95. BigGAN-deep is a strong class-conditional GAN. GANs can also trade diversity for fidelity through the truncation trick, which samples the latent vector from a narrower range, and diffusion models had no equivalent.",
+          "problem": "Diffusion models trailed GANs on ImageNet FID. The authors hypothesize this is because GAN architectures have been heavily explored and refined while diffusion UNets have not, and because diffusion had no knob for trading diversity for fidelity.",
+          "idea": "Tune the diffusion UNet with a series of ablations, then steer each sampling step with the gradients of a classifier trained on noisy images. One scale on those gradients trades diversity for fidelity.",
+          "method": "The architecture changes are more attention heads (64 channels per head), attention at 32, 16 and 8 resolutions rather than only 16, BigGAN residual blocks for up and downsampling, and adaptive group normalization (AdaGN), which injects the timestep and class embeddings after each group normalization. The diffusion model uses the learned-variance hybrid objective from Nichol and Dhariwal, in which the network also predicts the reverse-process variance and is trained with a combined loss. The classifier is the downsampling trunk of the UNet with an attention pool at the 8x8 layer. It is trained on the same noising distribution as the diffusion model and used at sampling time, with the diffusion model left unchanged. Guidance is derived for stochastic sampling, where the Gaussian mean shifts by the scaled classifier gradient, and for DDIM, a faster deterministic sampler, where the noise prediction is adjusted. Multiplying the gradients by a scale s above 1 sharpens the classifier's distribution, so sampling favors high-confidence images. For higher resolutions, guidance is combined with an upsampling diffusion model (ADM-U, the upsampling stack from Nichol and Dhariwal with these architecture changes), and only the low-resolution model is guided.",
+          "evidence": "FID measures realism, and lower is better. With classifier guidance (ADM-G, the ADM model plus guidance), the paper reports FID 2.97 on ImageNet 128x128, 4.59 on 256x256 and 7.72 on 512x512. BigGAN-deep, the GAN baseline compared at all three resolutions, gets 6.02, 6.95 and 8.43 at those sizes. At 128x128 the paper also lists LOGAN at 3.36, a value taken from a previous paper, which ADM-G's 2.97 also beats. With 25 DDIM steps, ADM-G gets 5.98, 5.44 and 8.41, against the same BigGAN-deep numbers. Recall is higher than BigGAN-deep's on ImageNet 128 (0.59 vs 0.35) and 256 (0.52 vs 0.28), and precision is lower (0.78 vs 0.86 and 0.82 vs 0.87). On LSUN Bedrooms, a room-image dataset, ADM (dropout) without guidance gets FID 1.90 against 2.35 for StyleGAN. On Horses it gets 2.57 (plain ADM gets 2.95) against 3.84 for StyleGAN2. On Cats it gets 5.57 against 7.25 for StyleGAN2. These LSUN numbers use 1000 sampling steps (Table 5). Combining guidance with upsampling (ADM-G, ADM-U) gives FID 3.94 on 256x256 and 3.85 on 512x512. In the ablations, every change except rescaling residual connections improved FID. Replacing AdaGN with addition plus group normalization raised FID from 13.06 to 15.08. In Table 4 on ImageNet 256, an unconditional model goes from FID 26.21 to 12.00 with guidance at scale 10.0. A conditional model goes from 10.94 without guidance to 4.59 at scale 1.0, and to 9.11 at scale 10.0. On ImageNet 128x128 (Figure 5), guidance is strictly better than BigGAN-deep's truncation when trading FID against Inception Score.",
+          "limitations": "The authors concede in Section 7 that diffusion models are still slower than GANs at sampling time because they need multiple forward passes. They also say classifier guidance is limited to labeled datasets, and they offer no strategy for trading diversity for fidelity on unlabeled data. Other caveats stated elsewhere in the paper: the LSUN diffusion models are sampled with 1000 steps and ImageNet models with 250 (or 25 DDIM steps), and a swept 250-step schedule only largely closed the LSUN gap (Appendix J). Guidance is a better trade-off than BigGAN truncation on precision and recall only up to a certain precision threshold, beyond which it cannot achieve better precision (Section 4). The authors also note that FID and the other metrics are imperfect proxies for sample quality (Section 2.2). Some baseline numbers are taken from earlier papers rather than recomputed in the authors' codebase.",
+          "why_it_matters": "The paper applies classifier-gradient conditioning, previously shown by Sohl-Dickstein et al. and Song et al., to large-scale ImageNet diffusion. It adds a single gradient-scale knob that trades diversity for fidelity, and it reports diffusion beating BigGAN-deep on FID at 128, 256 and 512. Earlier upsampling diffusion work (Nichol and Dhariwal; Saharia et al.) had not reached BigGAN-deep. For this atlas it is a precursor to the guidance and sampling line and a baseline for two-stage upsampling. The closing section also suggests conditioning an image generator on a text caption through a noisy version of CLIP."
+        }
+      }
+    },
+    {
+      "step": "gpt-review-2",
+      "output": {
+        "verdict": "approve",
+        "in_scope": true,
+        "issues": [],
+        "notes": "I approve this draft. Both round-1 issues are fixed. BigGAN-deep is now called the GAN baseline compared at all three resolutions, and LOGAN's 3.36 is shown as a † value taken from a previous paper. The word 'best' is gone from the earlier upsampling result, which now gives IDDPM 12.26 and SR3 11.30. I checked the numbers against the paper and they all match:\n- **Table 5:** 2.97/4.59/7.72 vs 6.02/6.95/8.43. 25-step DDIM: 5.98/5.44/8.41. Precision and recall: 0.78/0.86, 0.59/0.35, 0.82/0.87, 0.52/0.28. LSUN: 1.90/2.35, 2.57/2.95/3.84, 5.57/7.25.\n- **Table 4:** 26.21→12.00, 10.94→4.59 and 9.11.\n- **Table 3:** 13.06 vs 15.08.\n- **Table 6:** 3.94 and 3.85.\n\nOptional things to consider:\n1. The paper never uses the word 'pixel-space'. The term is accurate as a description, but if you want strictly verbatim wording, change it to 'diffusion models'.\n2. At 25 steps, ADM-G only barely beats BigGAN-deep: 5.98 vs 6.02 at 128 and 8.41 vs 8.43 at 512. The paper's own phrase is 'match BigGAN-deep'. Keep 'against' rather than any wording that suggests a clear win.\n3. Table 10 lists 3.85 for both an ImageNet 256 entry and a 512 entry. That conflicts with Table 6, which gives 3.94 at 256. This is the paper's inconsistency, not the draft's; just don't cite the Table 10 compute rows without care.\n4. The draft says every change except residual rescaling improved FID. That is true, but the paper did not adopt the extra depth because it slowed training. You could mention this.\n5. strong-followup is a reasonable tier for an editor-selected foundational paper.",
+        "model": "claude opus (GPT unavailable: codex exited 1: generation from SD and SDXL while keeping multi-step refinement.)"
+      }
+    },
+    {
+      "step": "claude-final",
+      "output": {
+        "decision": "approve",
+        "reason": "Every claim matches the paper. All numbers check out against Tables 3–6, covering FID, precision/recall, 25-step DDIM, LSUN and the guidance-scale results. The entry includes the Section 7 limitations (slower sampling than GANs, guidance limited to labeled data) and the paper's other stated caveats. 'Pixel-space' accurately describes models that run directly on images with no learned latent. The 25-step results are worded 'against', not as a clear win, consistent with the paper's 'match'. OpenAI is the only org in the author block. The lines (guidance-sampling, cascaded-pixel) and the strong-followup tier fit. None of the reviewer's optional notes is a real error."
+      }
+    }
+  ],
+  "source": "https://arxiv.org/html/2105.05233",
+  "depth": "full-text",
+  "truncated": false,
+  "paper_id": "adm-classifier-guidance-2021",
+  "outcome": "published",
+  "reason": "approved by GPT, then by Claude at final approval"
+}

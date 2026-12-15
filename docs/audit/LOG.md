@@ -3,7 +3,10 @@
 ## Where we are
 - **Phase:** 6 (teaching path), in progress. The syllabus is written (`teaching/syllabus.md`). Under
   D031 it stays off the site; the foundational papers join the site.
-- **Foundational papers:** 6 of 30 are published (DDPM, VQGAN, SDXL, Parti, Diffusion-DPO,
+- **Foundational papers:** 12 of 30 are published (2026-12-15 01:45 run added ADD, score SDE, NCSN,
+  Textual Inversion, ADM, PixArt-α; venue/tier not yet set). Held, to resolve with
+  `scripts/publish_held.py`: SDEdit, VQ-VAE, MaskGIT, Null-text Inversion, DMD. Not yet run: 13.
+  Earlier: 6 of 30 were published (DDPM, VQGAN, SDXL, Parti, Diffusion-DPO,
   U-ViT). Venues come from Semantic Scholar; Opus set the tiers. The other 24 are queued locally
   (`data/monitor/candidates`, `_review.foundational`). The batch stopped on GPT's (codex) usage
   limit, which resets 2026-12-15 04:00.

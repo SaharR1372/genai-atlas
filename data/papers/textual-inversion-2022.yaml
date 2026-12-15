@@ -1,0 +1,119 @@
+id: textual-inversion-2022
+type: paper
+title: 'An Image is Worth One Word: Personalizing Text-to-Image Generation using Textual Inversion'
+short: Textual Inversion
+arxiv: '2208.01618'
+date: 2022-08
+venue:
+  name: arXiv
+  status: preprint
+orgs:
+- Tel-Aviv University
+- NVIDIA
+authors:
+- Rinon Gal
+- Yuval Alaluf
+- Yuval Atzmon
+- Or Patashnik
+- Amit H. Bermano
+- Gal Chechik
+- Daniel Cohen-Or
+tier: emerging
+sections:
+- generation
+lines: []
+links:
+  code: null
+  weights: null
+  project: null
+  pdf: https://arxiv.org/pdf/2208.01618
+status:
+  code: none
+  weights: none
+  verified: true
+  verified_on: '2026-12-15'
+  verified_by: pipeline (Claude sonnet drafted, GPT via Codex checked)
+summary: Learns a single new pseudo-word (a placeholder token mapped to a learned embedding) from 3-5
+  images of a concept, such as an object or a style, inside a frozen latent diffusion text-to-image model.
+  The embedding is optimized with the standard diffusion reconstruction loss, and the word can then be
+  used in ordinary prompts. The paper says it introduces the task of personalized text-to-image generation,
+  and it does so without changing the generator's weights.
+explanation: null
+explained:
+  before: Large text-to-image models could synthesize novel scenes and styles from text, but the paper
+    says their use is constrained by the user's ability to describe the desired target through text. Retraining
+    on an expanded dataset to add a concept is prohibitively expensive, and fine-tuning on a few examples
+    typically leads to catastrophic forgetting. Approaches that freeze the model and train transformation
+    modules are still prone to forgetting prior knowledge, or have difficulty using it together with newly
+    learned concepts. The closest prior work, PALAVRA (a prior method that finds pseudo-words in CLIP's
+    text embedding space), used discriminative objectives, and the paper says it fails to capture the
+    details needed for plausible synthesis.
+  problem: Frozen text-to-image models cannot depict a specific, unique concept, such as a user's own
+    toy or an unfamiliar art style, in new scenes, styles and compositions from a few example images,
+    without damaging the model's existing language understanding.
+  idea: Treat the new concept as a new word. Optimize one embedding vector for a placeholder token so
+    that prompts like 'A photo of S*' lead the frozen diffusion model to reconstruct the few example images.
+    The learned pseudo-word then composes with the rest of the prompt like any other word.
+  method: 'The method is built on the 1.4 billion parameter latent diffusion model (LDM) of Rombach et
+    al., pre-trained on LAION-400M (a dataset of 400 million CLIP-filtered image-text pairs), with a BERT
+    text encoder. Both the text encoder and the denoiser stay fixed. Only the embedding v* for the placeholder
+    S* is optimized. It minimizes the standard LDM noise-prediction loss over the 3-5 images, with prompts
+    sampled from neutral CLIP ImageNet templates (fixed sentence frames such as ''A photo of S*''). The
+    embedding is initialized from a single-word coarse descriptor of the object, such as ''cat'' or ''sculpture''.
+    Training uses 2 V100 GPUs, batch size 4, a base learning rate of 0.005 (effective 0.04), and 5,000
+    steps. The authors also tested variants inspired by GAN inversion (finding a latent code that reproduces
+    a given image): 2- and 3-word embeddings, a progressive multi-vector setup (embeddings added one at
+    a time), and a regularizer toward a coarse descriptor word. They also tested a scheme they call novel,
+    which adds a unique token per training image alongside the shared S*. In the supplementary material
+    they tested bipartite DDIM inversion (an inversion procedure for diffusion models that finds a noise
+    vector for an image, then changes the text while keeping that noise fixed) and pivotal tuning (after
+    learning the pseudo-word, fine-tuning the generator so that ''A photo of S*'' better reconstructs
+    the concept''s training set images).'
+  evidence: 'Evidence is mostly qualitative figures. They compare against human-written captions given
+    to LDM and to DALL-E 2, against DALL-E 2 given the image as input, against PALAVRA, and against CLIP-guided
+    VQGAN (an image generator steered by CLIP) and CLIP-guided diffusion (a diffusion model steered toward
+    a text target). The paper says Textual Inversion captures the concept better than these baselines.
+    Reconstruction is scored as CLIP-space cosine similarity between 64 generated images per concept and
+    the training images. Editability is scored as CLIP similarity to the prompt with the placeholder word
+    removed. The text gives no numeric scores, only a figure, so I cannot report values. The paper reports
+    four observations from that figure. Reconstruction of the method and many baselines is comparable
+    to randomly sampled training images. The single-word method has comparable reconstruction to the multi-word
+    baselines and considerably improved editability over all of them. The baselines trace a distortion-editability
+    trade-off curve: embeddings closer to the true word distribution (through regularization, fewer pseudo-words,
+    or a lower learning rate) are more easily modified but fail to capture the target''s details, and
+    the single-word model can be moved along this curve by changing the learning rate. Human captions
+    give worse likeness and worse editability. The paper says the CLIP-based reconstruction results should
+    be taken with a grain of salt, since CLIP similarity is less sensitive to shape preservation. A user
+    study with 1,200 responses (600 per questionnaire), in which users ranked results from five models,
+    is said to align with the CLIP-based metrics. Separately, the paper says many solutions typically
+    used in GAN inversion fail to generalize to this space and are often unhelpful or actively harmful.
+    In the supplement, bipartite inversion lost structure for complex prompts at high guidance scales,
+    and pivotal tuning improved shape preservation but caused visual artifacts and collapsed editing at
+    high guidance. A sweep over training-set size on a single object (the headless sculpture) found that
+    more images push the embedding farther from real word embeddings and hurt editability, and the method
+    worked best with about 5 images. The qualitative figures in the main paper are partially curated:
+    16 candidates were generated per prompt for the method, but six for DALL-E 2, and the best was manually
+    picked. Uncurated galleries including failure cases are in the supplementary material.'
+  limitations: 'The paper concedes that the method may struggle to learn precise shapes and instead captures
+    the semantic essence of a concept. It also notes lengthy optimization, roughly two hours per concept.
+    It handles relational prompts poorly: composing two learned concepts works, but placing them side
+    by side fails. The authors hypothesize this is because training only used single-concept scenes. The
+    CLIP-based reconstruction metric is less sensitive to shape, so a high score can hide shape errors.
+    Atlas note: all experiments use one LDM. The paper argues the approach does not depend on that model''s
+    architecture and believes it is easily applicable to larger models, but it does not test other models.
+    The social-impact section discusses possible misuse, including copyright infringement through style
+    learning.'
+  why_it_matters: It frames personalization as optimizing the conditioning input (one word embedding)
+    of a frozen generator, with no adapter modules added and the generator's weights untouched. It also
+    measures a distortion-editability trade-off in the text embedding space, analogous to the one known
+    from GAN inversion. The authors say they hope it paves the way for future personalized generation
+    work. No existing atlas line captures its bet, so it could seed a line on concept personalization
+    through embeddings or inversion.
+  depth: full-text
+abstract: 'Text-to-image models offer unprecedented freedom to guide creation through natural language.
+  Yet, it is unclear how such freedom can be exercised to generate images of specific unique concepts,
+  modify their appearance, or compose them in new roles and novel scenes. In other words, we ask: how
+  can we use language-guided models to turn our cat into a painting, or imagine a new product based on
+  our favorite toy? Here we present a simple approach that allows such creative freedom. Using only 3-5
+  images of a user-provided concept, like an object or a style, we learn to represent it through new "words"
+  in the embedding space of a frozen text-to-image model. These "words" can be composed into natur'
