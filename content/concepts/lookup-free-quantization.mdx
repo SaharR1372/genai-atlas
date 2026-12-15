@@ -1,0 +1,34 @@
+---
+id: lookup-free-quantization
+title: Lookup-free quantization (LFQ)
+---
+
+## The idea
+
+To generate images the way a language model writes text, an image is first turned into a grid of discrete tokens. A [VQ-VAE](/concepts/vqvae) does this with a learned codebook: a table of $K$ vectors, where each encoder output is replaced by its nearest table entry. A larger codebook should describe images in finer detail, but in practice growing it has not kept improving generation. Lookup-free quantization removes the table. Each latent dimension is quantized on its own, for example to its sign, and the token index is simply the resulting bit pattern. Nothing has to be searched or learned to quantize, so the vocabulary can grow to hundreds of thousands of tokens.
+
+## How it works
+
+[MAGVIT-v2](/papers/magvit-v2-2023) introduced LFQ in its simplest form. The codebook $C \in \mathbb{R}^{K \times d}$ is replaced by an integer set of size $K$, built as a product of $\log_2 K$ independent binary choices. For an encoder output $z \in \mathbb{R}^{\log_2 K}$, each dimension is quantized by its sign,
+
+$$q(z_i) = \operatorname{sign}(z_i) \in \{-1, 1\},$$
+
+and the token index is read off directly as a binary number,
+
+$$\text{Index}(z) = \sum_{i=1}^{\log_2 K} 2^{\,i-1}\,\mathbb{1}\{z_i > 0\}.$$
+
+With 18 dimensions this gives a vocabulary of $2^{18}$. Without a training signal, many codes would go unused, so an entropy penalty is added:
+
+$$\mathcal{L}_{\text{entropy}} = \mathbb{E}\big[H(q(z))\big] - H\big[\mathbb{E}(q(z))\big].$$
+
+The first term makes each individual quantization confident. The second rewards spreading usage over the whole vocabulary. Because the dimensions are independent, the per-token entropy splits into a sum over dimensions. The tokenizer keeps the usual reconstruction, GAN, perceptual and commitment losses, and drops the codebook loss, because there is no codebook to update.
+
+A generator cannot easily predict one of $2^{18}$ classes in a single softmax, so MAGVIT-v2 factorizes each token into two halves of $2^9$ values and predicts them as two concatenated codebooks.
+
+## Where it shows up
+
+In the MAGVIT-v2 paper, reconstruction and generation FID on ImageNet both keep improving as the LFQ vocabulary grows, which ordinary VQ does not. Its ablation on ImageNet 128×128 takes FID from 2.65 for MAGVIT to 2.48 with LFQ and to 1.34 with the larger vocabulary. With a masked-token generator on these tokens, MAGVIT-v2 reported ImageNet FID 1.91 at 512×512 with guidance, against 2.65 for the diffusion model VDM++. [Show-o](/papers/show-o-2024) trains a lookup-free quantizer following MAGVIT-v2 (8,192 codes, 16×16 tokens for a 256×256 image) for its discrete image tokens, which places LFQ inside [the unified-models line](/lines/line-unified-models) as well as [the discrete-token line](/lines/line-discrete-tokens). [Masked Bit Modeling](/papers/masked-bit-2026) uses a related lookup-free tokenizer (FSQ) and predicts each token's bits by iterative masked unmasking instead of one classification over the whole vocabulary.
+
+## Trade-offs and limits
+
+MAGVIT-v2 presents the binary, independent-dimension version as the simplest LFQ and leaves richer variants to future work. Independence keeps the entropy term cheap, but the batch-level term $H[\mathbb{E}(q(z))]$ still becomes memory-bound beyond $2^{18}$ codes and has to be approximated with sub-groups of dimensions. Large vocabularies also move the difficulty to the generator, which needs factorized prediction heads. Continuous-token alternatives avoid quantization entirely; see [the continuous-tokens line](/lines/line-continuous-tokens).

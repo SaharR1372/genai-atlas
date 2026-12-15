@@ -1,0 +1,26 @@
+---
+id: mixture-of-transformers
+title: Mixture-of-transformers
+---
+
+## The idea
+
+A unified model asks one transformer to do two jobs: read images and text to understand them, and produce images. If both jobs share every weight, they compete for the same parameters. If they live in two separate networks joined by a narrow connector, the generator only sees what passes through that connector. A mixture-of-transformers sits between the two. Each modality, or each job, gets its own copy of the transformer's weights, but in every layer all tokens still meet in one shared self-attention. Each token is processed by its own expert, and every token can still attend to every other.
+
+## How it works
+
+In a standard transformer layer every token goes through the same attention projections, the same feed-forward network and the same layer norms. In the mixture-of-transformers of [Liang et al. (2024)](/papers/mixture-of-transformers-mot-2024), token $i$ of modality $m_i$ uses its own projections
+
+$$Q_i = x_i W_Q^{m_i},\quad K_i = x_i W_K^{m_i},\quad V_i = x_i W_V^{m_i},$$
+
+then attention runs over the whole sequence at once, $\operatorname{softmax}(QK^\top/\sqrt{d_k})\,V$, and the result passes through a modality-specific output projection $W_O^{m_i}$, layer norms and feed-forward network. Routing is fixed by the token's modality rather than learned, so each token activates exactly one expert and the compute per token stays that of one dense model, even though the parameter count roughly doubles with two experts.
+
+This differs from a mixture-of-experts (MoE) layer, which duplicates only the feed-forward networks and usually learns its routing. It also differs from [MM-DiT](/concepts/mmdit), which already gives text and image streams separate weights joined in shared attention, but inside an image generator whose text side is a condition, not something the model writes.
+
+## Where it shows up
+
+[Liang et al.](/papers/mixture-of-transformers-mot-2024) already tested it with images, in a Chameleon setting (discrete image tokens) and a Transfusion setting (image diffusion). [BAGEL](/papers/bagel-2025) scaled it to a large understanding-and-generation model and split the experts by task rather than by modality. Its paper says it duplicates all trainable parameters of its Qwen2.5 language model to create a full-size generation expert. VAE tokens, which the model generates, go to the generation expert; text and ViT tokens go to the original understanding expert. Both experts share self-attention in every layer. The paper compares this with an MoE variant that duplicates only the feed-forward networks and with a dense model, all at identical training and inference FLOPs on a 1.5B base. In the paper's training curves, the MoT variant's generation (MSE) loss converges fastest and ends lowest, and its understanding (CE) loss stays best in general; the paper gives no downstream benchmark comparison of the three variants. BAGEL's text notes that existing works had already adopted this architecture. Among the atlas's 2026 papers [WeLM-Image](/papers/welm-image-2026) and the recent preprint [UniSpace](/papers/unispace-2026) also describe mixture-of-transformers backbones. Liang et al. (Section 1 and Figure 5 of their paper) report that in the Chameleon setting a 7B MoT matched a 7B dense baseline using 55.8% of the FLOPs.
+
+## Trade-offs and limits
+
+The parameter count roughly doubles with two experts, so memory and storage grow even though compute per token does not. Hard routing by modality also fixes the division of labour in advance: the model cannot decide that some text tokens should be handled by the generation expert. Within [the unified-models line](/lines/line-unified-models), this is one answer to "how much to share". It shares less than one dense transformer with a [mixed attention mask](/concepts/mixed-attention-mask) (Transfusion, Show-o), and more than designs that connect a frozen language model to a separate generator through learned queries (MetaQuery). The atlas has no controlled comparison across all three.

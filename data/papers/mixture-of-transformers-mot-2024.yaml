@@ -1,0 +1,120 @@
+id: mixture-of-transformers-mot-2024
+type: paper
+title: 'Mixture-of-Transformers: A Sparse and Scalable Architecture for Multi-Modal Foundation Models'
+short: Mixture-of-Transformers (MoT)
+arxiv: '2411.04996'
+date: 2024-11
+venue:
+  name: arXiv
+  status: preprint
+orgs:
+- Stanford University
+- AI at Meta
+authors:
+- Weixin Liang
+- Lili Yu
+- Liang Luo
+- Srinivasan Iyer
+- Ning Dong
+- Chunting Zhou
+- Gargi Ghosh
+- Mike Lewis
+tier: strong-followup
+sections:
+- unified
+axes:
+  architecture:
+  - mixture-of-transformers
+lines:
+- line-unified-models
+links:
+  code: null
+  weights: null
+  project: null
+  pdf: https://arxiv.org/pdf/2411.04996
+status:
+  code: none
+  weights: none
+  verified: true
+  verified_on: '2026-12-15'
+  verified_by: pipeline (Claude sonnet drafted, GPT via Codex checked); held, resolved and published by
+    Opus
+summary: 'MoT gives each modality its own feed-forward, attention-projection and LayerNorm weights while
+  keeping global self-attention over the interleaved sequence, so FLOPs match a dense transformer of the
+  same scale. It is tested in three from-scratch settings: Chameleon (discrete image tokens), Chameleon
+  plus discrete speech tokens, and Transfusion (text autoregression plus image diffusion). Against dense
+  baselines it reaches the same loss with fewer FLOPs, with the largest gains on image in the Chameleon
+  and Transfusion settings and on speech in the speech setting. This matters to the atlas because it tests
+  how much weight sharing across modalities a unified model needs.'
+explanation: null
+explained:
+  before: Early-fusion multimodal models such as Chameleon (discrete image tokens, one autoregressive
+    transformer) used one dense transformer shared across all modalities. Transfusion (text autoregression
+    plus image diffusion) used one shared transformer body, with lightweight modality-specific input and
+    output modules such as text embeddings and a U-Net patch encoder (Appendix A.2). Earlier multimodal
+    work had added modality-aware sparsity only in the MoE layers or in specific modules, and learned-router
+    MoE brought load-balancing and instability problems.
+  problem: Early-fusion multimodal models need more data and compute than text-only models. The paper
+    reports that modalities occupy distinct regions of feature space and show conflicting training dynamics
+    when one dense transformer must fit text, image and speech with shared weights.
+  idea: Give each modality its own feed-forward and projection weights, but keep one shared attention
+    over the full sequence. Tokens are routed by a fixed rule, their modality, so compute per token matches
+    a dense transformer.
+  method: 'Inside the transformer, every non-embedding parameter is untied by modality: separate FFNs,
+    attention Q/K/V/O matrices and LayerNorms for each modality present (text and image, plus speech in
+    the Chameleon+Speech setting). Tokens are grouped by modality, projected with modality-specific weights,
+    attended together in one global self-attention, then passed through the modality-specific output projection,
+    LayerNorm and FFN. All models are pretrained from scratch. At each model scale, MoT is compared under
+    matched FLOPs against a dense baseline and a 4-expert MoE baseline (MoE-4x) that uses Expert Choice
+    routing, where each expert picks its top tokens instead of each token picking experts. The settings
+    are Chameleon, Chameleon+Speech (speech tokens added as a third modality, compared with the same three
+    architectures), and Transfusion, where text is autoregressive and images use a diffusion loss on VAE
+    latents. Model sizes range from 37M to 7B. The Transfusion comparison of a 760M MoT against a 1.4B
+    dense model is a cross-size comparison in which MoT uses half the training and inference FLOPs. A
+    hybrid that puts a learned-router MoE into the text feed-forward of MoT is tried in preliminary runs.'
+  evidence: On Chameleon 7B, MoT at 55.8% of training steps reaches validation losses comparable to or
+    lower than the dense model's final validation loss, which the paper reads as 55.8% of the training
+    FLOPs. On the same model, it reaches the dense model's image training loss in 34.8% of the steps.
+    With speech added (Chameleon+Speech, 7B), it reaches the dense speech validation performance on People's
+    Speech (PPL30K) with 37.2% of the FLOPs, and at the 55.8% checkpoint it has comparable or lower image
+    and text validation losses. In Transfusion, the 7B MoT reaches the dense image training loss in 30%
+    of the steps. A 760M MoT, using half the train and inference FLOPs of a 1.4B dense model, reaches
+    a CLIP score of 0.214 against 0.206. On FID, where lower is better and no classifier-free guidance
+    is used, it scores 21.145 against 24.688. On CIDEr, a caption-quality metric, it scores 0.320 against
+    0.286. The 163M MoT still slightly lags the 1.4B dense model on evaluation metrics. On AWS p4de.24xlarge
+    instances with A100 GPUs, 256 GPUs, 7B Chameleon, MoT reaches the dense model's image training loss
+    in 47.2% of the wall-clock time and its text training loss in 75.6% of the wall-clock time. In an
+    880M Chameleon-setting ablation, scored on held-out Obelisc and Shutterstock sets, untying the FFN
+    alone gives significant gains, most visibly on images. Adding untied Q/K/V gives further significant
+    gains, with about 33.3% image FLOPs saving relative to FFN-only untying on Obelisc. Adding LayerNorm
+    untying on top of FFN and attention untying has a negligible effect on evaluation performance. The
+    authors say this does not show LayerNorm untying is ineffective in isolation, which they leave to
+    future work. The supplied text does not state seeds or repeat counts for the reported comparisons.
+  limitations: 'The authors say that evaluating MoE-4x with Expert Choice routing may overestimate its
+    performance because of possible future-token leakage, and may underestimate it under distribution
+    shift. Expert Choice cannot be used directly for autoregressive generation. The authors keep training-time
+    routing for validation perplexity so that inference FLOPs match the dense baseline, and they separately
+    exclude MoE-4x captioning results from the 7B Transfusion comparison because of possible information
+    leakage. In Transfusion the text improvement is marginal to none, and they say text needs further
+    investigation. They train on only 0.5T tokens, cite Zhou et al. (2024) for Transfusion models remaining
+    unsaturated even at 2T tokens, and leave larger models and more data to future work. After fine-tuning,
+    both MoT and dense models struggle to follow hard prompts and miss details (Appendix B). The diffusion-loss
+    weight is set to 5 from preliminary experiments, and further tuning is left to future work. They ran
+    no scaling-law study and focus on relative performance at fixed FLOP budgets. The wall-clock and horizontal-scaling
+    results come from one AWS setup and need checking elsewhere. MoT adds CPU-GPU synchronization and
+    sequential per-modality overheads that they leave to future engineering. The MoT-plus-MoE hybrid is
+    called a proof of concept, with its scalability and generalizability across more tasks and modalities
+    left for further study. The systems analysis covers mainly training: at inference, mixed-modality
+    requests may not fill a batch for each modality branch, which the authors suggest handling by aggregating
+    requests when latency budgets allow or by padding modalities at some wasted compute.'
+  why_it_matters: For this atlas, MoT is a reference point for testing whether splitting weights by modality
+    can replace learned MoE routing in unified models. Its Transfusion result shows that the image gains
+    carry over to a setup that trains images with a diffusion loss, not only to discrete image tokens.
+  depth: full-text
+abstract: The development of large language models (LLMs) has expanded to multi-modal systems capable
+  of processing text, images, and speech within a unified framework. Training these models demands significantly
+  larger datasets and computational resources compared to text-only LLMs. To address the scaling challenges,
+  we introduce Mixture-of-Transformers (MoT), a sparse multi-modal transformer architecture that significantly
+  reduces pretraining computational costs. MoT decouples non-embedding parameters of the model by modality
+  -- including feed-forward networks, attention matrices, and layer normalization -- enabling modality-specific
+  processing with global self-attention over the full input sequence

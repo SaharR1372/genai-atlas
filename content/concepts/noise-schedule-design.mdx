@@ -1,0 +1,30 @@
+---
+id: noise-schedule-design
+title: Noise schedules and learned variances
+---
+
+## The idea
+
+A diffusion model is trained on images corrupted by noise at many levels, from almost clean to almost pure noise. The *noise schedule* decides how quickly that corruption grows over the diffusion steps. If it destroys the image too early, many training steps are spent on inputs that are already pure noise, and they teach the model little. A second choice is the size of the random noise added back at each reverse (generation) step. [DDPM](/papers/ddpm-2020) fixed it; [Improved DDPM](/papers/improved-ddpm-2021) let the network learn it. Both choices change likelihood and sample quality without changing the network, and a learned variance also lets the model sample well with far fewer steps than it was trained with.
+
+## How it works
+
+In the DDPM setup a noisy image at step $t$ is $x_t = \sqrt{\bar\alpha_t}\,x_0 + \sqrt{1-\bar\alpha_t}\,\epsilon$, where $x_0$ is the clean image, $\epsilon$ is Gaussian noise and $\bar\alpha_t$ falls from 1 to near 0 as $t$ goes from 0 to $T$. The schedule is the curve $\bar\alpha_t$. DDPM used a linear schedule for the per-step variances $\beta_t$. Improved DDPM found that this schedule makes the end of the process too noisy at 64×64 and 32×32 resolution, so those steps contribute little to sample quality. It proposed a cosine schedule,
+
+$$\bar\alpha_t = \frac{f(t)}{f(0)},\qquad f(t) = \cos^2\!\left(\frac{t/T + s}{1 + s}\cdot\frac{\pi}{2}\right),\quad s = 0.008,$$
+
+which drops roughly linearly in the middle and changes little near both ends. The paper says the choice of $\cos^2$ was arbitrary and that other functions with a similar shape should work as well.
+
+For the reverse step $p_\theta(x_{t-1}\mid x_t) = \mathcal{N}(\mu_\theta, \Sigma_\theta)$, DDPM fixed $\Sigma$ to either $\beta_t$ or $\tilde\beta_t$, which Improved DDPM describes as the upper and lower bounds on the variance. Improved DDPM has the network output a vector $v$ that interpolates between them in log space,
+
+$$\Sigma_\theta(x_t, t) = \exp\big(v \log\beta_t + (1-v)\log\tilde\beta_t\big).$$
+
+The simple denoising loss does not train $\Sigma_\theta$, so it adds a small likelihood term: $L_{\text{hybrid}} = L_{\text{simple}} + \lambda L_{\text{vlb}}$ with $\lambda = 0.001$, where $L_{\text{vlb}}$ is the variational lower bound on log-likelihood and its gradient does not reach $\mu_\theta$.
+
+## Where it shows up
+
+Improved DDPM is in [the denoising-diffusion line](/lines/line-denoising-diffusion) as the step that made diffusion competitive on log-likelihood. With learned variances and the hybrid loss, a model trained with 4000 diffusion steps reached near-optimal FID when sampling with 100 evenly spaced steps, while models with fixed variances lost much more quality at reduced step counts. Later papers in the atlas build on the cosine schedule. [Simple diffusion](/papers/simple-diffusion-2023) starts from a cosine schedule and shifts its signal-to-noise ratio by image resolution, because at higher resolution the same noise level destroys proportionally less of the image. [EDM](/papers/edm-2022) treats the noise schedule as one separate design choice among several (sampler, preconditioning, loss weighting, training noise distribution).
+
+## Trade-offs and limits
+
+The best schedule depends on resolution, so a schedule tuned at 64×64 is not automatically right at 1024×1024; simple diffusion's shift is one fix. Learned variances matter most when sampling with few steps. Deterministic [ODE samplers](/concepts/diffusion-ode-solvers) and later [flow-matching](/concepts/flow-matching) models do not use a reverse-step variance, so in current flow models the question becomes how training times are sampled and how the sampling steps are spaced.

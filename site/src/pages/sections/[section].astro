@@ -46,7 +46,8 @@ export function getStaticPaths() {
 
 // Reading order: each topic's lines grouped into stages, earliest prerequisite first.
 // A line in the topic but in no stage is still listed, under "Also in this topic".
-type Stage = { title: string; intro: string; lines: string[] };
+// A stage may also start with single papers (a shared starting point that belongs to no line here).
+type Stage = { title: string; intro: string; lines: string[]; papers?: { id: string; why: string }[] };
 const GUIDE: Record<string, { path?: string; stages: Stage[] }> = {
   generation: {
     path: "start-here-foundations",
@@ -97,7 +98,9 @@ const GUIDE: Record<string, { path?: string; stages: Stage[] }> = {
   },
   vfm: {
     stages: [
-      { title: "Three ways to learn visual features", intro: "Align images to captions, predict a slowly updated teacher, or distil several such models into one.",
+      { title: "1 · The backbone they share", intro: "Start with the network the encoders below are built on.",
+        lines: [], papers: [{ id: "vision-transformer-vit-2020", why: "ViT cuts an image into patches and runs a plain transformer over them. DINO, DINOv2, MAE and SigLIP in this topic train ViT encoders, and CLIP offers ViT image encoders alongside ResNets." }] },
+      { title: "2 · Three ways to learn visual features", intro: "Align images to captions, predict a slowly updated teacher, or distil several such models into one.",
         lines: ["line-contrastive-language", "line-self-distillation", "line-agglomerative"] },
     ],
   },
@@ -114,8 +117,12 @@ const { section, name, lede, question } = Astro.props;
 const lines = allLines().filter((l) => (l.sections ?? []).includes(section));
 const guide = GUIDE[section] ?? { stages: [] };
 const stages = guide.stages
-  .map((s) => ({ ...s, nodes: s.lines.map((id) => lines.find((l) => l.id === id)).filter(Boolean) as typeof lines }))
-  .filter((s) => s.nodes.length > 0);
+  .map((s) => ({
+    ...s,
+    nodes: s.lines.map((id) => lines.find((l) => l.id === id)).filter(Boolean) as typeof lines,
+    starts: (s.papers ?? []).map((p) => ({ ...p, node: nodeById(p.id) })).filter((p) => p.node),
+  }))
+  .filter((s) => s.nodes.length > 0 || s.starts.length > 0);
 const staged = new Set(stages.flatMap((s) => s.nodes.map((l) => l.id)));
 const unstaged = lines.filter((l) => !staged.has(l.id));
 const guidePath = guide.path ? nodeById(guide.path) : null;
@@ -164,11 +171,21 @@ const unlined = papers.filter((p) => (p.data.lines ?? []).length === 0);
           <p class="measure" style="margin:0 0 1.5rem; color:var(--text-muted);">
             Each line follows one idea from its origin to what is still open. Read the stages in order.
           </p>
-          {[...stages, ...(unstaged.length ? [{ title: "Also in this topic", intro: "", nodes: unstaged }] : [])].map((st) => (
+          {[...stages, ...(unstaged.length ? [{ title: "Also in this topic", intro: "", nodes: unstaged, starts: [] as any[] }] : [])].map((st) => (
             <div style="margin-bottom:2rem;">
               <h3 style="font-size:1.08rem; margin:0 0 0.3rem; font-family:var(--font-heading);">{st.title}</h3>
               {st.intro && <p class="measure" style="margin:0 0 0.8rem; font-size:0.93rem; color:var(--text-muted);">{st.intro}</p>}
               <div style="display:flex; flex-direction:column; gap:0.75rem;">
+                {st.starts.map((p) => (
+                  <a class="card section-border" style={`--section-color: var(--section-${section}); display:block; padding:0.8rem 1rem;`} href={`/papers/${p.id}`}>
+                    <div style="display:flex; align-items:baseline; gap:0.6rem; flex-wrap:wrap; margin-bottom:0.3rem;">
+                      <h4 style="font-size:1.02rem; margin:0;">{p.node!.data.short ?? p.node!.label}</h4>
+                      <span class="badge">paper</span>
+                      <span style="font-size:0.78rem; color:var(--text-muted); font-family:var(--font-mono);">{p.node!.date}</span>
+                    </div>
+                    <p style="margin:0; font-size:0.93rem;">{p.why}</p>
+                  </a>
+                ))}
                 {st.nodes.map((l) => (
                   <a class="card section-border" style={`--section-color: var(--section-${section}); display:block; padding:0.8rem 1rem;`} href={`/lines/${l.id}`}>
                     <div style="display:flex; align-items:baseline; gap:0.6rem; flex-wrap:wrap; margin-bottom:0.3rem;">
