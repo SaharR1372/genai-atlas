@@ -1,0 +1,125 @@
+id: muse-2023
+type: paper
+title: 'Muse: Text-To-Image Generation via Masked Generative Transformers'
+short: Muse
+arxiv: '2301.00704'
+date: 2023-01
+venue:
+  name: ICML
+  status: conference
+orgs:
+- Google Research
+authors:
+- Huiwen Chang
+- Han Zhang
+- Jarred Barber
+- AJ Maschinot
+- Jose Lezama
+- Lu Jiang
+- Ming-Hsuan Yang
+- Kevin Murphy
+tier: core
+sections:
+- generation
+- editing
+lines:
+- line-discrete-tokens
+links:
+  code: null
+  weights: null
+  project: null
+  pdf: https://arxiv.org/pdf/2301.00704
+status:
+  code: none
+  weights: none
+  verified: true
+  verified_on: '2026-12-15'
+  verified_by: pipeline (Claude sonnet drafted, GPT via Codex checked); held, resolved and published by
+    Opus
+summary: Muse is a text-to-image Transformer that predicts randomly masked tokens from a VQGAN (a convolutional
+  autoencoder with a learned codebook that produces discrete image tokens). It is conditioned on frozen
+  T5-XXL text embeddings and decodes many tokens in parallel, in 24 steps for the base model and 8 for
+  super-resolution. It matters to the atlas as a non-autoregressive masked-token route to discrete-token
+  generation, which the paper relates to discrete diffusion with an absorbing [MASK] state. The same masked
+  training gives zero-shot inpainting, outpainting and mask-free editing without fine-tuning or inversion,
+  which the paper lists as one of three contributions.
+explanation: null
+explained:
+  before: Imagen and DALL-E 2 were built on cascaded pixel-space diffusion, and Parti was an autoregressive
+    model over image tokens. Stable Diffusion worked in a latent space. The paper notes that autoregressive
+    decoding takes one step per token (256 or 4096 for its sequence lengths) and that the cited diffusion
+    systems take hundreds of steps, and it notes that progressive distillation and better ODE solvers
+    have greatly cut diffusion steps but are not widely validated in large-scale text-to-image generation.
+    Editing methods it cites include Dreambooth and Imagic, which fine-tune the model, and several zero-shot
+    methods that invert the generative process. Muse builds on the masked image modeling approach of MaskGIT
+    (Chang et al., 2022).
+  problem: The paper aims for a text-to-image model that matches the quality of large diffusion and autoregressive
+    systems while needing far fewer sequential sampling steps. It also wants editing to work from the
+    same model without fine-tuning or inversion.
+  idea: Train one masked Transformer to predict randomly masked image tokens given a frozen language model's
+    text embedding, then decode many tokens at once over a few steps, most confident first. A second Transformer
+    translates the low-resolution tokens into high-resolution tokens. Because masking lets the model learn
+    each token given arbitrary subsets of the others, a chosen region can be masked and resampled for
+    inpainting and outpainting, and mask-free editing repeatedly resamples random token subsets under
+    the editing prompt, both with no extra training.
+  method: A frozen T5-XXL encoder (4.6B parameters) gives 4096-dimensional embeddings that are linearly
+    projected into the Transformers. Two convolutional VQGAN tokenizers are trained, one at 256x256 with
+    downsampling 16 giving 16x16 tokens and one at 512x512 with downsampling 8 giving 64x64 tokens, both
+    with a codebook of 8192. A base masked Transformer (632M to 3B parameters) predicts masked low-resolution
+    tokens with cross-entropy, with the masking rate drawn from a truncated arccos distribution (expected
+    rate 0.64). The paper reports that predicting 512x512 directly led the model to focus on low-level
+    details over large-scale semantics, so a separate super-resolution Transformer is trained afterwards,
+    conditioned on the low-resolution tokens and text, to predict the high-resolution tokens. The VQGAN
+    decoder is then given more residual layers and channels, and the new decoder layers are fine-tuned
+    while the encoder, codebook and both Transformers stay frozen. Classifier-free guidance is applied
+    to the logits with the scale increased linearly during sampling, and negative prompting is supported.
+    Decoding takes 24 steps for the base model and 8 for super-resolution. The model evaluated zero-shot
+    on COCO was trained on the Imagen dataset of 460M text-image pairs, while the two Muse models in Table
+    1 were trained and evaluated on CC3M. Mask-free editing repeatedly masks and resamples a random subset
+    of the image's tokens (8% per iteration for 100 iterations in the examples, guidance scale 4, top-k
+    of 3).
+  evidence: FID measures sample quality and diversity, and lower is better. On CC3M, with models trained
+    and tested on that dataset, the 632M-parameter base model reaches FID 6.8 and CLIP 0.25. Adding the
+    268M-parameter super-resolution model lowers FID to 6.06 with CLIP 0.26. The best prior entry in the
+    paper's Table 1 is Draft-and-revise, a non-autoregressive model, at FID 9.65 and CLIP 0.26. The paper
+    says 6.06 is significantly lower than all other reported results. On zero-shot COCO at 256x256, Muse-3B
+    reaches FID 7.88, against 8.10 for Parti-3B, 7.27 for Imagen-3.4B and 7.23 for Parti-20B. So Muse-3B
+    is slightly better than the similarly sized Parti-3B, but Imagen-3.4B and Parti-20B score lower. Muse-3B's
+    CLIP score (higher is better) is 0.32. The paper reads Imagen's CLIP as about 0.27 at FID 7.27 from
+    Imagen's Figure 4, and elsewhere cites 0.29 for Imagen at an FID around 20. In side-by-side human
+    ratings on PartiPrompts (1650 text prompts), each model's image was the best of 16 samples by CLIP
+    score. Muse-3B was compared only against Stable Diffusion v1.4, and the question asked was prompt
+    alignment, not realism. At least 3 of 5 raters had to agree. Muse was judged better aligned for 70.6%
+    of prompts, Stable Diffusion for 25.4%, and no consensus was reached for 4%. Per-batch inference time
+    is 0.5 seconds for Muse-3B at 256x256 and 1.3 seconds at 512x512. Imagen takes 9.1 seconds at 256x256,
+    and Parti-3B takes 6.4 seconds at 256x256. Muse, Imagen and Parti were all benchmarked internally
+    on TPUv4. LDM with 50 steps takes 3.7 seconds at 512x512, and that figure comes from a Lambda Labs
+    benchmark on A100 GPUs. Editing is shown only as qualitative examples (inpainting, outpainting and
+    mask-free editing), with no quantitative editing evaluation.
+  limitations: The paper says Muse has a tendency to render long multi-word phrases incorrectly, with
+    duplicated words or only a portion of the phrase. Its ability to render the correct number of objects
+    decreases as the count rises (for example 7 wine bottles when 10 were asked for), and for prompts
+    with several counts it tends to get at least one wrong. It did not compare against progressive distillation
+    or faster ODE solvers for diffusion, and left that to future work. It did not assess realism with
+    human raters, calling that an open research question. The Stable Diffusion/LDM timing comes from an
+    external A100 benchmark rather than the TPUv4 runs used for the other models. Classifier-free guidance
+    trades diversity for fidelity, and the reported sampling settings trace a frontier where better FID
+    costs CLIP score. The paper does not release code or a public demo, citing misinformation, harassment
+    and social and cultural bias, notes consent and subject-awareness concerns with automatically curated
+    data that training could amplify, and cautions against using such models to generate people and faces.
+    It discusses dataset bias but leaves mitigating it and building datasets free of it to further research.
+  why_it_matters: Muse is a well-evidenced case, building on MaskGIT (Chang et al., 2022), for masked
+    parallel decoding over discrete image tokens as an alternative to diffusion and autoregression. It
+    reaches CC3M FID 6.06 and COCO FID 7.88, comparable to the similarly sized Parti-3B and behind Imagen-3.4B
+    and Parti-20B on COCO. Its speed advantage is reported on TPUv4 for Imagen and Parti (0.5 seconds
+    against 9.1 and 6.4 seconds per batch at 256x256). The comparison with LDM uses an external A100 benchmark,
+    so that speed claim is less direct. It also shows a text-to-image model whose masked training yields
+    editing without fine-tuning or inversion.
+  depth: full-text
+abstract: 'We present Muse, a text-to-image Transformer model that achieves state-of-the-art image generation
+  performance while being significantly more efficient than diffusion or autoregressive models. Muse is
+  trained on a masked modeling task in discrete token space: given the text embedding extracted from a
+  pre-trained large language model (LLM), Muse is trained to predict randomly masked image tokens. Compared
+  to pixel-space diffusion models, such as Imagen and DALL-E 2, Muse is significantly more efficient due
+  to the use of discrete tokens and requiring fewer sampling iterations; compared to autoregressive models,
+  such as Parti, Muse is more efficient due to the use of parallel decoding. The use '

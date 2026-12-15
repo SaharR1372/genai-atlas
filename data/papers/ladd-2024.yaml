@@ -1,0 +1,114 @@
+id: ladd-2024
+type: paper
+title: Fast High-Resolution Image Synthesis with Latent Adversarial Diffusion Distillation
+short: LADD
+arxiv: '2403.12015'
+date: 2024-03
+venue:
+  name: SIGGRAPH Asia
+  status: conference
+orgs:
+- Stability AI
+authors:
+- Axel Sauer
+- Frederic Boesel
+- Tim Dockhorn
+- Andreas Blattmann
+- Patrick Esser
+- Robin Rombach
+tier: strong-followup
+sections:
+- generation
+lines:
+- line-one-step-objectives
+links:
+  code: null
+  weights: null
+  project: null
+  pdf: https://arxiv.org/pdf/2403.12015
+status:
+  code: none
+  weights: none
+  verified: true
+  verified_on: '2026-12-15'
+  verified_by: pipeline (Claude sonnet drafted, GPT via Codex checked); held, resolved and published by
+    Opus
+summary: LADD (Latent Adversarial Diffusion Distillation) distills a latent diffusion transformer into
+  a few-step generator, with one-, two- and four-step sampling described. It uses the teacher diffusion
+  model's own features as the discriminator backbone, removes the pixel decoding that ADD's training needed,
+  and for text-to-image trains on latents the teacher generates. Applied to SD3 (8B) it gives SD3-Turbo.
+  For this atlas it is a distillation-based contrast case within the few-step line, not a natively few-step
+  objective.
+explanation: null
+explained:
+  before: Adversarial Diffusion Distillation (ADD) was the current state-of-the-art single-step method,
+    and prior ADD work had distilled SDXL into a single-step model. ADD used a fixed, pretrained DINOv2
+    network as the backbone of its discriminator, which restricted discriminator training to 518x518 pixels.
+    It had no straightforward way to control the discriminator's feedback level, and for latent diffusion
+    models it had to decode to RGB space, which hindered training above 512x512 pixels. Its loss combined
+    an adversarial term with a distillation term against a frozen diffusion teacher.
+  problem: Distilling large latent diffusion transformers such as the 8B-parameter SD3 with ADD-style
+    training would require pixel-space decoding and a separate fixed discriminator backbone. That limits
+    training resolution, makes multi-aspect-ratio training awkward, and keeps an auxiliary distillation
+    loss, which the authors describe as added complexity. The paper targets this setting.
+  idea: Use the pretrained diffusion teacher's own features as the input to the discriminator heads, so
+    everything stays in latent space. Train on latents the teacher itself generates, which removes the
+    need for a separate teacher-matching loss for text-to-image. The noise level added before the discriminator
+    looks at a sample biases its feedback toward global structure (higher noise) or local texture (lower
+    noise).
+  method: The student generates latents, which are renoised at a timestep drawn from a logit-normal distribution.
+    The teacher model is applied to the noised latents and the full token sequence after each attention
+    block is extracted. Independent discriminator heads are applied on each token sequence, conditioned
+    on noise level and pooled CLIP embeddings. The heads use 2D convolutions on tokens reshaped to their
+    spatial layout, to handle multi-aspect-ratio data. Training data for text-to-image are latents the
+    teacher generates at a constant classifier-free guidance value, with prompts sampled from SD3's training
+    dataset; with this data only the adversarial loss is needed. For multi-step inference, training covers
+    four timesteps [1, 0.75, 0.5, 0.25], and two- and four-step sampling use the consistency sampler from
+    the Consistency Models paper. Diffusion DPO (a preference-tuning method for diffusion models) LoRA
+    weights can be applied to the student afterward. For instruction editing and inpainting, the base
+    model is first fine-tuned on the task and then distilled with LADD. For inpainting the paper uses
+    no synthetic data and adds a distillation loss to improve text alignment.
+  evidence: In a single-step comparison on a depth-24 MMDiT (the latent diffusion model family SD3 belongs
+    to), shown in a figure (Figure 6), LADD outperforms the same student distilled with latent consistency
+    models (LCM) by a large margin. LCM was volatile across hyperparameters, seeds and iterations, and
+    its best checkpoint was chosen from a grid search, while LADD was trained once and the last checkpoint
+    taken. In the user preference study at a single step (Figure 9), SD3-Turbo is reported to outperform
+    all baselines in image quality and prompt alignment. In the four-step study (Figure 10, SD3-Turbo
+    at the paper's 1024²-MAR multi-aspect setting, downsampled to 512x512 for the SDXL-Turbo comparison),
+    the paper says SD3-Turbo reaches the same image quality as SD3 at 50 steps, with a slight reduction
+    in prompt alignment relative to SD3, and still beats strong baselines such as Midjourney v6 in that
+    comparison. In the scaling study, the student, teacher or data generator size is varied one at a time
+    while the other two stay at depth 24 (about 2B parameters), trained for 10k iterations. Student size
+    had a larger effect than teacher size or data quality, whose benefits plateau. The paper first DPO-finetunes
+    the model and uses it as student, teacher and data generator in LADD training, then reapplies the
+    original DPO-LoRA matrices to the student; the result wins 56% of single-step comparisons in a human
+    preference study against the initial non-DPO LADD student. On COCO inpainting, SD3-inpainting Turbo
+    (the LADD-distilled SD3-inpainting model) scores FID 9.44 and LPIPS 0.3416, lower being better for
+    both, against 8.94 and 0.3465 for the 50-step SD3-inpainting teacher. The paper calls this on par
+    with the teacher, though FID is slightly higher. Editing evidence is qualitative comparisons plus
+    a CLIP-based trade-off plot on PIE-Bench, where the paper says the student matches its teacher in
+    a single step. The main text-to-image human studies (Figures 9 and 10) compare models on 128 prompts
+    from PartiPrompts, with every fourth prompt taken after dropping the Basic category; the DPO study
+    follows the same procedures and gives no separate prompt count.
+  limitations: The paper says that while SD3-Turbo maintains the teacher's image quality in four steps,
+    it does so at the expense of prompt alignment, and it cites object duplication and merging, weak fine-grained
+    spatial prompting, and difficulty with negation. It describes this as a trade-off between model capacity,
+    prompt alignment and inference speed. SD3-edit Turbo cannot trade off image against text guidance
+    strength, and sometimes sticks too closely to the input so that large changes are hard. The authors
+    also say they may not have explored the LCM hyperparameter space well enough on diffusion transformers,
+    and that LCM could reach better results than they show.
+  why_it_matters: For this atlas, LADD is a reference point for few-step distillation of latent diffusion
+    transformers, a distillation contrast to natively few-step objectives. Later few-step entries can
+    be compared against its SD3-Turbo user-study results, its LCM baseline on a depth-24 MMDiT, and its
+    scaling finding that student size mattered most when one dimension is varied from the depth-24 default.
+    The editing and inpainting extensions are supported only by qualitative results, one trade-off plot,
+    and a single inpainting table, so transfer beyond text-to-image is shown lightly. The paper's own
+    caveat is that the editing student loses control of the image-versus-text guidance trade-off.
+  depth: full-text
+abstract: 'Diffusion models are the main driver of progress in image and video synthesis, but suffer from
+  slow inference speed. Distillation methods, like the recently introduced adversarial diffusion distillation
+  (ADD) aim to shift the model from many-shot to single-step inference, albeit at the cost of expensive
+  and difficult optimization due to its reliance on a fixed pretrained DINOv2 discriminator. We introduce
+  Latent Adversarial Diffusion Distillation (LADD), a novel distillation approach overcoming the limitations
+  of ADD. In contrast to pixel-based ADD, LADD utilizes generative features from pretrained latent diffusion
+  models. This approach simplifies training and enhances performance, enabling '

@@ -1,0 +1,338 @@
+{
+  "candidate": "consistency-models-230301469",
+  "arxiv": "2303.01469",
+  "title": "Consistency Models",
+  "started": "2026-12-15T12:14:14.834429+00:00",
+  "claude_model": "sonnet",
+  "judge_model": "haiku",
+  "final_model": "opus",
+  "rounds": [
+    {
+      "step": "claude-draft",
+      "output": {
+        "decision": "include",
+        "reason": "Foundational precursor (editor-selected) on natively one/few-step image generation via consistency distillation and consistency training; in scope by topic.",
+        "short": "Consistency Models",
+        "tier": "strong-followup",
+        "sections": [
+          "generation"
+        ],
+        "lines": [
+          "line-one-step-objectives"
+        ],
+        "orgs": [
+          "OpenAI"
+        ],
+        "summary": "Consistency models learn a function that maps any point on a probability-flow ODE trajectory back to its origin. This gives one-step generation by design, optional multistep refinement, and zero-shot editing. They can be distilled from a pretrained diffusion model or trained in isolation, which makes the paper a foundation for few-step generation objectives.",
+        "explained": {
+          "before": "Diffusion models produced high-quality images but needed iterative sampling, typically 10 to 2000 times more compute than single-step models such as GANs, VAEs or normalizing flows. Faster ODE solvers still needed more than 10 evaluation steps. Most distillation methods needed a large synthetic dataset generated from the diffusion model first, and progressive distillation was the only one the paper names that did not.",
+          "problem": "How to get single-step generation without giving up the benefits of iterative sampling. Those benefits are trading compute for quality and zero-shot editing such as inpainting, colorization and super-resolution.",
+          "idea": "Learn a model that maps any point on a probability-flow ODE trajectory to the trajectory's starting point. Outputs for points on the same trajectory must agree, which the paper calls self-consistency. One evaluation maps noise to a sample. Chaining evaluations with noise injection at several time points trades more compute for quality.",
+          "method": "The model is parameterized as a skip connection plus a free-form network, f(x,t) = c_skip(t)x + c_out(t)F(x,t), so the boundary condition f(x,epsilon)=x holds by construction. Consistency distillation (CD) takes a pair of adjacent points on an ODE trajectory, computed with a pretrained EDM score model and a one-step Euler or Heun solver. It minimizes the distance (LPIPS works best) between the online network's output at the noisier point and an EMA target network's output at the other. Consistency training (CT) drops the pretrained model by using an unbiased score estimator built from the data point and the noise. It progressively increases the number of discretization steps N and adapts the EMA rate mu. CD models are initialized from the pretrained EDM weights. CT models are randomly initialized. The appendix also derives continuous-time objectives that need Jacobian-vector products.",
+          "evidence": "Distilled from in-house EDM models, CD reaches FID 3.55 (one step) and 2.93 (two steps) on CIFAR-10, against progressive distillation (PD) at 8.34 and 5.58. On ImageNet 64x64 CD gets 6.20 and 4.70, against PD at 15.39 and 8.95. On LSUN Bedroom 256x256 CD gets 7.80 (one step) and 5.22 (two steps), against PD at 16.92 and 8.47. The paper says CD beats PD at every dataset and step count except single-step Bedroom with the l2 metric. Trained in isolation, CT gets FID 8.70 (one step) and 5.83 (two steps) on CIFAR-10, which the paper says beats existing single-step non-adversarial models and is comparable to one-step PD. CT is much weaker on larger datasets (ImageNet 64x64 FID 13.0 at one step; Bedroom 16.0). On CIFAR-10, ablations show LPIPS and the Heun solver with N=18 are best for CD, and adaptive N and mu speed up CT. Zero-shot editing (colorization, super-resolution, inpainting, interpolation, denoising, stroke-guided editing) is shown qualitatively with a CD model on LSUN Bedroom.",
+          "limitations": "The paper concedes that, as a standalone model, consistency models generate better samples than existing single-step models except for GANs. In its tables StyleGAN-XL (FID 1.85) and StyleGAN2-ADA (2.92) beat CT on CIFAR-10. Its own EDM teachers remain better than one-step output (CIFAR-10 FID 2.04, ImageNet 64x64 2.44). The continuous-time objectives need forward-mode autodiff and have higher variance, and discrete-time CD outperformed them. Continuous-time CT needed initialization from a pretrained EDM to train stably. The time points for multistep sampling are found by a greedy ternary search that assumes FID is unimodal, which the paper says it leaves better strategies for as future work. Experiments are on CIFAR-10, ImageNet 64x64 and LSUN 256x256 only, with no text conditioning. Editing results are qualitative.",
+          "why_it_matters": "It sets up one-step generation as a learned trajectory-to-origin map, trained by distillation or from scratch, and gives a self-consistency objective that later few-step methods build on. For the atlas it is the reference point for natively few-step objectives, as opposed to distilling a many-step sampler afterward."
+        }
+      }
+    },
+    {
+      "step": "judge-correctness",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "evidence",
+            "problem": "Check 2(c)/(d): The PD baseline numbers are not matched in metric. The paper says 'Both tables report PD results obtained from the l2 metric function, as this is the default setting used in the original paper'. The CD numbers are from LPIPS-based training. The draft presents CD vs PD as a like-for-like comparison and omits this caveat.",
+            "suggestion": "Add: 'PD numbers use the l2 distance, its original default; the paper notes CD with LPIPS uniformly beats PD with l2, and PD with LPIPS also improves over PD with l2.' Keep the paper's note that both distill the same in-house EDM model."
+          },
+          {
+            "field": "limitations",
+            "problem": "Check 5: Several items are the atlas's own observations but are presented in the same paragraph as 'The paper concedes' without a label. These are: EDM teachers beating one-step output, no text conditioning, only three datasets, and editing being qualitative. The paper has no dedicated limitations section, and these items are not stated as its limitations.",
+            "suggestion": "Label them as atlas observations, e.g. 'Atlas observation (not stated by the paper): experiments cover only CIFAR-10, ImageNet 64x64 and LSUN 256x256, with no text conditioning; editing results are qualitative (Sec. 6.3).' The paper's own stated limitations are: standalone CT is worse than GANs, continuous-time objectives need Jacobian-vector products and are higher-variance, and greedy ternary search for time points is an assumption with better strategies left as future work."
+          },
+          {
+            "field": "before",
+            "problem": "Check 1: The paper hedges its claim: 'To our best knowledge, the only distillation approach that does not suffer from this drawback is progressive distillation'. The draft drops the hedge and states it as a flat fact ('the only one the paper names').",
+            "suggestion": "Restore the hedge: 'To the authors' best knowledge, progressive distillation was the only distillation method that did not need a synthetic dataset built before distillation.'"
+          },
+          {
+            "field": "why_it_matters",
+            "problem": "Check 6: 'gives a self-consistency objective that later few-step methods build on' is a claim about later work that is not in the provided paper text.",
+            "suggestion": "Remove the claim about later methods, or state only what the paper says: it links consistency models to deep Q-learning and momentum contrastive learning and 'offers exciting prospects for cross-pollination' (Conclusion)."
+          },
+          {
+            "field": "method",
+            "problem": "Check 3: 'CT models are randomly initialized' is stated without exception. Appendix B.3 says that for continuous-time CT, 'we initialize all consistency models from the same pre-trained EDM model on CIFAR-10', and the paper says it found this important for stability.",
+            "suggestion": "Write: 'Discrete-time CT is randomly initialized (it works well); for continuous-time CT on CIFAR-10 the paper initializes from a pretrained EDM to stabilize training (App. B.3).'"
+          }
+        ],
+        "notes": "Checked all numbers in evidence and limitations against Tables 1-2 and the text: CD 3.55/2.93, 6.20/4.70, 7.80/5.22; PD 8.34/5.58, 15.39/8.95, 16.92/8.47; CT 8.70/5.83, 13.0, 16.0; StyleGAN-XL 1.85, StyleGAN2-ADA 2.92; EDM 2.04/2.44. All of these match. The description of CD (pair construction, EMA target, Heun/Euler, LPIPS best), the parameterization, and the CT unbiased estimator also match the paper. The findings above are about caveats, labeling, hedges and one unsupported claim, not wrong numbers."
+      }
+    },
+    {
+      "step": "judge-clarity",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "idea",
+            "problem": "Check 1: four sentences, not three. It also carries mechanics (noise injection, chaining) and a term defined only in the idea field (self-consistency).",
+            "suggestion": "Train one network so that every point on a probability-flow ODE trajectory maps to the same starting point, so one evaluation turns noise into a sample. Chaining several evaluations with fresh noise between them trades extra compute for quality."
+          },
+          {
+            "field": "explained.before",
+            "problem": "Check 5: 'a large synthetic dataset' is vague with no number, and the sentence is hard to follow when read aloud.",
+            "suggestion": "Most distillation methods first generated a synthetic dataset from the diffusion model. Progressive distillation (PD, a method that repeatedly halves the number of sampling steps) is the only one the paper names that did not."
+          },
+          {
+            "field": "explained.problem",
+            "problem": "Check 4: written as a question ('How to get...'), not as a statement of the gap.",
+            "suggestion": "Single-step generation currently cannot match iterative sampling on two benefits: trading extra compute for better quality, and zero-shot editing such as inpainting, colorization and super-resolution."
+          },
+          {
+            "field": "explained.method",
+            "problem": "Check 2: EDM, LPIPS and the symbols N and mu appear without a gloss. Check 5: the formula f(x,t) = c_skip(t)x + c_out(t)F(x,t) does not read aloud.",
+            "suggestion": "Gloss at first use: EDM (a pretrained diffusion model from Karras et al.), LPIPS (a learned perceptual image distance). Replace the formula with words: 'The output is a time-dependent weight on the input plus a time-dependent weight on a free-form network, so at the smallest noise level the output equals the input by construction.' Define N as the number of discretization steps and mu as the EMA rate."
+          },
+          {
+            "field": "explained.method",
+            "problem": "Check 6: the variants CD and CT are named but never tied to the main name 'Consistency Models'.",
+            "suggestion": "Add one sentence: 'Consistency models are trained in two ways: consistency distillation (CD) starts from a pretrained model, and consistency training (CT) learns from data alone.' Also use 'Consistency Models' capitalized in summary, matching short."
+          },
+          {
+            "field": "explained.method",
+            "problem": "Check 4: the continuous-time objectives and their Jacobian-vector product requirement are mentioned here and again in limitations.",
+            "suggestion": "In method, end at: 'The appendix also derives continuous-time objectives.' Keep the Jacobian-vector product and variance caveat only in limitations."
+          },
+          {
+            "field": "explained.evidence (CD vs PD on CIFAR-10 sentence)",
+            "problem": "Check 3: six numbers and two comparisons in one sentence; FID direction (lower is better) is not stated.",
+            "suggestion": "On CIFAR-10, a 32x32 image dataset, consistency distillation (CD) reaches FID 3.55 in one step and 2.93 in two steps, where lower FID is better. The progressive distillation baseline (PD) scores 8.34 and 5.58 on the same task."
+          },
+          {
+            "field": "explained.evidence (ImageNet sentence)",
+            "problem": "Check 3: four bare numbers with no unit or scale; the comparison is packed into one sentence.",
+            "suggestion": "On ImageNet 64x64, CD reaches FID 6.20 in one step and 4.70 in two steps. PD scores 15.39 and 8.95 on the same task."
+          },
+          {
+            "field": "explained.evidence (LSUN sentence and following exception sentence)",
+            "problem": "Check 3: six numbers in one sentence, and the exception uses the unexplained term 'the l2 metric'.",
+            "suggestion": "On LSUN Bedroom at 256x256, CD reaches FID 7.80 in one step and 5.22 in two steps, while PD scores 16.92 and 8.47. CD beats PD in every setting except one-step Bedroom when the training distance is the plain L2 metric instead of LPIPS."
+          },
+          {
+            "field": "explained.evidence (CT sentences)",
+            "problem": "Check 3: multiple comparisons in one sentence, 'much weaker' is vague, and 'Bedroom 16.0' is a bare number. Check 2: 'N=18' is unexplained.",
+            "suggestion": "Trained without a pretrained teacher, CT reaches FID 8.70 in one step and 5.83 in two steps on CIFAR-10. The paper says this beats earlier one-step models that do not use adversarial training, and is close to one-step PD. On larger data CT is far weaker: FID 13.0 in one step on ImageNet 64x64 and 16.0 on Bedroom, versus 6.20 and 7.80 for CD in one step. On CIFAR-10 ablations, LPIPS and the Heun solver with 18 time steps work best for CD, and adjusting the number of steps and the EMA rate during training speeds up CT."
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "Check 4: 'Editing results are qualitative' repeats the caveat already given in evidence ('shown qualitatively').",
+            "suggestion": "Delete the final sentence 'Editing results are qualitative.' and keep the qualitative note only in evidence."
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "Check 3: numbers without a clear comparison. The StyleGAN sentence gives no CT score to compare against, and 'one-step output' is vague.",
+            "suggestion": "On CIFAR-10 (lower FID is better), StyleGAN-XL scores 1.85 and StyleGAN2-ADA 2.92, both better than CT's 8.70 in one step. The paper's EDM teachers score 2.04 on CIFAR-10 and 2.44 on ImageNet 64x64, both better than the one-step CD result of 3.55 on CIFAR-10."
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "Check 2: StyleGAN-XL, StyleGAN2-ADA and LSUN are paper-specific names used without a gloss.",
+            "suggestion": "Gloss at first use: 'StyleGAN-XL and StyleGAN2-ADA (GAN baselines)' and 'LSUN Bedroom (a scene-photo dataset)'."
+          },
+          {
+            "field": "explained.why_it_matters",
+            "problem": "Check 4: the first clause restates the summary and idea ('trajectory-to-origin map', 'distillation or from scratch').",
+            "suggestion": "Drop the first sentence. Keep: 'For the atlas, this entry is the reference for models trained to need few steps from the start, so entries that distill a many-step sampler afterward can be compared against it.'"
+          },
+          {
+            "field": "summary",
+            "problem": "Check 5: 'makes the paper a foundation for few-step generation objectives' is a vague claim, and it duplicates why_it_matters.",
+            "suggestion": "Replace the third sentence with: 'They can be distilled from a pretrained diffusion model or trained from scratch.'"
+          }
+        ],
+        "notes": "The draft is clear in its overall structure but fails several checks: idea runs four sentences, the evidence sentences pack many numbers and comparisons without units or direction, and there are repeated caveats (editing qualitative; Jacobian-vector products) across fields. The problem field is phrased as a question, and why_it_matters restates earlier content. Glossing is missing for EDM, LPIPS, PD, StyleGAN baselines, LSUN, and the symbols N and mu. The CD and CT variants are not explicitly tied to the main name. Verdict is fix, not reject, since the content is salvageable with the rewrites above."
+      }
+    },
+    {
+      "step": "judge-placement",
+      "output": {
+        "verdict": "pass",
+        "findings": [],
+        "notes": "Check 1 (uses vs. contributes), line-one-step-objectives: Passes. The paper proposes a new objective, self-consistency on probability-flow ODE trajectories. Consistency training (CT) trains natively from scratch with no teacher, which is the line's core bet. Consistency distillation (CD) is the distillation-based contrast case, the same role SANA-Sprint plays in the line. The paper's contribution to the line is the CT objective and the self-consistency idea, so it is not a \"uses only\" case. The draft's evidence figures match the paper's reported numbers (CD 3.55/2.93 vs PD 8.34/5.58 on CIFAR-10; CT 8.70/5.83).\n\nCheck 2 (missing line): None. The paper does not plainly match another line. Its zero-shot editing is qualitative and secondary, so no editing line applies. It is not flow matching, since it works on the probability-flow ODE with EDM teachers, not a rectified-flow velocity objective.\n\nCheck 3 (sections): \"generation\" is correct. The paper's main contribution is image generation objectives.\n\nCheck 4 (tier): \"strong-followup\" is the highest tier automation may assign, since landmark/core are excluded. It is consistent with SANA-Sprint, the other consistency-distillation paper in the line, which is also strong-followup. The paper is arguably the origin of the self-consistency idea that the arc lacks, which is a reason the draft's why_it_matters should keep it as the reference point. Adding it as an origin entry is a curation decision for a human, not an automated tier change.\n\nCheck 5 (duplicate): None found in the line or elsewhere in the atlas.\n\nCheck 6 (scope): Image generation on CIFAR-10, ImageNet 64x64 and LSUN. In scope."
+      }
+    },
+    {
+      "step": "claude-revise-judges",
+      "output": {
+        "decision": "include",
+        "reason": "In scope by topic: Consistency Models is a foundational image-generation objective that is natively one- and few-step, trained by consistency distillation or by consistency training. The editor selected it as a precursor, so its pre-2023 date is not a reason to reject it. I checked each review item against the paper and accepted all of them. The accepted items are: the PD baseline now carries its l2-versus-LPIPS caveat, and the claim about the only no-synthetic-data distillation method is hedged as the paper hedges it. The CT initialization exception is stated, and the claim about later methods is removed. Atlas observations in limitations are labeled as such, and the clarity rewrites are applied. I worded the PD comparison only as far as the paper states it. The paper says LPIPS improves PD over l2, and that CD beats PD in every setting except one-step Bedroom with the l2 metric. It does not say CD with LPIPS beats PD with l2 in so many words.",
+        "short": "Consistency Models",
+        "tier": "strong-followup",
+        "sections": [
+          "generation"
+        ],
+        "lines": [
+          "line-one-step-objectives"
+        ],
+        "orgs": [
+          "OpenAI"
+        ],
+        "summary": "Consistency Models learn a function that maps any point on a probability-flow ODE trajectory back to its origin. This gives one-step generation by design, optional multistep refinement, and zero-shot editing. They can be distilled from a pretrained diffusion model or trained from scratch.",
+        "explained": {
+          "before": "Diffusion models produced high-quality images but needed iterative sampling, typically 10 to 2000 times more compute than single-step models such as GANs, VAEs or normalizing flows. Faster ODE solvers still needed more than 10 evaluation steps. Most distillation methods first generated a large synthetic dataset from the diffusion model, which is itself expensive. To the authors' best knowledge, progressive distillation (PD, a method that repeatedly halves the number of sampling steps) was the only distillation method that did not need a synthetic dataset built beforehand.",
+          "problem": "Single-step generation could not match iterative sampling on two benefits: trading extra compute for better quality, and zero-shot editing such as inpainting, colorization and super-resolution.",
+          "idea": "Train one network so that every point on a probability-flow ODE trajectory maps to the same starting point, so one evaluation turns noise into a sample. Chaining several evaluations with fresh noise between them trades extra compute for quality.",
+          "method": "Consistency models are trained in two ways: consistency distillation (CD) starts from a pretrained model, and consistency training (CT) learns from data alone. The model output is a time-dependent weight on the input plus a time-dependent weight on a free-form network, so at the smallest noise level the output equals the input by construction. CD takes a pair of adjacent points on an ODE trajectory, computed with a pretrained EDM score model (a diffusion model from Karras et al.) and a one-step Euler or Heun solver. It minimizes a distance between the online network's output at the noisier point and an EMA (moving-average) target network's output at the other point. The best distance is LPIPS, a learned perceptual image distance. CT drops the pretrained model by using an unbiased score estimator built from the data point and the noise. It progressively increases N, the number of discretization steps, and adapts mu, the EMA decay rate. CD models are initialized from the pretrained EDM weights. Discrete-time CT is randomly initialized, and the paper says it works well that way. For continuous-time CT on CIFAR-10, the paper initializes from a pretrained EDM to stabilize training. The appendix also derives continuous-time objectives.",
+          "evidence": "All distillation results start from in-house EDM models. On CIFAR-10, a 32x32 image dataset, CD reaches FID 3.55 in one step and 2.93 in two steps, where lower FID is better. The PD baseline scores 8.34 and 5.58 on the same task. On ImageNet 64x64, CD reaches FID 6.20 in one step and 4.70 in two steps, while PD scores 15.39 and 8.95. On LSUN Bedroom at 256x256 (a scene-photo dataset), CD reaches FID 7.80 in one step and 5.22 in two steps, while PD scores 16.92 and 8.47. The tables report PD with the l2 distance, its original default, while CD uses LPIPS. The paper notes that LPIPS also improves PD over l2, and that CD beats PD at every dataset, step count and distance considered, except one-step Bedroom, where CD with l2 slightly underperforms PD with l2. Both distill the same in-house EDM models. Trained without a pretrained teacher, CT reaches FID 8.70 in one step and 5.83 in two steps on CIFAR-10. The paper says this beats earlier single-step non-adversarial models such as VAEs and normalizing flows by a large margin on CIFAR-10, and is comparable to one-step PD. On larger data CT is far weaker: FID 13.0 in one step on ImageNet 64x64 and 16.0 on Bedroom, versus 6.20 and 7.80 for CD in one step. On CIFAR-10 ablations, LPIPS and the Heun solver with 18 discretization steps work best for CD, and adapting the step count and EMA rate during training speeds up CT. Zero-shot editing (colorization, super-resolution, inpainting, interpolation, denoising, stroke-guided editing) is shown only qualitatively, with a CD model on LSUN Bedroom.",
+          "limitations": "The paper concedes that, as a standalone model, consistency models generate better samples than existing single-step models except for GANs. On CIFAR-10, StyleGAN-XL scores FID 1.85 and StyleGAN2-ADA scores 2.92 (both GAN baselines), both better than CT's 8.70 in one step. The continuous-time objectives need Jacobian-vector products and forward-mode autodiff, and have higher variance. Discrete-time CD outperformed the continuous-time versions. The time points for multistep sampling are found by a greedy ternary search that assumes FID is unimodal in the next time point, and the paper leaves better strategies as future work. Atlas observation, not stated by the paper as a limitation: the paper's EDM teachers score FID 2.04 on CIFAR-10 and 2.44 on ImageNet 64x64, both better than the one-step CD results of 3.55 and 6.20. Also an atlas observation: experiments cover only CIFAR-10, ImageNet 64x64 and LSUN 256x256, with no text conditioning.",
+          "why_it_matters": "For the atlas, this entry is the reference for models trained to need few steps from the start, so entries that distill a many-step sampler afterward can be compared against it. The paper itself links consistency models to deep Q-learning and momentum contrastive learning, and says this offers prospects for cross-pollination of ideas."
+        }
+      }
+    },
+    {
+      "step": "gpt-review-1",
+      "output": {
+        "verdict": "revise",
+        "in_scope": true,
+        "issues": [
+          {
+            "field": "reason",
+            "problem": "The draft repeats the editor’s pre-2023 premise, which conflicts with the date shown in the paper. The topic supports inclusion on its own.",
+            "paper_says": "The supplied version is arXiv:2303.01469v2, dated 31 May 2023. Its experiments cover few-step image generation and zero-shot image editing."
+          },
+          {
+            "field": "explained.before",
+            "problem": "The description of progressive distillation as repeatedly halving the number of sampling steps is unsupported by the supplied text. The qualification on synthetic data is supported.",
+            "paper_says": "To the authors’ best knowledge, progressive distillation was the only prior distillation approach that avoided constructing a large synthetic dataset before distillation."
+          },
+          {
+            "field": "explained.problem",
+            "problem": "The draft turns the authors’ design objective into a categorical claim about what prior single-step generators could do.",
+            "paper_says": "The authors aim to enable efficient single-step generation while retaining two advantages of iterative diffusion sampling: spending extra compute to improve sample quality and performing zero-shot editing."
+          },
+          {
+            "field": "explained.method",
+            "problem": "The statement that discrete-time consistency training is randomly initialized still needs an exception. Appendix B.3 initializes the discrete-time comparison model from EDM weights too.",
+            "paper_says": "The main discrete-time CT experiments use random initialization. In the CIFAR-10 comparison in Appendix B.3, the authors initialize both discrete-time and continuous-time CT from the same pretrained EDM for fairness. They report that discrete-time CT works well with random initialization."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "“All distillation results” extends the in-house EDM setup to published baselines whose teachers the paper does not identify as those EDMs.",
+            "paper_says": "Section 6.2 states that the authors’ CD and PD comparisons use the same in-house pretrained EDMs. The tables also report other distillation methods, including Knowledge Distillation and DFNO."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "“On larger data CT is far weaker” generalizes a one-step FID comparison into a claim about dataset size and overall performance. The Bedroom result also drops its resolution, and the scene-photo descriptor is unsupported by the supplied text.",
+            "paper_says": "Table 2 reports one-step CT versus CD FID of 13.0 versus 6.20 on ImageNet 64×64 and 16.0 versus 7.80 on LSUN Bedroom 256×256. On ImageNet, one-step CT has higher precision than CD, 0.71 versus 0.68."
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "The draft presents forward-mode autodiff as a strict requirement and higher variance as established. It also omits the pretrained initialization used to stabilize the continuous-time CT experiment.",
+            "paper_says": "The continuous-time objectives involve Jacobian-vector products, and forward-mode autodiff makes their implementation efficient. Appendix B.3 offers larger variance as a possible explanation for the continuous-time CD results and as a hypothesis for continuous-time CT instability. It reports using pretrained EDM initialization to stabilize continuous-time CT on CIFAR-10 and leaves variance reduction for future work."
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "The draft omits the distillation solver restriction and the bias–variance trade-off the authors identify for discrete-time CT.",
+            "paper_says": "Section 4 considers only one-step ODE solvers for distillation and leaves extension to multistep solvers for future work. Sections 5 and 6.1 describe smaller discretization counts as yielding faster convergence but poorer final samples, and larger counts as yielding slower convergence but better final samples."
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "Labeling the coverage statement as an atlas observation does not establish that every experiment used no text conditioning. Phrase it as a limit of what the paper reports.",
+            "paper_says": "The paper reports generation benchmarks on CIFAR-10, ImageNet 64×64, and LSUN Bedroom and Cat at 256×256. It reports zero-shot editing demonstrations with an LSUN Bedroom model. It describes no text-conditioned experiment."
+          }
+        ],
+        "notes": "The strong-followup tier is supported by the few-step comparison against progressive distillation using shared EDM teachers. The revision correctly identifies the table’s squared-L2 PD baseline, the LPIPS improvement for PD, and the one-step LSUN Bedroom exception under squared L2. The reported CT FIDs of 8.70 on CIFAR-10 and 13.0 on ImageNet 64×64 match the tables. Appendix E gives 8.73 and 12.96 in its sample captions, so keep the table attribution explicit. No separate round-one issue list was supplied, so this review checked the fixes described in the draft’s reason against the paper.",
+        "model": "codex default"
+      }
+    },
+    {
+      "step": "claude-revise-1",
+      "output": {
+        "decision": "include",
+        "reason": "In scope by topic: Consistency Models is an image-generation objective that is natively one- and few-step, trained either by consistency distillation or by consistency training, with zero-shot image editing. The supplied version is arXiv:2303.01469v2, dated 31 May 2023, so I dropped the earlier pre-2023 premise. I checked each review item against the paper and accepted all of them. The progressive distillation (PD) description of halving steps is removed because the text does not support it. The problem is reworded as the authors' stated objective. The CT initialization claim now carries the Appendix B.3 exception. The in-house EDM setup is limited to the CD versus PD comparison. The CT versus CD comparison is stated as one-step FID with resolution and the precision figure, with no claim about dataset size. The limitations are corrected on forward-mode autodiff, variance as a hypothesis, the one-step solver restriction and the bias-variance trade-off. The coverage statement is phrased as what the paper reports. The PD comparison is worded only as far as the paper states it.",
+        "short": "Consistency Models",
+        "tier": "strong-followup",
+        "sections": [
+          "generation"
+        ],
+        "lines": [
+          "line-one-step-objectives"
+        ],
+        "orgs": [
+          "OpenAI"
+        ],
+        "summary": "Consistency Models learn a function that maps any point on a probability-flow ODE trajectory back to its origin. This gives one-step generation by design, optional multistep refinement, and zero-shot editing. They can be distilled from a pretrained diffusion model or trained from scratch.",
+        "explained": {
+          "before": "Diffusion models produced high-quality images but needed iterative sampling, which the paper says typically requires 10 to 2000 times more compute than single-step models such as GANs, VAEs or normalizing flows. Faster ODE solvers still needed more than 10 evaluation steps. Most distillation methods first collected a large dataset of samples from the diffusion model, which is itself computationally expensive. To the authors' best knowledge, progressive distillation (PD) was the only distillation approach that did not suffer from this drawback.",
+          "problem": "The authors aim to enable efficient single-step generation while keeping two advantages of iterative diffusion sampling: spending extra compute to improve sample quality, and performing zero-shot data editing such as inpainting, colorization and super-resolution.",
+          "idea": "Train one network so that every point on a probability-flow ODE trajectory maps to the same starting point, so a single evaluation turns noise into a sample. Chaining several evaluations with fresh noise injected between them trades extra compute for quality and supports editing.",
+          "method": "Consistency models are trained in two ways: consistency distillation (CD) starts from a pretrained diffusion model, and consistency training (CT) learns from data alone. The model output is a time-dependent weight on the input plus a time-dependent weight on a free-form network, so at the smallest noise level the output equals the input by construction. CD takes a pair of adjacent points on an ODE trajectory, computed with a pretrained EDM score model and a one-step Euler or Heun solver. It minimizes a distance between the online network's output at the noisier point and the output of an EMA (moving-average) target network at the other point. LPIPS, a learned perceptual image distance, is the best distance on CIFAR-10. CT drops the pretrained model by using an unbiased score estimator built from the data point and the noise. It progressively increases N, the number of discretization steps, and adapts mu, the EMA decay rate. CD models are initialized from the pretrained EDM weights. In the main experiments CT models are randomly initialized. In the Appendix B.3 CIFAR-10 comparison, discrete-time and continuous-time CT are both initialized from the same pretrained EDM for fairness, and the paper says discrete-time CT works well with random initialization. Continuous-time CT needed the pretrained EDM initialization for stable training. The appendix also derives continuous-time objectives for CD and CT.",
+          "evidence": "In the CD versus PD comparison, both distill the same in-house pretrained EDM models. The tables also list other distillation methods such as Knowledge Distillation and DFNO. On CIFAR-10, CD reaches FID 3.55 in one step and 2.93 in two steps, where lower FID is better, against PD at 8.34 and 5.58. On ImageNet 64x64, CD reaches FID 6.20 in one step and 4.70 in two steps, against PD at 15.39 and 8.95. On LSUN Bedroom 256x256, CD reaches FID 7.80 in one step and 5.22 in two steps, against PD at 16.92 and 8.47. The tables report PD with the squared l2 distance, its original default, while CD uses LPIPS. The paper notes that LPIPS also improves PD over l2. It says CD outperforms PD across all datasets, sampling steps and metric functions considered, except one-step Bedroom, where CD with l2 slightly underperforms PD with l2. Trained without a pretrained teacher, CT reaches FID 8.70 in one step and 5.83 in two steps on CIFAR-10 (the Appendix E sample captions give 8.73 for one step). The paper says this beats existing single-step non-adversarial models, meaning VAEs and normalizing flows, by a significant margin on CIFAR-10. It also says CT is comparable to one-step PD. In one-step FID, CT scores 13.0 on ImageNet 64x64 and 16.0 on LSUN Bedroom 256x256, against 6.20 and 7.80 for CD. On ImageNet, one-step CT has higher precision than CD, 0.71 versus 0.68. On CIFAR-10 ablations, LPIPS, the Heun solver and N=18 work best for CD, and adaptive schedules for N and mu speed up CT convergence. Zero-shot editing (colorization, super-resolution, stroke-guided editing, inpainting, interpolation, denoising) is shown only qualitatively, with a CD model trained on LSUN Bedroom 256x256.",
+          "limitations": "The paper concedes that, as a standalone model, consistency models generate better samples than existing single-step models except for GANs. On CIFAR-10, StyleGAN-XL scores FID 1.85 and StyleGAN2-ADA scores 2.92, both better than CT's 8.70 in one step. Only one-step ODE solvers are considered for distillation, and extension to multistep solvers is left as future work. The continuous-time objectives involve Jacobian-vector products, and forward-mode automatic differentiation makes their implementation efficient but may not be well supported in some frameworks. Appendix B.3 offers larger variance as a possible explanation for why discrete-time CD outperformed the continuous-time versions, and as a hypothesis for continuous-time CT instability. It leaves variance reduction for continuous-time CT to future work. For discrete-time CT, smaller discretization counts converge faster but give worse samples, and larger counts converge more slowly but give better samples. The time points for multistep sampling are found by a greedy ternary search that assumes FID is unimodal in the next time point, and the paper leaves better strategies as future work. Atlas observation, not stated by the paper as a limitation: its EDM teachers score FID 2.04 on CIFAR-10 and 2.44 on ImageNet 64x64, both better than the one-step CD results of 3.55 and 6.20. The paper reports generation benchmarks on CIFAR-10, ImageNet 64x64 and LSUN Bedroom and Cat at 256x256, and editing demonstrations with an LSUN Bedroom model. It describes no text-conditioned experiment.",
+          "why_it_matters": "For the atlas, this is the reference for models trained to need few steps from the start, so entries that distill a many-step sampler afterward can be compared against it. The paper itself links consistency models to deep Q-learning and momentum contrastive learning, and says this offers prospects for cross-pollination of ideas."
+        }
+      }
+    },
+    {
+      "step": "gpt-review-2",
+      "output": {
+        "verdict": "revise",
+        "in_scope": true,
+        "issues": [
+          {
+            "field": "reason",
+            "problem": "The entry calls Consistency Models an image-generation objective. The paper introduces a model family with multiple training objectives.",
+            "paper_says": "The abstract introduces consistency models as a new family of generative models. Sections 4 and 5 define separate objectives for consistency distillation and standalone consistency training."
+          },
+          {
+            "field": "explained.method",
+            "problem": "The description implies that the pretrained score model and ODE solver compute both points and that both points lie exactly on the trajectory.",
+            "paper_says": "Section 4 samples the noisier point by adding Gaussian noise to a real data example. It then uses the pretrained score model and one numerical ODE step to estimate the adjacent, less noisy point."
+          },
+          {
+            "field": "explained.method",
+            "problem": "The Appendix B.3 exception is now included, but saying continuous-time CT needed pretrained initialization turns an experimental observation into a general requirement.",
+            "paper_says": "In its CIFAR-10 comparison, Appendix B.3 reports that initialization from pretrained EDM weights was important for stabilizing continuous-time CT. The authors hypothesize that the continuous-time loss has high variance."
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "The revision gives the convergence and sample-quality trade-off but omits its bias–variance direction. It also omits why the authors skipped LPIPS for the non-stop-gradient continuous-time distillation objective.",
+            "paper_says": "Section 5 describes smaller discretization counts as giving lower variance and higher bias relative to the underlying distillation loss, with the reverse at larger counts. Appendix B.3 says the authors skipped LPIPS for the Theorem 3 objective because backpropagating through second-order derivatives of the VGG network would be expensive and prone to numerical instability."
+          }
+        ],
+        "notes": "The remaining round-one fixes are supported by the supplied text. The paper is in scope for image generation and editing. The strong-followup tier is supported by the matched-teacher comparisons with progressive distillation across multiple benchmarks. In the teaching context, distinguish designing a model for one-step inference from training it without a pretrained teacher. The paper demonstrates one-step inference through both training routes.",
+        "model": "codex default"
+      }
+    },
+    {
+      "step": "opus-resolve",
+      "output": {
+        "reason": "CD point pair described as in the paper (noisier point from data plus noise, adjacent point by one ODE step); pretrained initialization for continuous-time CT scoped to the Appendix B.3 CIFAR-10 observation; bias-variance direction added. The 'reason' wording is not part of the entry.",
+        "edits": [
+          {
+            "field": "explained.method",
+            "old": "CD takes a pair of adjacent points on an ODE trajectory, computed with a pretrained EDM score model and a one-step Euler or Heun solver.",
+            "new": "CD makes the noisier point by adding Gaussian noise to a real example, then estimates the adjacent, less noisy point with a pretrained EDM score model and one Euler or Heun ODE step."
+          },
+          {
+            "field": "explained.method",
+            "old": "Continuous-time CT needed the pretrained EDM initialization for stable training.",
+            "new": "In that CIFAR-10 comparison, the pretrained EDM initialization was important for stabilizing continuous-time CT."
+          },
+          {
+            "field": "explained.limitations",
+            "old": "For discrete-time CT, smaller discretization counts converge faster but give worse samples, and larger counts converge more slowly but give better samples.",
+            "new": "For discrete-time CT, smaller discretization counts give lower variance but higher bias (faster convergence, worse samples), and larger counts the reverse."
+          }
+        ]
+      },
+      "on": "2026-12-15T12:55:51+00:00"
+    }
+  ],
+  "source": "https://arxiv.org/html/2303.01469",
+  "depth": "full-text",
+  "truncated": false,
+  "outcome": "published",
+  "reason": "held; resolved by Opus: CD point pair described as in the paper (noisier point from data plus noise, adjacent point by one ODE step); pretrained initialization for continuous-time CT scoped to the Appendix B.3 CIFAR-10 observation; bias-variance direction added. The 'reason' wording is not part of the entry.",
+  "paper_id": "consistency-models-2023"
+}

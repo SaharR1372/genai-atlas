@@ -1,0 +1,117 @@
+id: lcm-2023
+type: paper
+title: 'Latent Consistency Models: Synthesizing High-Resolution Images with Few-Step Inference'
+short: LCM
+arxiv: '2310.04378'
+date: 2023-10
+venue:
+  name: arXiv
+  status: preprint
+orgs:
+- Institute for Interdisciplinary Information Sciences, Tsinghua University
+authors:
+- Simian Luo
+- Yiqin Tan
+- Longbo Huang
+- Jian Li
+- Hang Zhao
+tier: core
+sections:
+- generation
+lines: []
+links:
+  code: null
+  weights: null
+  project: null
+  pdf: https://arxiv.org/pdf/2310.04378
+status:
+  code: none
+  weights: none
+  verified: true
+  verified_on: '2026-12-15'
+  verified_by: pipeline (Claude sonnet drafted, GPT via Codex checked); held, resolved and published by
+    Opus
+summary: Latent Consistency Models (LCMs) apply consistency distillation in the latent space of Stable
+  Diffusion, using a one-stage guided distillation that takes the classifier-free guidance scale as an
+  input. The distilled LCM generates images in 1 to 4 steps, and a skipping-step technique, which enforces
+  consistency between time steps k apart, speeds up distillation convergence. The paper also proposes
+  Latent Consistency Fine-tuning, a separate method for adapting a pretrained LCM to a custom dataset
+  without a teacher. For this atlas it is an early distillation recipe for few-step sampling from a pretrained
+  latent diffusion model, and it contrasts with natively few-step objectives.
+explanation: null
+explained:
+  before: Latent diffusion models such as Stable Diffusion (SD) produced high-resolution text-to-image
+    results but needed slow iterative sampling. Better ODE solvers (the paper cites Ho et al. 2020 and
+    the DPM-Solver papers) brought generation to about 10 to 20 steps. Guided-Distill, a prior method
+    for distilling classifier-free-guided models, supported few-step sampling through a two-stage distillation.
+    Consistency models allowed one-step generation, but the paper says they had been shown only in pixel
+    space on ImageNet 64x64 and LSUN 256x256, and that conditional models and classifier-free guidance
+    had not been explored, so they did not cover text-to-image.
+  problem: The paper describes Guided-Distill, the prior method for few-step sampling from a guided diffusion
+    model, as a two-stage approach that is computationally intensive and might accumulate error. It quotes
+    at least 45 A100 GPU days for 2-step inference, an estimate attributed to Liu et al. (2023). The paper
+    proposes a one-stage alternative for latent text-to-image models, with classifier-free guidance built
+    in and few-step generation at a low stated training cost.
+  idea: Train consistency distillation directly in Stable Diffusion's latent space, so the model learns
+    to map any point on a sampling trajectory straight to its final clean latent. Feed the classifier-free
+    guidance scale in as an extra input, so guidance is built into a single distillation stage. Enforce
+    consistency between points k=20 steps apart instead of adjacent steps, which shortens the effective
+    schedule and speeds convergence.
+  method: The student is initialized from the teacher Stable Diffusion weights. The guidance scale is
+    encoded with a Fourier embedding, projected, and added to the original embedding, with zero initialization
+    on the projected embedding. It is trained with a consistency distillation loss against an EMA (exponential
+    moving average) target copy of itself. The target for the loss is built from separate conditional
+    and unconditional solver updates over the skipped interval. These are weighted by 1+omega and minus
+    omega respectively and added to the starting latent to estimate the earlier latent, and the EMA model's
+    prediction at that estimate is the loss target (Eqs. 16-17, Algorithm 1). The solver is DDIM, DPM-Solver
+    or DPM-Solver++, and the main experiments use DDIM with skipping step k=20 and a guidance range of
+    [2,14]. The solvers are used only in training, not at inference. Multi-step sampling alternates predicting
+    the clean latent and re-injecting noise. The paper says LCM uses the latent space of a pretrained
+    Stable Diffusion autoencoder. Latent Consistency Fine-tuning instead applies a consistency-training
+    style loss, using the same noise at two time steps k apart, so a pretrained LCM can be adapted to
+    a custom dataset without a teacher. Stable Diffusion V2.1-Base (the 512-pixel checkpoint) is the teacher
+    at 512 resolution and Stable Diffusion V2.1 is the teacher at 768. The 512 model is trained on LAION-Aesthetics-6+
+    (12M text-image pairs with predicted aesthetics score above 6) and the 768 model on LAION-Aesthetics-6.5+
+    (650K pairs above 6.5).
+  evidence: FID is lower-is-better and CLIP score is higher-is-better. At 512x512 on LAION-Aesthetics-6+
+    with omega=8 (omega is the classifier-free guidance scale), LCM reaches FID 35.36, 13.31 and 11.10
+    at 1, 2 and 4 steps. At 1 step the baselines are DDIM 183.29, DPM++ 185.78 and reproduced Guided-Distill
+    108.21. At 2 steps they are DDIM 81.05, DPM++ 72.81 and Guided-Distill 33.25. At 4 steps they are
+    DDIM 22.38, DPM++ 18.43 and Guided-Distill 15.12. At 768x768 on LAION-Aesthetics-6.5+, LCM gets 34.22,
+    16.32 and 13.53 at 1, 2 and 4 steps, against Guided-Distill at 120.28, 30.70 and 16.70. At 8 steps
+    the picture is mixed. In the 512 table LCM has the best FID at 11.84, against 12.20 for DPM++ and
+    13.83 for DDIM, but its CLIP score of 28.84 is below the three training-free samplers (29.29 to 29.55)
+    and above Guided-Distill's 28.17. In the 768 table at 8 steps, LCM's FID of 14.97 is behind DPM at
+    14.08, DPM++ at 14.11 and Guided-Distill at 14.12. Its 8-step CLIP score of 28.49 is the lowest in
+    that column. The paper's ablation says that with skipping steps LCM converges within 2,000 iterations
+    in the 4-step setting. DDIM converges slowly at k=1, while k=5, 10 and 20 converge much faster, and
+    very large k (50 for DDIM) may give inferior results. At k=50, DPM and DPM++ do better than DDIM,
+    and k=20 is competitive for all three. The values are shown only in Figure 3, and the text gives no
+    FID numbers for them. On cost, the paper reports that about 4,000 training iterations (about 32 A100
+    GPU hours) distill the Dreamer-V7 variant of Stable Diffusion into a 2-to-4-step LCM (Figure 1, Appendix
+    H). The benchmark models in Tables 1 and 2 were trained for 100K iterations on 8 A100 GPUs, with batch
+    size 72 at 512 and 16 at 768. The paper quotes Liu et al. (2023)'s estimate of at least 45 A100 GPU
+    days (at least 1,080 GPU hours) to train Guided-Distill for two-step sampling. Latent Consistency
+    Fine-tuning is shown only through qualitative images on the Pokemon and Simpsons datasets, with no
+    quantitative metrics.
+  limitations: 'The paper notes that one-step inference is the weakest setting: its 512 FID of 35.36 is
+    far above the 4-step FID of 11.10, and a noticeable gap in one-step inference leaves room for improvement.
+    It concedes that Guided-Distill was not open-sourced and was reproduced with batch sizes of 72 at
+    512 and 16 at 768 for 100K iterations, instead of the original 512 used at 512x512, and that longer
+    training and more compute can give that baseline better results. Beyond a threshold, larger guidance
+    scales improve CLIP score at the expense of FID. The skipping interval needs tuning. Very small values
+    slow convergence, and very large ones can raise the solver''s approximation error and worsen results,
+    as seen with DDIM at k=50. Image editing, inpainting and super-resolution are left as future work.'
+  why_it_matters: The paper gives a one-stage recipe for distilling a guided latent diffusion model into
+    a 1-to-4-step generator, with classifier-free guidance handled through an augmented probability-flow
+    ODE and a skipping-step schedule. In this atlas it serves as a distillation contrast case for natively
+    few-step objectives, and as a reference for the training cost and quality of distilling a pretrained
+    Stable Diffusion teacher.
+  depth: full-text
+abstract: Latent Diffusion models (LDMs) have achieved remarkable results in synthesizing high-resolution
+  images. However, the iterative sampling process is computationally intensive and leads to slow generation.
+  Inspired by Consistency Models (song et al.), we propose Latent Consistency Models (LCMs), enabling
+  swift inference with minimal steps on any pre-trained LDMs, including Stable Diffusion (rombach et al).
+  Viewing the guided reverse diffusion process as solving an augmented probability flow ODE (PF-ODE),
+  LCMs are designed to directly predict the solution of such ODE in latent space, mitigating the need
+  for numerous iterations and allowing rapid, high-fidelity sampling. Efficiently distilled fro

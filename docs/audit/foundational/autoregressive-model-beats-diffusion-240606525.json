@@ -1,0 +1,346 @@
+{
+  "candidate": "autoregressive-model-beats-diffusion-240606525",
+  "arxiv": "2406.06525",
+  "title": "Autoregressive Model Beats Diffusion: Llama for Scalable Image Generation",
+  "started": "2026-12-15T12:01:48.352885+00:00",
+  "claude_model": "sonnet",
+  "judge_model": "haiku",
+  "final_model": "opus",
+  "rounds": [
+    {
+      "step": "claude-draft",
+      "output": {
+        "decision": "include",
+        "reason": "In scope: discrete-token autoregressive image generation with a tokenizer study, scaling results and a text-conditional model. The editor flagged it as a foundational precursor, and the date is not a reason to reject.",
+        "short": "LlamaGen",
+        "tier": "strong-followup",
+        "sections": [
+          "generation"
+        ],
+        "lines": [
+          "line-discrete-tokens"
+        ],
+        "orgs": [
+          "The University of Hong Kong",
+          "ByteDance"
+        ],
+        "summary": "LlamaGen applies an unmodified Llama-style next-token-prediction transformer to VQ image tokens, paired with a re-examined tokenizer. The 3.1B model reaches 2.18 FID on class-conditional ImageNet 256x256, below the LDM-4 and DiT-XL/2 numbers in the paper's comparison table. It is a reference baseline for discrete-token autoregression.",
+        "explained": {
+          "before": "Autoregressive image generation with VQ tokenizers (VQGAN, DALL-E, Parti) had been strong before 2022 but lacked a developed open-source community. Diffusion models then came to dominate visual generation. Recent token-based methods that beat diffusion, such as MaskGIT, MAGVIT and VAR, did so with vision-specific designs like masked modeling or multi-scale prediction.",
+          "problem": "It was unclear whether a vanilla language-model architecture, with no inductive biases for visual signals, could reach state-of-the-art image generation if tokenizer, model scale and data were handled properly. The paper also wanted a model that shares a paradigm with language models, as a step toward unified language-vision models.",
+          "idea": "Keep the autoregressive recipe exactly as in LLMs, with a Llama architecture and plain next-token prediction. Put the effort into three things: a better discrete tokenizer, scaling the model, and training data quality. Because the architecture is a Llama, LLM training and serving tools such as vLLM can be reused directly.",
+          "method": "A VQGAN-style convolutional encoder-quantizer-decoder is trained on ImageNet with l2-normalized codebook vectors, a low codebook dimension of 8 and a codebook size of 16384. The loss is reconstruction plus perceptual plus PatchGAN adversarial terms, with a commitment loss and no entropy loss. The generator is a Llama transformer with RMSNorm, SwiGLU and 2D RoPE, and no AdaLN. It is trained from 111M to 3.1B parameters on raster-ordered image tokens. Class conditioning uses a learned class embedding as the prefix token. Text conditioning uses FLAN-T5 XL features projected by an MLP as the prefix. Classifier-free guidance is applied to the logits. The text model has 775M parameters and is trained in two stages: a 50M LAION-COCO subset at 256x256, then 10M internal high-aesthetic images at 512x512. The tokenizer is fine-tuned on that data first.",
+          "evidence": "For the tokenizer, ratio 16 with 384x384 input (576 tokens) gives 0.94 rFID with 97% codebook usage. The 256x256 setting gives 2.19 rFID. At ratio 8, the 256-input setting gives 0.59 rFID against 0.74 for SD-VAE and 0.68 for SDXL-VAE in Table 4. The authors conclude that discrete representation is no longer the reconstruction bottleneck. For class-conditional ImageNet 256x256, LlamaGen-3B at cfg 1.65 gets FID 2.18, against 2.27 for DiT-XL/2 and 3.60 for LDM-4. Among the autoregressive baselines in Table 6, ViT-VQGAN-re at 1.7B gets 3.04 and RQTran.-re at 3.8B gets 3.80. FID improves with model size over the whole training run. Going from XXL to 3B gives only marginal gains. Using 576 tokens beats 256 tokens only for larger models, with 3B at 2.61 against 3.06. With vLLM, 111M to 1.4B models are 326% to 414% faster than a KV-cache baseline. Text-conditional results are qualitative only, shown as samples on COCOPrompts and PartiPrompts.",
+          "limitations": "The paper says its released models are still behind state-of-the-art diffusion models, and it leaves models above 7B parameters for future work. The text-conditional model has text rendering errors, counting errors and common misconceptions. The text encoder design is not meant as the ultimate design for a unified vocabulary across language and vision. Scaling to 3B gives only marginal gains on ImageNet, which the authors attribute to dataset size without testing it. Higher token counts improve reconstruction but do not reliably improve generation. The 3B model could not use vLLM because its head size of 100 is unsupported.",
+          "why_it_matters": "It is a clear, open baseline showing that plain Llama-style next-token prediction on a well-tuned discrete tokenizer can match or beat diffusion on ImageNet FID. This anchors the discrete-token line and its tokenizer-versus-continuous-VAE debate. It also shows that LLM scaling and serving infrastructure transfer directly to image generation."
+        }
+      }
+    },
+    {
+      "step": "judge-correctness",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "summary",
+            "problem": "Check 3/1: The draft calls LlamaGen an 'unmodified Llama-style' transformer. The paper says its architecture is 'largely based on Llama' and uses 2D RoPE at each layer (Section 2.3), not the standard Llama RoPE. The paper's own term is 'vanilla' autoregressive model, which is a different claim.",
+            "suggestion": "Replace 'unmodified Llama-style' with wording close to the paper, e.g. 'a vanilla autoregressive transformer largely based on Llama (RMSNorm, SwiGLU, 2D RoPE, no AdaLN) with next-token prediction on VQ image tokens'."
+          },
+          {
+            "field": "summary",
+            "problem": "Check 2(d): The 2.18 FID is for LlamaGen-3B at classifier-free guidance scale 1.65 (Table 6). The same model gets 2.32 at cfg 1.75 and 2.81 at cfg 2.00 in Table 6. The cfg value was picked from the sweep, and the summary gives the 2.18 figure with no cfg or sweep caveat.",
+            "suggestion": "State the cfg: 'LlamaGen-3B reaches 2.18 FID at cfg 1.65 (2.32 at cfg 1.75; Table 6), below DiT-XL/2 at 2.27 and LDM-4 at 3.60.' Keep the cfg value attached wherever 2.18 appears, including the evidence field."
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 2(d): The ratio-8 tokenizer comparison in Table 4 omits the paper's caveat. The SD-VAE and SDXL-VAE rows are marked 'ukn.', meaning their training data is unknown, and the ratio-8 comparison is not on the same training data. The draft presents 0.59 vs 0.74 and 0.68 as a clean comparison.",
+            "suggestion": "Add: 'SD-VAE and SDXL-VAE are listed with unknown training data (Table 4, ukn.); the paper calls the tokenizer competitive or even better on that basis.'"
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 2(d): The 576-vs-256 token comparison (3B: 2.61 vs 3.06) comes from Table 5 and the 50-epoch rows of Tables 8-9, with cfg 1.75 and 384 generation. The draft gives no training-length or cfg setting, and the 3B 256-token value of 3.06 is not the 2.18/2.32 headline result.",
+            "suggestion": "Add the setting: 'at 50 training epochs and cfg 1.75 (Table 5), 576 tokens give 2.61 FID vs 3.06 for 256 tokens at 3B; the paper says 256 tokens are better below 1B.'"
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 2: The vLLM figure is written as '326% to 414% faster'. The paper's Table 7 ratio is baseline/vLLM = 7.80/2.39 = 3.26x, and it calls this 'speedup 326%'. Read as 'faster by 326%' this would mean 4.26x. The draft also drops the setting (batch of 16 images, 384x384, with CFG, and KV-cache already in the baseline).",
+            "suggestion": "Use the paper's wording: 'vLLM gives a speed-up ratio of 326%-414% (about 3.3x-4.1x) over the KV-cache baseline for 111M-1.4B models, measured on a batch of 16 images at 384x384 (Table 7).'"
+          },
+          {
+            "field": "limitations",
+            "problem": "Check 5: The draft says the paper attributes the marginal 3B gain to dataset size 'without testing it'. The phrase 'without testing it' is the atlas's own observation and is not labelled as such. The paper hedges this as 'a plausible explanation' and says more data 'could potentially lead to further improvements'. The draft drops the hedge.",
+            "suggestion": "Write: 'The paper offers a plausible explanation for the marginal gain beyond 1B: ImageNet's limited size (about 1M images); it suggests more data or stronger augmentation could help.' Mark 'untested' as the atlas's note if kept."
+          },
+          {
+            "field": "why_it_matters",
+            "problem": "Check 1/5: The claim that plain next-token prediction 'can match or beat diffusion on ImageNet FID' generalizes beyond the paper. The paper's win is over LDM-4 and DiT-XL/2 (and its own table), and the paper concedes its released models 'are still behind state-of-the-art visual generation models based on diffusion models'. The draft does not carry that concession into this field.",
+            "suggestion": "Narrow the claim: 'It shows that plain Llama-style next-token prediction on a discrete tokenizer outperforms LDM-4 and DiT-XL/2 on class-conditional ImageNet FID, while the paper concedes it still trails state-of-the-art diffusion systems.'"
+          }
+        ],
+        "notes": "Most numbers match the paper: 0.94 and 2.19 rFID, 0.59/0.74/0.68 at ratio 8, 2.18/2.27/3.60 FID, 3.04 and 3.80 for the AR baselines, 3.06 vs 2.61 for tokens, and the Table 7 speedups. The method description is accurate: VQGAN-style tokenizer with codebook dim 8 and size 16384, loss terms, Llama components without AdaLN, class and FLAN-T5 conditioning, CFG on logits, two-stage text training with tokenizer fine-tuning. The main problems are dropped caveats (cfg tuning, unknown VAE training data, training-epoch setting), one overstated architecture claim (\"unmodified\"), a vLLM speedup wording that implies a different ratio, a dropped hedge on the dataset-size explanation, and an overgeneral \"match or beat diffusion\" claim. The paper's contribution is framed correctly in the idea field. I found no novelty claims in the draft that the paper's related work contradicts. Affiliations and code release are from the paper."
+      }
+    },
+    {
+      "step": "judge-clarity",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "idea",
+            "problem": "Check 1 and Check 4. Sentence 2 lists three components, and sentence 3 is a consequence (vLLM reuse) that belongs in why_it_matters, where it is repeated. The idea does not pass the repeat test as written.",
+            "suggestion": "Replace with one sentence: \"Use the plain LLM recipe, a Llama transformer doing next-token prediction on image tokens, and put the work into a better discrete tokenizer, model scale and data quality.\" Move the vLLM point out of idea entirely."
+          },
+          {
+            "field": "before",
+            "problem": "Check 2. Paper-specific names VQGAN, DALL-E, Parti, MaskGIT, MAGVIT and VAR are used with no gloss. The phrase \"had been strong before 2022\" is vague, and \"lacked a developed open-source community\" is not a method limit.",
+            "suggestion": "\"Token-based generators such as VQGAN (a GAN-trained image tokenizer), DALL-E and Parti (token-based text-to-image models) produced good images but were overtaken by diffusion. The recent token methods that beat diffusion, MaskGIT (masked-token generation), MAGVIT (a video-and-image token model) and VAR (next-scale autoregression), needed vision-specific designs.\""
+          },
+          {
+            "field": "summary, explained.idea, explained.method, explained.evidence",
+            "problem": "Check 2. Unglossed terms on first use: vLLM, FLAN-T5 XL, LAION-COCO, SD-VAE, SDXL-VAE, ViT-VQGAN-re, RQTran.-re, COCOPrompts, PartiPrompts, PatchGAN, rFID, LDM-4, KV-cache, XXL. One finding for the whole set.",
+            "suggestion": "Add short glosses at first use, e.g. \"LDM-4 (a latent diffusion model)\", \"rFID (reconstruction FID, how closely the tokenizer reproduces its input)\", \"vLLM (a high-throughput LLM serving library)\", \"FLAN-T5 XL (a pretrained text encoder)\", \"LAION-COCO (a web image-caption dataset)\", \"SD-VAE and SDXL-VAE (Stable Diffusion's autoencoders)\", \"ViT-VQGAN-re and RQTran.-re (earlier autoregressive image generators)\", \"COCOPrompts and PartiPrompts (text-prompt sets)\", \"PatchGAN (a patch-level discriminator)\", \"XXL (the largest model in the size ladder)\"."
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 3. The sentence \"For the tokenizer, ratio 16 with 384x384 input (576 tokens) gives 0.94 rFID with 97% codebook usage.\" holds five numbers. The 97% has no comparison, and rFID has no unit or direction.",
+            "suggestion": "\"At ratio 16 on 384x384 images, the tokenizer reaches 0.94 rFID (reconstruction FID; lower is better), using 576 tokens per image.\" Then either give 97% a comparison (\"against X% for the 256-pixel setting\") or drop it."
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 3. \"At ratio 8, the 256-input setting gives 0.59 rFID against 0.74 for SD-VAE and 0.68 for SDXL-VAE in Table 4.\" It has two comparisons. \"Table 4\" is meaningless to a listener.",
+            "suggestion": "\"At ratio 8 on 256-pixel input, the tokenizer reaches 0.59 rFID (lower is better). SD-VAE gets 0.74 and SDXL-VAE gets 0.68 on the same measure.\""
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 3. \"For class-conditional ImageNet 256x256, LlamaGen-3B at cfg 1.65 gets FID 2.18, against 2.27 for DiT-XL/2 and 3.60 for LDM-4.\" Five numbers, two comparisons, and the guidance setting is unexplained.",
+            "suggestion": "\"On class-conditional ImageNet at 256x256, LlamaGen-3B reaches FID 2.18 (lower is better) with classifier-free guidance at 1.65. DiT-XL/2 gets 2.27 and LDM-4 gets 3.60 on the same benchmark.\""
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 3 and Check 5. \"Among the autoregressive baselines in Table 6, ViT-VQGAN-re at 1.7B gets 3.04 and RQTran.-re at 3.8B gets 3.80.\" Two models, four numbers, and a table reference a listener cannot use. \"Going from XXL to 3B gives only marginal gains\" has no figure for the gain.",
+            "suggestion": "\"Earlier token-based baselines do worse: ViT-VQGAN-re reaches FID 3.04 at 1.7 billion parameters, and RQTran.-re reaches 3.80 at 3.8 billion.\" Replace \"only marginal gains\" with the actual FID change from XXL to 3B."
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 3. \"Using 576 tokens beats 256 tokens only for larger models, with 3B at 2.61 against 3.06.\" The metric is not named, and \"beats\" is ambiguous when the 576-token setting wins only at larger sizes.",
+            "suggestion": "\"For the 3B model, 576 tokens give FID 2.61 (lower is better), against 3.06 for 256 tokens. Smaller models show no such gain.\""
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 3. \"With vLLM, 111M to 1.4B models are 326% to 414% faster than a KV-cache baseline.\" The metric (throughput or latency) is not named, and \"326% faster\" is ambiguous (3.26 times or 4.26 times as fast).",
+            "suggestion": "\"Using vLLM, models from 111 million to 1.4 billion parameters run at 3.26 to 4.14 times the speed of a KV-cache baseline, measured as [throughput or latency].\" Confirm the multiplier convention before reading aloud."
+          },
+          {
+            "field": "problem",
+            "problem": "Check 4. The second sentence (\"The paper also wanted a model that shares a paradigm with language models\") states a goal, not a gap. The first sentence is a question, not a statement of the gap.",
+            "suggestion": "\"It was unknown whether a vanilla language-model architecture, with no visual inductive biases, could reach state-of-the-art image generation once the tokenizer, model scale and data were tuned.\" Drop the goal sentence or move it to why_it_matters."
+          },
+          {
+            "field": "limitations",
+            "problem": "Check 4 and Check 5. Repeats caveats already in evidence: \"Scaling to 3B gives only marginal gains\" duplicates the evidence sentence, and \"Higher token counts improve reconstruction but do not reliably improve generation\" duplicates the 576-token point. The first sentence also conflicts with summary: \"still behind state-of-the-art diffusion models\" versus \"below LDM-4 and DiT-XL/2\" without saying which baseline is meant.",
+            "suggestion": "Keep each caveat in one place. In limitations: \"The released models trail the strongest diffusion models, though they beat LDM-4 and DiT-XL/2 on ImageNet FID. The authors attribute the slowdown at 3B to dataset size, which they do not test.\" Delete the evidence sentence on marginal gains and the 576-token caveat."
+          },
+          {
+            "field": "why_it_matters",
+            "problem": "Check 4. Restates summary (\"can match or beat diffusion on ImageNet FID\"; \"clear, open baseline\"). The vLLM point is repeated from idea. Also the phrase \"clear\" says nothing checkable.",
+            "suggestion": "\"For this atlas, LlamaGen is the open reference point for the discrete-token line, the baseline that tokenizer-versus-continuous-VAE comparisons and later token models will be measured against.\" Keep the infrastructure point only here, once."
+          },
+          {
+            "field": "summary",
+            "problem": "Check 5. \"a re-examined tokenizer\" is vague; \"in the paper's comparison table\" is filler; \"below the LDM-4 and DiT-XL/2 numbers\" gives no direction for FID and no figures for the comparisons.",
+            "suggestion": "\"LlamaGen applies an unmodified Llama transformer to discrete image tokens, with a retuned tokenizer. Its 3.1B model reaches FID 2.18 on class-conditional ImageNet at 256x256 (lower is better), beating LDM-4 at 3.60 and DiT-XL/2 at 2.27. It is a reference baseline for discrete-token autoregression.\""
+          },
+          {
+            "field": "summary, explained.method, explained.evidence, explained.limitations",
+            "problem": "Check 6. The same model appears as \"the 3.1B model\" (summary), \"LlamaGen-3B\" (evidence) and \"the 3B model\" (evidence, limitations). The text model is also unnamed as a variant. The name is not tied once.",
+            "suggestion": "Name it once: \"LlamaGen-3B (3.1 billion parameters)\", then use \"LlamaGen-3B\" everywhere. Tie the text variant once too: \"the LlamaGen text model (775 million parameters)\"."
+          },
+          {
+            "field": "explained.method",
+            "problem": "Check 5 (plain prose, readable aloud). The field is one dense paragraph packing the tokenizer loss, codebook settings, generator architecture, training range, conditioning and a two-stage text training into long sentences with many numbers.",
+            "suggestion": "Split at the three natural boundaries: \"The tokenizer is a VQGAN-style encoder, quantizer and decoder with 16384 codebook entries of dimension 8. Its loss adds reconstruction, perceptual and PatchGAN adversarial terms.\" Then a generator sentence, then a text-model sentence."
+          }
+        ],
+        "notes": "The draft has a clear structure and sound field assignments overall, but it fails on repeat-test-level clarity in idea, on unglossed paper-specific terms throughout, and on number-dense evidence sentences that will not survive being read aloud. Several caveats and claims are repeated across evidence, limitations, summary and why_it_matters, and the model name drifts between 3.1B, 3B and LlamaGen-3B. None of these need a rewrite of the content itself. Verdict is fix, not reject. I did not judge factual accuracy."
+      }
+    },
+    {
+      "step": "judge-placement",
+      "output": {
+        "verdict": "pass",
+        "findings": [],
+        "notes": "Check 1 (uses vs. contributes): line-discrete-tokens passes. LlamaGen does more than use a discrete tokenizer. It re-examines the VQ tokenizer design space (ratio 16, l2-normalized codebook, codebook dimension 8, size 16384, 97% codebook usage), studies scaling of a vanilla Llama-style next-token model from 111M to 3.1B, and tests training-data quality. Its ImageNet FID comparisons against autoregressive baselines (ViT-VQGAN-re, RQTran.-re) are about the discrete-token bet itself. Keep.\n\nCheck 2 (missing line): none. The central contribution is discrete-token autoregression with a plain Llama. It is not VAE-latent diffusion (the tokenizer is a VQ codebook, not a diffusion latent), not unified understanding and generation (the paper only mentions unification as motivation), and not a native few-step objective. No other line fits better.\n\nCheck 3 (sections): \"generation\" is the only primary section. The text-to-image results are qualitative and secondary, so no extra section is needed.\n\nCheck 4 (tier): strong-followup is the correct ceiling for automation. Its evidence is clear and open: 2.18 FID on ImageNet 256 beats LDM-4 (3.60) and DiT-XL/2 (2.27), and it is a reproducible baseline. Core and landmark are not assignable here.\n\nCheck 5 (duplicate): no LlamaGen entry exists in the line's arc, and the listed papers are different works.\n\nCheck 6 (scope): in scope. It is image generation with no video, 3D, audio or agent component.\n\nNon-blocking wording note: the summary says the model is \"below the LDM-4 and DiT-XL/2 numbers\". FID is lower-is-better, so 2.18 is better. Consider \"lower FID than LDM-4 (3.60) and DiT-XL/2 (2.27)\" to avoid ambiguity. Nothing in the explained fields looks contradicted by the abstract."
+      }
+    },
+    {
+      "step": "claude-revise-judges",
+      "output": {
+        "decision": "include",
+        "reason": "In scope: discrete-token autoregressive image generation with a tokenizer study, scaling results and a text-conditional model. Reviewer corrections accepted after checking the paper. \"Unmodified\" is replaced by the paper's \"largely based on Llama\" with 2D RoPE and no AdaLN. The 2.18 FID now carries its cfg 1.65 setting. The unknown training data of SD-VAE and SDXL-VAE is noted. The speedup follows the paper's ratio of baseline time to vLLM time. The dataset-size explanation keeps the paper's hedge. The claim is narrowed to LDM-4 and DiT-XL/2. Terms are glossed, and idea, limitations and why_it_matters are de-duplicated. The editor flagged it as a foundational precursor, and its date is not a reason to reject.",
+        "short": "LlamaGen",
+        "tier": "strong-followup",
+        "sections": [
+          "generation"
+        ],
+        "lines": [
+          "line-discrete-tokens"
+        ],
+        "orgs": [
+          "The University of Hong Kong",
+          "ByteDance"
+        ],
+        "summary": "LlamaGen applies a vanilla autoregressive transformer, largely based on Llama (RMSNorm, SwiGLU, 2D RoPE, no AdaLN), to discrete VQ image tokens, with a retuned tokenizer. LlamaGen-3B (3.1 billion parameters) reaches FID 2.18 (lower is better) at classifier-free guidance 1.65 on class-conditional ImageNet 256x256, against 3.60 for LDM-4 and 2.27 for DiT-XL/2, both diffusion models. It serves as a reference baseline for discrete-token autoregression.",
+        "explained": {
+          "before": "Token-based generators such as VQGAN (a GAN-trained image tokenizer), DALL-E and Parti (token-based text-to-image models) produced strong images before 2022 but were overtaken by diffusion models. The recent token methods that beat diffusion, MaskGIT (masked-token generation), MAGVIT (a masked token model) and VAR (next-scale autoregression), needed vision-specific designs.",
+          "problem": "It was unknown whether a vanilla language-model architecture, with no inductive biases for visual signals, could reach state-of-the-art image generation once the tokenizer, model scale and training data were tuned.",
+          "idea": "Use the plain LLM recipe, a Llama-style transformer doing next-token prediction on image tokens, and put the work into a better discrete tokenizer, model scale and data quality.",
+          "method": "The tokenizer is a VQGAN-style convolutional encoder, quantizer and decoder, trained on ImageNet. It uses l2-normalized codebook vectors, a codebook dimension of 8 and 16384 entries. Its loss combines reconstruction, perceptual and PatchGAN (a patch-level discriminator) adversarial terms plus a commitment loss, with no entropy loss. The generator is a transformer largely based on Llama, with RMSNorm, SwiGLU and 2D RoPE and no AdaLN. It is trained on raster-ordered image tokens at sizes from 111M to 3.1B parameters. Class conditioning uses a learned class embedding as the prefix token. Classifier-free guidance is applied to the logits. The LlamaGen text model has 775M parameters. It uses FLAN-T5 XL (a pretrained text encoder) features projected by an MLP as the prefix. It is trained in two stages: a 50M subset of LAION-COCO (a web image-caption dataset) at 256x256, then 10M internal high-aesthetic images at 512x512. The tokenizer is first fine-tuned on that data.",
+          "evidence": "For the tokenizer, ratio 16 on 384x384 input (576 tokens) gives 0.94 rFID (reconstruction FID, lower is better). With a codebook dimension of 8, codebook usage is 97.0%, against 0.29% at dimension 256. At ratio 8 on 256-pixel input, the tokenizer reaches 0.59 rFID, against 0.74 for SD-VAE and 0.68 for SDXL-VAE (Stable Diffusion's autoencoders). Those two are listed with unknown training data, and the authors call their tokenizer competitive or even better on that basis. On class-conditional ImageNet 256x256, LlamaGen-3B reaches FID 2.18 at classifier-free guidance 1.65. The same model gets 2.32 at 1.75 and 2.81 at 2.00. DiT-XL/2 gets 2.27 and LDM-4 gets 3.60. Earlier token-based baselines with rejection sampling do worse: ViT-VQGAN-re reaches 3.04 at 1.7 billion parameters and RQTran.-re reaches 3.80 at 3.8 billion. FID improves with model size over training. With 256 tokens at 50 epochs, XXL (1.4B) gets 3.09 and 3B gets 3.06. At 50 epochs and guidance 1.75, 576 tokens give 2.61 for the 3B model against 3.06 for 256 tokens, while 256 tokens are better below 1B parameters. The paper reports speedups for 111M to 1.4B models as 326% to 414%, computed as baseline time divided by vLLM time (a high-throughput LLM serving library). That is about 3.3 to 4.1 times, on a batch of 16 images at 384x384, against a baseline that already uses a KV-cache. Text-conditional results are qualitative samples on COCOPrompts and PartiPrompts (text-prompt sets).",
+          "limitations": "The paper says its released models still trail state-of-the-art diffusion models, though they beat LDM-4 and DiT-XL/2 on ImageNet FID, and it leaves models above 7B parameters for future work. The text-conditional model has text rendering errors, counting errors and common misconceptions. Its text-encoder design is not meant as the ultimate design for a unified vocabulary across language and vision. The paper offers ImageNet's small size, about 1 million images, as a plausible explanation for the marginal gain beyond 1B parameters, and suggests more data or stronger augmentation could help. The atlas notes this explanation is not tested. Higher token counts improve reconstruction but are not strongly correlated with generation quality. The 3B model could not use vLLM because its head size of 100 is unsupported.",
+          "why_it_matters": "For this atlas, LlamaGen is the open reference point for the discrete-token line. It is the baseline that tokenizer-versus-continuous-VAE comparisons and later token models can be measured against. It also shows that LLM training and serving tools such as vLLM transfer directly to image generation, because the architecture is Llama-style."
+        }
+      }
+    },
+    {
+      "step": "gpt-review-1",
+      "output": {
+        "verdict": "revise",
+        "in_scope": true,
+        "issues": [
+          {
+            "field": "summary",
+            "problem": "Specify the native generation resolution for the 2.18 FID result. The current wording gives the evaluation resolution alone.",
+            "paper_says": "Table 6 reports 2.18 FID for LlamaGen-3B at classifier-free guidance 1.65 on class-conditional ImageNet. Appendix Table 10 specifies that the model generated 384×384 images and resized them to 256×256 for evaluation."
+          },
+          {
+            "field": "explained.before",
+            "problem": "The wording implies that MaskGIT, MAGVIT and VAR each beat diffusion and that their vision-specific designs were necessary. The paper does not establish either claim for each method.",
+            "paper_says": "The introduction describes masked image modeling in MaskGIT and MAGVIT and hierarchical multi-scale modeling in VAR. It says vision-oriented approaches achieved leading results and could outperform diffusion. Table 6 gives MaskGIT 6.18 FID and MaskGIT with rejection sampling 4.02, compared with 3.60 for LDM-4 and 2.27 for DiT-XL/2."
+          },
+          {
+            "field": "explained.method",
+            "problem": "The loss description omits the codebook-learning term that moves code vectors toward encoder features. It lists only the commitment term from the vector-quantization loss.",
+            "paper_says": "Section 2.2 separates the pixel reconstruction, perceptual and PatchGAN losses from the vector-quantization loss. The vector-quantization loss has a codebook-learning term and a commitment term. The authors omit entropy loss."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Distinguish input or generation resolution from evaluation resolution. Also identify the setting for the codebook-dimension comparison and give the 256×256 input size in both dimensions.",
+            "paper_says": "Table 2 compares 97.0% usage at dimension 8 with 0.29% at dimension 256 using downsample ratio 16 and a 16,384-entry codebook on 256×256 ImageNet. Table 3 reports 0.94 rFID for 384×384 tokenizer input with reconstructions resized to 256×256 for evaluation. Table 4 reports 0.59 rFID at ratio 8 on 256×256 ImageNet. The three Table 6 LlamaGen-3B FID results use 384×384 generations resized to 256×256, as detailed in Appendix Table 10."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Clarify that the vLLM timing batch yielded eight output images with classifier-free guidance. The current wording can be read as timing 16 finished images.",
+            "paper_says": "Table 7 describes a batch of 16 for generating eight images with classifier-free guidance at 384×384. The baseline already uses KV caching. The paper reports speed-up ratios of 326% to 414% for the 111M through 1.4B models."
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "Put the marginal scaling gain at the observed step from 1.4B to 3.1B. The paper gives no general threshold at 1B. Also limit the vLLM compatibility claim to the evaluated PagedAttention implementation.",
+            "paper_says": "Section 3.2 reports notable FID gains through LlamaGen-XXL at 1.4B and only marginal gains from further scaling to 3.1B. It proposes ImageNet's size as a possible explanation. Section 3.4 says vLLM's PagedAttention did not support the 3B model's head size of 100."
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "Include the paper's qualification about stage-I text-to-image detail and the resolution it leaves for future work.",
+            "paper_says": "Section 3.3 says stage I captures text–image alignment while its ability to represent image details is unclear. Stage II improves aesthetic quality. The authors suggest that 1024×1024 could further improve visual quality and leave that resolution for future research."
+          },
+          {
+            "field": "explained.why_it_matters",
+            "problem": "Present LlamaGen as an open baseline and identify the scope of the serving result. The wording implies a uniquely established reference and direct transfer of serving tools across the family.",
+            "paper_says": "The authors release the code and models and propose the implementation as a baseline for future autoregressive image generation research. The Llama-like architecture lets them adopt LLM training techniques. Their vLLM speed measurements cover 111M through 1.4B, with the 3B model excluded because its head size was unsupported."
+          }
+        ],
+        "notes": "The paper is in scope, and strong-followup fits the benchmarked advance over established autoregressive baselines. Most corrections described in reason are present, but the ImageNet generation setting and the scaling threshold still need revision. The source varies internally. Table 6 reports 2.18 FID while Appendix Table 10 gives 2.189 for the matching 3B setting. Table 3 gives 2.19 and 0.94 rFID for 256 and 576 tokens at ratio 16, while the accompanying prose gives 2.43 and 0.99. Table 7's listed LlamaGen-L ratio of 380% also differs from the ratio of its displayed times. Attribute figures to the relevant table. The paper is dated June 10, 2024. The editor's precursor note is consistent with its teaching role, but its pre-2023 date statement conflicts with the supplied byline.",
+        "model": "codex default"
+      }
+    },
+    {
+      "step": "claude-revise-1",
+      "output": {
+        "decision": "include",
+        "reason": "In scope: discrete-token autoregressive image generation with a tokenizer study, scaling results and a text-conditional model. The editor's note says the date is not a reason to reject. I checked the reviewer's points against the paper and accepted them. The 2.18 FID is now stated as 384x384 generations resized to 256x256 for evaluation (Table 6, Appendix Table 10). The \"before\" wording no longer says each method beat diffusion or that its vision-specific design was needed. The codebook-learning term is added to the loss description. Resolutions are separated into input, generation and evaluation, and the codebook-dimension setting is given. The vLLM batch is described as 16 for 8 images with classifier-free guidance. The scaling limitation is placed at the 1.4B to 3.1B step. The vLLM compatibility claim is limited to PagedAttention. The stage-I caveat and the 1024x1024 future work are added. The why_it_matters wording is softened to an open baseline. I kept 2.18 for Table 6 and noted the paper's internal variations (2.189 in Table 10, 2.19 vs 2.43 and 0.94 vs 0.99 in Table 3 and its prose, and the Table 7 L ratio).",
+        "short": "LlamaGen",
+        "tier": "strong-followup",
+        "sections": [
+          "generation"
+        ],
+        "lines": [
+          "line-discrete-tokens"
+        ],
+        "orgs": [
+          "The University of Hong Kong",
+          "ByteDance"
+        ],
+        "summary": "LlamaGen applies a vanilla autoregressive transformer, largely based on Llama (RMSNorm, SwiGLU, 2D RoPE, no AdaLN), to discrete VQ image tokens, with a retuned tokenizer. LlamaGen-3B (3.1B parameters) reaches FID 2.18 (lower is better) at classifier-free guidance 1.65 on class-conditional ImageNet (Table 6; 384x384 generations resized to 256x256 for evaluation), against 3.60 for LDM-4 and 2.27 for DiT-XL/2, both diffusion models. The authors offer it as an open baseline for discrete-token autoregression.",
+        "explained": {
+          "before": "Token-based generators such as VQGAN (a GAN-trained image tokenizer), DALL-E and Parti (token-based text-to-image models) were strong among their contemporaries before 2022, but diffusion models then came to dominate visual generation. More recent vision-oriented approaches used masked image modeling (MaskGIT, MAGVIT) or hierarchical multi-scale modeling (VAR). The paper says these achieved leading results and could even beat diffusion. Table 6 lists MaskGIT at 6.18 FID and MaskGIT with rejection sampling at 4.02, against 3.60 for LDM-4 and 2.27 for DiT-XL/2.",
+          "problem": "It was not clear whether a vanilla language-model architecture, with no inductive biases for visual signals, could reach state-of-the-art image generation once the tokenizer, model scale and training data were tuned.",
+          "idea": "Use the plain LLM recipe, a Llama-style transformer doing next-token prediction on image tokens, and put the work into a better discrete tokenizer, model scale and data quality. The authors say most individual design choices are borrowed from earlier work and adapted together to autoregressive generation.",
+          "method": "The tokenizer is a VQGAN-style convolutional encoder, quantizer and decoder, trained on ImageNet. It uses l2-normalized codebook vectors, a codebook dimension of 8 and 16384 entries. Its training loss combines pixel reconstruction, a perceptual loss and a PatchGAN (patch-level discriminator) adversarial loss. The vector-quantization loss has a codebook-learning term, which moves code vectors toward encoder features, and a commitment term. There is no entropy loss. The generator is a transformer largely based on Llama, with RMSNorm, SwiGLU and 2D RoPE and no AdaLN. It is trained on raster-ordered image tokens at sizes from 111M to 3.1B parameters. Class conditioning uses a learned class embedding as the prefix token. Classifier-free guidance is applied to the logits. The text model has 775M parameters. It uses FLAN-T5 XL (a pretrained text encoder) features projected by an MLP as the prefix. It is trained in two stages: a 50M subset of LAION-COCO (a web image-caption dataset) at 256x256, then 10M internal high-aesthetic images at 512x512. The tokenizer is first fine-tuned on that data.",
+          "evidence": "Tokenizer results are on the 256x256 ImageNet validation set, with reconstructions resized to 256x256 for evaluation. In the codebook-dimension ablation (Table 2: downsample ratio 16, 16384 codes, 256x256 input), dimension 8 gives 97.0% codebook usage against 0.29% at dimension 256. With 384x384 input at ratio 16 (576 tokens), Table 3 gives 0.94 rFID (reconstruction FID, lower is better). The accompanying prose gives 0.99 for this setting and 2.43 where Table 3 gives 2.19 for 256 tokens, so the paper is internally inconsistent. At ratio 8 on 256x256 input, the tokenizer reaches 0.59 rFID, against 0.74 for SD-VAE and 0.68 for SDXL-VAE (Stable Diffusion's autoencoders). Those two are listed with unknown training data, and the authors call their tokenizer competitive with them. On class-conditional ImageNet, Table 6 reports LlamaGen-3B at FID 2.18 with guidance 1.65, 2.32 at 1.75 and 2.81 at 2.00. These use 384x384 generations resized to 256x256 for evaluation, and Appendix Table 10 gives 2.189 for the 1.65 setting. DiT-XL/2 gets 2.27 and LDM-4 gets 3.60. Earlier token-based baselines with rejection sampling do worse: ViT-VQGAN-re reaches 3.04 at 1.7B parameters and RQTran.-re reaches 3.80 at 3.8B. FID improves with model size over training. At 50 epochs on 256 tokens, XXL (1.4B) gets 3.09 and 3B gets 3.06. At 50 epochs and guidance 1.75, 576 tokens give 2.61 for the 3B model against 3.06 for 256 tokens, while 256 tokens are better below 1B parameters. Table 7 reports speedups from vLLM (a high-throughput LLM serving library) of 326% to 414% for the 111M to 1.4B models, on a batch of 16 that yields 8 images with classifier-free guidance at 384x384, against a baseline that already uses a KV-cache. The listed ratio for LlamaGen-L (380%) differs from the ratio of its displayed times (13.72 s to 3.48 s). Text-conditional results are qualitative samples on COCOPrompts and PartiPrompts (text-prompt sets).",
+          "limitations": "The paper says its released models still trail state-of-the-art diffusion models, though they beat LDM-4 and DiT-XL/2 on ImageNet FID, and it leaves models above 7B parameters for future work. The text-conditional model has text rendering errors, counting errors and common misconceptions. After stage I the model captures text-image alignment, but its ability to represent image details is unclear. The authors say 1024x1024 could further improve visual quality and leave it for future research. The text-encoder design is not meant as the ultimate design for a unified vocabulary across language and vision. Scaling from 1.4B to 3.1B gives only marginal FID gains. The paper offers ImageNet's size, about 1 million images, as a plausible explanation, and the explanation is not tested. More image tokens improve reconstruction but are not strongly correlated with generation quality. The 3B model could not use vLLM because PagedAttention does not support its head size of 100.",
+          "why_it_matters": "For this atlas, LlamaGen is an open baseline for the discrete-token line. The authors release code and models and propose it as a baseline for future autoregressive image generation. Because the architecture is Llama-style, they could adopt LLM training techniques, and their vLLM speed measurements cover the 111M to 1.4B models."
+        }
+      }
+    },
+    {
+      "step": "gpt-review-2",
+      "output": {
+        "verdict": "revise",
+        "in_scope": true,
+        "issues": [
+          {
+            "field": "explained.before",
+            "problem": "The VQGAN parenthetical conflates the tokenizer with the generator. Clarify which component plays each role.",
+            "paper_says": "The introduction describes VQGAN among earlier approaches that tokenize images and then generate image tokens autoregressively. Section 2.2 cites VQGAN for the encoder–quantizer–decoder architecture, and Table 6 lists VQGAN as an autoregressive generation baseline."
+          },
+          {
+            "field": "explained.method",
+            "problem": "The tokenizer description reads as though the quantizer is also convolutional. Specify that the encoder and decoder are ConvNets and describe the quantizer separately.",
+            "paper_says": "Section 2.2 identifies the encoder and decoder as ConvNets. The quantizer maps each encoder feature vector to the index of its nearest learnable codebook vector."
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "The vLLM sentence still makes a framework-wide compatibility claim. Limit it to the PagedAttention implementation used in the paper’s benchmark.",
+            "paper_says": "Section 3.4 reports vLLM timings for models from 111M to 1.4B parameters and says that PagedAttention in vLLM did not support the 3B model’s head size of 100."
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "The limitations omit the reported fidelity–diversity trade-off from increasing classifier-free guidance.",
+            "paper_says": "Section 3.2 reports that increasing classifier-free guidance raises precision and lowers recall, and that increasing it past the FID optimum in the LlamaGen-L sweep worsens FID."
+          }
+        ],
+        "notes": "The strong-followup tier is supported by the tokenizer ablations, scaling experiments and benchmark comparisons on an established autoregressive image-generation line. Keep the source’s numerical discrepancies attributed to their specific tables or prose. The editor’s pre-2023 remark conflicts with the supplied arXiv header, which dates this version to June 10, 2024. Use the header date if the entry displays one.",
+        "model": "codex default"
+      }
+    },
+    {
+      "step": "opus-resolve",
+      "output": {
+        "reason": "VQGAN's tokenizer vs generator roles separated; quantizer described apart from the ConvNet encoder/decoder; vLLM limit scoped to PagedAttention; CFG fidelity-diversity trade-off added from the reviewer's quoted Section 3.2.",
+        "edits": [
+          {
+            "field": "explained.before",
+            "old": "Token-based generators such as VQGAN (a GAN-trained image tokenizer), DALL-E and Parti",
+            "new": "Token-based generators such as VQGAN (a GAN-trained image tokenizer whose paper also generates its tokens autoregressively), DALL-E and Parti"
+          },
+          {
+            "field": "explained.method",
+            "old": "The tokenizer is a VQGAN-style convolutional encoder, quantizer and decoder, trained on ImageNet.",
+            "new": "The tokenizer follows VQGAN: a ConvNet encoder and decoder, with a quantizer that maps each encoder feature to its nearest learnable codebook vector, trained on ImageNet."
+          },
+          {
+            "field": "explained.limitations",
+            "old": "The 3B model could not use vLLM because PagedAttention does not support its head size of 100.",
+            "new": "In the paper's benchmark, the 3B model could not use vLLM because PagedAttention there did not support its head size of 100. Raising classifier-free guidance increases precision and lowers recall, and past the FID optimum in the LlamaGen-L sweep it worsens FID."
+          }
+        ]
+      },
+      "on": "2026-12-15T12:55:50+00:00"
+    }
+  ],
+  "source": "https://arxiv.org/html/2406.06525",
+  "depth": "full-text",
+  "truncated": false,
+  "outcome": "published",
+  "reason": "held; resolved by Opus: VQGAN's tokenizer vs generator roles separated; quantizer described apart from the ConvNet encoder/decoder; vLLM limit scoped to PagedAttention; CFG fidelity-diversity trade-off added from the reviewer's quoted Section 3.2.",
+  "paper_id": "llamagen-2024"
+}

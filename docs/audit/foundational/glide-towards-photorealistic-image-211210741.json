@@ -1,0 +1,359 @@
+{
+  "candidate": "glide-towards-photorealistic-image-211210741",
+  "arxiv": "2112.10741",
+  "title": "GLIDE: Towards Photorealistic Image Generation and Editing with Text-Guided Diffusion Models",
+  "started": "2026-12-15T12:46:33.386957+00:00",
+  "claude_model": "sonnet",
+  "judge_model": "haiku",
+  "final_model": "opus",
+  "rounds": [
+    {
+      "step": "claude-draft",
+      "output": {
+        "decision": "include",
+        "reason": "Foundational text-conditional pixel diffusion paper covering classifier-free guidance for text and inpainting-based editing. It is in scope by topic, and the editor's note says to ignore the pre-2023 date.",
+        "short": "GLIDE",
+        "tier": "strong-followup",
+        "sections": [
+          "generation",
+          "editing"
+        ],
+        "lines": [
+          "line-cascaded-pixel",
+          "line-guidance-sampling",
+          "line-editing-vae-latent"
+        ],
+        "orgs": [],
+        "summary": "GLIDE trains a 3.5B-parameter text-conditional pixel-space diffusion model at 64x64, plus a 1.5B upsampler to 256x256. It compares CLIP guidance with classifier-free guidance and finds human raters prefer the latter. It also fine-tunes the model for text-driven inpainting, which makes it a foundational precursor for both text-to-image guidance and diffusion-based editing.",
+        "explained": {
+          "before": "Text-to-image models such as DALL-E (autoregressive over discrete codes) and GAN-based systems could follow free-form prompts but did not yet produce photorealistic images that captured all aspects of the prompt. Diffusion models with guidance had reached strong quality in the class-conditional setting. Public CLIP-guided diffusion used CLIP models not trained on noised images.",
+          "problem": "How to guide a diffusion model toward free-form text captions so the images are both photorealistic and faithful to the caption. A related question is how to let users edit existing images with text.",
+          "idea": "Condition an ADM-style diffusion model on a text transformer, and guide sampling with classifier-free guidance. This drops the label or caption at random during training and extrapolates away from the unconditional prediction at sampling time. Separately, fine-tune the same model for inpainting by feeding the masked image plus a mask channel, so text-driven edits see the full unmasked context.",
+          "method": "The base model is an ADM architecture with a text Transformer. The final token embedding replaces the class embedding, and the last-layer token features are concatenated to the attention context at each layer. The base model has 3.5B parameters in total (about 2.3B visual, 1.2B text encoder). It is trained at 64x64 for 2.5M iterations at batch size 2048, on the same dataset as DALL-E. A 1.5B text-conditional upsampler goes to 256x256. The base model is then fine-tuned with 20% of captions replaced by the empty sequence, to support classifier-free guidance. For CLIP guidance, a noised 64x64 ViT-L CLIP model is trained. Inpainting fine-tuning adds four input channels (a second set of RGB channels and a mask), zero-initialized, with random regions erased during training.",
+          "evidence": "Human evaluation (Table 1, Elo scores) favors classifier-free guidance over CLIP guidance and unguided sampling on both photorealism and caption similarity. Photorealism Elo is 82.7 for classifier-free guidance, -73.2 for CLIP guidance and -88.6 for unguided. Caption Elo is 110.9, 29.3 and -106.2. CLIP score and FID disagree with the human ratings. The authors hypothesize that CLIP guidance finds adversarial examples for the evaluation CLIP model. Zero-shot MS-COCO FID at 256x256 is 12.24 (12.89 on the validation set purged of training-like images). Against DALL-E, GLIDE is preferred in all settings. With DALL-E reranked at temperature 0.85, GLIDE wins 87% on photorealism and 69% on caption similarity. With GLIDE blurred through DALL-E's dVAE and DALL-E reranked, the wins are 66% and 61%. Classifier-free guidance gives a larger Elo boost than scaling the model by roughly 10x. Inpainting is shown mostly qualitatively, plus a comparison on a few prompts from Blended Diffusion.",
+          "limitations": "The paper concedes that the model sometimes fails on highly unusual objects or scenarios. Sampling is slow, at 15 seconds per image on one A100 for the unoptimized model, versus single-pass GANs. The fine-tuned inpainting model sometimes ignores the text prompt and follows the surrounding context. The released filtered model still shows biases, which classifier-free guidance amplifies. The filtering has limits: the hate-symbol filter reflects American and Western bias. Inpainting remains a misuse concern.",
+          "why_it_matters": "It established classifier-free guidance as the preferred way to condition diffusion on text. It also showed, with human-evaluation evidence, that CLIP score can disagree with human judgment. It gave an early recipe for text-driven inpainting by fine-tuning the generator itself. These ideas underlie later guidance and editing lines in the atlas."
+        }
+      }
+    },
+    {
+      "step": "judge-correctness",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "explained.why_it_matters",
+            "problem": "Check 1 (overclaim). 'It established classifier-free guidance as the preferred way to condition diffusion on text' goes beyond the paper. The paper compares two guidance strategies (CLIP guidance and classifier-free guidance) in its own setup and reports that human raters prefer classifier-free guidance. It does not claim to establish a general preference.",
+            "suggestion": "Narrow to the paper's finding: 'In its CLIP-versus-classifier-free comparison, human raters preferred classifier-free guidance for both photorealism and caption similarity.'"
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Check 2d (wrong attribution). 'CLIP score and FID disagree with the human ratings' is not what the paper says. The paper says humans disagree with CLIP score. For FID it reports a trade-off curve where classifier-free guidance is nearly Pareto optimal in FID vs IS and precision vs recall, and CLIP guidance boosts CLIP score much more.",
+            "suggestion": "Replace with: 'Humans disagree with CLIP score: CLIP guidance raises CLIP score much more than classifier-free guidance, but human raters prefer classifier-free guidance. The authors hypothesize CLIP guidance finds adversarial examples for the evaluation CLIP model.'"
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Check 2c and 2d (missing baseline and caveat). 'Zero-shot MS-COCO FID at 256x256 is 12.24' gives no baseline. The paper calls this 'competitive', and Table 2 shows XMC-GAN at 9.33 and LAFITE at 8.12, both lower. The paper also attributes the rise to 12.89 on the purged validation set largely to a change in FID bias from the smaller reference batch. The paper's sample count (30k) and reference set (entire validation set) are also omitted.",
+            "suggestion": "Write: 'Zero-shot FID on MS-COCO 256x256 is 12.24 (30k samples vs the full validation set), described by the paper as competitive but not the best; XMC-GAN (9.33) and LAFITE (8.12) are lower. On a purged validation subset FID is 12.89, which the authors say is largely explained by FID bias from a smaller reference batch.'"
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Check 2d (missing caveats on the DALL-E comparison and Table 1 settings). The paper says GLIDE is a much smaller model (3.5B vs DALL-E's 12B) trained with roughly the same compute and needs less sampling latency and no CLIP reranking. The 'preferred in all settings' result is also tied to DALL-E getting extra test-time compute via reranking. Table 1 Elo numbers are at 256x256 with classifier-free scale 3.0 and CLIP scale 2.0, chosen by a prior sweep. None of this is in the draft.",
+            "suggestion": "Add: 'GLIDE (3.5B) is preferred over DALL-E (12B) in all human-eval settings, including ones where DALL-E uses CLIP reranking. Table 1 uses 256x256 with classifier-free scale 3.0 and CLIP scale 2.0, the best scales from a prior sweep.'"
+          },
+          {
+            "field": "explained.idea",
+            "problem": "Check 4. The idea is a list of method steps (ADM plus text transformer, classifier-free guidance, inpainting fine-tune). The paper's central bet, stated in its abstract and introduction, is that classifier-free guidance beats CLIP guidance for text-conditional synthesis, which the paper tests with human evaluation. That comparison is missing from the idea.",
+            "suggestion": "Lead with the paper's bet: 'Text-conditional diffusion with classifier-free guidance (training with 20% of captions dropped) produces more photorealistic, caption-faithful images than CLIP guidance, as judged by humans. The same model can be fine-tuned for inpainting to enable text-driven editing.'"
+          },
+          {
+            "field": "explained.method",
+            "problem": "Check 3 (mechanism incomplete). The paper says the last-layer token features are separately projected to the dimensionality of each attention layer before concatenation to the attention context. The draft drops the projection.",
+            "suggestion": "Write: 'the last layer of token embeddings is separately projected to each attention layer's dimensionality and concatenated to that layer's attention context.'"
+          },
+          {
+            "field": "explained.why_it_matters",
+            "problem": "Check 6 (unsupported claim). 'These ideas underlie later guidance and editing lines in the atlas' is not in the provided paper text. It is an atlas-level assertion, not a paper fact.",
+            "suggestion": "Remove, or label it clearly as the atlas's own observation rather than something the paper states."
+          }
+        ],
+        "notes": "Checked the numbers against Table 1 (Elo), Table 2 (FID), Table 3 (DALL-E win rates), section 4 (model sizes and iterations), and sections 2-4 (mechanisms). The core figures (3.5B = 2.3B + 1.2B, 1.5B upsampler, 2.5M iterations at batch 2048, 20% caption dropout, Elo values, 12.24/12.89 FID, 87%/69% and 66%/61% win rates, 15 s per image on A100) match the paper. Limitations (Section 7, Appendix E, F.2) are accurately represented. The main problems are an overstated 'established' claim, a misattributed FID disagreement, and missing baseline and caveat context for the quantitative results. No priority or novelty claims appear in the draft, so Check 1 found nothing to flag. The draft's 'tier' and 'orgs' fields are atlas metadata, not paper facts."
+      }
+    },
+    {
+      "step": "judge-clarity",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "idea",
+            "problem": "Check 1 (repeat test). It has three sentences but carries three components (text conditioning, classifier-free guidance, inpainting fine-tune) and uses undefined jargon: 'ADM-style', 'text transformer', 'unconditional prediction'.",
+            "suggestion": "Train one diffusion model on text captions and push samples toward the caption with classifier-free guidance. Then fine-tune that same model to fill in masked image regions from a text prompt."
+          },
+          {
+            "field": "summary, idea, method, evidence",
+            "problem": "Check 2 (unfamiliar terms). Unglossed paper-specific terms: GLIDE (first use in summary), ADM, dVAE, Blended Diffusion, MS-COCO, and Elo (the human-preference rating scale).",
+            "suggestion": "Gloss each once at first use, e.g. 'GLIDE (a text-guided diffusion model)', 'ADM (the ablated diffusion model architecture it builds on)', 'dVAE (DALL-E's discrete image tokenizer)', 'Blended Diffusion (a text-guided inpainting method)', 'MS-COCO (a common image-captioning dataset)', 'Elo (a pairwise rating score from human comparisons, where 0 is average)'."
+          },
+          {
+            "field": "evidence (Elo sentence)",
+            "problem": "Check 3 (numbers). One sentence holds six numbers and several comparisons. The Elo scale has no stated unit or reference point.",
+            "suggestion": "Split into three sentences. 'On photorealism, classifier-free guidance scores 82.7 Elo, CLIP guidance -73.2, and unguided sampling -88.6 (higher is better).' Then: 'On caption similarity, the same three methods score 110.9, 29.3 and -106.2.'"
+          },
+          {
+            "field": "evidence (FID sentence)",
+            "problem": "Check 3 (numbers). FID is a bare number with no direction ('lower is better') and no comparison. The parenthetical adds a second number with no explanation.",
+            "suggestion": "'On zero-shot MS-COCO at 256x256, FID (lower is better) is 12.24. On a validation set with training-like images removed, it is 12.89.'"
+          },
+          {
+            "field": "evidence (DALL-E comparison sentences)",
+            "problem": "Check 3 (numbers). 'With DALL-E reranked at temperature 0.85, GLIDE wins 87% on photorealism and 69% on caption similarity' packs in three numbers. 'The wins are 66% and 61%' does not say which setting or what the win rate is measured against.",
+            "suggestion": "'Against DALL-E reranked at temperature 0.85, GLIDE wins 87% of photorealism comparisons and 69% of caption-similarity comparisons.' Then: 'When GLIDE's images are blurred through DALL-E's dVAE and DALL-E is reranked, GLIDE still wins 66% of photorealism comparisons and 61% of caption-similarity comparisons.'"
+          },
+          {
+            "field": "evidence (scaling sentence)",
+            "problem": "Check 3 and Check 5 (vague words). 'a larger Elo boost than scaling the model by roughly 10x' names no Elo values, so the size of the gap is unreadable.",
+            "suggestion": "Give both gains in Elo points from the source: 'Classifier-free guidance raises Elo by X points, more than the Y-point gain from scaling the model about tenfold.'"
+          },
+          {
+            "field": "problem",
+            "problem": "Check 4 (problem as a statement). It is written as a question ('How to guide...') plus a second question, not as a gap statement.",
+            "suggestion": "'Diffusion models could not reliably follow free-form text captions while staying photorealistic, and no method let users edit existing images with text.'"
+          },
+          {
+            "field": "why_it_matters",
+            "problem": "Check 4 (content repeats). The first two sentences restate the summary (human raters prefer classifier-free guidance) and the evidence (CLIP score disagrees with human ratings) rather than stating a consequence for the atlas.",
+            "suggestion": "'For this atlas, GLIDE is the source of classifier-free guidance for text conditioning, which the later guidance lines build on. It is also the first entry to edit images by fine-tuning the generator itself for inpainting, which the editing lines build on.'"
+          },
+          {
+            "field": "limitations, evidence",
+            "problem": "Check 6 (one name). 'the fine-tuned inpainting model' and 'the released filtered model' are variants that are never named as GLIDE variants.",
+            "suggestion": "Name each once and tie it to GLIDE: 'the GLIDE inpainting variant (the base model fine-tuned for inpainting)' and 'the released filtered GLIDE model'. Use those names afterward."
+          },
+          {
+            "field": "summary",
+            "problem": "Check 5 (hype). 'Foundational precursor' is an evaluative claim, not a fact about the paper.",
+            "suggestion": "'It is an early precursor to both text-to-image guidance and diffusion-based editing.'"
+          }
+        ],
+        "notes": "The draft is clearly organized and each field mostly does its job, but it fails the repeat test and has many bare or dense numbers in evidence. Several paper-specific terms are unglossed. The problem field is phrased as questions. Why_it_matters partly repeats earlier fields. Fix these and the entry should read cleanly aloud. Metadata fields (short, tier, sections, lines, orgs) were not judged beyond the one-name check."
+      }
+    },
+    {
+      "step": "judge-placement",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "lines: line-cascaded-pixel",
+            "problem": "Uses-only. GLIDE's 64px base plus 1.5B upsampler is a standard pixel cascade. The paper makes no claim about resolution management, the cascade's bet. Its contributions are guidance and text conditioning, so this line's bet is not contributed to.",
+            "suggestion": "Remove line-cascaded-pixel from the lines list."
+          },
+          {
+            "field": "lines: line-editing-vae-latent",
+            "problem": "Wrong line. The line's bet is supervised instruction-image-result editing inside a reconstruction-trained latent. GLIDE edits in pixel space with no VAE. Its inpainting is a mask-channel fine-tune of the generator with random erasure, not instruction triplets. The inpainting content is also secondary and mostly qualitative, so this is a weak fit on both the latent and the bet.",
+            "suggestion": "Remove line-editing-vae-latent. No atlas line covers pixel-space mask inpainting, so leave GLIDE's inpainting as a noted precursor in the summary rather than forcing it into an editing line."
+          },
+          {
+            "field": "sections",
+            "problem": "The editing section is not the paper's primary contribution. The headline result is text-conditional generation with classifier-free guidance, evaluated by human Elo. Inpainting is a secondary demonstration, shown mostly qualitatively.",
+            "suggestion": "Set sections to [\"generation\"] only."
+          },
+          {
+            "field": "lines (missing): line-evaluation",
+            "problem": "The paper argues against automated metrics. It reports that CLIP score and FID disagree with human Elo ratings in both photorealism and caption similarity, and it runs a human evaluation to show this. That contributes to the evaluation line's bet that benchmarks must be checked against human judgment.",
+            "suggestion": "Add line-evaluation as a secondary line, with a note that the contribution is the CLIP-score and FID disagreement with human ratings."
+          },
+          {
+            "field": "tier",
+            "problem": "Checked against the tiers in line-guidance-sampling. GLIDE is a clear, well-evidenced advance: the first large-scale text-to-image test of CFG against CLIP guidance, with a human-evaluation study. Its evidence is author-reported human Elo, which keeps it below core.",
+            "suggestion": "Keep strong-followup. Do not raise it to core or landmark, since automation never assigns those."
+          }
+        ],
+        "notes": "Check 1 (uses vs. contributes), per line:\n- line-guidance-sampling: KEEP. The paper contributes directly to the guidance bet. It introduces classifier-free guidance for text conditioning at scale (20% caption dropout, then extrapolation), and runs a head-to-head against CLIP guidance and unguided sampling. Its Elo results show that CFG is preferred and gives a larger boost than a roughly 10x model scale-up.\n- line-cascaded-pixel: REMOVE. The 1.5B upsampler is a standard pixel cascade. The paper does not argue about resolution management or the cascade's bet.\n- line-editing-vae-latent: REMOVE. The editing is pixel-space mask inpainting, with no VAE and no instruction-triplet supervision. Its bet does not match.\n\nCheck 2 (missing line): line-evaluation fits a secondary contribution. The paper argues that CLIP score and FID disagree with human judgment, and it supports this with human evaluation. No other unassigned line matches the central text-conditional generation contribution. Pixel-space single-stage transformers do not fit, since GLIDE uses a UNet.\n\nCheck 3 (sections): only generation is the primary contribution. Editing is a secondary, mostly qualitative demonstration.\n\nCheck 4 (tier): strong-followup is appropriate. It is an advance on the CFG line, with human-evaluation evidence, but the evidence is author-reported.\n\nCheck 5 (duplicate): no duplicate of an existing entry in the assigned lines.\n\nCheck 6 (scope): in scope. This is text-to-image generation, not video, 3D, audio or agent work.\n\nSummary: keep the entry as a text-to-image guidance paper in line-guidance-sampling, add line-evaluation, and drop the cascade and VAE-editing placements. The summary's claim that GLIDE is a precursor for diffusion-based editing is narrative and can stay, but it does not justify the editing line."
+      }
+    },
+    {
+      "step": "claude-revise-judges",
+      "output": {
+        "decision": "include",
+        "reason": "In scope by topic: text-conditional pixel-space diffusion with a head-to-head test of guidance methods. The editor's note says to ignore the pre-2023 date. I accepted most review points: narrowed the overclaim about establishing classifier-free guidance, added baselines, settings and glosses, and rewrote the idea and problem. I corrected the FID point, because the paper says humans disagree with CLIP score, not FID. I removed line-cascaded-pixel (the 64-to-256 upsampler is a standard cascade) and line-editing-vae-latent (the inpainting is a pixel-space mask fine-tune with no VAE). I dropped the editing section because inpainting is secondary and mostly qualitative. I kept line-evaluation as a secondary line, but only for the CLIP-score finding. Tier stays strong-followup.",
+        "short": "GLIDE",
+        "tier": "strong-followup",
+        "sections": [
+          "generation"
+        ],
+        "lines": [
+          "line-guidance-sampling",
+          "line-evaluation"
+        ],
+        "orgs": [],
+        "summary": "GLIDE (Guided Language to Image Diffusion for Generation and Editing) is a 3.5B-parameter text-conditional pixel-space diffusion model. It compares CLIP guidance with classifier-free guidance, and human raters prefer classifier-free guidance on photorealism and caption similarity. It also fine-tunes the model for text-driven inpainting, so it is an early precursor to both text-to-image guidance and diffusion-based editing.",
+        "explained": {
+          "before": "Text-conditional image models such as DALL-E (autoregressive over discrete codes) and several GAN systems could handle free-form prompts, but the paper says they did not yet produce photorealistic images that captured all aspects of the prompt. In the class-conditional setting, diffusion models with classifier guidance had reached photorealism. For text, public CLIP-guided diffusion used CLIP models that were not trained on noised images.",
+          "problem": "Diffusion models had not been shown to follow free-form text captions while staying photorealistic, and the paper did not know which of two guidance strategies, CLIP guidance or classifier-free guidance, would work better for text. Existing diffusion inpainting also let the model see only a noised version of the unmasked context, which sometimes caused edge artifacts.",
+          "idea": "Train one diffusion model on text captions, randomly dropping the caption during training, and at sampling time push each step toward the caption and away from the captionless prediction (classifier-free guidance). The paper tests this against guidance from a CLIP model with human raters. It then fine-tunes the same model to fill in masked image regions from a text prompt.",
+          "method": "The base model is the ADM architecture (the ablated diffusion model design from earlier guided-diffusion work) with a text Transformer added. The final token embedding replaces the class embedding. The last layer of token embeddings is separately projected to each attention layer's dimensionality and concatenated to that layer's attention context. The base model has about 2.3B visual parameters and 1.2B text-encoder parameters, 3.5B in total. It is trained at 64x64 for 2.5M iterations at batch size 2048 on the same dataset as DALL-E. A separate 1.5B text-conditional upsampler goes from 64x64 to 256x256. After pre-training, the base model is fine-tuned with 20% of captions replaced by the empty sequence, which enables classifier-free guidance. For CLIP guidance, a noised 64x64 ViT-L CLIP model is trained. For inpainting, the model is fine-tuned with random regions erased, four extra input channels (a second set of RGB channels and a mask channel) initialized to zero, and the unmasked region fed in as context. Total training compute is stated as roughly equal to DALL-E's.",
+          "evidence": "Human evaluation uses Elo (a pairwise rating score computed from human comparisons, with all models starting at 0), at 256x256 on MS-COCO validation prompts, with classifier-free scale 3.0 and CLIP scale 2.0. These were the best scales from a prior sweep. On photorealism, classifier-free guidance scores 82.7, CLIP guidance -73.2 and unguided sampling -88.6 (higher is better). On caption similarity, the same three score 110.9, 29.3 and -106.2. Humans disagree with CLIP score: CLIP guidance raises CLIP score much more than classifier-free guidance, but raters prefer classifier-free guidance. The authors hypothesize that CLIP guidance finds adversarial examples for the evaluation CLIP model. On the FID versus Inception Score and precision versus recall curves, classifier-free guidance is nearly Pareto optimal. Zero-shot FID on MS-COCO 256x256 (lower is better; 30k samples against the entire validation set) is 12.24, which the paper calls competitive. XMC-GAN (9.33) and LAFITE (8.12) are lower, and DALL-E is about 28. On a validation set purged of images similar to the training set, FID is 12.89, which the authors say could largely be explained by FID bias from a smaller reference batch. GLIDE (3.5B) is preferred over DALL-E (12B) in all human-evaluation settings. Against DALL-E reranked with CLIP at temperature 0.85, GLIDE wins 87% of photorealism comparisons and 69% of caption-similarity comparisons. When GLIDE's samples are also passed through DALL-E's dVAE (its discrete image tokenizer) and DALL-E is reranked, GLIDE still wins 66% and 61% at temperature 0.85. In the appendix, for a 300M model, guidance moves photorealism Elo from -131.8 to 28.2 and caption Elo from -136.4 to 70.9. Going from the 300M to the 3.5B model without guidance moves them from -131.8 to -23.9 and from -136.4 to -27.1. The authors conclude guidance gives a larger Elo boost than a roughly 10x model scale-up. Inpainting is shown mostly qualitatively, plus a comparison on a few prompts taken from Blended Diffusion (a text-guided inpainting method). Human evaluations use 1,000 comparisons, or 500 for guidance-scale sweeps.",
+          "limitations": "The paper concedes that the model sometimes fails on highly unusual objects or scenarios, and that its unoptimized sampling takes 15 seconds per image on one A100 GPU, much slower than single-pass GANs. The GLIDE inpainting variant (the base model fine-tuned for inpainting) sometimes ignores the text prompt and follows only the surrounding context. The released filtered GLIDE model, a 300M-parameter model trained on a filtered dataset, still shows biases, and the paper says classifier-free guidance amplifies them. Its hate-symbol filter was trained on only two symbols prevalent in America and likely has a strong American and Western bias. The paper also notes that inpainting remains a misuse concern.",
+          "why_it_matters": "For this atlas, GLIDE is an early, human-evaluated comparison of classifier-free guidance against CLIP guidance for text-to-image diffusion in pixel space. In that comparison, human raters preferred classifier-free guidance. It also shows that CLIP score can disagree with human judgment when a generator is guided by CLIP itself. It is an early example of editing by fine-tuning the generator for inpainting, rather than by adding a separate control network."
+        }
+      }
+    },
+    {
+      "step": "gpt-review-1",
+      "output": {
+        "verdict": "revise",
+        "in_scope": true,
+        "issues": [
+          {
+            "field": "sections",
+            "problem": "The generation-only classification omits a demonstrated editing contribution. The reason correctly describes the editing evidence as mostly qualitative, but that does not justify dropping the editing section.",
+            "paper_says": "The paper fine-tunes GLIDE for text-driven inpainting, demonstrates edits to existing images and iterative scene construction, and also shows sketch-assisted edits using SDEdit."
+          },
+          {
+            "field": "explained.problem",
+            "problem": "The claim that diffusion models had never been shown to follow free-form captions while staying photorealistic is broader than the paper's premise. The description of earlier inpainting also generalizes an artifact observed in the authors' own experiments.",
+            "paper_says": "The introduction says existing text-conditional models could handle free-form prompts but struggled to produce photorealistic images that captured all aspects of a prompt. Section 4.3 says most prior diffusion inpainting work did not train explicitly for inpainting and that the sampling approach using noised context occasionally produced edge artifacts in the authors' early experiments."
+          },
+          {
+            "field": "explained.idea",
+            "problem": "Randomly dropping captions during training obscures that the authors introduced caption dropout in a separate fine-tuning stage after base-model pretraining.",
+            "paper_says": "Section 4.2 says the authors fine-tuned the base model after its initial training run, replacing 20% of text token sequences with the empty sequence."
+          },
+          {
+            "field": "explained.method",
+            "problem": "The supplied text does not expand ADM as 'ablated diffusion model.' The inpainting description also says the input channels were initialized to zero and omits how the upsampler receives context.",
+            "paper_says": "Section 4.1 calls it the ADM architecture proposed by Dhariwal and Nichol. Section 4.3 says the authors initialized the input weights corresponding to the four new channels to zero. The inpainting upsampler receives the full low-resolution image and only the unmasked region of the high-resolution image."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "The automated guidance curves are missing their resolution and zero-shot setting. The FID comparison also omits GLIDE's guidance scale and places XMC-GAN and LAFITE's non-zero-shot results alongside zero-shot results without identifying the distinction.",
+            "paper_says": "Figure 6 evaluates zero-shot MS-COCO generation at 64×64. Table 2 reports 256×256 FID with classifier-free guidance scale 1.5 for GLIDE. XMC-GAN's 9.33 and LAFITE's 8.12 appear in the FID column. The zero-shot column gives LAFITE 26.94, DALL-E approximately 28, and GLIDE 12.24."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "The DALL-E percentages are reported as outright wins even though ties count toward them. The comparison counts also incorrectly imply that both criteria use only 500 judgments in the guidance-scale sweeps.",
+            "paper_says": "Table 3 reports win probabilities. Appendix A.1 counts each tie as half a win per model and specifies 1,000 photorealism comparisons in every evaluation. Caption similarity uses 1,000 comparisons except in guidance-scale sweeps, where it uses 500."
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "The field captures both formal Section 7 limitations, but omits the inpainting trade-off and a limitation the authors explicitly identify in their filtering approach.",
+            "paper_says": "Appendix E says implicit inpainting follows the caption more consistently but can blend objects into the scene less smoothly. Section 6 and Appendix F.2 report that pairing GLIDE (filtered) with publicly available, unfiltered CLIP enabled some face-like outputs or hateful imagery, despite the standalone red-teaming finding no recognizable images of humans."
+          },
+          {
+            "field": "explained.why_it_matters",
+            "problem": "The comparison with adding a separate control network introduces a design alternative that the supplied text neither discusses nor evaluates.",
+            "paper_says": "Section 4.3 describes fine-tuning the diffusion model for inpainting using additional RGB and mask inputs and cites Saharia et al. as a similar approach."
+          }
+        ],
+        "notes": "The editorial precursor exception applies. Strong-followup is justified by the controlled guidance comparison, the human evaluation against DALL-E, and the extension to text-driven inpainting. The revised distinction between human judgments and CLIP score is supported, including the qualification that adversarial examples are the authors' hypothesis. The reasons for removing the two line tags do not require reinstating them.",
+        "model": "codex default"
+      }
+    },
+    {
+      "step": "claude-revise-1",
+      "output": {
+        "decision": "include",
+        "reason": "In scope by topic, and the editor's note says to ignore the pre-2023 date. I accepted the review points that the paper supports. I added the editing section, because the paper fine-tunes GLIDE for text-driven inpainting and also shows iterative scene construction and SDEdit sketch edits. I reworded the problem to match the paper's premise: earlier text-conditional models could not yet make photorealistic images that capture all aspects of a prompt. I scoped the inpainting artifact claim to the authors' early experiments. I made clear that caption dropout was a separate fine-tuning stage after pretraining. I removed the invented ADM expansion and the unsupported comparison with a separate control network. I added the zero-shot and 64x64 settings for the automated curves, GLIDE's FID scale of 1.5, the FID versus zero-shot column distinction, the tie-as-half-win rule and the comparison counts. I added the inpainting trade-off and the unfiltered-CLIP pairing to the limitations. I kept line-guidance-sampling and line-evaluation. I did not reinstate line-cascaded-pixel or line-editing-vae-latent, because the 64-to-256 upsampler is a standard cascade and the inpainting is a pixel-space fine-tune with no VAE. Tier stays strong-followup because the guidance comparison is controlled and human-evaluated.",
+        "short": "GLIDE",
+        "tier": "strong-followup",
+        "sections": [
+          "generation",
+          "editing"
+        ],
+        "lines": [
+          "line-guidance-sampling",
+          "line-evaluation"
+        ],
+        "orgs": [],
+        "summary": "GLIDE (Guided Language to Image Diffusion for Generation and Editing) is a 3.5B-parameter text-conditional pixel-space diffusion model. It compares CLIP guidance with classifier-free guidance, and human raters prefer classifier-free guidance on photorealism and caption similarity. It is also fine-tuned for text-driven inpainting, so it is an early precursor to both text-to-image guidance and diffusion-based editing.",
+        "explained": {
+          "before": "Text-conditional image models such as DALL-E (autoregressive over discrete codes) and several GAN systems could handle free-form prompts, but the paper says they were not yet able to generate photorealistic images that capture all aspects of their prompts. In the class-conditional setting, diffusion models with classifier guidance had reached photorealism, and classifier-free guidance had matched this without a separate classifier. For text, public CLIP-guided diffusion used CLIP models that were not trained on noised images.",
+          "problem": "Existing text-conditional models could take free-form prompts but did not yet produce photorealistic images that captured all aspects of the prompt. Guided diffusion had worked for class labels, and it was not established which guidance strategy, CLIP guidance or classifier-free guidance, would work better for free-form text. The paper also notes that most prior diffusion inpainting did not train the model explicitly for inpainting, and that the usual sampling trick shows the model only a noised version of the unmasked context, which occasionally produced edge artifacts in the authors' early experiments.",
+          "idea": "Train a text-conditional diffusion model, then fine-tune it with 20% of captions replaced by the empty sequence, so that at sampling time each step can be pushed toward the caption and away from the captionless prediction (classifier-free guidance). The paper tests this against guidance from a noised CLIP model using human raters. It then fine-tunes the same model to fill in masked image regions from a text prompt.",
+          "method": "The base model is the ADM architecture proposed by Dhariwal and Nichol, augmented with a text Transformer. The final token embedding is used in place of the class embedding, and the last layer of token embeddings is separately projected to each attention layer's dimensionality and concatenated to that layer's attention context. The base model has roughly 2.3B visual parameters and 1.2B text-encoder parameters, 3.5B in total. It is trained at 64x64 for 2.5M iterations at batch size 2048 on the same dataset as DALL-E. A separate 1.5B text-conditional upsampler goes from 64x64 to 256x256 and was trained for 1.6M iterations at batch size 512. After the initial run, the base model is fine-tuned with 20% of text token sequences replaced by the empty sequence, which enables classifier-free guidance. For CLIP guidance, a noised 64x64 ViT-L CLIP model is trained. For inpainting, the model is fine-tuned with random regions erased, four extra input channels (a second set of RGB channels and a mask channel) whose input weights are initialized to zero, and the remaining portions fed in as conditioning. For the upsampling model, the full low-resolution image is always provided, but only the unmasked region of the high-resolution image. The paper states the total training compute is roughly equal to that used to train DALL-E.",
+          "evidence": "Human evaluation reports Elo scores (computed from pairwise human comparisons, with all models initialized at 0) at 256x256 on MS-COCO validation prompts, with classifier-free scale 3.0 and CLIP scale 2.0, chosen as the best scales from a prior sweep. On photorealism, classifier-free guidance scores 82.7, CLIP guidance -73.2 and unguided sampling -88.6 (higher is better). On caption similarity, the same three score 110.9, 29.3 and -106.2. Humans disagree with CLIP score: on zero-shot MS-COCO at 64x64, CLIP guidance boosts CLIP score much more than classifier-free guidance, but raters prefer classifier-free guidance. The authors hypothesize that CLIP guidance finds adversarial examples for the evaluation CLIP model. In the same 64x64 zero-shot automated comparison, classifier-free guidance is nearly Pareto optimal on the FID versus Inception Score and precision versus recall curves. In Table 2 (MS-COCO 256x256, 30k sampled captions against the entire validation set), GLIDE with classifier-free scale 1.5 reaches 12.24 in the zero-shot FID column (lower is better), which the paper calls competitive. Other zero-shot entries are LAFITE at 26.94 and DALL-E at about 28. XMC-GAN (9.33) and LAFITE (8.12) are listed in the separate FID column, which is lower than GLIDE's number. On a validation set purged of images similar to the training set, FID is 12.89, which the authors say could largely be explained by FID bias from a smaller reference batch. GLIDE (3.5B) is preferred over DALL-E (12B) in all human-evaluation settings. Table 3 reports win probabilities, where a tie counts as half a win for each model. Against DALL-E reranked with CLIP at temperature 0.85, GLIDE wins 87% for photorealism and 69% for caption similarity. When GLIDE samples are also passed through DALL-E's dVAE (its discrete image tokenizer) and DALL-E is reranked, GLIDE still wins 66% and 61% at temperature 0.85. In the appendix, for a 300M model, guidance (scale 4.0) moves photorealism Elo from -131.8 to 28.2 and caption Elo from -136.4 to 70.9. The 3.5B model without guidance scores -23.9 and -27.1, and with scale 3.0 scores 133.0 and 140.5. The authors conclude guidance gives a larger Elo boost than scaling the model by roughly 10x. Each evaluation collects 1,000 pairwise comparisons for photorealism, and 1,000 for caption similarity except 500 in guidance-scale sweeps. Inpainting is shown mostly qualitatively, with iterative scene construction, SDEdit sketch edits and a comparison on a few prompts from Blended Diffusion (a text-guided inpainting method).",
+          "limitations": "The paper concedes that the model sometimes fails on prompts describing highly unusual objects or scenarios, and that its unoptimized sampling takes 15 seconds per image on a single A100 GPU, much slower than single-pass GANs. In the Blended Diffusion comparison, the fine-tuned inpainting model sometimes ignores the text prompt and follows only the surrounding context. Masking out the context fully makes it follow the caption more consistently, but objects then sometimes fit less smoothly into the scene. The released GLIDE (filtered) model is a 300M-parameter model trained on a filtered dataset. It retains and may amplify dataset biases, and the paper says classifier-free guidance amplifies them. Its hate-symbol filter was trained on only two symbols prevalent in America and likely has a strong American and Western bias. Pairing GLIDE (filtered) with a publicly available, unfiltered CLIP enabled some face-like outputs or hateful imagery, even though standalone red-teaming found no recognizable images of humans. The paper also notes that inpainting remains a misuse concern.",
+          "why_it_matters": "For this atlas, GLIDE is an early, human-evaluated comparison of classifier-free guidance against CLIP guidance for text-to-image diffusion in pixel space, and human raters preferred classifier-free guidance. It also shows that CLIP score can disagree with human judgment when a generator is guided by CLIP itself. It is an early example of editing by fine-tuning the generator itself for inpainting, with extra RGB and mask input channels, rather than by a separate editing pipeline."
+        }
+      }
+    },
+    {
+      "step": "gpt-review-2",
+      "output": {
+        "verdict": "revise",
+        "in_scope": true,
+        "issues": [
+          {
+            "field": "summary",
+            "problem": "Calling GLIDE a precursor to text-to-image guidance and diffusion-based editing makes a broad historical claim that the paper does not establish. Describe the specific guidance comparison and editing demonstrations.",
+            "paper_says": "The paper cites prior text-guided diffusion and diffusion inpainting work. GLIDE compares classifier-free guidance with noise-aware CLIP guidance for text-to-image generation and fine-tunes its diffusion model for text-guided inpainting."
+          },
+          {
+            "field": "explained.idea",
+            "problem": "The word “then” implies that inpainting fine-tuning followed the human guidance comparison or used the classifier-free fine-tuned checkpoint. The paper does not establish that sequence for the main model.",
+            "paper_says": "Section 4.2 places classifier-free fine-tuning after base-model pretraining. Section 4.3 describes explicit fine-tuning for inpainting with masked examples and additional conditioning channels."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Identify the 300M Elo baseline as GLIDE (small), trained on the full dataset. The entry also discusses a distinct 300M released model, so size alone leaves the baseline ambiguous.",
+            "paper_says": "Appendix C trains GLIDE (small) on the full dataset using the same hyperparameters as GLIDE (filtered). Table 4 compares GLIDE (small) with the 3.5B model at unguided and guided settings."
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "The draft includes the two formal limitations but omits the broader difficulty with complex prompts and several qualifications about the filtered release.",
+            "paper_says": "The introduction says zero-shot generation can struggle to produce realistic images for complex prompts. Section 6 says the full model lowers the skill needed for convincing disinformation or deepfakes. Appendix F expects the filtered dataset to retain hate symbols outside the two targeted categories and reports less faithful renditions of some untargeted symbols. Section 6 also says the same unfiltered CLIP produced roughly comparable image quality with a public ImageNet diffusion model."
+          },
+          {
+            "field": "explained.why_it_matters",
+            "problem": "The reference to a separate editing pipeline introduces a comparison the paper does not establish. The supported implementation claim is that the authors fine-tuned the diffusion model itself for inpainting.",
+            "paper_says": "Section 4.3 adds three RGB context channels and a mask channel to the diffusion model and fine-tunes it on examples with randomly erased regions."
+          }
+        ],
+        "notes": "The editor explicitly allows this pre-2023 precursor. Strong-followup is supported by the controlled guidance comparison, pairwise human evaluations, and inpainting demonstrations. The text-conditional 64×64 to 256×256 upsampler is documented. Whether it warrants the cascade tag depends on whether that tag tracks architectural use or a contribution to cascade design.",
+        "model": "codex default"
+      }
+    },
+    {
+      "step": "opus-resolve",
+      "output": {
+        "reason": "Broad precursor claim replaced by what the paper shows; inpainting fine-tuning no longer sequenced after the guidance comparison; the 300M Elo baseline identified as GLIDE (small); complex-prompt difficulty added; unsupported comparison to a separate editing pipeline removed.",
+        "edits": [
+          {
+            "field": "summary",
+            "old": "so it is an early precursor to both text-to-image guidance and diffusion-based editing.",
+            "new": "so it shows classifier-free guidance winning a human comparison for text-to-image diffusion and text-guided inpainting by fine-tuning the diffusion model itself."
+          },
+          {
+            "field": "explained.idea",
+            "old": "It then fine-tunes the same model to fill in masked image regions from a text prompt.",
+            "new": "Separately, the model is fine-tuned to fill in masked image regions from a text prompt."
+          },
+          {
+            "field": "explained.evidence",
+            "old": "In the appendix, for a 300M model,",
+            "new": "In the appendix, for GLIDE (small), a 300M model trained on the full dataset,"
+          },
+          {
+            "field": "explained.limitations",
+            "old": "The paper concedes that the model sometimes fails",
+            "new": "The paper notes that zero-shot generation can struggle with complex prompts, and concedes that the model sometimes fails"
+          },
+          {
+            "field": "explained.why_it_matters",
+            "old": ", rather than by a separate editing pipeline.",
+            "new": "."
+          }
+        ]
+      },
+      "on": "2026-12-15T12:55:55+00:00"
+    }
+  ],
+  "source": "https://arxiv.org/html/2112.10741",
+  "depth": "full-text",
+  "truncated": false,
+  "outcome": "published",
+  "reason": "held; resolved by Opus: Broad precursor claim replaced by what the paper shows; inpainting fine-tuning no longer sequenced after the guidance comparison; the 300M Elo baseline identified as GLIDE (small); complex-prompt difficulty added; unsupported comparison to a separate editing pipeline removed.",
+  "paper_id": "glide-2021"
+}

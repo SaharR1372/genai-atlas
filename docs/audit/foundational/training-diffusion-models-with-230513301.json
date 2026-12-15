@@ -1,0 +1,307 @@
+{
+  "candidate": "training-diffusion-models-with-230513301",
+  "arxiv": "2305.13301",
+  "title": "Training Diffusion Models with Reinforcement Learning",
+  "started": "2026-12-15T12:10:23.880851+00:00",
+  "claude_model": "sonnet",
+  "judge_model": "haiku",
+  "final_model": "opus",
+  "rounds": [
+    {
+      "step": "claude-draft",
+      "output": {
+        "decision": "include",
+        "reason": "In scope: policy-gradient RL fine-tuning of text-to-image diffusion models on black-box rewards. The editor selected it as a foundational precursor, so its pre-2023 date is not a reason to reject.",
+        "short": "DDPO",
+        "tier": "strong-followup",
+        "sections": [
+          "generation"
+        ],
+        "lines": [
+          "line-rl-alignment"
+        ],
+        "orgs": [
+          "University of California, Berkeley",
+          "Massachusetts Institute of Technology"
+        ],
+        "summary": "DDPO treats the multi-step denoising process as a multi-step MDP and applies policy gradient estimators (REINFORCE, and a PPO-style clipped importance-sampling variant) to fine-tune Stable Diffusion on black-box rewards. It outperforms reward-weighted regression baselines, and it adds a VLM-based reward (LLaVA description scored with BERTScore) for prompt alignment without human labels. It is a foundational precursor for RL alignment of image generators.",
+        "explained": {
+          "before": "Diffusion models were trained with a variational bound on log-likelihood, and most use cases do not care about likelihood. The existing way to optimize them for a downstream reward was reward-weighted likelihood: Lee et al. (2023) did a single round, which the paper treats as one iteration of reward-weighted regression (RWR). Fan and Lee (2023) had already given a policy-gradient derivation for diffusion, but with only a GAN-like discriminator reward. DPOK was concurrent work.",
+          "problem": "Exact likelihood of the final sample is intractable for a diffusion model, so standard RL algorithms are hard to apply. RWR weights an approximate variational bound on log-likelihood by reward, which the paper says is not theoretically justified and only optimizes the objective very approximately. Many useful rewards, such as file size, aesthetic quality, or prompt alignment, are also hard to specify through prompting or need large human labeling efforts.",
+          "idea": "Treat each denoising step as an action in a multi-step decision process. The policy is the per-step Gaussian reverse transition, so its likelihood and gradient are exact, and the reward arrives only at the final image. Policy gradient can then optimize any black-box reward directly. For prompt alignment, a vision-language model describes the generated image and the reward is the text similarity between that description and the prompt.",
+          "method": "The base model is Stable Diffusion v1.4. Only the UNet weights are fine-tuned, and the text encoder and autoencoder stay frozen. DDPO_SF uses the score-function (REINFORCE) estimator, with one gradient update per 256 collected samples. DDPO_IS uses an importance-sampling estimator with a PPO-style clipped surrogate (clip range 1e-4) and performs 4 gradient updates per iteration. Rewards are normalized per prompt. Classifier-free guidance is also applied during training (CFG training). Rewards are JPEG compressibility, JPEG incompressibility, the LAION aesthetic predictor, and a LLaVA description scored by BERTScore recall against the prompt. RWR and RWR_sparse serve as baselines.",
+          "evidence": "Figure 4 plots reward against the number of reward queries, and the paper reports that DDPO shows a clear advantage over RWR on all three tasks (compressibility, incompressibility, aesthetic quality). DDPO_IS slightly outperforms DDPO_SF. The two RWR weighting schemes are comparable. In Appendix E, more RWR interleaving helps up to a point, but RWR still cannot match DDPO's asymptotic performance. Appendix B compares against universal guidance on the aesthetic score for the single prompt 'wolf', averaged over 50 samples: base model 5.95 ± 0.03, universal guidance 6.14 ± 0.05, DDPO_IS at 20k reward queries 6.63 ± 0.03. Universal guidance takes almost 2 minutes per image, versus 4 seconds for a DDPO-finetuned model. Appendix C reports that DDPO_IS outperforms DPOK across the board on its four prompts with ImageReward, using one model for all four prompts and no KL regularization. The paper also reports that training on 45 animals and 3 activities generalizes to unseen animals, non-animal objects, and new activities such as 'taking an exam'. Evidence for generalization is largely qualitative, apart from the aesthetic-quality curves in Appendix F.",
+          "limitations": "The paper chose not to study overoptimization. It shows examples: incompressibility optimization degenerates into noise, and LLaVA is exploited with typographic attacks, for example the model writes 'sixx ttutttas' above eight turtles. It states there is no general-purpose method for preventing this, and for qualitative results it manually picked the last checkpoint before deterioration. The range of prompts was constrained, for example to animals performing activities. Prompt-alignment samples drifted toward a cartoon-like style that was not directly optimized.",
+          "why_it_matters": "This is an early, clear formulation of policy-gradient fine-tuning for text-to-image diffusion, which the atlas's reinforcement-learning alignment line builds on. It shows that treating denoising as a multi-step MDP beats reward-weighted likelihood, and that a VLM can supply a reward without extra human annotation. It also documents reward overoptimization as a failure mode."
+        }
+      }
+    },
+    {
+      "step": "judge-correctness",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "evidence (DPOK comparison) and method (fine-tuning scope)",
+            "problem": "Check 2(d) caveats are dropped. Appendix C says the DPOK numbers are 'taken directly from the paper, which only reports scores at one point in training (after 20k reward queries)'. The comparison also uses Stable Diffusion v1-5 instead of v1.4 and trains the UNet with LoRA 'for this experiment only, in order to match DPOK'. The draft says only that DDPO_IS 'outperforms DPOK across the board'. The method field says 'Only the UNet weights are fine-tuned' without noting the LoRA exception in Appendix C.",
+            "suggestion": "Add: 'Appendix C compares against DPOK's reported numbers at a single training point (20k reward queries). That comparison uses SD v1-5 with LoRA rather than full fine-tuning, and trains one model on four prompts with ImageReward as the reward and no KL regularization. Main experiments fine-tune only the UNet of SD v1.4 in full.' Keep the 'outperforms DPOK across the board' claim, but attach these caveats to it."
+          },
+          {
+            "field": "evidence (generalization sentence)",
+            "problem": "Check 2(b)/(c) conflation. The paper's 45-animal and 3-activity setup is for the image-prompt alignment run. The aesthetic run uses only the 45 animals (Section 6.1, Section 6.3). The draft merges these into one claim. Appendix F also says generalization to everyday objects holds 'to a lesser degree', which the draft omits. The paper calls the quantitative generalization evidence Appendix F, aesthetic only.",
+            "suggestion": "Rewrite as: 'Aesthetic-quality finetuning on 45 animals generalizes to unseen animals and, to a lesser degree, to everyday objects (Appendix F, aesthetic reward only). Prompt-alignment finetuning on 45 animals × 3 activities shows qualitative generalization to a new activity, \"taking an exam\". Quantitative evidence is limited to the aesthetic curves.'"
+          },
+          {
+            "field": "limitations",
+            "problem": "Check 5. The cartoon-style drift is listed as a limitation, but the paper does not concede it as one. Section 6.2 says it 'was not optimized for directly' and offers hypotheses about the pretraining distribution or the reward model. It is an observation, not a stated limitation, and the draft does not label it as the atlas's own.",
+            "suggestion": "Remove it from limitations, or label it as the atlas's observation: 'Atlas observation (not a paper-stated limitation): prompt-alignment samples became more cartoon-like, which the paper did not optimize for and attributes to either the pretraining distribution or the reward model (Section 6.2).'"
+          }
+        ],
+        "notes": "Checked novelty wording (no unsupported 'first' or 'only' claims; the 'early' formulation wording is acceptable), the numbers (5.95±0.03, 6.14±0.05, 6.63±0.03, 50 samples on prompt 'wolf', 2 minutes vs 4 seconds, 256 samples per iteration, 4 IS updates, clip 1e-4, 45 animals, 398 prompts not used), the mechanisms (frozen text encoder and autoencoder, UNet fine-tuned, Gaussian per-step policy), the idea (multi-step MDP plus policy gradient, central to the paper), and affiliations (both present in the paper). The 'overoptimization not studied' limitation is accurate. The 'sixx ttutttas' example and the typographic-attack wording are accurate. The fixes above are the only findings."
+      }
+    },
+    {
+      "step": "judge-clarity",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "explained.idea",
+            "problem": "Check 1: the idea has four sentences, not three. It also includes method mechanics (the per-step Gaussian reverse transition and exact likelihood) that belong in method, and it relies on 'multi-step decision process' before MDP is defined.",
+            "suggestion": "Replace with: \"Treat image generation as a multi-step decision process, where each denoising step is an action and the reward arrives only on the final image. Train it with policy gradient so any reward scored on that image can be optimized directly. For prompt alignment, a vision-language model describes the output, and the match between that description and the prompt is the reward.\" Move the Gaussian-transition and exact-likelihood point to method."
+          },
+          {
+            "field": "summary",
+            "problem": "Check 2: DDPO is never expanded. Missing glosses for Stable Diffusion, MDP, RWR (reward-weighted regression), VLM, LLaVA, and BERTScore.",
+            "suggestion": "Rewrite the first sentence as: \"DDPO (Denoising Diffusion Policy Optimization) treats the multi-step denoising process as a Markov decision process (MDP, a sequential decision model) and applies policy-gradient estimators, REINFORCE and a PPO-style clipped variant, to fine-tune Stable Diffusion (an open text-to-image diffusion model) on black-box rewards.\" Rewrite the second sentence so it reads: \"It outperforms reward-weighted regression (RWR) and adds a reward for prompt alignment: LLaVA (a vision-language model) describes each image, and BERTScore (a text-similarity metric) compares that description with the prompt, with no human labels.\""
+          },
+          {
+            "field": "explained.before",
+            "problem": "Check 2: DPOK is named as concurrent work with no gloss. Reward-weighted regression is abbreviated as RWR without saying what it does, so the reader cannot follow the 'one iteration' claim.",
+            "suggestion": "Write: \"DPOK (a concurrent reinforcement-learning fine-tuning method for diffusion models)\" and \"reward-weighted likelihood, which the paper treats as one iteration of reward-weighted regression (RWR: training on samples with each sample's loss weighted by its reward)\"."
+          },
+          {
+            "field": "explained.method",
+            "problem": "Check 2: Stable Diffusion v1.4, the LAION aesthetic predictor, LLaVA, BERTScore recall, and RWR_sparse are used without glosses. Some are repeated from the summary, so the gloss should be given once, at first use.",
+            "suggestion": "Write: \"Stable Diffusion v1.4 (an open text-to-image diffusion model)\", \"the LAION aesthetic predictor (a model that scores how visually pleasing an image is)\", and \"RWR_sparse (the second reward-weighted regression baseline)\". Keep the LLaVA and BERTScore glosses from the summary and do not repeat them."
+          },
+          {
+            "field": "explained.method",
+            "problem": "Check 6: DDPO_SF and DDPO_IS appear as method names without being tied to DDPO. Their relationship to the main name is never stated.",
+            "suggestion": "Write once: \"DDPO has two estimator variants: DDPO_SF (score-function, i.e., REINFORCE) and DDPO_IS (importance sampling with a PPO-style clipped surrogate).\" Then use only those names."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Check 3: the sentence 'base model 5.95 ± 0.03, universal guidance 6.14 ± 0.05, DDPO_IS at 20k reward queries 6.63 ± 0.03' holds six numbers and two comparisons. The aesthetic score has no scale, and the meaning of ± is not stated.",
+            "suggestion": "Split into: \"In Appendix B, on the LAION aesthetic score for the prompt 'wolf' (a 1-to-10 scale, higher is better, averaged over 50 samples), the base model scores 5.95 (± 0.03).\" Then: \"Universal guidance, a prior steering method, scores 6.14 (± 0.05).\" Then: \"DDPO_IS after 20,000 reward queries scores 6.63 (± 0.03).\" State whether ± is standard error or standard deviation."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Check 2: universal guidance, ImageReward, and reward queries are used without glosses. (DPOK is glossed in before and should not be glossed again here.)",
+            "suggestion": "Write: \"universal guidance (a method that steers a frozen diffusion model with an external loss at sampling time)\", \"ImageReward (a learned human-preference reward model)\", and \"reward queries (calls to the reward function during training)\" at first use."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Check 4: 'using one model for all four prompts and no KL regularization' is a training-setup detail. It belongs in method, not evidence.",
+            "suggestion": "Remove the clause from the evidence sentence and add it to method as: \"For the DPOK comparison, one model is trained for all four prompts with no KL regularization.\""
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "The first two sentences conflict: 'The paper chose not to study overoptimization' is followed by examples of overoptimization. Read aloud, the listener cannot tell whether the paper studies it.",
+            "suggestion": "Write: \"The paper does not study overoptimization systematically, but its examples show it: incompressibility optimization degenerates into noise, and LLaVA is exploited with typographic attacks, such as the model writing 'sixx ttutttas' above eight turtles.\""
+          },
+          {
+            "field": "explained.why_it_matters",
+            "problem": "Check 4: the field restates the summary (MDP beats reward-weighted likelihood, and a VLM supplies a reward without human annotation) and repeats the overoptimization point already made in limitations.",
+            "suggestion": "Replace with a consequence for the atlas: \"For the atlas's RL alignment line, this is the reference point: a later method that claims to beat policy-gradient fine-tuning should be compared with DDPO_IS on the same aesthetic and compressibility rewards.\""
+          }
+        ],
+        "notes": "The draft is clear in its structure and most of its claims are well placed, but it needs fixes. The main problems are an idea field with four sentences and method mechanics mixed in, many unglossed terms (DDPO itself is never expanded), a dense evidence sentence with six numbers, DDPO variants that are not tied to the main name, and a why_it_matters field that restates the summary and limitations. No factual accuracy was judged."
+      }
+    },
+    {
+      "step": "judge-placement",
+      "output": {
+        "verdict": "pass",
+        "findings": [
+          {
+            "field": "tier",
+            "problem": "The draft assigns strong-followup, which the atlas defines as an advance on an established line. DDPO predates the line's current core papers (Diffusion-DPO 2023-11, Flow-GRPO 2025-05) and is the work that established policy-gradient fine-tuning for diffusion, so 'follow-up' is a loose fit. Automation cannot assign core, so strong-followup is the highest permitted tier.",
+            "suggestion": "Keep strong-followup. Flag for human curator review as a possible core/landmark origin paper, since the summary calls it a foundational precursor. Do not change the tier automatically."
+          },
+          {
+            "field": "line-rl-alignment arc metadata",
+            "problem": "Flow-GRPO (2025-05) is labelled 'origin' of the line, but DDPO (2023) and Diffusion-DPO (2023-11) are earlier papers in the same bet. The origin label is inconsistent with the dates in the atlas.",
+            "suggestion": "Outside this draft's fields. Recommend the line curator review the 'origin' label, and consider DDPO as the earlier reference for policy-gradient diffusion RL."
+          }
+        ],
+        "notes": "Check 1 (uses vs. contributes), line-rl-alignment: contributes. DDPO's central contribution is a new policy-gradient formulation for diffusion denoising as a multi-step MDP (DDPO_SF and DDPO_IS), compared against reward-weighted regression baselines. It is not merely using RL or a reward. The VLM-based reward is a secondary contribution that also sits on the RL-alignment bet, since it supplies the reward being optimized.\n\nCheck 2 (missing line): none. The paper's central idea is the RL alignment bet. Guidance (universal guidance comparison and CFG training) and VLM-reward ideas are secondary and do not warrant separate lines. The VLM reward does not fit the unified-models or vlm sections.\n\nCheck 3 (sections): 'generation' is correct. The main contribution is fine-tuning text-to-image diffusion (Stable Diffusion v1.4). No other section applies.\n\nCheck 4 (tier): see finding. strong-followup is the highest permitted non-core tier, and the paper has quantitative comparisons against RWR and DPOK, so the tier is defensible. Evidence for generalization is mostly qualitative, which keeps it from a higher tier.\n\nCheck 5 (duplicate): DDPO is not already in the line. The arc lists Flow-GRPO, DiffusionNFT, Diffusion-DPO and EditScore, with no DDPO entry. No duplicate.\n\nCheck 6 (scope): in scope. It is image generation with no video, 3D, audio or agent component. It is not a narrow application, since the method is general across black-box rewards.\n\nSummary: placement is right. The only open point is the tier, which is a judgment call for the human curator rather than a placement error."
+      }
+    },
+    {
+      "step": "claude-revise-judges",
+      "output": {
+        "decision": "include",
+        "reason": "In scope: policy-gradient RL fine-tuning of text-to-image diffusion models on black-box rewards. The editor selected it as a foundational precursor, so its pre-2023 date is not a reason to reject. Reviewer fixes were applied where the paper supports them: DPOK-comparison caveats, the split of generalization evidence between aesthetic and prompt-alignment runs, relabeling the cartoon drift as an atlas observation, and clarity edits. The reviewer's tier and line-metadata notes are kept as a flag for curators: strong-followup stays, and a human may consider it a landmark origin paper.",
+        "short": "DDPO",
+        "tier": "strong-followup",
+        "sections": [
+          "generation"
+        ],
+        "lines": [
+          "line-rl-alignment"
+        ],
+        "orgs": [
+          "University of California, Berkeley",
+          "Massachusetts Institute of Technology"
+        ],
+        "summary": "DDPO (Denoising Diffusion Policy Optimization) treats the multi-step denoising process as a Markov decision process (MDP, a sequential decision model) and applies policy-gradient estimators, REINFORCE and a PPO-style clipped variant, to fine-tune Stable Diffusion (an open text-to-image diffusion model) on black-box rewards. It outperforms reward-weighted regression (RWR) and adds a reward for prompt alignment: LLaVA (a vision-language model) describes each image, and BERTScore (a text-similarity metric) compares that description with the prompt, with no human labels. It is a foundational precursor for RL alignment of image generators.",
+        "explained": {
+          "before": "Diffusion models were trained with a variational bound on log-likelihood, and most use cases do not care about likelihood. The existing way to optimize them for a downstream reward was reward-weighted likelihood: Lee et al. (2023) did a single round, which the paper treats as one iteration of reward-weighted regression (RWR: training on samples with each sample's loss weighted by its reward). Fan and Lee (2023) had already given a policy-gradient derivation for diffusion, but with only a GAN-like discriminator reward. DPOK (a concurrent reinforcement-learning fine-tuning method for diffusion models) was concurrent work.",
+          "problem": "Exact likelihood of the final sample is intractable for a diffusion model, so standard RL algorithms are hard to apply. RWR weights an approximate variational bound on log-likelihood by reward, which the paper says is not theoretically justified and only optimizes the objective very approximately. Many useful rewards, such as file size, aesthetic quality, or prompt alignment, are also hard to specify through prompting or need large human labeling efforts.",
+          "idea": "Treat image generation as a multi-step decision process, where each denoising step is an action and the reward arrives only on the final image. Train it with policy gradient so any reward scored on that image can be optimized directly. For prompt alignment, a vision-language model describes the output, and the match between that description and the prompt is the reward.",
+          "method": "The base model is Stable Diffusion v1.4 (an open text-to-image diffusion model). In the main experiments only the UNet weights are fine-tuned, in full, and the text encoder and autoencoder stay frozen. The policy is the per-step Gaussian reverse transition, so its likelihood and gradient are exact. DDPO has two estimator variants: DDPO_SF (score-function, i.e., REINFORCE), with one gradient update per 256 collected samples, and DDPO_IS (importance sampling with a PPO-style clipped surrogate, clip range 1e-4), with 4 gradient updates per iteration. Rewards are normalized per prompt. Classifier-free guidance is also applied during training (CFG training). Rewards are JPEG compressibility, JPEG incompressibility, the LAION aesthetic predictor (a model that scores how visually pleasing an image is), and a LLaVA description scored by BERTScore recall against the prompt. RWR and RWR_sparse (the second reward-weighted regression baseline) serve as baselines. For the DPOK comparison, the setup differs: Stable Diffusion v1-5 with LoRA, one model trained for all four prompts, ImageReward as the reward, and no KL regularization.",
+          "evidence": "Figure 4 plots reward against the number of reward queries (calls to the reward function during training), and the paper reports that DDPO shows a clear advantage over RWR on all three tasks (compressibility, incompressibility, aesthetic quality). DDPO_IS slightly outperforms DDPO_SF. The two RWR weighting schemes are comparable. In Appendix E, more RWR interleaving helps up to a point, but RWR still cannot match DDPO's asymptotic performance. In Appendix B, on the LAION aesthetic score for the prompt 'wolf' (the scale is not stated in this appendix, though the annotations range from 1 to 10; mean over 50 samples, with ± one standard error), the base model scores 5.95 (± 0.03). Universal guidance (a method that steers a frozen diffusion model with an external loss at sampling time) scores 6.14 (± 0.05). DDPO_IS after 20k reward queries scores 6.63 (± 0.03). Universal guidance takes almost 2 minutes per image, versus 4 seconds for a DDPO-finetuned model. Appendix C reports that DDPO_IS outperforms DPOK across the board on its four prompts using ImageReward (a learned human-preference reward model). Caveats: the DPOK numbers are taken from its paper at a single training point (20k reward queries), and DDPO there uses SD v1-5 with LoRA rather than full fine-tuning. Aesthetic-quality finetuning on 45 animals generalizes to unseen animals and, to a lesser degree, to everyday objects (Appendix F, aesthetic reward only). Prompt-alignment finetuning on 45 animals by 3 activities shows qualitative generalization to a new activity, 'taking an exam'. Quantitative generalization evidence is limited to the aesthetic curves.",
+          "limitations": "The paper does not study overoptimization systematically, but its examples show it: incompressibility optimization degenerates into noise, and LLaVA is exploited with typographic attacks, such as the model writing 'sixx ttutttas' above eight turtles. It states there is no general-purpose method for preventing this, and for qualitative results it manually picked the last checkpoint before deterioration. The range of prompts was constrained, for example to animals performing activities. Atlas observation (not a paper-stated limitation): prompt-alignment samples became more cartoon-like, which the paper did not optimize for and attributes to either the pretraining distribution or the reward model (Section 6.2).",
+          "why_it_matters": "For the atlas's RL alignment line, this is a reference point: a later method that claims to beat policy-gradient fine-tuning of diffusion models can be compared with DDPO_IS on the same aesthetic and compressibility rewards. Its RWR comparison also shows what the multi-step formulation buys over reward-weighted likelihood."
+        }
+      }
+    },
+    {
+      "step": "gpt-review-1",
+      "output": {
+        "verdict": "revise",
+        "in_scope": true,
+        "issues": [
+          {
+            "field": "reason",
+            "problem": "The draft repeats the pre-2023 date as a bibliographic fact. Keep the editor’s designation of the paper as a foundational precursor and omit the unverified original date.",
+            "paper_says": "The supplied arXiv header identifies version 4 and dates it 04 Jan 2024. The editor’s note explicitly makes date irrelevant to the scope decision."
+          },
+          {
+            "field": "summary, explained.method",
+            "problem": "Both fields call Stable Diffusion an open model. The supplied text does not establish that claim.",
+            "paper_says": "Section 6.1 identifies Stable Diffusion v1.4 as the main base model. Appendix C specifies Stable Diffusion v1-5 for the DPOK comparison."
+          },
+          {
+            "field": "summary",
+            "problem": "Qualify “no human labels” as no additional human annotation for the prompt-alignment experiment. Also keep the foundational-precursor wording tied to the atlas editor’s classification instead of presenting it as a claim about the field’s history.",
+            "paper_says": "The VLM-based alignment experiment requires no additional data collection or human annotation. The separate LAION aesthetics predictor was trained on 176,000 human image ratings. The related-work section describes prior policy-gradient work for diffusion and identifies DPOK as concurrent."
+          },
+          {
+            "field": "explained.before",
+            "problem": "Calling reward-weighted likelihood “the existing way” implies exclusivity. The parenthetical also describes RWR as weighting each loss by the raw reward.",
+            "paper_says": "Lee et al. used a single round of reward-weighted likelihood, which the paper treats as one RWR iteration. The RWR variants use exponentiated rewards or binary weights based on a reward threshold. The paper also discusses prior policy-gradient work using a discriminator reward."
+          },
+          {
+            "field": "explained.idea",
+            "problem": "Specify what the action is in the MDP. The draft identifies the action with the entire denoising step.",
+            "paper_says": "The state contains the prompt, timestep, and current noisy sample. The action is the next, less noisy sample drawn from the reverse transition. Reward is assigned at the end and may depend on both the final image and the prompt."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "The DPOK caveats and the split between qualitative alignment transfer and quantitative aesthetic transfer are fixed. The DPOK sentence still blurs the training reward and evaluation metrics. The generation timing also needs its hardware and comparison setting.",
+            "paper_says": "Appendix C trains with ImageReward and evaluates with both ImageReward and the LAION aesthetics predictor. The reported DPOK scores come from its paper at 20k reward queries and are averaged over 50 samples per prompt. Appendix B reports almost two minutes per image for universal guidance on an NVIDIA A100 and four seconds for standard generation, with a DDPO-finetuned model given as an example."
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "Relabeling the cartoon-like shift does not fix the causal overstatement. Describe the shift as an observation from the paper and the explanations as hypotheses. Include the stated dependence of the alignment reward on what LLaVA can recognize and the limited VLM question tested.",
+            "paper_says": "Nearly all samples became more cartoon-like or artistic during alignment fine-tuning. The authors hypothesize that the pretraining distribution or LLaVA’s recognition of simpler images could explain the shift. The reward reflects prompt details to the extent that they are legible to the VLM. The authors propose broadening both the questions posed to the VLM and the prompt distribution."
+          },
+          {
+            "field": "explained.why_it_matters",
+            "problem": "The wording credits the RWR performance gap to the multi-step formulation alone. The comparison also changes how frequently each method collects fresh samples.",
+            "paper_says": "Appendix E identifies both the optimization objective and the sampling schedule as differences between DDPO and RWR. Increasing RWR interleaving helps up to a point, but none of the tested schedules matches DDPO’s asymptotic performance."
+          }
+        ],
+        "notes": "The tier rationale remains unresolved. The paper shows a clear advance over prior reward-weighted alignment methods and builds on earlier policy-gradient diffusion work. To retain strong-followup, tie it to that established line and the reported comparisons. If line-rl-alignment refers specifically to the then-new line of policy-gradient alignment for text-to-image models, emerging fits better. The editor’s precursor designation supports inclusion and does not settle the tier.",
+        "model": "codex default"
+      }
+    },
+    {
+      "step": "claude-revise-1",
+      "output": {
+        "decision": "include",
+        "reason": "In scope: policy-gradient RL fine-tuning of text-to-image diffusion models on black-box rewards. The atlas editor designated it a foundational precursor for the teaching path, so scope was judged by topic only. Reviewer points were checked against the paper and applied: the date remark is removed, \"open\" is dropped from the Stable Diffusion description, \"no human labels\" is qualified to no additional human annotation for the alignment experiment, the RWR framing is corrected (exponentiated or thresholded rewards, not exclusive), the MDP action is stated precisely, the DPOK and timing details are completed, the cartoon shift is framed as an observation with hypotheses, and the RWR gap is no longer credited to the multi-step formulation alone. Tier stays strong-followup because the paper reports a clear advantage over RWR (including multi-round RWR) on three reward tasks and favorable comparisons to universal guidance and DPOK, on a line that builds on earlier policy-gradient work for diffusion. A curator may reconsider the tier given the narrow prompt sets.",
+        "short": "DDPO",
+        "tier": "strong-followup",
+        "sections": [
+          "generation"
+        ],
+        "lines": [
+          "line-rl-alignment"
+        ],
+        "orgs": [
+          "University of California, Berkeley",
+          "Massachusetts Institute of Technology"
+        ],
+        "summary": "DDPO (Denoising Diffusion Policy Optimization) casts multi-step denoising as a Markov decision process (MDP, a sequential decision model) and applies policy-gradient estimators, REINFORCE and a PPO-style clipped importance-sampling variant, to fine-tune Stable Diffusion on black-box rewards. It outperforms reward-weighted regression (RWR) and adds a prompt-alignment reward in which LLaVA (a vision-language model) describes each image and BERTScore compares that description with the prompt, needing no additional data collection or human annotation for that experiment. The atlas editor selected it as a foundational precursor for RL alignment of image generators.",
+        "explained": {
+          "before": "Diffusion models were trained with a variational bound on log-likelihood, and most use cases do not care about likelihood. One prior approach to optimizing them for a downstream reward was reward-weighted likelihood: Lee et al. (2023) used a single round, which the paper treats as one iteration of reward-weighted regression (RWR: training on samples with the denoising loss weighted by either exponentiated rewards or binary weights from a reward threshold). Fan and Lee (2023) had already given a policy-gradient derivation for diffusion, but with only a GAN-like discriminator reward. DPOK, a concurrent policy-gradient method for text-to-image diffusion, was developed at the same time.",
+          "problem": "Exact likelihood of the final sample is intractable for a diffusion model, so standard RL algorithms are hard to apply. RWR weights an approximate variational bound on log-likelihood by reward, which the paper says is not theoretically justified and only optimizes the objective very approximately. Many useful rewards, such as file size, aesthetic quality, or prompt alignment, are also hard to specify through prompting or need large human labeling efforts.",
+          "idea": "Treat image generation as a multi-step decision process. The state is the prompt, the timestep and the current noisy sample, and the action is the next, less noisy sample drawn from the reverse transition. The reward arrives only at the end and can depend on the final image and the prompt, so policy gradient can optimize any such reward directly. For prompt alignment, a vision-language model describes the output, and the match between that description and the prompt is the reward.",
+          "method": "The base model is Stable Diffusion v1.4. In the main experiments only the UNet weights are fine-tuned, in full, and the text encoder and autoencoder stay frozen. The policy is the per-step Gaussian reverse transition, so its likelihood and gradient are exact. DDPO has two estimator variants: DDPO_SF (score-function, i.e., REINFORCE), with one gradient update per 256 collected samples, and DDPO_IS (importance sampling with a PPO-style clipped surrogate, clip range 1e-4), with 4 gradient updates per iteration. Rewards are normalized per prompt. Classifier-free guidance is also applied during training (CFG training). Rewards are JPEG compressibility, JPEG incompressibility, the LAION aesthetic predictor (a linear model on CLIP embeddings trained on 176,000 human image ratings), and a LLaVA description scored by BERTScore recall against the prompt. RWR and RWR_sparse (the binary-weight reward-weighted regression baseline) serve as baselines. For the DPOK comparison the setup differs: Stable Diffusion v1-5 with LoRA, a learning rate of 3e-4, one model trained for all four prompts, ImageReward as the training reward, and no KL regularization.",
+          "evidence": "Figure 4 plots reward against the number of reward queries (calls to the reward function during training), and the paper reports that DDPO shows a clear advantage over RWR on all three tasks (compressibility, incompressibility, aesthetic quality). DDPO_IS slightly outperforms DDPO_SF, which the paper attributes likely to its increased number of optimization steps. The two RWR weighting schemes are comparable. In Appendix E, more RWR interleaving helps up to a point, but RWR still cannot match DDPO's asymptotic performance at any level of interleaving. In Appendix B, on the LAION aesthetic score for the prompt 'wolf' (mean and one standard error over 50 samples), the base model scores 5.95 (± 0.03), universal guidance (a method that steers a frozen diffusion model with an external loss at sampling time) scores 6.14 (± 0.05), and DDPO_IS after 20k reward queries scores 6.63 (± 0.03). On an NVIDIA A100 GPU, universal guidance takes almost 2 minutes per image, versus 4 seconds for standard generation, for which a DDPO-finetuned model is given as an example. Appendix C trains with ImageReward and evaluates with both ImageReward and the LAION aesthetic predictor on four DPOK prompts, and reports that DDPO_IS outperforms DPOK across the board without KL regularization. Caveats: the DPOK numbers are taken from its paper at a single training point (20k reward queries), scores are averaged over 50 samples per prompt, and the DDPO run uses SD v1-5 with LoRA rather than full fine-tuning. Quantitative generalization evidence is limited to the aesthetic reward (Appendix F): finetuning on 45 animals generalizes very well to 38 unseen animals and to a lesser degree to 50 everyday objects. For prompt alignment, generalization to a new activity, 'taking an exam', is shown qualitatively only.",
+          "limitations": "The paper chose not to study overoptimization systematically, but its examples show it: incompressibility optimization degenerates into high-frequency noise, and LLaVA is exploited with typographic attacks, such as the model writing 'sixx ttutttas' above eight turtles. It states there is no general-purpose method for preventing this, and for qualitative results it manually picked the last checkpoint before deterioration. The alignment reward reflects prompt details only to the extent that they are legible to the VLM, and only one simple question ('what is happening in this image?') was tested. The range of prompts was constrained, for example to animals performing activities, and the authors propose broadening both the VLM questions and the prompt distribution. Separately, the paper observes that nearly all alignment samples became more cartoon-like or artistic, which was not optimized for directly; the authors only hypothesize that this reflects the pretraining distribution or that LLaVA recognizes simpler images more easily.",
+          "why_it_matters": "For the atlas's RL alignment line, this is a reference point: a later method that claims to beat policy-gradient fine-tuning of diffusion models can be compared with DDPO_IS on the same aesthetic and compressibility rewards. The RWR comparison shows a gap in favor of the policy-gradient method, but the paper itself notes that the two differ in both objective and how often fresh samples are collected, and that tuning RWR's interleaving narrows but does not close the gap."
+        }
+      }
+    },
+    {
+      "step": "gpt-review-2",
+      "output": {
+        "verdict": "revise",
+        "in_scope": true,
+        "issues": [
+          {
+            "field": "explained.before",
+            "problem": "The parenthetical still reads as an exhaustive definition of RWR, despite the revision reason saying the two weighting schemes are examples.",
+            "paper_says": "Section 4.2 defines RWR as weighting the denoising loss by a function of the sample's reward. It presents exponentiated rewards as a standard scheme and binary thresholding as a simplified scheme evaluated in the paper."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Limit the claim about RWR interleaving to the settings evaluated in the ablation. The current wording can be read as ruling out every possible setting.",
+            "paper_says": "Appendix E.2 varies the number of RWR samples collected per iteration while holding gradient updates per iteration fixed. Increased interleaving helps up to a point, and none of the tested settings matches DDPO's asymptotic performance."
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "The claim that only one VLM question was tested goes beyond the reported evidence. Say that the paper illustrates the reward with one question.",
+            "paper_says": "Section 5.3 shows one simple question in Figure 2, “what is happening in this image?”, and Section 7 proposes expanding the questions posed to the VLM."
+          }
+        ],
+        "notes": "The strong-followup tier is supported by the comparison with both RWR variants across three reward tasks and the paper's connection to earlier policy-gradient work on diffusion. Add the main prompt-alignment result to the evidence field. Section 6.2 reports that images became more faithful to the training prompts and that BERTScore recall also improved. Keep that quantitative training result distinct from the qualitative evidence on unseen alignment prompts.",
+        "model": "codex default"
+      }
+    },
+    {
+      "step": "opus-resolve",
+      "output": {
+        "reason": "RWR weighting schemes given as examples; interleaving claim limited to the tested settings; the VLM reward described as illustrated with one question.",
+        "edits": [
+          {
+            "field": "explained.before",
+            "old": "(RWR: training on samples with the denoising loss weighted by either exponentiated rewards or binary weights from a reward threshold)",
+            "new": "(RWR: training on samples with the denoising loss weighted by a function of the reward, for example exponentiated rewards or binary weights from a reward threshold)"
+          },
+          {
+            "field": "explained.evidence",
+            "old": "but RWR still cannot match DDPO's asymptotic performance at any level of interleaving.",
+            "new": "but none of the tested interleaving settings matches DDPO's asymptotic performance."
+          },
+          {
+            "field": "explained.limitations",
+            "old": "and only one simple question ('what is happening in this image?') was tested.",
+            "new": "and the paper illustrates the reward with one simple question ('what is happening in this image?')."
+          }
+        ]
+      },
+      "on": "2026-12-15T12:56:21+00:00"
+    }
+  ],
+  "source": "https://arxiv.org/html/2305.13301",
+  "depth": "full-text",
+  "truncated": false,
+  "outcome": "published",
+  "reason": "held; resolved by Opus: RWR weighting schemes given as examples; interleaving claim limited to the tested settings; the VLM reward described as illustrated with one question.",
+  "paper_id": "ddpo-2023"
+}

@@ -1,0 +1,315 @@
+{
+  "candidate": "progressive-distillation-for-fast-220200512",
+  "arxiv": "2202.00512",
+  "title": "Progressive Distillation for Fast Sampling of Diffusion Models",
+  "started": "2026-12-15T12:31:17.540686+00:00",
+  "claude_model": "sonnet",
+  "judge_model": "haiku",
+  "final_model": "opus",
+  "rounds": [
+    {
+      "step": "claude-draft",
+      "output": {
+        "decision": "include",
+        "reason": "In scope: image diffusion sampling efficiency. The editor selected it as a foundational precursor, so the pre-2023 date is not a reason to reject. It introduces progressive distillation and v-prediction, both transferable ideas.",
+        "short": "Progressive Distillation",
+        "tier": "watchlist",
+        "sections": [
+          "generation"
+        ],
+        "lines": [
+          "line-one-step-objectives",
+          "line-guidance-sampling"
+        ],
+        "orgs": [
+          "Google Research, Brain team"
+        ],
+        "summary": "The paper distills a deterministic DDIM diffusion sampler into a student that takes half as many steps. It repeats this until the sampler needs as few as 4 steps, or even 1. It also proposes v-prediction and new loss weightings that stay stable at low signal-to-noise ratio. The atlas keeps it as a foundational precursor to few-step generation.",
+        "explained": {
+          "before": "Diffusion models gave strong image quality, but unconditional and class-conditional generation needed hundreds or thousands of network evaluations per sample. Earlier fast-sampling work adjusted samplers or noise schedules after training. Luhman and Luhman distilled a DDIM teacher into a one-step student, but that required building a dataset by running the teacher at its full step count.",
+          "problem": "Sampling cost was the main barrier to using diffusion models in practice. Standard epsilon-prediction with SNR-weighted loss also breaks down at very low signal-to-noise ratio. At zero SNR it gives no loss weight and no link between the epsilon prediction and the data prediction. That makes it unsuitable for distilling down to few steps.",
+          "idea": "Train a student, initialized as a copy of the teacher, so that one DDIM step matches two teacher DDIM steps. Then make the student the new teacher and repeat, halving the step count each round. The target for the student is solved in closed form from the two-step teacher output, and a stable parameterization (x, x plus epsilon combined, or v) keeps training well-behaved at low SNR.",
+          "method": "The teacher is a normally trained diffusion model with a U-Net. Each round trains a student initialized from the teacher with the usual denoising loss. The target is the x-prediction that makes one student DDIM step land where two teacher DDIM steps land (Appendix G). Training is in discrete time, with the highest time index at SNR zero. The paper proposes three output parameterizations: x, a combined (x, epsilon), and v = alpha*epsilon - sigma*x. It proposes two loss weightings, truncated SNR and SNR+1. Each round uses 50k updates, or 100k for the 2- and 1-step rounds.",
+          "evidence": "On CIFAR-10 the paper reports FID 3.0 at 4 steps, and at 1, 2 and 8 steps it reports FID 9.12, 4.51 and 2.57. The same table lists Luhman and Luhman one-step knowledge distillation at 9.36 and DDIM at 13.36 with 10 steps, 6.84 with 20, 4.67 with 50 and 4.16 with 100. Experiments cover CIFAR-10, 64x64 ImageNet, 128x128 LSUN bedrooms and LSUN Church-Outdoor. The distilled models give near-optimal FID down to 4 or 8 steps, and sample quality degrades more at 2 or 1 steps. The ablation on unconditional CIFAR-10 (Table 1) shows the parameterizations and weightings land close together, with results noisy to about plus or minus 0.1 FID. The exception is epsilon-prediction with truncated-SNR weighting, which diverges. CIFAR-10 results average 4 seeds, and the larger datasets use a single run. The paper says distilling to 4 steps costs about the same as, or less than, training the original model.",
+          "limitations": "The paper itself notes that distilled students lose generality, because they are evaluated only at a small discrete set of times. It says quality degrades relatively quickly at 2 or 1 steps. It says the method relies on a deterministic sampler such as DDIM. A multi-step stochastic DDPM sampler cannot be distilled into a few-step one without losing fidelity. It limits itself to students with the same architecture and size as the teacher, and to images. Smaller students and other modalities such as audio are left as future work.",
+          "why_it_matters": "This is an early, clearly stated recipe for natively reducing diffusion sampling to a few steps through repeated distillation. It also introduced v-prediction, which later diffusion and flow work builds on. The atlas can use it as a baseline to compare later few-step objectives and sampler work against."
+        }
+      }
+    },
+    {
+      "step": "judge-correctness",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "why_it_matters",
+            "problem": "Check 6 (unsupported facts). The claim that later diffusion and flow work builds on the v-prediction parameterization is not in the paper text. The paper does not discuss any later work.",
+            "suggestion": "Remove the claim about later work. Say only what the paper states: it proposes v = alpha*epsilon - sigma*x as one stable parameterization, Section 4, and finds it the most stable option in the Table 1 ablation (Section 5.1, Appendix D)."
+          },
+          {
+            "field": "why_it_matters",
+            "problem": "Check 1 (priority wording). 'It also introduced v-prediction' is a priority claim. The paper's related work does not discuss earlier v-prediction work, so the claim is not contradicted, but 'introduced' goes beyond the paper's wording, which is 'we proposed various alternative parameterizations'.",
+            "suggestion": "Use 'proposes' in place of 'introduced', and tie it to the paper's own framing: 'proposes x-, (x, epsilon)-, and v-parameterizations that remain stable under distillation'."
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 2(b,d). The Table 1 ablation is run on undistilled models trained from scratch, not on distilled students, and it is averaged over 3 random seeds. The draft leaves out both caveats and places the ablation next to the distillation results, which may imply it tests distilled models.",
+            "suggestion": "Add: 'Table 1 is an ablation on undistilled unconditional CIFAR-10 models trained from scratch, averaged over 3 seeds (Section 5.1); it tests the parameterizations without distillation.'"
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 2(d). The paper states the ±0.1 noise level for Table 1 as a general statement about the table, which reports FID and Inception Score. The draft attributes it to FID only.",
+            "suggestion": "Write: 'results vary by about ±0.1 due to training noise' and do not limit the figure to FID."
+          },
+          {
+            "field": "method",
+            "problem": "Check 3 (stage). The paper says the discrete-time, zero-SNR schedule is used 'always' for progressive distillation and that it is 'unlike our procedure for training the original model'. The draft states 'Training is in discrete time' as a general property of the method, which blurs the distillation stage with original-model training.",
+            "suggestion": "Write: 'Progressive distillation always runs in discrete time, with the highest index at SNR zero (alpha_1 = 0), matching the test-time noise input. Original-model training uses continuous time.'"
+          },
+          {
+            "field": "problem",
+            "problem": "Check 2/wording. The paper calls sampling speed 'a major barrier', not 'the main barrier'. The draft strengthens the claim beyond the source.",
+            "suggestion": "Use the paper's wording: 'Sampling speed is a major barrier to practical adoption of diffusion models.'"
+          }
+        ],
+        "notes": "I checked every number in the draft against Table 1, Table 2, Figure 4, Table 3 and the Appendix E settings. The CIFAR-10 FIDs (3.00 at 4 steps, 9.12 at 1, 4.51 at 2, 2.57 at 8), the Luhman and DDIM rows, the 50k/100k update counts, the three parameterizations and the two loss weightings are all correct. The method and limitations sections match the paper's text, including Appendix G on the loss of generality and on the DDPM composition. The main issues are one unsupported claim about later work, a priority-style wording (\"introduced\"), and a few missing caveats on the ablation and the discrete-time setting."
+      }
+    },
+    {
+      "step": "judge-clarity",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "idea",
+            "problem": "Check 1 (repeat test) and Check 4 (field job). Three sentences, but the third packs in a closed-form target and three parameterizations (x, x plus epsilon, v). That is method mechanics, and a listener cannot repeat it after one hearing.",
+            "suggestion": "Replace with: \"Train a student to match two teacher denoising steps in a single step, then make it the new teacher and repeat, halving the steps each round. Stable output targets keep this working at very low noise levels.\" Move the closed-form target and the three parameterizations to method, where they already partly appear."
+          },
+          {
+            "field": "before, summary, method, evidence, limitations",
+            "problem": "Check 2 (missing glosses). Unexplained terms: DDIM, DDPM, Luhman and Luhman's one-step distillation, v-prediction, the truncated-SNR and SNR+1 weightings, and LSUN. None is glossed at first use.",
+            "suggestion": "Gloss at first use, for example: \"DDIM (a deterministic diffusion sampler)\", \"DDPM (the stochastic multi-step sampler)\", \"Luhman and Luhman (a one-step distillation method for diffusion)\", \"v-prediction (a parameterization that predicts a blend of noise and image)\", \"truncated-SNR and SNR+1 (two loss weightings)\", \"LSUN (a large scene-image dataset family)\"."
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 3 (numbers). The CIFAR-10 sentence holds seven numbers and gives FID 3.0 at 4 steps with no comparison. The Luhman/DDIM sentence holds eight numbers in one sentence. \"Near-optimal FID\" is vague and has no comparison value.",
+            "suggestion": "Split into single-comparison sentences: \"On CIFAR-10 at 4 steps, the distilled model reaches FID 3.0 (lower is better). At 1 step it reaches FID 9.12, against 9.36 for Luhman and Luhman's one-step distillation.\" Then: \"DDIM needs 100 steps to reach FID 4.16, and 10 steps gives 13.36.\" Replace \"near-optimal FID\" with the specific FID value and the teacher value it is compared with."
+          },
+          {
+            "field": "limitations",
+            "problem": "Check 4 (repetition). \"Quality degrades relatively quickly at 2 or 1 steps\" repeats the evidence sentence \"sample quality degrades more at 2 or 1 steps\".",
+            "suggestion": "Delete the degradation sentence from limitations, or delete it from evidence and keep only the concession in limitations. Keep the limitation in one place, such as: \"Quality at 1 or 2 steps falls below the 4- and 8-step results (see evidence).\""
+          },
+          {
+            "field": "why_it_matters",
+            "problem": "Check 4 (restates summary). \"Repeated distillation to reduce sampling to a few steps\" repeats the summary, and \"introduced v-prediction\" repeats the summary's \"proposes v-prediction\". \"Clearly stated\" is evaluative filler, and \"natively\" is unclear.",
+            "suggestion": "Replace with a consequence for the atlas: \"For this atlas, it is the reference point for any few-step method built by distillation. Readers comparing later flow or distillation objectives should check them against its v-prediction target and its step-halving schedule.\""
+          },
+          {
+            "field": "summary, explained (whole entry)",
+            "problem": "Check 6 (one name). The method is never called \"Progressive Distillation\" in summary or explained. It is called \"the paper\", \"the distilled models\" and \"the method\" instead, while short is the name.",
+            "suggestion": "Open the summary with the name: \"Progressive Distillation distills a deterministic DDIM sampler into a student that takes half as many steps.\" Use \"Progressive Distillation\" wherever the method is named in method, evidence and limitations, instead of \"the paper\" or \"the method\"."
+          },
+          {
+            "field": "explained.idea, explained.method",
+            "problem": "Check 4 (same point in two fields). \"Then make the student the new teacher and repeat\" appears in idea, and method describes the same round structure again.",
+            "suggestion": "Keep the round-by-round loop in method only. In idea, state only the core bet: one student step replaces two teacher steps, applied repeatedly."
+          },
+          {
+            "field": "explained.problem, explained.evidence",
+            "problem": "Check 5 (vague words). \"Stable\", \"well-behaved\" and \"degrades more\" stand in for facts that the draft could state with numbers or named outcomes.",
+            "suggestion": "Name the outcome: in problem, \"At zero SNR, the epsilon-prediction loss gives zero weight, so training cannot use it.\" In evidence, \"degrades more\" becomes the FID value at 1 and 2 steps, with the comparison."
+          }
+        ],
+        "notes": "The draft is mostly well organized, with each field doing roughly its job and no bullets or hype. The main failures are the dense idea field, unglossed paper-specific terms, number-heavy evidence sentences with no comparisons, one repeated caveat, a why_it_matters that restates the summary, and the method never being called by its short name. None of these is a factual judgment; the fixes are all wording and structure."
+      }
+    },
+    {
+      "step": "judge-placement",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "lines: line-guidance-sampling",
+            "problem": "Fails the uses-vs-contributes test. The paper proposes no guidance formulation, no stochasticity change and no inference-time step-schedule method. It distills a DDIM sampler into the weights so fewer steps are needed at inference. It uses a deterministic sampler but does not contribute to the guidance and sampling bet, which is about gaining quality at inference time without retraining.",
+            "suggestion": "Remove line-guidance-sampling."
+          },
+          {
+            "field": "lines: line-one-step-objectives",
+            "problem": "Placement is defensible but only as a contrast case. The line's bet is to train few-step models natively, and this paper is the distill-afterwards recipe that the line defines itself against. Its contribution is partly on the objective side: the v-prediction parameterization and the truncated-SNR and SNR+1 weightings are built to stay stable at very low SNR. The atlas already files the distillation-based SANA-Sprint as a contrast case in this line, so the same treatment fits here. The line should note the paper as a distillation precursor, not as a member of the native-training arc.",
+            "suggestion": "Keep line-one-step-objectives, labelled as the distillation contrast and precursor (the same role SANA-Sprint plays). Do not present it as native few-step training."
+          },
+          {
+            "field": "tier",
+            "problem": "'watchlist' is too low for a clearly evidenced, widely built-on advance. It reports a full ablation with several seeds on CIFAR-10 and a clear FID trajectory from 1 to 8 steps. The atlas also ranks the closest distillation contrast case, SANA-Sprint, as strong-followup. Automation cannot assign landmark or core.",
+            "suggestion": "Set tier to strong-followup for the one-step-objectives placement. Do not use landmark or core."
+          },
+          {
+            "field": "sections",
+            "problem": "'generation' is correct. The paper's main contribution is a diffusion sampling and training method on image generation, and it is not a unified, representation or editing system.",
+            "suggestion": "Keep sections as ['generation']."
+          },
+          {
+            "field": "lines: missing candidate",
+            "problem": "Missing-line check. The atlas has no distillation line, so the paper's central contribution (iterative halving distillation of a deterministic sampler) has no home of its own. The v-prediction parameterization is close to the velocity target that line-flow-matching regresses, but the paper's path is still a VP diffusion path, not a straight path, so it is not a clear match.",
+            "suggestion": "No new line is required for this review. Optionally note in the atlas that a distillation-as-contrast bucket would help. Do not add line-flow-matching, since the paper does not contribute to straight-path regression."
+          },
+          {
+            "field": "duplicate and scope",
+            "problem": "No duplicate is present in the assigned lines. The paper is image diffusion, which is in scope.",
+            "suggestion": "No action needed."
+          }
+        ],
+        "notes": "Paper: Progressive Distillation for Fast Sampling of Diffusion Models (Salimans and Ho). Check 1 (uses vs. contributes): line-one-step-objectives, keep as contrast/precursor, since the paper's bet is distillation, which the line defines itself against, but the v-prediction and low-SNR loss weightings are objective-side contributions. line-guidance-sampling, remove, since the paper proposes no inference-time guidance or step-schedule method. Check 2 (missing line): no distillation line exists; no clear alternative match. Check 3 (sections): generation only. Check 4 (tier): watchlist is too low for a clear, well-evidenced advance; strong-followup fits better as the distillation contrast case. Check 5 (duplicate): none. Check 6 (scope): in scope. Verdict: fix, with line-guidance-sampling removed and tier raised to strong-followup."
+      }
+    },
+    {
+      "step": "claude-revise-judges",
+      "output": {
+        "decision": "include",
+        "reason": "In scope: image diffusion sampling efficiency, kept as a foundational precursor chosen by the editor (date is not a reason to reject). Review fixes applied. I removed the unsupported claim about later work and changed \"introduced\" to \"proposes\". I corrected the seed counts: Table 1 uses 3 seeds and Figure 4 on CIFAR-10 uses 4. I stated that Table 1 tests undistilled models and that the discrete-time schedule applies only to distillation. I removed line-guidance-sampling, since the paper changes no guidance or inference-time schedule and instead bakes fewer steps into the weights. I kept line-one-step-objectives only as the distillation contrast and precursor, not as native few-step training. I raised the tier to strong-followup because the paper shows a clear step-count trajectory on four datasets and a comparison table against other fast samplers.",
+        "short": "Progressive Distillation",
+        "tier": "strong-followup",
+        "sections": [
+          "generation"
+        ],
+        "lines": [
+          "line-one-step-objectives"
+        ],
+        "orgs": [
+          "Google Research, Brain team"
+        ],
+        "summary": "Progressive Distillation trains a student diffusion model to do in one DDIM step (a deterministic diffusion sampler) what its teacher does in two, then repeats, halving the step count each round down to 4 steps or even 1. It also proposes output parameterizations and loss weightings that remain usable at very low signal-to-noise ratio. The atlas keeps it as the distill-afterwards precursor and contrast case for few-step objectives.",
+        "explained": {
+          "before": "Diffusion models gave strong image quality, but unconditional and class-conditional generation needed hundreds or thousands of network evaluations per sample. Earlier fast-sampling work adjusted samplers or noise schedules after training. Luhman and Luhman, a one-step distillation method for diffusion, distilled a DDIM teacher into a one-step student, but it required building a dataset by running the teacher at its full step count.",
+          "problem": "The paper calls sampling speed a major barrier to practical adoption of diffusion models. The standard epsilon-prediction loss, weighted by signal-to-noise ratio (SNR), also fails at very low SNR. At zero SNR the loss gives zero weight, and the link between the epsilon prediction and the data prediction breaks down completely. Distilling down to one step ends at exactly that point, because the model then sees only pure noise.",
+          "idea": "Train a student to match two teacher denoising steps in a single step. Then make the student the new teacher and repeat, halving the steps each round. Output targets that stay well defined at very low noise levels keep this working.",
+          "method": "The teacher is a normally trained diffusion model with a U-Net. Each Progressive Distillation round initializes a student as a copy of the teacher and trains it with the usual denoising loss. The target is the x-prediction (prediction of the clean image) that makes one student DDIM step land where two teacher DDIM steps land, solved in closed form in Appendix G. Progressive Distillation always runs in discrete time, with the highest time index at SNR zero (alpha_1 = 0), matching the noise input at test time. Original-model training uses continuous time. The paper proposes three output parameterizations: x directly, a combined (x, epsilon) prediction, and v = alpha*epsilon - sigma*x, a blend of noise and image. It proposes two loss weightings, truncated SNR and SNR+1. Each round uses 50k parameter updates, or 100k for the 2- and 1-step rounds. CIFAR-10 distillation starts from an 8192-step teacher, and the larger datasets start at 1024 steps.",
+          "evidence": "On CIFAR-10 at 4 steps, Progressive Distillation reaches FID 3.00 (lower is better). At 1 step it reaches FID 9.12, against 9.36 for Luhman and Luhman's one-step distillation. At 2 and 8 steps it reports FID 4.51 and 2.57. DDIM needs 100 steps to reach FID 4.16, and 10 steps gives 13.36. Experiments cover CIFAR-10, 64x64 ImageNet, 128x128 LSUN bedrooms and 128x128 LSUN Church-Outdoor (LSUN is a large scene-image dataset family). On all four, distillation gives near-optimal results up to 4 or 8 steps, and sample quality degrades faster at 2 or 1 steps. CIFAR-10 curves average 4 seeds, and the other datasets use a single run. Table 1 is a separate ablation on undistilled unconditional CIFAR-10 models trained from scratch, averaged over 3 seeds. It shows the parameterizations and weightings land close together, with results varying by about plus or minus 0.1 due to training noise. The exception is epsilon-prediction with truncated-SNR weighting, which diverges. The paper says distilling to 4 steps costs about the same as, or less than, training the original model.",
+          "limitations": "The paper concedes that distilled students lose generality, because they are evaluated only at a small discrete set of times. It says Progressive Distillation relies on a deterministic sampler such as DDIM, because a multi-step stochastic DDPM sampler (the stochastic multi-step sampler) cannot be distilled into a few-step one without some loss in fidelity. It limits itself to students with the same architecture and size as the teacher, and to images. Smaller students and other modalities such as audio are left as future work. Quality at 1 or 2 steps is also below the 4- and 8-step results, as the evidence shows.",
+          "why_it_matters": "For this atlas, Progressive Distillation is the reference point for any few-step method built by distillation. Readers comparing later flow or distillation objectives can check them against its step-halving schedule and its v-parameterization. The paper reports that v-prediction makes DDIM step sizes independent of the SNR, and it names v the most stable option in the Table 1 ablation."
+        }
+      }
+    },
+    {
+      "step": "gpt-review-1",
+      "output": {
+        "verdict": "revise",
+        "in_scope": true,
+        "issues": [
+          {
+            "field": "explained.problem",
+            "problem": "Specify that the clean-image reconstruction term gets zero weight at zero SNR. Also clarify that the single sampling step starts from pure noise. Saying it ‘ends at exactly that point’ blurs the distinction between the final distillation round and the start of sampling.",
+            "paper_says": "Section 4 says that errors in epsilon prediction are increasingly amplified in the implied clean-image prediction as SNR approaches zero. At zero SNR, the clean-image reconstruction weight vanishes and epsilon prediction no longer implies a clean-image prediction. A one-step model receives pure noise as its input."
+          },
+          {
+            "field": "explained.idea",
+            "problem": "‘Very low noise levels’ reverses the condition. The proposed parameterizations address very low signal-to-noise ratios.",
+            "paper_says": "Sections 4 and 5.1 motivate stable clean-image predictions at low SNR, with pure noise as the zero-SNR extreme."
+          },
+          {
+            "field": "explained.method",
+            "problem": "Calling the distillation target a prediction of the clean image can make it sound like the original training image. Identify it as a teacher-derived target expressed in clean-image coordinates.",
+            "paper_says": "Section 3 and Appendix G distinguish the clean training image x from the distillation target x-tilde. Inverting one DDIM update yields the target that would make the student's single step reach the endpoint of the teacher's two steps."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "‘DDIM needs 100 steps’ implies a minimum that the reported comparisons do not establish. The parenthetical description of LSUN as a ‘large scene-image dataset family’ also adds characterization absent from the supplied text.",
+            "paper_says": "Table 2 reports that DDIM obtains FID 4.16 at 100 model evaluations and 13.36 at 10 on CIFAR-10. Section 5.2 names the 128×128 LSUN bedrooms and Church-Outdoor benchmarks."
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "Clarify that the deterministic-sampler requirement concerns matching the teacher's updates exactly. The distilled models can also be sampled stochastically.",
+            "paper_says": "Appendix G explains that two standard stochastic DDPM updates cannot in general be represented exactly by one Gaussian DDPM update. Appendix F evaluates stochastic sampling with a distilled 64×64 ImageNet model and reports performance between the distilled DDIM sampler and the undistilled stochastic sampler."
+          },
+          {
+            "field": "reason",
+            "problem": "‘Changes no … inference-time schedule’ is too broad. The method explicitly changes the inference-time step count and spacing. The removal of the guidance tag remains justified.",
+            "paper_says": "Section 3 and Algorithm 2 merge two teacher DDIM steps into one student step over the same interval. The experiments use the same cosine noise schedule while varying the number of sampling steps."
+          },
+          {
+            "field": "explained.why_it_matters",
+            "problem": "The draft still calls the paper ‘the reference point for any few-step method built by distillation’ and invokes later flow and distillation objectives. The supplied text cannot establish that universal status or support claims about later work. It also misattributes v-prediction's stability ranking to the Table 1 ablation.",
+            "paper_says": "Section 6 places the method alongside earlier fast samplers and one-step distillation. Section 5.1 calls v-prediction the most stable option because of its SNR-independent DDIM step sizes, citing Appendix D. It separately says direct x-prediction gave slightly better empirical results in the Table 1 ablation."
+          }
+        ],
+        "notes": "The editor's precursor exception covers the 2022 date. The four-benchmark step-count results and comparisons with established fast samplers support strong-followup. The corrected seed counts and the description of Table 1 as an undistilled ablation match the text. The line-one-step-objectives tag is defensible as an editorial cross-reference to teacher-based few-step training.",
+        "model": "codex default"
+      }
+    },
+    {
+      "step": "claude-revise-1",
+      "output": {
+        "decision": "include",
+        "reason": "In scope: image diffusion sampling efficiency, kept as a foundational precursor chosen by the editor (date is not a reason to reject). The reviewer was right on all seven points and I corrected them. I made the zero-SNR statement precise: the clean-image reconstruction weight vanishes there, and a one-step model receives pure noise. I fixed the idea to say very low signal-to-noise ratio, not low noise levels. I described the distillation target as a teacher-derived target expressed in clean-image coordinates. I removed the implied DDIM minimum of 100 steps and the unsupported LSUN gloss. I clarified that the deterministic-sampler requirement concerns matching the teacher exactly, and that distilled models can also be sampled stochastically (Appendix F). I removed the universal-reference claim and the later-work claim, and fixed the v-prediction attribution. I also narrowed the earlier line-guidance-sampling reasoning: the method does change the inference-time step count and spacing by baking fewer steps into the weights, but it proposes no guidance or sampling-schedule technique, so that tag stays removed. I kept line-one-step-objectives as a cross-reference to teacher-based few-step training, as the reviewer found defensible. Tier stays strong-followup given the four-benchmark step-count results and the comparison table against other fast samplers.",
+        "short": "Progressive Distillation",
+        "tier": "strong-followup",
+        "sections": [
+          "generation"
+        ],
+        "lines": [
+          "line-one-step-objectives"
+        ],
+        "orgs": [
+          "Google Research, Brain team"
+        ],
+        "summary": "Progressive Distillation trains a student diffusion model to do in one DDIM step (a deterministic diffusion sampler) what its teacher does in two, then repeats, halving the step count each round down to 4 steps or even 1. It also proposes output parameterizations and loss weightings that stay usable at very low signal-to-noise ratio. The atlas keeps it as the distill-afterwards precursor and contrast case for few-step objectives.",
+        "explained": {
+          "before": "Diffusion models gave strong image quality, but unconditional and class-conditional generation needed hundreds or thousands of network evaluations per sample. Earlier fast-sampling work adjusted samplers or noise schedules after training. Luhman and Luhman, a one-step distillation method for diffusion, distilled a DDIM teacher into a one-step student, but it required building a dataset by running the teacher at its full step count.",
+          "problem": "The paper calls sampling speed a major barrier to practical adoption of diffusion models. The standard epsilon-prediction loss, weighted by signal-to-noise ratio (SNR), also fails at very low SNR. Errors in the epsilon prediction are increasingly amplified in the implied clean-image prediction as SNR approaches zero. At zero SNR the clean-image reconstruction term gets zero weight, and epsilon prediction no longer implies a clean-image prediction. This matters because a one-step student receives only pure noise as input, which is the zero-SNR case, and the problem grows as distillation reduces the number of steps.",
+          "idea": "Train a student to match two teacher denoising steps in a single step. Then make the student the new teacher and repeat, halving the steps each round. Output parameterizations and loss weightings that stay well defined at very low SNR keep this working.",
+          "method": "The teacher is a normally trained diffusion model with a U-Net. Each Progressive Distillation round initializes a student as a copy of the teacher and trains it with the usual denoising loss. The training image is not the target. The target is a teacher-derived value, expressed in clean-image coordinates, obtained by inverting one DDIM update so that a single student step lands where two teacher DDIM steps land. It is solved in closed form in Appendix G. Progressive Distillation always runs in discrete time, with the highest time index at SNR zero (alpha_1 = 0), matching the noise input at test time. Original-model training uses continuous time. The paper proposes three output parameterizations: x directly, a combined (x, epsilon) prediction, and v = alpha*epsilon - sigma*x, a blend of noise and image. It proposes two loss weightings, truncated SNR and SNR+1. Each round uses 50k parameter updates, or 100k for the 2- and 1-step rounds. CIFAR-10 distillation starts from an 8192-step teacher, and the larger datasets start at 1024 steps.",
+          "evidence": "On CIFAR-10 (Table 2), Progressive Distillation reaches FID 3.00 at 4 steps (lower is better). At 1 step it reaches FID 9.12, against 9.36 for Luhman and Luhman's one-step distillation. At 2 and 8 steps it reports FID 4.51 and 2.57. For comparison, DDIM obtains FID 4.16 at 100 model evaluations and 13.36 at 10. Experiments cover CIFAR-10, 64x64 ImageNet, 128x128 LSUN bedrooms and 128x128 LSUN Church-Outdoor. On all four, distillation gives near-optimal results up to 4 or 8 sampling steps, and sample quality degrades faster at 2 or 1 steps. CIFAR-10 curves average 4 seeds, and the other datasets use a single run. Table 1 is a separate ablation on undistilled unconditional CIFAR-10 models trained from scratch, averaged over 3 seeds. It shows the parameterizations and weightings land close together, with results varying by about plus or minus 0.1 due to training noise. The exception is epsilon-prediction with truncated-SNR weighting, which diverges. The paper says the computational cost of distilling to 4 steps is comparable to or less than training the original model.",
+          "limitations": "The paper concedes that distilled students lose generality, because they are evaluated only at a small discrete set of times. It says that matching the teacher exactly is possible only with a deterministic sampler such as DDIM, because two stochastic DDPM steps form a non-Gaussian distribution that one DDPM student step cannot represent. A multi-step stochastic DDPM sampler therefore cannot be distilled into a few-step one without some loss in fidelity. Distilled models can still be sampled stochastically. Appendix F reports that a distilled 64x64 ImageNet model with stochastic sampling lands between the distilled DDIM sampler and the undistilled stochastic sampler. The paper limits itself to students with the same architecture and size as the teacher, and to images. Smaller students and other modalities such as audio are left as future work. Quality at 1 or 2 steps is also below the 4- and 8-step results, as the evidence shows.",
+          "why_it_matters": "For this atlas, Progressive Distillation is an early, clearly documented case of building a few-step sampler by distilling a trained many-step model, which is the contrast to natively few-step objectives. Its step-halving schedule, its closed-form distillation target and its v-parameterization are concrete ideas a reader can use when judging other distillation or few-step methods. The paper calls v-prediction the most stable option because it makes DDIM step sizes independent of the SNR. It also notes that predicting x directly gave slightly better empirical results in the Table 1 ablation."
+        }
+      }
+    },
+    {
+      "step": "gpt-review-2",
+      "output": {
+        "verdict": "revise",
+        "in_scope": true,
+        "issues": [
+          {
+            "field": "explained.problem",
+            "problem": "Saying the standard epsilon-prediction loss “fails at very low SNR” overstates the result. Describe the growing sensitivity at low positive SNR and reserve the breakdown for zero SNR.",
+            "paper_says": "Section 4 says small errors in epsilon prediction are increasingly amplified in the implied clean-image prediction as SNR approaches zero. At exactly zero SNR, epsilon prediction no longer determines a clean-image prediction, and the SNR-weighted reconstruction loss assigns it zero weight."
+          },
+          {
+            "field": "explained.before",
+            "problem": "Qualify the historical step-count claim as applying to unconditional and standard class-conditional generation. The current wording also covers classifier-guided generation.",
+            "paper_says": "The introduction says unconditional and standard class-conditional generation typically require hundreds or thousands of network evaluations. It separately notes that sampling can take relatively few steps when guided by an auxiliary classifier."
+          }
+        ],
+        "notes": "The strong-followup tier is supported by the four-benchmark comparison against undistilled DDIM and an optimized stochastic sampler. The round-2 wording correctly describes the teacher-derived target and distinguishes exact matching of two teacher DDIM steps from the option to sample the distilled model stochastically.",
+        "model": "codex default"
+      }
+    },
+    {
+      "step": "opus-resolve",
+      "output": {
+        "reason": "Low-SNR claim described as growing sensitivity, with the breakdown reserved for zero SNR; step-count history scoped to unconditional and standard class-conditional generation.",
+        "edits": [
+          {
+            "field": "explained.problem",
+            "old": "also fails at very low SNR.",
+            "new": "becomes increasingly sensitive as SNR approaches zero."
+          },
+          {
+            "field": "explained.before",
+            "old": "but unconditional and class-conditional generation needed hundreds",
+            "new": "but unconditional and standard class-conditional generation typically needed hundreds"
+          }
+        ]
+      },
+      "on": "2026-12-15T12:56:20+00:00"
+    }
+  ],
+  "source": "https://arxiv.org/html/2202.00512",
+  "depth": "full-text",
+  "truncated": false,
+  "outcome": "published",
+  "reason": "held; resolved by Opus: Low-SNR claim described as growing sensitivity, with the breakdown reserved for zero SNR; step-count history scoped to unconditional and standard class-conditional generation.",
+  "paper_id": "progressive-distillation-2022"
+}

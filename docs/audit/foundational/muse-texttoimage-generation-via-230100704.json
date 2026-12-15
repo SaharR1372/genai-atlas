@@ -1,0 +1,346 @@
+{
+  "candidate": "muse-texttoimage-generation-via-230100704",
+  "arxiv": "2301.00704",
+  "title": "Muse: Text-To-Image Generation via Masked Generative Transformers",
+  "started": "2026-12-15T12:22:46.852607+00:00",
+  "claude_model": "sonnet",
+  "judge_model": "haiku",
+  "final_model": "opus",
+  "rounds": [
+    {
+      "step": "claude-draft",
+      "output": {
+        "decision": "include",
+        "reason": "In scope: a text-to-image generation paper that also covers zero-shot image editing. The editor selected it as a foundational precursor, so its pre-2023 date is not a reason to reject it. It is a clear case of discrete-token generation without autoregression.",
+        "short": "Muse",
+        "tier": "strong-followup",
+        "sections": [
+          "generation",
+          "editing"
+        ],
+        "lines": [
+          "line-discrete-tokens"
+        ],
+        "orgs": [
+          "Google Research"
+        ],
+        "summary": "Muse is a text-to-image Transformer that predicts randomly masked discrete VQGAN image tokens, conditioned on frozen T5-XXL text embeddings, and decodes many tokens in parallel in a few steps. It matters to the atlas as a non-autoregressive, non-diffusion route to discrete-token generation. The masked training also gives zero-shot inpainting, outpainting and mask-free editing without inversion.",
+        "explained": {
+          "before": "Leading text-to-image systems were cascaded pixel-space diffusion models (Imagen, DALL-E 2), latent diffusion (Stable Diffusion), and autoregressive token models (Parti). Diffusion needed many sampling iterations, and autoregressive models needed one step per token (256 or 4096 steps in the paper's examples).",
+          "problem": "Can a text-to-image model match the quality of diffusion and autoregressive models while being much cheaper at inference, and also support editing without fine-tuning or inversion?",
+          "idea": "Quantize images into discrete VQGAN tokens and train a Transformer, conditioned on a frozen T5-XXL text embedding, to predict randomly masked tokens. At inference, fill in many masked tokens per forward pass, most confident first, over a few steps. Because the model learns to predict tokens given arbitrary subsets of other tokens, masking a region and resampling it gives inpainting, outpainting and editing for free.",
+          "method": "A frozen T5-XXL encoder gives 4096-dimensional embeddings, linearly projected into the Transformer. Two convolutional VQGANs are trained, one at 256x256 giving 16x16 tokens (downsampling 16) and one at 512x512 giving 64x64 tokens (downsampling 8), with a codebook of 8192. A base masked Transformer (632M to 3B parameters) predicts masked low-res tokens with cross-entropy, using a masking rate drawn from a truncated arccos distribution (expected rate 0.64). A super-resolution Transformer, trained afterwards and conditioned on the low-res tokens and text, predicts the high-res tokens. The VQGAN decoder is then fine-tuned with larger capacity while the encoder, codebook and Transformers stay frozen. Classifier-free guidance is applied to the logits, with the guidance scale increased linearly during sampling, and negative prompting is supported. Decoding uses 24 steps for the base model and 8 for super-res. Training uses 460M text-image pairs. Mask-free editing repeatedly masks and resamples a random subset of the image's tokens (8% per iteration for 100 iterations in the examples, guidance scale 4, top-k of 3).",
+          "evidence": "On CC3M, with models trained and evaluated on CC3M, the 632M base model gets FID 6.8 and the base plus 268M super-res gets FID 6.06 with CLIP 0.26. The lowest FID among the compared methods in Table 1 is Draft-and-revise at 9.65. On zero-shot COCO, Muse-3B gets FID 7.88 against 8.10 for Parti-3B and 7.27 for Imagen-3.4B. Its CLIP score is 0.32, against 0.27 reported for Imagen at FID 7.27. In human side-by-side ratings on PartiPrompts against Stable Diffusion v1.4, with at least 3 of 5 raters agreeing, Muse was chosen as better aligned for 70.6% of prompts, Stable Diffusion for 25.4%, and no consensus for 4%. Per-batch inference time is 0.5s for Muse-3B at 256x256 and 1.3s at 512x512. Imagen takes 9.1s at 256x256, Parti-3B 6.4s at 256x256, and LDM with 50 steps 3.7s at 512x512. These timings come from different hardware: Muse, Imagen and Parti were run on TPUv4 and the LDM figure comes from an A100 benchmark. Editing is shown only as qualitative examples.",
+          "limitations": "The paper says Muse renders long multi-word phrases incorrectly, with duplicated or partial words. It also gets high object counts wrong (for example 7 wine bottles when 10 were asked for), and it tends to get at least one count wrong when a prompt has several. It did not compare against distillation or faster ODE solvers for diffusion, and left that to future work. It did not assess realism with human raters. It does not release code or a public demo, citing misinformation and bias risks, and it cautions against using such models to generate people and faces. It notes that dataset biases are out of scope. Cascading to super-res was needed because predicting 512x512 directly pulled the model toward low-level detail.",
+          "why_it_matters": "Muse is an early, well-evidenced case for masked parallel decoding over discrete tokens as an alternative to both diffusion and autoregression. It shows a frozen LLM text encoder with a VQ tokenizer reaching quality comparable to Imagen and Parti at much lower sampling cost. It also shows that editing can follow from the training objective without inversion."
+        }
+      }
+    },
+    {
+      "step": "judge-correctness",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "explained.evidence",
+            "problem": "Factual error (Check 2). The draft says 'The lowest FID among the compared methods in Table 1 is Draft-and-revise at 9.65.' Table 1 lists Muse (base + super-res) at FID 6.06, which is lower. Draft-and-revise is the best prior method in that table, not the lowest overall.",
+            "suggestion": "Replace with: 'On CC3M, Muse (632M + 268M super-res) reaches FID 6.06, below the best prior entry in Table 1, Draft-and-revise at 9.65; the paper says this is significantly lower than all other reported results.'"
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Omitted comparison (Check 2c). Table 2 lists Parti-20B at zero-shot FID 7.23, which beats Muse-3B's 7.88. The paper's claim is only that 7.88 is 'slightly better' than Parti-3B (8.10), which has a similar parameter count. The draft cites Parti-3B and Imagen but leaves out the Parti-20B row, so the reader would think Muse has the best zero-shot COCO FID among the compared models.",
+            "suggestion": "Add: 'Parti-20B reaches 7.23 zero-shot FID, lower than Muse-3B; the paper's FID claim is against the similarly sized Parti-3B (8.10).'"
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Caveat dropped (Check 2d). The Imagen CLIP figure of 0.27 is the paper's reading of Imagen's Figure 4 at FID 7.27, per the text ('For the FID of 7.27, Imagen achieves a CLIP score of around 0.27'). The same paper also states Imagen's CLIP as 0.29 in another sentence. The draft presents 0.27 as a flat reported number.",
+            "suggestion": "Say: 'the paper reads Imagen's CLIP as about 0.27 at FID 7.27 (Imagen's figure 4), and elsewhere cites 0.29; Muse's 0.32 is higher than either.'"
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Caveat dropped (Check 2d). The human side-by-side evaluation picks the best of 16 samples per prompt by CLIP score, for both Muse and Stable Diffusion. The result compares only against Stable Diffusion v1.4, and the paper states it did not assess realism. The draft gives the 70.6% figure without these conditions.",
+            "suggestion": "Add: 'Each model's image was the best of 16 samples by CLIP score; comparison is against Stable Diffusion v1.4 only, on PartiPrompts, measuring prompt alignment (not realism).'"
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "Overstated mechanism (Check 5). The paper says 'directly predicting 512x512 leads the model to focus on low-level details... As a result we found it beneficial to use a cascade.' The draft says the cascade 'was needed', which is stronger than the paper's wording.",
+            "suggestion": "Replace with: 'The paper found the cascade beneficial, since predicting 512x512 directly led the model to focus on low-level details over large-scale semantics.'"
+          },
+          {
+            "field": "summary and explained.idea",
+            "problem": "Framing conflict (Check 3/1). The draft calls Muse a 'non-diffusion' route. The paper's Discussion does use 'non-diffusion, non-autoregressive', but the Introduction says Muse 'can be thought of as a discrete diffusion process with the absorbing state ([MASK])' (Austin et al., 2021). The draft omits this link.",
+            "suggestion": "Say: 'a non-autoregressive masked-token model that the paper relates to discrete diffusion with an absorbing [MASK] state, while the paper itself frames it as non-diffusion and non-autoregressive.'"
+          },
+          {
+            "field": "explained.why_it_matters",
+            "problem": "Priority-style wording not supported by the paper (Check 1). 'An early, well-evidenced case' is the atlas's judgment. The paper builds on the masked image modeling approach of Chang et al. (2022), MaskGIT, and does not call itself early.",
+            "suggestion": "Replace 'an early, well-evidenced case' with 'a well-evidenced case, building on MaskGIT (Chang et al., 2022),' so the claim matches the paper's own attribution."
+          }
+        ],
+        "notes": "Most mechanism and hyperparameter details check out against the paper: frozen T5-XXL with 4096-dim embeddings, the 16x16 and 64x64 token grids, codebook 8192, the arccos masking with expected rate 0.64, linearly increasing CFG, 24/8 decoding steps, 460M pairs, the 8%/100-iteration/guidance-4/top-3 editing settings, Table 3 timings, and the human-eval percentages all match. The limitations list is accurate apart from the overstated 'needed'. The main errors are the false 'lowest FID' claim and the omission of Parti-20B, which beats Muse on zero-shot FID. No unsupported affiliations, release, or venue facts were found."
+      }
+    },
+    {
+      "step": "judge-clarity",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "idea",
+            "problem": "Fails the repeat test (Check 1). The first sentence packs four components (VQGAN tokens, Transformer, frozen T5-XXL embedding, masked prediction) and uses VQGAN and T5-XXL without a gloss. A listener could not repeat it after one hearing.",
+            "suggestion": "Predict masked image tokens with one Transformer, filling in many at once over a few steps. Because any region can be masked and resampled, the same model inpaints and edits with no extra training."
+          },
+          {
+            "field": "problem",
+            "problem": "Written as a question, not as a statement of the gap (Check 4).",
+            "suggestion": "Fast text-to-image models either need many sequential steps (diffusion, autoregression) or cannot edit images without fine-tuning or inversion, so a model that is both cheap to sample from and editable out of the box remains unshown."
+          },
+          {
+            "field": "summary",
+            "problem": "Unglossed terms: VQGAN and T5-XXL (Check 2). Also 'in a few steps' is vague where the numbers exist (Check 5).",
+            "suggestion": "Muse is a text-to-image Transformer that predicts randomly masked tokens from a VQGAN (a learned image compressor that turns images into discrete tokens), conditioned on frozen T5-XXL text embeddings (a pretrained language-model text encoder). It decodes many tokens per step, in 24 steps for the base model and 8 for super-resolution."
+          },
+          {
+            "field": "before",
+            "problem": "Unglossed paper-specific names: Imagen, DALL-E 2, Parti, Stable Diffusion (Check 2). The 'cascaded pixel-space diffusion' phrase is also not glossed.",
+            "suggestion": "Add short glosses at first use, e.g. 'Imagen (Google's cascaded pixel-space diffusion model), DALL-E 2 (OpenAI's diffusion-based image generator), Parti (Google's autoregressive text-to-image model), Stable Diffusion (a latent diffusion model)'."
+          },
+          {
+            "field": "method",
+            "problem": "Unglossed terms: VQGAN is used as an unexplained name for the tokenizer, and the paper's per-model names like 'Draft-and-revise' or 'arccos distribution' appear without context (Check 2). Also the super-resolution rationale is misplaced here (see limitations).",
+            "suggestion": "At first use, gloss VQGAN as 'a convolutional autoencoder with a learned codebook that maps images to discrete tokens' and T5-XXL as 'a 4.7-billion-parameter pretrained text encoder'. Move the super-resolution rationale into this field."
+          },
+          {
+            "field": "evidence",
+            "problem": "Multi-number sentence with no direction for FID (lower is better) and an unclear comparison (Checks 3 and 5). 'The lowest FID among the compared methods in Table 1 is Draft-and-revise at 9.65' does not say whether Muse beats it, and 'Draft-and-revise', 'CC3M' are unglossed.",
+            "suggestion": "Split into: 'On CC3M, a model trained and tested on that dataset reaches FID 6.8 with the 632M-parameter base model (lower FID is better).' Then: 'Adding a 268M-parameter super-resolution model lowers FID to 6.06 with a CLIP score of 0.26.' Then: 'The best prior method in the paper's Table 1, Draft-and-revise (a earlier image-token model), reaches FID 9.65.'"
+          },
+          {
+            "field": "evidence",
+            "problem": "Sentence holds five numbers and two comparisons, and the Imagen clause mixes its CLIP score with an FID value (Check 3). Also 'FID 7.88 against 8.10 ... and 7.27' never says Imagen wins on this measure, and 'COCO' and 'Imagen-3.4B' are unglossed.",
+            "suggestion": "Split into: 'On zero-shot COCO (a captioned-image benchmark), Muse-3B reaches FID 7.88 (lower is better), against 8.10 for Parti-3B and 7.27 for Imagen-3.4B, so Imagen scores best on FID.' Then: 'Muse-3B's CLIP score (higher is better) is 0.32, against 0.27 reported for Imagen.'"
+          },
+          {
+            "field": "evidence",
+            "problem": "Human-rating sentence packs five numbers and a consensus rule into one sentence (Check 3). 'PartiPrompts' and 'Stable Diffusion v1.4' are unglossed.",
+            "suggestion": "Split into: 'In side-by-side human ratings on PartiPrompts (a set of text prompts), at least 3 of 5 raters had to agree.' Then: 'Muse was judged better aligned with the prompt for 70.6% of prompts, Stable Diffusion v1.4 (an earlier open model) for 25.4%, and raters did not agree on 4%.'"
+          },
+          {
+            "field": "evidence",
+            "problem": "Timing sentence holds about ten numbers and several comparisons in one sentence (Check 3). 'Per-batch' has no stated unit scale, and 'LDM' is unglossed.",
+            "suggestion": "Split into: 'Muse-3B takes 0.5 seconds per batch at 256x256 and 1.3 seconds at 512x512.' Then: 'Imagen takes 9.1 seconds at 256x256, and Parti-3B takes 6.4 seconds.' Then: 'LDM (latent diffusion, 50 sampling steps) takes 3.7 seconds at 512x512.' Keep the hardware caveat in its own sentence."
+          },
+          {
+            "field": "limitations",
+            "problem": "The super-resolution rationale ('predicting 512x512 directly pulled the model toward low-level detail') is a design explanation, not a concession, so it is in the wrong field (Check 4).",
+            "suggestion": "Delete it here and place it in method as: 'The 512x512 stage is a separate super-resolution model because predicting 512x512 tokens directly drew the base model toward low-level detail.'"
+          },
+          {
+            "field": "why_it_matters",
+            "problem": "Restates the summary ('alternative to both diffusion and autoregression') and the idea (editing without inversion) (Check 4). 'much lower sampling cost' and 'well-evidenced' are vague or hype-tinged where numbers exist (Check 5).",
+            "suggestion": "Its speed advantage (0.5 seconds against Imagen's 9.1 seconds per batch) was measured on different hardware, so the atlas needs a same-hardware comparison of masked-token decoding against diffusion and autoregressive models before treating the gap as settled."
+          },
+          {
+            "field": "explained (overall naming)",
+            "problem": "Variant names are not tied to the main name (Check 6). '632M base model' appears beside 'Muse-3B' with no link to 'Muse'.",
+            "suggestion": "At first mention, write 'Muse-632M (the base model, which the paper also calls the base masked Transformer)' and use 'Muse-632M' thereafter."
+          }
+        ],
+        "notes": "The draft is well organized and mostly plain prose, and it has no bullets or markdown. Its main problems are density and repetition. The idea and evidence fields pack many numbers and comparisons into single sentences, and several paper-specific names (VQGAN, T5-XXL, Imagen, Parti, LDM, CC3M, COCO, PartiPrompts) are never glossed. The problem field is phrased as a question. The why_it_matters field restates the summary and idea. One design rationale sits in limitations. The method name is used consistently as Muse, but the 632M base model is not tied to it. I did not judge factual accuracy. Some of my suggested glosses (for example the T5-XXL parameter count) should be checked against the paper before use."
+      }
+    },
+    {
+      "step": "judge-placement",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "sections",
+            "problem": "The draft lists both 'generation' and 'editing'. Editing is shown only as qualitative examples (mask-free resampling, inpainting, outpainting). It is a side capability that follows from the masked objective, not the paper's primary contribution, which is text-to-image generation quality and efficiency. The abstract does not mention editing.",
+            "suggestion": "Keep only 'generation'. Drop 'editing'. The editing point can stay in the summary as a secondary property."
+          },
+          {
+            "field": "lines (line-discrete-tokens one-liner fit)",
+            "problem": "The line's one-liner says 'predict them with a language-model-style autoregressive transformer', but Muse is a bidirectional masked-prediction model with parallel, confidence-ranked decoding in about 24 steps. That is a mismatch with the one-liner's wording, though not with the line's core bet of discrete image tokens. MaskGIT is already in this line's arc and is the same kind of bet.",
+            "suggestion": "Keep line-discrete-tokens. Muse contributes to the discrete-token bet via masked parallel decoding, the same bet as MaskGIT. Optionally flag in the line's arc notes that the non-autoregressive masked variant (MaskGIT, Muse) sits inside this line. No change to the line assignment is needed."
+          }
+        ],
+        "notes": "Check 1 (uses vs. contributes): line-discrete-tokens: CONTRIBUTES. The paper trains its own masked Transformer over two VQGAN token grids (16x16 and 64x64, codebook 8192), studies the masking distribution, and evaluates it against diffusion and autoregressive baselines on FID, CLIP and human side-by-side ratings. Keep. Other assigned lines: none (the draft assigns only one). Lines considered and rejected as uses-only: line-guidance-sampling (uses classifier-free guidance with a linearly increasing scale, a minor inference tweak, not the paper's central bet); line-vae-latent (uses a VQGAN, which is a discrete-codebook tokenizer, not a diffusion latent); line-flow-matching and line-one-step-objectives (not involved; decoding is 24 and 8 masked steps, not distillation or native one-step training).\n\nCheck 2 (missing line): None plainly matches the central contribution. The closest alternative is line-discrete-tokens itself. line-editing-unified does not fit, since the editing is a side effect of a text-to-image model, not a unified understanding-and-generation system.\n\nCheck 3 (sections): 'generation' is the primary section. 'editing' is a qualitative side result and should be removed (see findings).\n\nCheck 4 (tier): strong-followup is reasonable. The paper is a clear, well-evidenced advance over Parti (FID 7.88 vs 8.10 zero-shot COCO at 3B, with a human preference study) and over the MaskGIT precursor. Its efficiency numbers come from different hardware (TPUv4 vs A100 for LDM), so they are weaker evidence, but they do not change the tier. Not landmark or core, since automation cannot assign those.\n\nCheck 5 (duplicate): None found in the line's arc.\n\nCheck 6 (scope): In scope. Text-to-image image generation, no video, 3D or agent work. Not a narrow application or a small benchmark tweak.\n\nSummary check: the draft's numerical claims I could check against the abstract and my knowledge (FID 7.88 / 8.10 / 7.27, CLIP 0.32, 70.6% vs 25.4% preference) are consistent with the paper. I did not verify the CC3M table values or timings beyond the draft's own text."
+      }
+    },
+    {
+      "step": "claude-revise-judges",
+      "output": {
+        "decision": "include",
+        "reason": "In scope: a text-to-image generation paper, selected by the editor as a foundational precursor, so its pre-2023 date is not a reason to reject it. I checked each reviewer point against the paper. These were right and are fixed: the false \"lowest FID\" claim, the missing Parti-20B row, the Imagen CLIP caveat, the human-eval conditions, \"needed\" changed to \"beneficial\", the discrete-diffusion link, the \"early\" wording, the problem phrasing, the glosses, the sentence splits and the misplaced super-resolution rationale. The editing section was also right. Editing appears only as qualitative examples and is not in the abstract's main claim, so I dropped it. I kept line-discrete-tokens. Muse is a masked-token model rather than an autoregressive one, but its core bet is discrete image tokens, the same bet as MaskGIT. I used the paper's 4.6B for T5-XXL, not the 4.7B in the review.",
+        "short": "Muse",
+        "tier": "strong-followup",
+        "sections": [
+          "generation"
+        ],
+        "lines": [
+          "line-discrete-tokens"
+        ],
+        "orgs": [
+          "Google Research"
+        ],
+        "summary": "Muse is a text-to-image Transformer that predicts randomly masked tokens from a VQGAN (a convolutional autoencoder with a learned codebook that turns images into discrete tokens). It is conditioned on frozen T5-XXL text embeddings (a pretrained language-model text encoder) and decodes many tokens per step, in 24 steps for the base model and 8 for super-resolution. It matters to the atlas as a non-autoregressive masked-token route to discrete-token generation. The paper relates it to discrete diffusion with an absorbing [MASK] state, while describing it as non-diffusion and non-autoregressive. The masked training also gives zero-shot inpainting, outpainting and mask-free editing as a secondary property.",
+        "explained": {
+          "before": "Leading text-to-image systems were Imagen (a cascaded pixel-space diffusion model) and DALL-E 2 (a diffusion-based image generator), Stable Diffusion (a latent diffusion model), and Parti (an autoregressive model that predicts image tokens one at a time). Diffusion needed many sampling iterations. Autoregressive models needed one step per token, which the paper puts at 256 or 4096 steps. Muse builds on the masked image modeling approach of MaskGIT (Chang et al., 2022).",
+          "problem": "Fast text-to-image models either need many sequential steps (diffusion, autoregression) or cannot edit images without fine-tuning or inversion. A model that is both cheap to sample from and editable out of the box had not been shown at this scale.",
+          "idea": "Predict masked image tokens with one Transformer, filling in many at once over a few steps, most confident first. Because the model is trained to predict tokens given arbitrary subsets of the other tokens, any region can be masked and resampled. The same model therefore inpaints, outpaints and edits with no extra training.",
+          "method": "A frozen T5-XXL encoder (4.6B parameters) gives 4096-dimensional embeddings that are linearly projected into the Transformers. Two convolutional VQGAN tokenizers are trained, one at 256x256 with downsampling 16 giving 16x16 tokens and one at 512x512 with downsampling 8 giving 64x64 tokens, both with a codebook of 8192. A base masked Transformer (632M to 3B parameters) predicts masked low-resolution tokens with cross-entropy, with the masking rate drawn from a truncated arccos distribution (expected rate 0.64). The paper reports that predicting 512x512 directly led the model to focus on low-level details over large-scale semantics, so a separate super-resolution Transformer is trained afterwards. It is conditioned on the low-resolution tokens and text and predicts the high-resolution tokens. The VQGAN decoder is then given more capacity and fine-tuned while the encoder, codebook and both Transformers stay frozen. Classifier-free guidance is applied to the logits with the scale increased linearly during sampling, and negative prompting is supported. Decoding takes 24 steps for the base model and 8 for super-resolution. Training uses 460M text-image pairs. Mask-free editing repeatedly masks and resamples a random subset of the image's tokens (8% per iteration for 100 iterations in the examples, guidance scale 4, top-k of 3).",
+          "evidence": "FID measures sample quality and diversity, and lower is better. On CC3M, with models trained and tested on that dataset, the 632M-parameter base model reaches FID 6.8 and CLIP 0.25. Adding the 268M-parameter super-resolution model lowers FID to 6.06 with CLIP 0.26. The best prior entry in the paper's Table 1 is Draft-and-revise, an earlier non-autoregressive image-token model, at FID 9.65 and CLIP 0.26. The paper says 6.06 is significantly lower than all other reported results. On zero-shot COCO at 256x256, Muse-3B reaches FID 7.88, against 8.10 for Parti-3B, 7.27 for Imagen-3.4B and 7.23 for Parti-20B. So Muse-3B is slightly better than the similarly sized Parti-3B, but Imagen-3.4B and Parti-20B score lower. Muse-3B's CLIP score (higher is better) is 0.32. The paper reads Imagen's CLIP as about 0.27 at FID 7.27 from Imagen's Figure 4, and elsewhere cites 0.29 for Imagen at an FID around 20. In side-by-side human ratings on PartiPrompts (1650 text prompts), each model's image was the best of 16 samples by CLIP score. Muse-3B was compared only against Stable Diffusion v1.4, and the question asked was prompt alignment, not realism. At least 3 of 5 raters had to agree. Muse was judged better aligned for 70.6% of prompts, Stable Diffusion for 25.4%, and no consensus was reached for 4%. Per-batch inference time is 0.5 seconds for Muse-3B at 256x256 and 1.3 seconds at 512x512. Imagen takes 9.1 seconds at 256x256, and Parti-3B takes 6.4 seconds at 256x256. LDM (latent diffusion) with 50 steps takes 3.7 seconds at 512x512. These timings come from different hardware: Muse, Imagen and Parti were benchmarked on TPUv4, and the LDM figure comes from a Lambda Labs A100 benchmark. Editing is shown only as qualitative examples.",
+          "limitations": "The paper says Muse renders long multi-word phrases incorrectly, with duplicated or partial words. It also gets high object counts wrong (for example 7 wine bottles when 10 were asked for), and it tends to get at least one count wrong when a prompt has several. It did not compare against progressive distillation or faster ODE solvers for diffusion, and left that to future work. It did not assess realism with human raters, calling that an open research question. The speed comparison mixes TPUv4 and A100 hardware. The paper does not release code or a public demo, citing misinformation and bias risks, and cautions against using such models to generate people and faces. It treats dataset bias as out of scope.",
+          "why_it_matters": "Muse is a well-evidenced case, building on MaskGIT (Chang et al., 2022), for masked parallel decoding over discrete image tokens as an alternative to diffusion and autoregression. It reaches CC3M FID 6.06 and COCO FID 7.88, comparable to similarly sized Parti-3B. Its speed advantage (0.5 seconds against Imagen's 9.1 seconds per batch at 256x256) was measured on different hardware. The atlas therefore needs a same-hardware comparison of masked-token decoding against diffusion and autoregressive models before treating the gap as settled."
+        }
+      }
+    },
+    {
+      "step": "gpt-review-1",
+      "output": {
+        "verdict": "revise",
+        "in_scope": true,
+        "issues": [
+          {
+            "field": "reason",
+            "problem": "The draft calls Muse pre-2023, but the supplied preprint is dated January 2023. The date needs correcting even though the inclusion decision stands.",
+            "paper_says": "The arXiv header dates v1 to 02 Jan 2023."
+          },
+          {
+            "field": "reason, sections, summary",
+            "problem": "The reason for dropping the editing section fails. Qualitative evidence limits what the entry can claim about editing performance, but editing is an explicit contribution and belongs in the section tags. Calling it a secondary property understates its place in the paper.",
+            "paper_says": "The abstract highlights inpainting, outpainting, and mask-free editing without fine-tuning or inversion. The introduction lists zero-shot editing as one of three contributions, and Section 3.3 describes the methods and shows examples."
+          },
+          {
+            "field": "explained.before, explained.problem",
+            "problem": "The draft generalizes the sampling cost and editing requirements of selected baselines, then makes an unsupported priority claim that fast sampling and out-of-the-box editing had never been shown together at this scale.",
+            "paper_says": "Section 2.8 compares Muse with specific autoregressive and diffusion systems and acknowledges diffusion methods that substantially reduce sampling steps. Sections 3.3 and 4.5 describe Muse's editing capabilities and identify particular prior methods that require fine-tuning or inversion."
+          },
+          {
+            "field": "explained.idea",
+            "problem": "The description of one Transformer misstates the generation pipeline.",
+            "paper_says": "A base masked Transformer predicts low-resolution tokens. A separate super-resolution Transformer predicts high-resolution tokens conditioned on the low-resolution tokens and text."
+          },
+          {
+            "field": "explained.method",
+            "problem": "The unqualified 460M-pair training claim obscures the separate training dataset used for the CC3M results.",
+            "paper_says": "The model evaluated zero-shot on COCO was trained on Imagen's dataset of 460M text-image pairs. Both Muse models in Table 1 were trained and evaluated on CC3M."
+          },
+          {
+            "field": "explained.why_it_matters",
+            "problem": "The Muse–Imagen comparison already used the same hardware. The call for a same-hardware comparison with diffusion and autoregressive baselines rests on that error.",
+            "paper_says": "Table 3 reports per-batch times at 256×256 of 0.5 seconds for Muse-3B, 9.1 seconds for Imagen, and 6.4 seconds for Parti-3B, all benchmarked internally on TPUv4. The external Stable Diffusion/LDM benchmark used A100 GPUs."
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "The draft turns tendencies into categorical failures and describes partial words where the paper describes incomplete phrases. It also says dataset bias itself is out of scope, despite the paper discussing it.",
+            "paper_says": "Muse tends to duplicate words or render only part of a long phrase. Counting accuracy declines at higher counts, and prompts with several counts tend to yield at least one wrong count. The discussion addresses consent, subject awareness, and the risk of amplifying stereotypes, while leaving bias mitigation and the creation of datasets free of those biases to further research."
+          }
+        ],
+        "notes": "The strong-followup tier and discrete-token lineage are supported by Muse's extension of MaskGIT-style masked modeling and its benchmark results. The draft uses the paper's 4.6B figure for the frozen T5-XXL encoder.",
+        "model": "codex default"
+      }
+    },
+    {
+      "step": "claude-revise-1",
+      "output": {
+        "decision": "include",
+        "reason": "In scope: a text-to-image generation paper, selected by the editor as a foundational precursor. The arXiv header dates it 2 Jan 2023, and the editor's note says date is not a reason to reject. I checked each reviewer point against the paper and the reviewer was right on all of them. Fixed: the date wording, and the editing tag (editing is an explicit contribution, so the editing section is added). Also fixed: the over-general before and problem text and the unsupported priority claim, the one-Transformer idea wording, and the two training datasets (460M Imagen data for COCO, CC3M for Table 1). The hardware point is fixed too: Muse, Imagen and Parti were all timed on TPUv4, and only the LDM figure comes from A100. The limitations wording is fixed to match the paper (tendencies, incomplete phrases, bias discussed with mitigation left to further research). I kept line-discrete-tokens. Muse is masked-token rather than autoregressive, but its core bet is discrete image tokens. I did not add an editing line, because the editing is a by-product of masked training rather than a separate editing method. I used the paper's 4.6B for T5-XXL.",
+        "short": "Muse",
+        "tier": "strong-followup",
+        "sections": [
+          "generation",
+          "editing"
+        ],
+        "lines": [
+          "line-discrete-tokens"
+        ],
+        "orgs": [
+          "Google Research"
+        ],
+        "summary": "Muse is a text-to-image Transformer that predicts randomly masked tokens from a VQGAN (a convolutional autoencoder with a learned codebook that produces discrete image tokens). It is conditioned on frozen T5-XXL text embeddings and decodes many tokens in parallel, in 24 steps for the base model and 8 for super-resolution. It matters to the atlas as a non-autoregressive masked-token route to discrete-token generation, which the paper relates to discrete diffusion with an absorbing [MASK] state. The same masked training gives zero-shot inpainting, outpainting and mask-free editing without fine-tuning or inversion, which the paper lists as one of three contributions.",
+        "explained": {
+          "before": "Imagen and DALL-E 2 were built on cascaded pixel-space diffusion, and Parti was an autoregressive model over image tokens. Stable Diffusion worked in a latent space. The paper says autoregressive models need 256 or 4096 steps and diffusion models need hundreds, and it notes that progressive distillation and better ODE solvers have greatly cut diffusion steps but are not widely validated in large-scale text-to-image generation. Editing methods it cites include Dreambooth and Imagic, which fine-tune the model, and several zero-shot methods that invert the generative process. Muse builds on the masked image modeling approach of MaskGIT (Chang et al., 2022).",
+          "problem": "The paper aims for a text-to-image model that matches the quality of large diffusion and autoregressive systems while needing far fewer sequential sampling steps. It also wants editing to work from the same model without fine-tuning or inversion.",
+          "idea": "Train one masked Transformer to predict randomly masked image tokens given a frozen language model's text embedding, then decode many tokens at once over a few steps, most confident first. A second Transformer translates the low-resolution tokens into high-resolution tokens. Because masking lets the model learn each token given arbitrary subsets of the others, any region can be masked and resampled, which gives inpainting, outpainting and editing with no extra training.",
+          "method": "A frozen T5-XXL encoder (4.6B parameters) gives 4096-dimensional embeddings that are linearly projected into the Transformers. Two convolutional VQGAN tokenizers are trained, one at 256x256 with downsampling 16 giving 16x16 tokens and one at 512x512 with downsampling 8 giving 64x64 tokens, both with a codebook of 8192. A base masked Transformer (632M to 3B parameters) predicts masked low-resolution tokens with cross-entropy, with the masking rate drawn from a truncated arccos distribution (expected rate 0.64). The paper reports that predicting 512x512 directly led the model to focus on low-level details over large-scale semantics, so a separate super-resolution Transformer is trained afterwards, conditioned on the low-resolution tokens and text, to predict the high-resolution tokens. The VQGAN decoder is then given more capacity and fine-tuned while the encoder, codebook and both Transformers stay frozen. Classifier-free guidance is applied to the logits with the scale increased linearly during sampling, and negative prompting is supported. Decoding takes 24 steps for the base model and 8 for super-resolution. The model evaluated zero-shot on COCO was trained on the Imagen dataset of 460M text-image pairs, while the two Muse models in Table 1 were trained and evaluated on CC3M. Mask-free editing repeatedly masks and resamples a random subset of the image's tokens (8% per iteration for 100 iterations in the examples, guidance scale 4, top-k of 3).",
+          "evidence": "FID measures sample quality and diversity, and lower is better. On CC3M, with models trained and tested on that dataset, the 632M-parameter base model reaches FID 6.8 and CLIP 0.25. Adding the 268M-parameter super-resolution model lowers FID to 6.06 with CLIP 0.26. The best prior entry in the paper's Table 1 is Draft-and-revise, a non-autoregressive model, at FID 9.65 and CLIP 0.26. The paper says 6.06 is significantly lower than all other reported results. On zero-shot COCO at 256x256, Muse-3B reaches FID 7.88, against 8.10 for Parti-3B, 7.27 for Imagen-3.4B and 7.23 for Parti-20B. So Muse-3B is slightly better than the similarly sized Parti-3B, but Imagen-3.4B and Parti-20B score lower. Muse-3B's CLIP score (higher is better) is 0.32. The paper reads Imagen's CLIP as about 0.27 at FID 7.27 from Imagen's Figure 4, and elsewhere cites 0.29 for Imagen at an FID around 20. In side-by-side human ratings on PartiPrompts (1650 text prompts), each model's image was the best of 16 samples by CLIP score. Muse-3B was compared only against Stable Diffusion v1.4, and the question asked was prompt alignment, not realism. At least 3 of 5 raters had to agree. Muse was judged better aligned for 70.6% of prompts, Stable Diffusion for 25.4%, and no consensus was reached for 4%. Per-batch inference time is 0.5 seconds for Muse-3B at 256x256 and 1.3 seconds at 512x512. Imagen takes 9.1 seconds at 256x256, and Parti-3B takes 6.4 seconds at 256x256. Muse, Imagen and Parti were all benchmarked internally on TPUv4. LDM with 50 steps takes 3.7 seconds at 512x512, and that figure comes from a Lambda Labs benchmark on A100 GPUs. Editing is shown only as qualitative examples (inpainting, outpainting and mask-free editing), with no quantitative editing evaluation.",
+          "limitations": "The paper says Muse has a tendency to render long multi-word phrases incorrectly, with duplicated words or only a portion of the phrase. Its ability to render the correct number of objects decreases as the count rises (for example 7 wine bottles when 10 were asked for), and for prompts with several counts it tends to get at least one wrong. It did not compare against progressive distillation or faster ODE solvers for diffusion, and left that to future work. It did not assess realism with human raters, calling that an open research question. The Stable Diffusion/LDM timing comes from an external A100 benchmark rather than the TPUv4 runs used for the other models. The paper does not release code or a public demo, citing misinformation and bias risks, and cautions against using such models to generate people and faces. It discusses dataset bias but leaves mitigating it and building datasets free of it to further research.",
+          "why_it_matters": "Muse is a well-evidenced case, building on MaskGIT (Chang et al., 2022), for masked parallel decoding over discrete image tokens as an alternative to diffusion and autoregression. It reaches CC3M FID 6.06 and COCO FID 7.88, comparable to the similarly sized Parti-3B and behind Imagen-3.4B and Parti-20B on COCO. Its speed advantage is reported on TPUv4 for Imagen and Parti (0.5 seconds against 9.1 and 6.4 seconds per batch at 256x256). The comparison with LDM uses an external A100 benchmark, so that speed claim is less direct. It also shows a text-to-image model whose masked training yields editing without fine-tuning or inversion."
+        }
+      }
+    },
+    {
+      "step": "gpt-review-2",
+      "output": {
+        "verdict": "revise",
+        "in_scope": true,
+        "issues": [
+          {
+            "field": "explained.before",
+            "problem": "The sampling-step counts are still phrased as requirements for entire model families. Tie the autoregressive counts to the token sequence lengths and the diffusion count to the cited systems.",
+            "paper_says": "Section 2.8 compares Muse's 24 and 8 decoding steps for 256 and 4,096 tokens with one step per token for autoregressive decoding and hundreds of steps in the cited diffusion examples. It also notes that newer diffusion methods substantially reduce sampling steps."
+          },
+          {
+            "field": "explained.idea",
+            "problem": "The explanation folds mask-free editing into the procedure for masking a specified region. Distinguish the two procedures here, as the draft already does in the method field.",
+            "paper_says": "Section 3.3.1 masks tokens corresponding to a local region for inpainting and outpainting. Section 3.3.2 performs mask-free editing by repeatedly masking and resampling random subsets of tokens under the editing prompt."
+          },
+          {
+            "field": "explained.method",
+            "problem": "The decoder fine-tuning description leaves the scope of the weight updates unclear. Specify that the authors fine-tune the newly added decoder layers.",
+            "paper_says": "Section 2.5 says the authors increase decoder capacity with more residual layers and channels, then fine-tune the new decoder layers while freezing the VQGAN encoder, codebook, and both Transformers."
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "The field omits the acknowledged trade-off between fidelity or prompt alignment and sample diversity.",
+            "paper_says": "Section 2.7 says classifier-free guidance trades diversity for fidelity and that increasing guidance gradually reduces the diversity loss. Section 3.2 reports sampling settings along a Pareto frontier where improving FID comes at a cost to CLIP score."
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "The social-impact summary omits harassment and reduces the training-data concerns to bias. Include consent, subject awareness, and the possibility that training amplifies stereotypes.",
+            "paper_says": "Section 5 cites misinformation, harassment, and social and cultural bias in explaining the release decision. It also identifies consent and subject awareness as concerns with automatically curated datasets and says training on such data could amplify existing biases."
+          }
+        ],
+        "notes": "The arXiv header dates the paper to January 2, 2023. The draft's reason is the only supplied record of the round-1 feedback.",
+        "model": "codex default"
+      }
+    },
+    {
+      "step": "opus-resolve",
+      "output": {
+        "reason": "Step counts tied to token sequence lengths and the cited diffusion systems; mask-based and mask-free editing distinguished; decoder fine-tuning scoped to the new layers; guidance diversity trade-off and the full social-impact concerns added.",
+        "edits": [
+          {
+            "field": "explained.before",
+            "old": "The paper says autoregressive models need 256 or 4096 steps and diffusion models need hundreds,",
+            "new": "The paper notes that autoregressive decoding takes one step per token (256 or 4096 for its sequence lengths) and that the cited diffusion systems take hundreds of steps,"
+          },
+          {
+            "field": "explained.idea",
+            "old": "any region can be masked and resampled, which gives inpainting, outpainting and editing with no extra training.",
+            "new": "a chosen region can be masked and resampled for inpainting and outpainting, and mask-free editing repeatedly resamples random token subsets under the editing prompt, both with no extra training."
+          },
+          {
+            "field": "explained.method",
+            "old": "The VQGAN decoder is then given more capacity and fine-tuned while the encoder, codebook and both Transformers stay frozen.",
+            "new": "The VQGAN decoder is then given more residual layers and channels, and the new decoder layers are fine-tuned while the encoder, codebook and both Transformers stay frozen."
+          },
+          {
+            "field": "explained.limitations",
+            "old": "The paper does not release code or a public demo, citing misinformation and bias risks,",
+            "new": "Classifier-free guidance trades diversity for fidelity, and the reported sampling settings trace a frontier where better FID costs CLIP score. The paper does not release code or a public demo, citing misinformation, harassment and social and cultural bias, notes consent and subject-awareness concerns with automatically curated data that training could amplify,"
+          }
+        ]
+      },
+      "on": "2026-12-15T12:56:19+00:00"
+    }
+  ],
+  "source": "https://arxiv.org/html/2301.00704",
+  "depth": "full-text",
+  "truncated": false,
+  "outcome": "published",
+  "reason": "held; resolved by Opus: Step counts tied to token sequence lengths and the cited diffusion systems; mask-based and mask-free editing distinguished; decoder fine-tuning scoped to the new layers; guidance diversity trade-off and the full social-impact concerns added.",
+  "paper_id": "muse-2023"
+}

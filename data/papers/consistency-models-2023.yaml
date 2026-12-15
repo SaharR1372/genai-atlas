@@ -1,0 +1,110 @@
+id: consistency-models-2023
+type: paper
+title: Consistency Models
+short: Consistency Models
+arxiv: '2303.01469'
+date: 2023-03
+venue:
+  name: ICML
+  status: conference
+orgs:
+- OpenAI
+authors:
+- Yang Song
+- Prafulla Dhariwal
+- Mark Chen
+- Ilya Sutskever
+tier: landmark
+sections:
+- generation
+lines:
+- line-one-step-objectives
+links:
+  code: null
+  weights: null
+  project: null
+  pdf: https://arxiv.org/pdf/2303.01469
+status:
+  code: none
+  weights: none
+  verified: true
+  verified_on: '2026-12-15'
+  verified_by: pipeline (Claude sonnet drafted, GPT via Codex checked); held, resolved and published by
+    Opus
+summary: Consistency Models learn a function that maps any point on a probability-flow ODE trajectory
+  back to its origin. This gives one-step generation by design, optional multistep refinement, and zero-shot
+  editing. They can be distilled from a pretrained diffusion model or trained from scratch.
+explanation: null
+explained:
+  before: Diffusion models produced high-quality images but needed iterative sampling, which the paper
+    says typically requires 10 to 2000 times more compute than single-step models such as GANs, VAEs or
+    normalizing flows. Faster ODE solvers still needed more than 10 evaluation steps. Most distillation
+    methods first collected a large dataset of samples from the diffusion model, which is itself computationally
+    expensive. To the authors' best knowledge, progressive distillation (PD) was the only distillation
+    approach that did not suffer from this drawback.
+  problem: 'The authors aim to enable efficient single-step generation while keeping two advantages of
+    iterative diffusion sampling: spending extra compute to improve sample quality, and performing zero-shot
+    data editing such as inpainting, colorization and super-resolution.'
+  idea: Train one network so that every point on a probability-flow ODE trajectory maps to the same starting
+    point, so a single evaluation turns noise into a sample. Chaining several evaluations with fresh noise
+    injected between them trades extra compute for quality and supports editing.
+  method: 'Consistency models are trained in two ways: consistency distillation (CD) starts from a pretrained
+    diffusion model, and consistency training (CT) learns from data alone. The model output is a time-dependent
+    weight on the input plus a time-dependent weight on a free-form network, so at the smallest noise
+    level the output equals the input by construction. CD makes the noisier point by adding Gaussian noise
+    to a real example, then estimates the adjacent, less noisy point with a pretrained EDM score model
+    and one Euler or Heun ODE step. It minimizes a distance between the online network''s output at the
+    noisier point and the output of an EMA (moving-average) target network at the other point. LPIPS,
+    a learned perceptual image distance, is the best distance on CIFAR-10. CT drops the pretrained model
+    by using an unbiased score estimator built from the data point and the noise. It progressively increases
+    N, the number of discretization steps, and adapts mu, the EMA decay rate. CD models are initialized
+    from the pretrained EDM weights. In the main experiments CT models are randomly initialized. In the
+    Appendix B.3 CIFAR-10 comparison, discrete-time and continuous-time CT are both initialized from the
+    same pretrained EDM for fairness, and the paper says discrete-time CT works well with random initialization.
+    In that CIFAR-10 comparison, the pretrained EDM initialization was important for stabilizing continuous-time
+    CT. The appendix also derives continuous-time objectives for CD and CT.'
+  evidence: In the CD versus PD comparison, both distill the same in-house pretrained EDM models. The
+    tables also list other distillation methods such as Knowledge Distillation and DFNO. On CIFAR-10,
+    CD reaches FID 3.55 in one step and 2.93 in two steps, where lower FID is better, against PD at 8.34
+    and 5.58. On ImageNet 64x64, CD reaches FID 6.20 in one step and 4.70 in two steps, against PD at
+    15.39 and 8.95. On LSUN Bedroom 256x256, CD reaches FID 7.80 in one step and 5.22 in two steps, against
+    PD at 16.92 and 8.47. The tables report PD with the squared l2 distance, its original default, while
+    CD uses LPIPS. The paper notes that LPIPS also improves PD over l2. It says CD outperforms PD across
+    all datasets, sampling steps and metric functions considered, except one-step Bedroom, where CD with
+    l2 slightly underperforms PD with l2. Trained without a pretrained teacher, CT reaches FID 8.70 in
+    one step and 5.83 in two steps on CIFAR-10 (the Appendix E sample captions give 8.73 for one step).
+    The paper says this beats existing single-step non-adversarial models, meaning VAEs and normalizing
+    flows, by a significant margin on CIFAR-10. It also says CT is comparable to one-step PD. In one-step
+    FID, CT scores 13.0 on ImageNet 64x64 and 16.0 on LSUN Bedroom 256x256, against 6.20 and 7.80 for
+    CD. On ImageNet, one-step CT has higher precision than CD, 0.71 versus 0.68. On CIFAR-10 ablations,
+    LPIPS, the Heun solver and N=18 work best for CD, and adaptive schedules for N and mu speed up CT
+    convergence. Zero-shot editing (colorization, super-resolution, stroke-guided editing, inpainting,
+    interpolation, denoising) is shown only qualitatively, with a CD model trained on LSUN Bedroom 256x256.
+  limitations: 'The paper concedes that, as a standalone model, consistency models generate better samples
+    than existing single-step models except for GANs. On CIFAR-10, StyleGAN-XL scores FID 1.85 and StyleGAN2-ADA
+    scores 2.92, both better than CT''s 8.70 in one step. Only one-step ODE solvers are considered for
+    distillation, and extension to multistep solvers is left as future work. The continuous-time objectives
+    involve Jacobian-vector products, and forward-mode automatic differentiation makes their implementation
+    efficient but may not be well supported in some frameworks. Appendix B.3 offers larger variance as
+    a possible explanation for why discrete-time CD outperformed the continuous-time versions, and as
+    a hypothesis for continuous-time CT instability. It leaves variance reduction for continuous-time
+    CT to future work. For discrete-time CT, smaller discretization counts give lower variance but higher
+    bias (faster convergence, worse samples), and larger counts the reverse. The time points for multistep
+    sampling are found by a greedy ternary search that assumes FID is unimodal in the next time point,
+    and the paper leaves better strategies as future work. Atlas observation, not stated by the paper
+    as a limitation: its EDM teachers score FID 2.04 on CIFAR-10 and 2.44 on ImageNet 64x64, both better
+    than the one-step CD results of 3.55 and 6.20. The paper reports generation benchmarks on CIFAR-10,
+    ImageNet 64x64 and LSUN Bedroom and Cat at 256x256, and editing demonstrations with an LSUN Bedroom
+    model. It describes no text-conditioned experiment.'
+  why_it_matters: For the atlas, this is the reference for models trained to need few steps from the start,
+    so entries that distill a many-step sampler afterward can be compared against it. The paper itself
+    links consistency models to deep Q-learning and momentum contrastive learning, and says this offers
+    prospects for cross-pollination of ideas.
+  depth: full-text
+abstract: Diffusion models have significantly advanced the fields of image, audio, and video generation,
+  but they depend on an iterative sampling process that causes slow generation. To overcome this limitation,
+  we propose consistency models, a new family of models that generate high quality samples by directly
+  mapping noise to data. They support fast one-step generation by design, while still allowing multistep
+  sampling to trade compute for sample quality. They also support zero-shot data editing, such as image
+  inpainting, colorization, and super-resolution, without requiring explicit training on these tasks.
+  Consistency models can be trained either by distilling pre-trained diffusion models, or as s

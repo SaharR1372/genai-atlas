@@ -1,0 +1,358 @@
+{
+  "candidate": "elucidating-the-design-space-220600364",
+  "arxiv": "2206.00364",
+  "title": "Elucidating the Design Space of Diffusion-Based Generative Models",
+  "started": "2026-12-15T12:05:57.007198+00:00",
+  "claude_model": "sonnet",
+  "judge_model": "haiku",
+  "final_model": "opus",
+  "rounds": [
+    {
+      "step": "claude-draft",
+      "output": {
+        "decision": "include",
+        "reason": "Foundational diffusion design-space paper (EDM) covering sampling, preconditioning and training; in scope for image generation and selected by the editor as a teaching-path precursor.",
+        "short": "EDM",
+        "tier": "strong-followup",
+        "sections": [
+          "generation"
+        ],
+        "lines": [
+          "line-guidance-sampling"
+        ],
+        "orgs": [
+          "NVIDIA"
+        ],
+        "summary": "Recasts diffusion models (VP, VE, iDDPM/DDIM) in one modular framework with separate choices for sampler, noise schedule, preconditioning, loss weighting and noise distribution. Tuning each choice cut sampling cost and gave record FIDs on CIFAR-10 and ImageNet-64, and it works as a common reference for later diffusion work.",
+        "explained": {
+          "before": "Diffusion models were usually presented as tightly coupled packages (VP, VE, iDDPM/DDIM), each derived from its own theory. Sampler, noise schedule, network parameterization and loss weighting were bundled together, so it was hard to see which parts mattered or to change one without the rest. Euler-style samplers needed hundreds to thousands of network evaluations.",
+          "problem": "The paper argues that the theory and practice of diffusion models are unnecessarily convoluted. The coupling hides the available design choices, which makes it hard to improve sampling speed, sample quality and training dynamics separately.",
+          "idea": "Describe the model through tangible objects, namely a denoiser D(x; sigma), a noise schedule sigma(t), a scale s(t), time steps and loss weighting. Treat each as an independent design choice. Then tune each choice on its own: a second-order Heun ODE solver with sigma(t)=t, a time-step spacing that favors low noise levels, a stochastic sampler with churn, and a preconditioned network with a principled loss weighting and a log-normal noise distribution.",
+          "method": "Table 1 reframes VP, VE and iDDPM+DDIM in the common framework. For sampling, Algorithm 1 uses Heun's 2nd order method with time steps sigma_i=(sigma_max^(1/rho)+i/(N-1)(sigma_min^(1/rho)-sigma_max^(1/rho)))^rho, rho=7, and sigma(t)=t, s(t)=1. Algorithm 2 adds Langevin-like noise churn controlled by S_churn, S_tmin, S_tmax and S_noise, tuned per model by grid search. For training, D = c_skip x + c_out F(c_in x; c_noise), with c_in and c_out chosen so network inputs and training targets have unit variance and c_skip chosen to minimize error amplification. The loss weight is lambda=1/c_out^2 and ln(sigma) is drawn from N(-1.2, 1.2^2). A non-leaking geometric augmentation pipeline conditions the network on the augmentation parameters. Existing pre-trained models were reused for the sampler experiments, and new models were trained for the training experiments, keeping the DDPM++, NCSN++ and ADM architectures.",
+          "evidence": "The improved samplers reduced the NFE needed to reach near-best FID by 7.3x for VP, 300x for VE and 3.2x for DDIM on three pre-trained models. Sampler changes alone took the pre-trained ImageNet-64 model from FID 2.07 to 1.55. Adding the training changes reached FID 1.79 for class-conditional CIFAR-10 and 1.97 for unconditional CIFAR-10 with 35 NFE, beating previous records of 1.85 and 2.10. The ImageNet-64 model retrained with the paper's setup reached FID 1.36, against a previous record of 1.48. The configuration ablation in Table 2 shows the changes adding up across CIFAR-10, FFHQ 64x64 and AFHQv2 64x64, and with the new preconditioning and loss VP and VE end up differing only in architecture. FID is the minimum of three runs.",
+          "limitations": "The paper notes that the best stochastic sampling needs several heuristic, model-specific parameters (S_churn, S_tmin, S_tmax, S_noise), found by grid search. Excess stochasticity degrades images, and the authors suspect non-conservative denoisers but have not established the cause. They say many parameter values may need re-adjustment for higher-resolution datasets, and that the interaction between stochastic sampling and the training objective is left open. Stochasticity helped less as the model improved: on CIFAR-10 with their training setup deterministic sampling was best. They also say an alpha of 1.1 in the second-order family worked slightly better but they could not justify it, so they fixed alpha at 1.",
+          "why_it_matters": "It is a reference point for sampler, schedule and preconditioning choices in image diffusion. It showed that large gains can come from separating these components rather than from new architectures. Later flow-matching and few-step work in this atlas builds on this framing."
+        }
+      }
+    },
+    {
+      "step": "judge-correctness",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "idea",
+            "problem": "Check 4: the idea is a list of method steps (Heun solver, rho=7 spacing, churn, preconditioning, log-normal noise). The paper's central bet, stated in Sec. 1, 2 and 6, is that the diffusion design space can be separated into independent components (no implicit dependencies), so each can be tuned on its own. The draft mentions this only in passing.",
+            "suggestion": "Lead with the central bet: 'Diffusion models can be written in one framework where sampler, noise schedule, scaling, preconditioning, loss weighting and noise distribution are independent choices, so each can be tuned separately (Sec. 2: \"changing one component does not necessitate changes elsewhere\"; Sec. 3: the sampler is \"a black box\" largely independent of training).' Then give the specific tuned choices as examples."
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 2(d): the ImageNet-64 result of FID 1.36 is missing caveats the paper attaches. It uses the stochastic sampler with NFE 511 (Fig. 5c, Table 4 context), and the model was trained for about 2500M images over two weeks on 32 GPUs (App. F.3). The 1.48 comparison is against a different model (cascaded diffusion [17]).",
+            "suggestion": "Add: 'FID 1.36 uses the stochastic sampler at NFE 511 and a model trained for ~2500M images (two weeks on 32 GPUs, App. F.3); the previous record 1.48 is from cascaded diffusion [17].'"
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 2(d): 'the changes adding up' overstates Table 2. Several steps regress on some columns: config C takes FFHQ VE from 22.53 to 41.62 and config D takes FFHQ VP from 2.78 to 2.94 and AFHQv2 VP from 2.54 to 2.79. The paper itself says D 'keeps the results largely unchanged'. The draft also omits that FID is the best of three runs, with about ±2% run-to-run variation (App. F.1), which matters for the record claims.",
+            "suggestion": "Replace 'the changes adding up' with: 'Table 2 shows cumulative gains overall, with some regressions at intermediate steps (e.g. config C, FFHQ VE 22.53→41.62); config D is said to leave results largely unchanged except VE at 64x64. FID is the minimum of three runs, with ~±2% variation (App. F.1).'"
+          },
+          {
+            "field": "method",
+            "problem": "Check 3: 'keeping the DDPM++, NCSN++ and ADM architectures' is inaccurate. The paper modifies DDPM++/NCSN++ (config C rebalances channels and removes the 4x4 layers, and class-conditioning and augmentation-conditioning inputs are added, App. F.3-F.4). Only ADM is used unchanged for ImageNet-64.",
+            "suggestion": "Write: 'Keeps the DDPM++ and NCSN++ backbones with conditioning inputs and a capacity rebalance (config C), and uses the ADM architecture unchanged for ImageNet-64 (App. F.3-F.4).'"
+          },
+          {
+            "field": "limitations",
+            "problem": "Check 5: the alpha=1.1 observation comes from Appendix D.2, not from the paper's limitations, discussion or conclusion. Presenting it as a limitation the paper concedes is a mislabel. The main limitation the paper states (Sec. 6: parameter values may need re-adjustment at higher resolution) is present.",
+            "suggestion": "Either move the alpha note out of limitations and label it as an appendix observation, e.g. 'App. D.2: alpha=1.1 performed slightly better, but the authors could not justify it and fixed alpha=1', or delete it."
+          },
+          {
+            "field": "summary",
+            "problem": "Check 6: 'works as a common reference for later diffusion work' is a claim about later use that is not in the provided text.",
+            "suggestion": "Remove it, or state the paper's own intent: 'the authors hope the framework enables easier innovation on individual components' (Sec. 1)."
+          },
+          {
+            "field": "why_it_matters",
+            "problem": "Check 6 and Check 1: 'Later flow-matching and few-step work in this atlas builds on this framing' is an atlas-internal claim that cannot be verified from the paper. 'Large gains from separating components rather than from new architectures' is not a claim the paper makes, and it partly conflicts with the paper's training-side changes (preconditioning, loss, augmentation).",
+            "suggestion": "Replace with the paper-grounded version: 'Sampler changes alone improved pre-trained models (e.g. ImageNet-64 2.07→1.55), and training-side changes (preconditioning, loss weighting, noise distribution, augmentation) gave further gains, with the ImageNet architecture unchanged (ADM).' Move any statement about atlas links to an atlas-level note, not the paper's entry."
+          }
+        ],
+        "notes": "Checked the draft against the paper text. Headline numbers (1.79, 1.97, 1.36 vs 1.48, 2.07→1.55, 7.3x/300x/3.2x, rho=7, N(-1.2,1.2^2), lambda=1/c_out^2, the paper's authors and NVIDIA affiliation) match the paper. No novelty or \"first\" claims were found in the draft that the related work contradicts. The main problems are caveat omissions, a loosely stated architecture claim, an overstated Table 2 reading, and some unsupported claims about downstream use and the atlas. Verdict is fix, not reject."
+      }
+    },
+    {
+      "step": "judge-clarity",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "explained.idea",
+            "problem": "Fails the repeat test (Check 1). It has three sentences, but they name about ten components (denoiser, noise schedule, scale, time steps, loss weighting, Heun solver, spacing, churn sampler, preconditioning, log-normal noise). Terms like churn, Heun and log-normal are defined only in method.",
+            "suggestion": "Replace with two sentences: \"Treat a diffusion model as separate design choices: how the network's inputs and outputs are scaled, the noise schedule, the sampler, and the training loss. Tune each one on its own, and the tuned set beats the older coupled designs on both speed and image quality.\""
+          },
+          {
+            "field": "summary, explained (name)",
+            "problem": "Check 6. The method is never called EDM in summary or explained. The text switches between \"the paper\", \"this framework\", \"the authors\" and \"the paper's setup\".",
+            "suggestion": "Open summary with the name: \"EDM recasts diffusion models...\". Use EDM for the method in every field. Choose one word for the source document (\"the paper\") and keep it there."
+          },
+          {
+            "field": "summary",
+            "problem": "Check 2. Unglossed terms: VP, VE, iDDPM, DDIM, CIFAR-10, ImageNet-64.",
+            "suggestion": "\"Recasts earlier diffusion models (VP and VE, two noise setups; iDDPM, an improved training recipe; DDIM, a faster sampler) in one framework...\" Gloss the datasets at first use: \"CIFAR-10 (32x32 small images)\" and \"ImageNet-64 (ImageNet downsampled to 64x64)\"."
+          },
+          {
+            "field": "summary",
+            "problem": "Check 5. Vague words stand in for facts: \"cut sampling cost\" and \"record FIDs\" give no number, although evidence has them.",
+            "suggestion": "\"Tuning each choice cut the network evaluations needed for sampling by up to 300 times on VE models, and reached FID 1.79 on class-conditional CIFAR-10 (lower is better), a new record.\""
+          },
+          {
+            "field": "explained.before",
+            "problem": "Check 2. \"Euler-style samplers\" and \"network evaluations\" are unglossed; NFE is used later with no definition.",
+            "suggestion": "\"Euler-style samplers (simple step-by-step solvers) needed hundreds to thousands of network evaluations per image (NFE, the number of denoiser calls).\""
+          },
+          {
+            "field": "explained.problem",
+            "problem": "Check 4. Opens with \"The paper argues that...\", which frames the gap as the paper's claim and adds an opinion (\"unnecessarily convoluted\"). The coupling point also repeats explained.before.",
+            "suggestion": "\"Because the sampler, noise schedule, scaling and loss weighting are bundled together, no one can tell which one limits sampling speed, sample quality or training, so none can be improved alone.\""
+          },
+          {
+            "field": "explained.method",
+            "problem": "Check 2 and Check 5. DDPM++, NCSN++, ADM and Heun are unglossed. The time-step formula and the preconditioning formula are unreadable aloud.",
+            "suggestion": "\"...keeping the DDPM++, NCSN++ and ADM network designs, and a second-order Heun solver (a two-stage ODE step rule).\" State the spacing in words: \"Time steps follow a power law with exponent 7, which puts more steps at low noise levels; the exact formula is in the paper.\" Describe preconditioning as: \"The network output is multiplied by three fixed scale factors, chosen so inputs and targets have unit variance.\""
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Check 3. The first sentence has three ratios (7.3x, 300x, 3.2x) and no starting value, so the reader cannot judge them.",
+            "suggestion": "\"On three pre-trained models, the new sampler needed fewer network evaluations to reach near-best FID: VP fell from [original NFE] to [new NFE] (7.3 times fewer), VE from [original] to [new] (300 times fewer), and DDIM from [original] to [new] (3.2 times fewer).\" Fill in the bracketed values from the paper."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Check 3. \"Adding the training changes...\" has four numbers and two comparisons in one sentence, and \"35 NFE\" has no plain-language meaning.",
+            "suggestion": "\"With the training changes and 35 network evaluations, class-conditional CIFAR-10 reached FID 1.79 (lower is better), against a previous record of 1.85. Unconditional CIFAR-10 reached FID 1.97, against a previous record of 2.10.\""
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Check 3. \"from FID 2.07 to 1.55\" does not say that lower is better.",
+            "suggestion": "\"Changing only the sampler lowered the pre-trained ImageNet-64 model's FID (lower is better) from 2.07 to 1.55.\""
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Check 2. FFHQ 64x64 and AFHQv2 64x64 are unglossed.",
+            "suggestion": "\"...across CIFAR-10, FFHQ (64x64 human face photos) and AFHQv2 (64x64 animal face photos)...\""
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "Check 4. \"Found by grid search\" repeats the method field's \"tuned per model by grid search\". Check 2: \"alpha\" in the second-order family is never defined. Attribution is inconsistent: \"The paper notes\", then \"They say\", then \"the authors suspect\".",
+            "suggestion": "\"The best stochastic sampler needs several model-specific settings (S_churn, S_tmin, S_tmax, S_noise), and the authors could not explain why. They also fixed the second-order solver's alpha at 1, although 1.1 worked slightly better, because they could not justify the change.\" Use one attribution throughout."
+          },
+          {
+            "field": "explained.why_it_matters",
+            "problem": "Check 4. Restates the summary's \"common reference\" point and the idea's \"separating components, not new architectures\" point. \"Large gains\" is vague (Check 5).",
+            "suggestion": "\"Use EDM as the baseline when reading later flow-matching and few-step entries in this atlas: the test for each is whether it beats EDM's 1.79 FID on class-conditional CIFAR-10 at 35 network evaluations.\""
+          }
+        ],
+        "notes": "The draft is substantive and its limitations field is candid, but it fails in several places. The idea field fails the repeat test. The method is never named EDM in the text. Several evidence sentences pack multiple numbers and comparisons. Unexplained terms appear in every field. Verdict is fix, not reject. Findings are limited to the six checks; factual accuracy was not assessed."
+      }
+    },
+    {
+      "step": "judge-placement",
+      "output": {
+        "verdict": "pass",
+        "findings": [],
+        "notes": "Check 1 (uses vs. contributes), line-guidance-sampling: The paper contributes to this line's bet. Its sampler work (second-order Heun solver, the rho=7 time-step spacing that favors low noise levels, and the S_churn/S_tmin/S_tmax/S_noise stochastic churn) is inference-time change to step schedule and stochasticity, which is what the line is about. The sampler results (NFE reductions for VP/VE/DDIM, and 2.07 to 1.55 on the pre-trained ImageNet-64 model) are the kind of evidence the line needs. Note that the training-side contributions (preconditioning, loss weighting, log-normal noise distribution, augmentation conditioning) are not inference-time changes and so fall outside this line's \"without retraining\" framing. The line's arc already includes foundational diffusion papers (Score SDE, ADM), so the entry follows existing precedent. Keep.\n\nCheck 2 (missing line): No other line plainly matches the central contribution. line-flow-matching is about velocity regression on straight paths, and EDM works on VP/VE/iDDPM diffusion, so it does not fit. No line covers diffusion parameterization or training design, so the training half has no home. That is a gap in the atlas, not a misplacement, and it does not justify a different line here.\n\nCheck 3 (sections): generation is correct. The paper's evaluation is unconditional and class-conditional image generation on CIFAR-10, FFHQ, AFHQv2 and ImageNet-64. No other section applies.\n\nCheck 4 (tier): strong-followup is reasonable. The results are well evidenced (multiple datasets, a configuration ablation, FID as the minimum of three runs), and the work is an advance that became a common reference. Automation cannot assign landmark or core, so this is the highest allowed tier.\n\nCheck 5 (duplicate): None found in the line's arc.\n\nCheck 6 (scope): Image diffusion, in scope. Not video, 3D, audio or agent work.\n\nSpot-checked numbers in the draft against the known EDM results (FID 1.79 class-conditional and 1.97 unconditional CIFAR-10, prior records 1.85 and 2.10, ImageNet-64 retrained 1.36 vs 1.48). They are consistent. I did not verify the per-family NFE reduction factors (7.3x, 300x, 3.2x), so treat those as unchecked."
+      }
+    },
+    {
+      "step": "claude-revise-judges",
+      "output": {
+        "decision": "include",
+        "reason": "Kept in scope. It is an image-diffusion paper on sampling, preconditioning and training, selected by the editor as a teaching-path precursor. I kept line-guidance-sampling because the sampler work (Heun solver, time-step spacing, stochastic churn) is an inference-time change, as the placement review confirmed. The training-side contributions have no matching line. Reviewer fixes accepted: the central bet is stated first, the evidence caveats are added, the architecture claim is corrected, the Table 2 reading is toned down, the alpha note is relabelled as an appendix observation, and the unsupported downstream-use and atlas claims are removed. I did not adopt the suggested why_it_matters about beating EDM's 1.79 FID, because it is an atlas-level claim the paper does not make.",
+        "short": "EDM",
+        "tier": "strong-followup",
+        "sections": [
+          "generation"
+        ],
+        "lines": [
+          "line-guidance-sampling"
+        ],
+        "orgs": [
+          "NVIDIA"
+        ],
+        "summary": "EDM recasts earlier diffusion models (VP and VE, two noise setups; iDDPM, an improved training recipe; DDIM, a faster sampler) in one framework where the sampler, noise schedule, preconditioning, loss weighting and noise distribution are independent choices. Tuning them cut the network evaluations needed for sampling by 300 times on the VE model, and reached FID 1.79 (lower is better) on class-conditional CIFAR-10 (32x32 small images), a new record. The authors hope the tabulated framework makes it easier to innovate on individual components.",
+        "explained": {
+          "before": "Diffusion models were usually presented as tightly coupled packages (VP, VE, iDDPM with DDIM), each derived from its own theory. Sampler, noise schedule, network parameterization and loss weighting were bundled together, so it was hard to see which parts mattered or to change one without the rest. The original samplers, which use Euler's method (a simple step-by-step solver), needed hundreds to thousands of network evaluations per image (NFE, the number of times the denoiser network is called). Examples are 256 for VP, 8192 for VE and 250 for DDIM at their best FID.",
+          "problem": "Because the sampler, noise schedule, scaling and loss weighting are bundled together in each model family, it is hard to tell which one limits sampling speed, sample quality or training. None of them can be improved on its own.",
+          "idea": "Treat a diffusion model as separate design choices: how the network's inputs and outputs are scaled, the noise schedule, the sampler, and the training loss. Changing one component does not require changes elsewhere, so each can be tuned on its own. The tuned set beats the older coupled designs on both speed and image quality.",
+          "method": "EDM adds no new network. It reformulates VP, VE and iDDPM with DDIM in common terms (the paper's Table 1) and tunes each component separately. For sampling, a second-order Heun solver (a two-stage ODE step rule) replaces Euler's method. Time steps follow a power law with exponent 7, which puts more steps at low noise levels, and the exact formula is in the paper. The schedule is set so that sigma equals t with no extra scaling. A stochastic sampler adds and removes noise at each step, controlled by four settings (S_churn, S_tmin, S_tmax, S_noise) found per model by grid search. For training, the denoiser is a network wrapped in fixed scale factors: the input and output scalings are chosen so that network inputs and training targets have unit variance, and a skip connection is chosen to amplify network errors as little as possible. The loss weight cancels the output scaling, and training noise levels are drawn from a log-normal distribution. A geometric augmentation pipeline conditions the network on the augmentation parameters so the augmentations do not leak into samples. The sampler experiments reuse existing pre-trained models. For the training experiments, new models were trained with the DDPM++ and NCSN++ backbones (with added conditioning inputs and a capacity rebalance in config C), and the ADM architecture was used unchanged for ImageNet-64.",
+          "evidence": "On three pre-trained models, the new deterministic sampler needed fewer network evaluations to reach near-best FID (Table 3). VP fell from 256 to 35 (7.3 times fewer), VE from 8192 to 27 (about 300 times fewer), and DDIM on ImageNet-64 from 250 to 79 (3.2 times fewer). Changing only the sampler (the stochastic one) lowered the pre-trained ImageNet-64 model's FID (lower is better) from 2.07 to 1.55. With the training changes and 35 network evaluations, class-conditional CIFAR-10 reached FID 1.79, against a previous record of 1.85. Unconditional CIFAR-10 reached FID 1.97, against a previous record of 2.10. For ImageNet-64 (ImageNet downsampled to 64x64), a model trained from scratch with the paper's setup reached FID 1.36, against a previous record of 1.48 from cascaded diffusion. That FID uses the stochastic sampler at NFE 511, and the model was trained for about 2500 million images over two weeks on 32 GPUs. Table 2 ablates the training changes across CIFAR-10, FFHQ (64x64 face photos) and AFHQv2 (64x64 animal faces). It shows cumulative gains overall, but with some regressions at intermediate steps. For example, config C raises FFHQ VE from 22.53 to 41.62. The paper says config D leaves results largely unchanged except for VE at 64x64. With the final training setup, VP and VE differ only in network architecture. FID is the minimum of three runs, and run-to-run variation is typically about plus or minus 2 percent.",
+          "limitations": "The paper says the best stochastic sampling needs several heuristic, model-specific settings (S_churn, S_tmin, S_tmax, S_noise), found by grid search. It also says this raises a concern that stochastic sampling could end up influencing architecture and training choices. Excess stochasticity gradually degrades images, and the authors suspect non-conservative denoisers but have not established the cause. They say many parameter values may need re-adjustment for higher-resolution datasets, and that the interaction between stochastic sampling and the training objective is left open. Stochasticity helped less as the model improved: on CIFAR-10 with their training setup, deterministic sampling was best. In an appendix, the authors note that a value of 1.1 for the second-order solver's alpha parameter worked slightly better than the Heun value of 1, but they could not justify it theoretically and fixed alpha at 1.",
+          "why_it_matters": "Changing only the sampler improved pre-trained models, for example ImageNet-64 from FID 2.07 to 1.55. The training-side changes (preconditioning, loss weighting, noise distribution, augmentation) then gave further gains, with the ADM architecture left unchanged on ImageNet-64. For this atlas it is a reference for how sampler, schedule and training choices in image diffusion can be separated and tuned individually."
+        }
+      }
+    },
+    {
+      "step": "gpt-review-1",
+      "output": {
+        "verdict": "revise",
+        "in_scope": true,
+        "issues": [
+          {
+            "field": "summary",
+            "problem": "The 300-fold reduction and the 1.79 FID come from different experiments. The summary should identify the pretrained unconditional VE model for the speed result and the improved class-conditional training setup for the FID record. The description of DDIM as a faster sampler also lacks a specified comparison.",
+            "paper_says": "Section 3 reports a 300-fold reduction in the evaluations needed to reach high-quality results with the deterministic sampler on the pretrained unconditional CIFAR-10 VE model. Section 5 and Table 2 report class-conditional CIFAR-10 FID 1.79 at 35 evaluations with the final training configuration. Appendix C.3.1 describes DDIM as a deterministic sampler that can be expressed as Euler integration."
+          },
+          {
+            "field": "explained.before",
+            "problem": "The paper does not establish that diffusion models were usually presented as tightly coupled packages. The stated NFE counts are also mislabeled as counts at the original samplers' best FID.",
+            "paper_says": "The introduction says that deriving designs closely from theory can obscure the design space and make models appear tightly coupled. Table 3 defines 256, 8192, and 250 as the lowest NFE at which each original deterministic sampler came within 3% of its own lowest observed FID."
+          },
+          {
+            "field": "explained.problem",
+            "problem": "The claim that none of the components can be improved on its own contradicts the paper's motivation and experiments.",
+            "paper_says": "The introduction says models can appear to require all their components to stay together. Sections 3 and 4 show that replacing the sampler alone can improve results with pretrained models."
+          },
+          {
+            "field": "explained.idea",
+            "problem": "The draft states component independence without the paper's qualification and presents speed and quality gains as a blanket outcome.",
+            "paper_says": "Section 2 says reasonable component choices can yield a functioning model in principle and that some combinations work better than others. Sections 3 through 5 report speed and FID improvements in specific model and sampler settings."
+          },
+          {
+            "field": "explained.method",
+            "problem": "Heun does not replace Euler on the final step. The preconditioning coefficients depend on noise level, which 'fixed scale factors' obscures. The loss weight cancels the square of the output scaling in the effective loss.",
+            "paper_says": "Algorithm 1 omits the Heun correction when the next noise level is zero and takes an Euler step. Equation 7 defines noise-dependent input, output, and skip coefficients. Equation 8 and Appendix B.6 give the effective weight as λ(σ)c_out(σ)² and set λ(σ) = 1/c_out(σ)²."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "The text does not specify that ImageNet-64 was created by downsampling. The supplied text also does not describe FFHQ as face photos or AFHQv2 as animal faces. 'Minimum of three runs' should identify the repetitions as FID computations because it can be read as three training runs.",
+            "paper_says": "The paper specifies class-conditional ImageNet at 64×64 and lists FFHQ and AFHQv2 at 64×64 in Table 2. Appendix F.1 says the authors compute FID three times per experiment and report the minimum, with random variation typically around ±2%."
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "The draft omits the observed loss of detail and color oversaturation, and the open question about adaptive solvers. The alpha note also omits the authors' uncertainty about generalization.",
+            "paper_says": "Section 4 reports that excessive noise addition and removal gradually erodes detail and can produce oversaturated colors at very low and high noise levels. It leaves open whether adaptive solvers can outperform a well-tuned fixed schedule. Appendix D.2 says α = 1.1 performed slightly better, but the authors could neither explain the result nor tell whether it held generally."
+          },
+          {
+            "field": "explained.why_it_matters",
+            "problem": "The wording implies that augmentation contributed to the ImageNet-64 gain. The atlas-reference sentence also makes an editorial claim that the paper does not establish.",
+            "paper_says": "Section 5 reports that the ImageNet-64 model was trained from scratch with unchanged ADM architecture and configuration E, without augmentation regularization. Table 2 puts augmentation in configuration F. The conclusion says the modular framework may help researchers investigate individual components."
+          },
+          {
+            "field": "reason",
+            "problem": "The draft cites a placement review and refers to an earlier proposed benchmark claim. Neither review is supplied, so those editorial assertions cannot be verified from the record.",
+            "paper_says": "The editor's note explicitly selects the paper as a teaching-path precursor. Sections 3 and 4 substantiate the inference-time sampling work. The supplied text provides no atlas line taxonomy or prior placement review."
+          }
+        ],
+        "notes": "The editor's precursor exception applies. Image synthesis is in scope, and strong-followup fits the sampler comparisons and training ablations on established diffusion models. The stated architecture and Table 2 fixes are reflected in the draft. Only one draft is supplied, so the round-1 fixes can be checked only as described in its reason field. The paper also acknowledges potential disinformation and bias impacts and reports approximately 250 MWh of project electricity use.",
+        "model": "codex default"
+      }
+    },
+    {
+      "step": "claude-revise-1",
+      "output": {
+        "decision": "include",
+        "reason": "Kept in scope: an image-diffusion paper on sampling, preconditioning and training, selected by the editor as a teaching-path precursor, and Sections 3 and 4 substantiate the inference-time sampling work. I kept line-guidance-sampling because the sampler changes (Heun solver, time-step spacing, stochastic churn) are applied at inference time without retraining; the training-side contributions have no matching line. Reviewer points accepted and fixed: the summary now separates the pretrained-VE speed result from the trained-model FID record, and DDIM is described without an unspecified comparison. The NFE counts are relabelled as the lowest NFE within 3% of each sampler's own lowest FID. The claims about models usually being presented as tightly coupled packages and about no component being improvable alone are removed or softened. The method now notes the Euler fallback on the last step, that the preconditioning coefficients depend on noise level, and that the loss weight cancels the square of the output scaling. ImageNet-64 is no longer called downsampled, and the unsupported FFHQ and AFHQv2 descriptions are dropped. The three FID computations are clarified. Limitations now include detail loss, oversaturation, the adaptive-solver question and the alpha uncertainty. The why_it_matters no longer implies augmentation helped ImageNet-64, and the editorial atlas-reference sentence is removed. The reference to a placement review is removed from this reason.",
+        "short": "EDM",
+        "tier": "strong-followup",
+        "sections": [
+          "generation"
+        ],
+        "lines": [
+          "line-guidance-sampling"
+        ],
+        "orgs": [
+          "NVIDIA"
+        ],
+        "summary": "EDM recasts earlier diffusion models (the VP and VE noise setups, and iDDPM with the DDIM sampler) in one framework where the sampler, noise schedule, preconditioning, loss weighting and noise distribution are separate choices. A new deterministic sampler cut the network evaluations needed on the pretrained unconditional CIFAR-10 VE model by 300 times. Separately, with the paper's training changes and 35 network evaluations, it reports FID 1.79 (lower is better) on class-conditional CIFAR-10, a new record. The authors hope the tabulated framework makes it easier to innovate on individual components.",
+        "explained": {
+          "before": "Diffusion models came from different theoretical derivations (VP, VE, iDDPM with DDIM). The paper says deriving designs closely from theory can obscure the design space and make a model look like a tightly coupled package. The original deterministic samplers used Euler's method (a simple first-order step-by-step solver) and needed many network evaluations per image (NFE, the number of times the denoiser network is called). In the paper's Table 3, the lowest NFE at which each original sampler came within 3% of its own lowest observed FID was 256 for VP, 8192 for VE and 250 for DDIM on ImageNet-64.",
+          "problem": "When sampler, noise schedule, input and output scaling and loss weighting are presented as one package per model family, it is hard to see which choice limits sampling speed, sample quality or training. The paper argues the components can be treated separately.",
+          "idea": "Write every diffusion model as a set of separate design choices: the sampler and time steps, the noise schedule, how the network's inputs and outputs are scaled, and the training loss and noise distribution. In principle any reasonable choice for one component still gives a working model, though some combinations work better than others. The authors then tune each component on its own and test it on pretrained models from earlier work.",
+          "method": "EDM adds no new network. It reformulates VP, VE and iDDPM with DDIM in common terms (the paper's Table 1) and tunes each component separately. For sampling, a second-order Heun solver (a two-stage ODE step rule) replaces Euler's method, except on the final step to sigma equal to zero, where it falls back to Euler. Time steps follow a power law with exponent 7, which puts more steps at low noise levels. The schedule is set so that sigma equals t with no extra scaling. A stochastic sampler adds and then removes noise at each step, controlled by four settings (S_churn, S_tmin, S_tmax, S_noise) found per model by grid search. For training, the denoiser is a network wrapped in noise-level-dependent coefficients for the skip connection, input scaling, output scaling and noise conditioning. The input and output scalings are chosen so that network inputs and training targets have unit variance, and the skip coefficient is chosen to amplify network errors as little as possible. The loss weight is set to cancel the square of the output scaling, so the effective weight is uniform, and training noise levels are drawn from a log-normal distribution. A geometric augmentation pipeline conditions the network on the augmentation parameters so the augmentations do not leak into samples. The sampler experiments reuse existing pretrained models. For the training experiments, new models were trained with the DDPM++ and NCSN++ backbones (with added conditioning inputs and a capacity rebalance in config C), and the ADM architecture was used unchanged for ImageNet-64.",
+          "evidence": "On three pretrained models, the new deterministic sampler reached near-best FID with far fewer network evaluations (Table 3). VP fell from 256 to 35 (7.3 times fewer) and unconditional VE from 8192 to 27 (about 300 times fewer). DDIM on class-conditional ImageNet-64 fell from 250 to 79 (3.2 times fewer). Changing only the sampler (the stochastic one) lowered the pretrained ImageNet-64 model's FID from 2.07 to 1.55. With the training changes and 35 network evaluations, class-conditional CIFAR-10 reached FID 1.79, against a previous record of 1.85. Unconditional CIFAR-10 reached FID 1.97, against a previous record of 2.10. For class-conditional ImageNet-64, a model trained from scratch with the paper's setup (config E, no augmentation) reached FID 1.36, against a previous record of 1.48 from cascaded diffusion. That FID uses the stochastic sampler at NFE 511, and the model was trained for about 2500 million images over two weeks on 32 GPUs. Table 2 ablates the training changes on CIFAR-10 at 32x32 and on FFHQ and AFHQv2 at 64x64. It shows cumulative gains overall, but with some regressions at intermediate steps. For example, config C raises FFHQ VE from 22.53 to 41.62. The paper says config D leaves results largely unchanged except for VE at 64x64, which improves considerably. With the final training setup, VP and VE differ only in network architecture. FID is computed three times per experiment and the minimum is reported, with random variation typically about plus or minus 2 percent.",
+          "limitations": "The paper says the best stochastic sampling needs several heuristic, model-specific settings (S_churn, S_tmin, S_tmax, S_noise), found case by case with grid search. It adds that this raises a concern that using stochastic sampling to evaluate model improvements may end up influencing architecture and training choices. Excessive noise addition and removal gradually erodes detail and can push colors toward oversaturation at very low and high noise levels. The authors suspect non-conservative denoisers but have not established the cause. It is left open whether adaptive solvers can beat a well-tuned fixed schedule. They say many parameter values may need re-adjustment for higher-resolution datasets, and that the interaction between stochastic sampling and the training objective remains an open question. Stochasticity helped less as the model improved: on CIFAR-10 with their training setup, deterministic sampling was best. In an appendix, the authors note that a value of 1.1 for the second-order solver's alpha parameter performed slightly better than the Heun value of 1, but they could not explain it and could not tell whether it holds in general, so they fixed alpha at 1.",
+          "why_it_matters": "Changing only the sampler improved pretrained models from earlier work, for example ImageNet-64 from FID 2.07 to 1.55, which supports treating the sampler as a separable component. The training-side changes (preconditioning, loss weighting, noise distribution) then gave further gains, and the ImageNet-64 result used the ADM architecture unchanged. The paper's own conclusion is that the modular framework may help researchers investigate individual components of diffusion models."
+        }
+      }
+    },
+    {
+      "step": "gpt-review-2",
+      "output": {
+        "verdict": "revise",
+        "in_scope": true,
+        "issues": [
+          {
+            "field": "summary, explained.evidence",
+            "problem": "The roughly 300-fold VE reduction needs its measurement criterion in the summary and evidence. As written, it can be read as a reduction measured at a common FID.",
+            "paper_says": "Table 3 reports the lowest NFE at which each sampler comes within 3% of its own lowest observed FID. For the pretrained unconditional CIFAR-10 VE model, the original sampler reached that threshold at 8192 NFE with a minimum FID of 5.45. EDM reached its own threshold at 27 NFE with a minimum FID of 3.73."
+          },
+          {
+            "field": "explained.idea",
+            "problem": "“Every diffusion model” extends the framework beyond the class the authors study.",
+            "paper_says": "The introduction focuses on denoising score matching models that learn the score of training data corrupted by additive Gaussian noise at different noise levels."
+          },
+          {
+            "field": "explained.idea, explained.method",
+            "problem": "The claim that the authors tune each component on its own misstates the experimental design and implies that training changes were tested on pretrained checkpoints.",
+            "paper_says": "Sections 3 and 4 evaluate sampler changes on pretrained models. The deterministic experiments introduce Heun and the new time-step discretization together, and the stochastic settings are selected by grid search over combinations. Section 5 evaluates cumulative training configurations and changes the training noise distribution and loss weighting together in config E."
+          },
+          {
+            "field": "explained.method",
+            "problem": "“Adds and then removes noise at each step” implies that every iteration injects fresh noise.",
+            "paper_says": "Algorithm 2 allows noise injection only within the configured noise-level interval. Outside it, the noise-injection factor is zero and the sampler still takes the backward ODE step."
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "The statement that stochasticity helped less as the model improved needs the ImageNet-64 qualification. The field also omits the authors’ explicit restriction on the stochastic sampler’s applicability.",
+            "paper_says": "Section 5 says the relevance of stochasticity appears to diminish as the model improves. It harmed results with the improved CIFAR-10 setup, while it still clearly helped the newly trained class-conditional ImageNet-64 model at a lower optimal churn setting. Section 4 describes Algorithm 2 as a sampler tailored to this problem, with limited applicability as an SDE solver."
+          }
+        ],
+        "notes": "The editor’s precursor exception applies, and the benchmark and ablation evidence supports strong-followup. Keep ImageNet-64’s published FID of 2.07 distinct from the 2.01 original-sampler result in Table 4. If the atlas includes compute and societal impact in its limitations field, the paper reports approximately 250 MWh for the project and flags possible amplification of disinformation, stereotypes, and harmful biases.",
+        "model": "codex default"
+      }
+    },
+    {
+      "step": "opus-resolve",
+      "output": {
+        "reason": "The 300x figure tied to Table 3's own criterion (NFE to come within 3% of each sampler's best FID); framework scoped to Gaussian denoising score matching models; experimental design described as it was run; stochastic noise limited to the configured interval; stochasticity point qualified with ImageNet-64 and the paper's own applicability restriction.",
+        "edits": [
+          {
+            "field": "explained.idea",
+            "old": "Write every diffusion model as a set of separate design choices:",
+            "new": "Write diffusion models that learn the score of Gaussian-noised data as a set of separate design choices:"
+          },
+          {
+            "field": "explained.idea",
+            "old": "The authors then tune each component on its own and test it on pretrained models from earlier work.",
+            "new": "The authors test sampler changes on pretrained models from earlier work, and training changes on newly trained models."
+          },
+          {
+            "field": "explained.method",
+            "old": " and tunes each component separately.",
+            "new": "."
+          },
+          {
+            "field": "explained.method",
+            "old": "A stochastic sampler adds and then removes noise at each step,",
+            "new": "A stochastic sampler adds and then removes noise at steps within a configured noise-level interval,"
+          },
+          {
+            "field": "explained.evidence",
+            "old": "On three pretrained models, the new deterministic sampler reached near-best FID with far fewer network evaluations (Table 3).",
+            "new": "On three pretrained models, the new deterministic sampler came within 3% of its own best FID with far fewer network evaluations than the original sampler needed to come within 3% of its best (Table 3)."
+          },
+          {
+            "field": "explained.limitations",
+            "old": "Stochasticity helped less as the model improved: on CIFAR-10 with their training setup, deterministic sampling was best.",
+            "new": "Stochasticity helped less as the model improved: on CIFAR-10 with their training setup it hurt, while it still clearly helped the newly trained ImageNet-64 model at a lower churn. The paper describes the stochastic sampler as tailored to this problem, with limited applicability as a general SDE solver."
+          }
+        ]
+      },
+      "on": "2026-12-15T12:55:53+00:00"
+    }
+  ],
+  "source": "https://arxiv.org/pdf/2206.00364",
+  "depth": "full-text",
+  "truncated": false,
+  "outcome": "published",
+  "reason": "held; resolved by Opus: The 300x figure tied to Table 3's own criterion (NFE to come within 3% of each sampler's best FID); framework scoped to Gaussian denoising score matching models; experimental design described as it was run; stochastic noise limited to the configured interval; stochasticity point qualified with ImageNet-64 and the paper's own applicability restriction.",
+  "paper_id": "edm-2022"
+}

@@ -1,0 +1,115 @@
+id: edm-2022
+type: paper
+title: Elucidating the Design Space of Diffusion-Based Generative Models
+short: EDM
+arxiv: '2206.00364'
+date: 2022-06
+venue:
+  name: NeurIPS
+  status: conference
+orgs:
+- NVIDIA
+authors:
+- Tero Karras
+- Miika Aittala
+- Timo Aila
+- Samuli Laine
+tier: landmark
+sections:
+- generation
+lines:
+- line-guidance-sampling
+links:
+  code: null
+  weights: null
+  project: null
+  pdf: https://arxiv.org/pdf/2206.00364
+status:
+  code: none
+  weights: none
+  verified: true
+  verified_on: '2026-12-15'
+  verified_by: pipeline (Claude sonnet drafted, GPT via Codex checked); held, resolved and published by
+    Opus
+summary: EDM recasts earlier diffusion models (the VP and VE noise setups, and iDDPM with the DDIM sampler)
+  in one framework where the sampler, noise schedule, preconditioning, loss weighting and noise distribution
+  are separate choices. A new deterministic sampler cut the network evaluations needed on the pretrained
+  unconditional CIFAR-10 VE model by 300 times. Separately, with the paper's training changes and 35 network
+  evaluations, it reports FID 1.79 (lower is better) on class-conditional CIFAR-10, a new record. The
+  authors hope the tabulated framework makes it easier to innovate on individual components.
+explanation: null
+explained:
+  before: Diffusion models came from different theoretical derivations (VP, VE, iDDPM with DDIM). The
+    paper says deriving designs closely from theory can obscure the design space and make a model look
+    like a tightly coupled package. The original deterministic samplers used Euler's method (a simple
+    first-order step-by-step solver) and needed many network evaluations per image (NFE, the number of
+    times the denoiser network is called). In the paper's Table 3, the lowest NFE at which each original
+    sampler came within 3% of its own lowest observed FID was 256 for VP, 8192 for VE and 250 for DDIM
+    on ImageNet-64.
+  problem: When sampler, noise schedule, input and output scaling and loss weighting are presented as
+    one package per model family, it is hard to see which choice limits sampling speed, sample quality
+    or training. The paper argues the components can be treated separately.
+  idea: 'Write diffusion models that learn the score of Gaussian-noised data as a set of separate design
+    choices: the sampler and time steps, the noise schedule, how the network''s inputs and outputs are
+    scaled, and the training loss and noise distribution. In principle any reasonable choice for one component
+    still gives a working model, though some combinations work better than others. The authors test sampler
+    changes on pretrained models from earlier work, and training changes on newly trained models.'
+  method: EDM adds no new network. It reformulates VP, VE and iDDPM with DDIM in common terms (the paper's
+    Table 1). For sampling, a second-order Heun solver (a two-stage ODE step rule) replaces Euler's method,
+    except on the final step to sigma equal to zero, where it falls back to Euler. Time steps follow a
+    power law with exponent 7, which puts more steps at low noise levels. The schedule is set so that
+    sigma equals t with no extra scaling. A stochastic sampler adds and then removes noise at steps within
+    a configured noise-level interval, controlled by four settings (S_churn, S_tmin, S_tmax, S_noise)
+    found per model by grid search. For training, the denoiser is a network wrapped in noise-level-dependent
+    coefficients for the skip connection, input scaling, output scaling and noise conditioning. The input
+    and output scalings are chosen so that network inputs and training targets have unit variance, and
+    the skip coefficient is chosen to amplify network errors as little as possible. The loss weight is
+    set to cancel the square of the output scaling, so the effective weight is uniform, and training noise
+    levels are drawn from a log-normal distribution. A geometric augmentation pipeline conditions the
+    network on the augmentation parameters so the augmentations do not leak into samples. The sampler
+    experiments reuse existing pretrained models. For the training experiments, new models were trained
+    with the DDPM++ and NCSN++ backbones (with added conditioning inputs and a capacity rebalance in config
+    C), and the ADM architecture was used unchanged for ImageNet-64.
+  evidence: On three pretrained models, the new deterministic sampler came within 3% of its own best FID
+    with far fewer network evaluations than the original sampler needed to come within 3% of its best
+    (Table 3). VP fell from 256 to 35 (7.3 times fewer) and unconditional VE from 8192 to 27 (about 300
+    times fewer). DDIM on class-conditional ImageNet-64 fell from 250 to 79 (3.2 times fewer). Changing
+    only the sampler (the stochastic one) lowered the pretrained ImageNet-64 model's FID from 2.07 to
+    1.55. With the training changes and 35 network evaluations, class-conditional CIFAR-10 reached FID
+    1.79, against a previous record of 1.85. Unconditional CIFAR-10 reached FID 1.97, against a previous
+    record of 2.10. For class-conditional ImageNet-64, a model trained from scratch with the paper's setup
+    (config E, no augmentation) reached FID 1.36, against a previous record of 1.48 from cascaded diffusion.
+    That FID uses the stochastic sampler at NFE 511, and the model was trained for about 2500 million
+    images over two weeks on 32 GPUs. Table 2 ablates the training changes on CIFAR-10 at 32x32 and on
+    FFHQ and AFHQv2 at 64x64. It shows cumulative gains overall, but with some regressions at intermediate
+    steps. For example, config C raises FFHQ VE from 22.53 to 41.62. The paper says config D leaves results
+    largely unchanged except for VE at 64x64, which improves considerably. With the final training setup,
+    VP and VE differ only in network architecture. FID is computed three times per experiment and the
+    minimum is reported, with random variation typically about plus or minus 2 percent.
+  limitations: 'The paper says the best stochastic sampling needs several heuristic, model-specific settings
+    (S_churn, S_tmin, S_tmax, S_noise), found case by case with grid search. It adds that this raises
+    a concern that using stochastic sampling to evaluate model improvements may end up influencing architecture
+    and training choices. Excessive noise addition and removal gradually erodes detail and can push colors
+    toward oversaturation at very low and high noise levels. The authors suspect non-conservative denoisers
+    but have not established the cause. It is left open whether adaptive solvers can beat a well-tuned
+    fixed schedule. They say many parameter values may need re-adjustment for higher-resolution datasets,
+    and that the interaction between stochastic sampling and the training objective remains an open question.
+    Stochasticity helped less as the model improved: on CIFAR-10 with their training setup it hurt, while
+    it still clearly helped the newly trained ImageNet-64 model at a lower churn. The paper describes
+    the stochastic sampler as tailored to this problem, with limited applicability as a general SDE solver.
+    In an appendix, the authors note that a value of 1.1 for the second-order solver''s alpha parameter
+    performed slightly better than the Heun value of 1, but they could not explain it and could not tell
+    whether it holds in general, so they fixed alpha at 1.'
+  why_it_matters: Changing only the sampler improved pretrained models from earlier work, for example
+    ImageNet-64 from FID 2.07 to 1.55, which supports treating the sampler as a separable component. The
+    training-side changes (preconditioning, loss weighting, noise distribution) then gave further gains,
+    and the ImageNet-64 result used the ADM architecture unchanged. The paper's own conclusion is that
+    the modular framework may help researchers investigate individual components of diffusion models.
+  depth: full-text
+abstract: We argue that the theory and practice of diffusion-based generative models are currently unnecessarily
+  convoluted and seek to remedy the situation by presenting a design space that clearly separates the
+  concrete design choices. This lets us identify several changes to both the sampling and training processes,
+  as well as preconditioning of the score networks. Together, our improvements yield new state-of-the-art
+  FID of 1.79 for CIFAR-10 in a class-conditional setting and 1.97 in an unconditional setting, with much
+  faster sampling (35 network evaluations per image) than prior designs. To further demonstrate their
+  modular nature, we show that our design changes dramatically improve both the eff
