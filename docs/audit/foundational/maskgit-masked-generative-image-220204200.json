@@ -1,0 +1,265 @@
+{
+  "candidate": "maskgit-masked-generative-image-220204200",
+  "arxiv": "2202.04200",
+  "title": "MaskGIT: Masked Generative Image Transformer",
+  "started": "2026-12-15T08:39:11.299304+00:00",
+  "claude_model": "sonnet",
+  "judge_model": "haiku",
+  "final_model": "opus",
+  "rounds": [
+    {
+      "step": "claude-draft",
+      "output": {
+        "decision": "include",
+        "reason": "Foundational precursor selected by the editor. It is an image generator over discrete VQ tokens that uses masked parallel decoding. Its mask-as-constraint editing also bears on the atlas. In scope by topic.",
+        "short": "MaskGIT",
+        "tier": "strong-followup",
+        "sections": [
+          "generation",
+          "editing"
+        ],
+        "lines": [
+          "line-discrete-tokens"
+        ],
+        "orgs": [
+          "Google Research"
+        ],
+        "summary": "MaskGIT replaces raster-order autoregressive decoding of VQ image tokens with a bidirectional transformer trained to predict randomly masked tokens. At inference it decodes in a few parallel, confidence-ranked iterations. On ImageNet it beats the VQGAN transformer in FID and runs 30-64x faster. Inpainting, outpainting and bounding-box class editing are cast as constraints on the initial mask.",
+        "explained": {
+          "before": "Generative image transformers followed a two-stage recipe. A VQ tokenizer turned the image into discrete tokens, and an autoregressive transformer then predicted those tokens one at a time in raster-scan order. Work focused on improving the tokenizer. The paper says that decoding is slow, because the sequence is long (it cites 30 seconds per image on a GPU at 32x32 tokens), and that it is neither optimal nor efficient for images.",
+          "problem": "Raster-order autoregressive decoding treats an image as a flat text-like sequence. It cannot use context from all directions, it needs as many network runs as there are tokens, and it cannot do editing tasks such as regenerating a region while keeping the surroundings.",
+          "idea": "Train a bidirectional transformer to predict randomly masked visual tokens, like BERT's masked prediction. At inference, start from an all-masked canvas, predict every token in parallel, keep only the most confident ones, and re-mask and re-predict the rest. The number of tokens re-masked each step follows a decreasing schedule, and a cosine schedule works best.",
+          "method": "The first stage reuses the VQGAN tokenizer setup unchanged (1024-token codebook, 16x downsampling). The second stage is a 24-layer, 8-head, 768-dimension bidirectional transformer trained with a cross-entropy loss on masked tokens. A mask ratio is sampled per example from a scheduling function. Decoding runs for T iterations, using sampled-token confidence and temperature annealing. The same model is reused for editing by setting the initial mask. Models were trained on 4x4 TPU devices with batch size 256, for 300 epochs on ImageNet and 200 on Places2.",
+          "evidence": "On ImageNet 256x256, without special sampling heuristics, MaskGIT reaches FID 6.18 and IS 182.1 against VQGAN's 15.78 and 78.3, in 8 steps against 256. A VQGAN baseline the authors retrained with the same tokenizer and hyperparameters gets FID 18.65. On 512x512 it reaches FID 7.32 in 12 steps, against BigGAN-deep's 8.43 and ADM's 23.24. It also reports the best CAS in the table on both resolutions. Wall-clock speedup over VQGAN is 30-64x. In the mask-schedule ablation, cosine gives FID 6.06 at T=10 and the best overall FID. With classifier-based rejection sampling, IS reaches 355.6 at 256x256 and 342.0 at 512x512. On Places2 outpainting (right 50%) MaskGIT gets FID 6.78. On center-50% inpainting it gets FID 7.92 against CoModGAN's 7.13.",
+          "limitations": "The paper's appendix shows failure cases. In outpainting, the model can forget semantics or colour from one end when working on the other, because of its limited attention size. It may ignore or modify objects at the boundary. It over-smooths or creates artifacts on complex structures such as faces, text and symmetric objects. It leaves improvements to future work. The tokenizer is taken as is from VQGAN, and tokenizer improvements are left for future work. More decoding iterations are not always better.",
+          "why_it_matters": "It established masked-token parallel decoding as a fast alternative to autoregression in discrete-token image generation, with a small fixed number of steps. Its use of the mask as a task-specification interface for inpainting, outpainting and class-conditional region editing, without task-specific training, is a clear early example of editing inside a generative model."
+        }
+      }
+    },
+    {
+      "step": "judge-correctness",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "method",
+            "problem": "Check 3 (mechanism): the draft says 'The same model is reused for editing by setting the initial mask.' Section 4.3 and the inpainting paragraph say MaskGIT was trained separately for inpainting and outpainting: 'we train MaskGIT on the 512 x 512 center-cropped images from the Places2 dataset.' Only class-conditional editing uses the ImageNet model. The claim that one model serves all editing tasks is wrong.",
+            "suggestion": "Replace with: 'Editing reuses the decoding procedure with a constrained initial mask and no architectural change. Class-conditional editing uses the ImageNet model. Inpainting and outpainting use a MaskGIT trained on 512x512 center-cropped Places2 images, with the same hyperparameters as the ImageNet model.'"
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 2d (unmatched settings): the outpainting result 'MaskGIT gets FID 6.78' omits the paper's caveat. Table 2 says: '512 evaluated on 512 x 512 samples while others evaluated on the corresponding 256 x 256 ones, consistent with their training.' MaskGIT's number is at a different resolution from the baselines. The inpainting comparison has a similar caveat (ICT is evaluated with a released model trained on a subset of Places2; TF Boundless is a TFHub model).",
+            "suggestion": "Add: 'Table 2 numbers are not at matched resolution. MaskGIT is evaluated at 512x512 while the baselines are at 256x256, following their training. Boundless (TF) and ICT are evaluated with released checkpoints (TFHub model, ICT trained on a Places2 subset).'"
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 2d (dropped caveat): 'It also reports the best CAS in the table on both resolutions' omits that the 256x256 CAS scores use RandAugment data augmentation for the classifier. The paper reports the no-augmentation scores in Appendix B (Table 5), and those use a different reference accuracy (73.1 / 91.5).",
+            "suggestion": "Add: 'At 256x256 the CAS classifier is trained with RandAugment; the no-augmentation numbers in Appendix B (Table 5, with a different reference accuracy of 73.1/91.5) are reported separately.'"
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 2c/2d (wrong baseline and dropped condition): 'With classifier-based rejection sampling, IS reaches 355.6 at 256x256 and 342.0 at 512x512' does not say that this is a sampling heuristic, with a 0.05 acceptance rate, applied on top of the headline model. The paper compares it with ADM under classifier guidance (Table 4), not with the no-heuristic baselines in Table 1. Presenting it next to the main-table comparison blurs the setting.",
+            "suggestion": "Say: 'With classifier-based rejection sampling at a 0.05 acceptance rate (Appendix B, Table 4), IS reaches 355.6 at 256x256 and 342.0 at 512x512. The paper compares this with ADM under classifier guidance, not with the Table 1 baselines.'"
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 2d (selection caveat): 'cosine gives FID 6.06 at T=10 and the best overall FID' omits that Table 3's caption says 'We report the best FID, IS, and Negative Log-Likelihood loss for each candidate scheduling function.' The values are the best over the sweep of iteration counts T, not a single pre-set setting.",
+            "suggestion": "Add: 'Table 3 reports, for each scheduling function, the best value over the sweep of iteration counts T; the cosine entry is at T=10.'"
+          },
+          {
+            "field": "why_it_matters",
+            "problem": "Check 1 (priority/novelty-type claim): 'a clear early example of editing inside a generative model' implies priority that the paper does not claim. The paper's own related work cites Palette (image-to-image diffusion, inpainting) [38] and other inpainting and editing methods. The paper's claim is limited to flexibility and the first evidence of masked modeling for ImageNet generation.",
+            "suggestion": "Narrow it to the paper's claim, e.g.: 'The paper shows that the same masked-token decoder can be applied to class-conditional region editing, inpainting and outpainting by changing only the initial mask, with comparable results to dedicated GAN methods on inpainting and outpainting.'"
+          }
+        ],
+        "notes": "Most numbers check out against Tables 1-4: FID 6.18/IS 182.1, VQGAN 15.78/78.3, VQGAN* 18.65, 8 and 256 steps, 512x512 FID 7.32 / 12 steps, BigGAN-deep 8.43, ADM 23.24, CAS 63.14/63.43, cosine T=10 FID 6.06, rejection-sampling IS 355.6/342.0, outpainting 6.78, inpainting 7.92 vs CoModGAN 7.13. The architecture (24 layers, 8 heads, 768 dim), training schedule (4x4 TPU, batch 256, 300/200 epochs), and the 30-64x speedup are also correct. The limitations field matches Appendix F. No \"first\"/\"no prior\" priority claims appear in the draft, except the \"early example\" wording flagged above. Idea and before/problem sections are consistent with the paper. Verdict is fix because of one mechanism error (shared editing model) and several dropped caveats on comparison settings."
+      }
+    },
+    {
+      "step": "judge-clarity",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "idea",
+            "problem": "Check 1 (repeat test). The field lists five components (bidirectional transformer, masked-token training, parallel decoding, confidence-based keeping, re-masking on a schedule) and adds a cosine-schedule detail that belongs in method. A listener would struggle to repeat it after one hearing.",
+            "suggestion": "Rewrite as: \"Train a transformer to fill in randomly hidden image tokens using context from every direction. Generate by starting from a fully hidden canvas and filling it in over a few rounds, keeping the most confident guesses each round.\" Move \"a cosine schedule works best\" to method."
+          },
+          {
+            "field": "summary",
+            "problem": "Check 2 (glosses). VQGAN is a paper-specific method and is used without a gloss.",
+            "suggestion": "Change \"raster-order autoregressive decoding of VQ image tokens\" to \"raster-order autoregressive decoding of discrete image tokens from a VQGAN tokenizer (a learned image compressor that maps images to discrete codes)\", or add a parenthetical gloss at first use."
+          },
+          {
+            "field": "method",
+            "problem": "Check 2 (glosses). VQGAN is named as the reused tokenizer with no gloss. Places2 is a dataset name that is also unexplained.",
+            "suggestion": "Add \"(VQGAN, a learned image tokenizer)\" at first use and \"(Places2, a scene-image dataset)\" at its first mention."
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 2 (glosses). BigGAN-deep, ADM, CoModGAN, Places2, IS and CAS are used without glosses. CAS is never defined.",
+            "suggestion": "Gloss each once: \"BigGAN-deep (a GAN image generator)\", \"ADM (a diffusion model)\", \"CoModGAN (a GAN-based inpainting method)\", \"Places2 (a scene dataset)\", \"IS (Inception Score, higher is better)\", and either define CAS (e.g. \"CAS, a class-accuracy score from the paper's table\") or remove it."
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 3 (numbers). The first sentence holds about eight numbers and several comparisons, and the 8-steps-versus-256 clause has no clear referent. The VQGAN baseline appears twice with different FIDs (15.78 and 18.65) and is not reconciled.",
+            "suggestion": "Split into sentences, for example: \"On ImageNet at 256x256, MaskGIT reaches FID 6.18 (lower is better) in 8 decoding steps. The original VQGAN reaches FID 15.78 with 256 steps.\" Then: \"A VQGAN the authors retrained under identical settings reaches FID 18.65.\" Add the unit and scale to every number."
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 3 (numbers). The 512x512 sentence gives three FIDs and two comparators in one sentence. The \"best CAS\" claim has no number. The ablation line \"FID 6.06 at T=10\" does not say what T is or what it is compared with.",
+            "suggestion": "Write: \"At 512x512, MaskGIT reaches FID 7.32 in 12 steps. BigGAN-deep reaches 8.43 and ADM reaches 23.24.\" Replace \"best CAS\" with the actual CAS value and comparator. Change the ablation to: \"With a cosine mask schedule and 10 decoding steps (T=10), FID is 6.06, the best of the schedules tested.\""
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 3 (numbers). Several results give a number with no comparison: \"IS reaches 355.6\", \"outpainting FID 6.78\", and the 30-64x speedup has no stated baseline in this field.",
+            "suggestion": "Add the comparison for each: \"With classifier-based rejection sampling, IS reaches 355.6 at 256x256 (higher is better; the sampling-free result is lower).\" \"On Places2 outpainting of the right half, FID is 6.78 (lower is better), against X for the named baseline.\" \"Wall-clock speed is 30-64x that of VQGAN.\""
+          },
+          {
+            "field": "why_it_matters",
+            "problem": "Check 4 (restates). The first sentence repeats the summary's point about parallel masked decoding replacing autoregression, and the second repeats the summary's editing-as-constraints claim. Check 5: \"fast\" and \"small fixed number of steps\" are vague when numbers are available.",
+            "suggestion": "Drop the restatements and state the consequence for the atlas: \"For this atlas, MaskGIT is the reference point for fast parallel decoding of discrete image tokens, since the 8-12 step decoding in the evidence section is the baseline later masked-token generators are compared against.\" Replace \"fast\" with \"30-64x faster\" if the sentence still needs it."
+          },
+          {
+            "field": "limitations",
+            "problem": "Check 4 (repeat). \"It leaves improvements to future work\" and \"tokenizer improvements are left for future work\" say the same thing twice. The field also has a vague line about improvement that is not a specific concession.",
+            "suggestion": "Keep one clause: \"The tokenizer is taken unchanged from VQGAN, so tokenizer quality is not studied.\" Cut the duplicate future-work sentence."
+          },
+          {
+            "field": "before",
+            "problem": "Check 5 (vague words). \"neither optimal nor efficient for images\" is vague and the field gives no concrete cost.",
+            "suggestion": "Replace with the number already in the field: \"Decoding is slow: the paper cites about 30 seconds per image on a GPU for a 32x32 token grid, because each token needs its own network pass.\""
+          }
+        ],
+        "notes": "The draft is structurally sound: the short name is used consistently, and most fields stay in their lane. The main problems are readability in evidence (dense multi-number sentences, an unclear baseline, and an undefined CAS), missing glosses for several named methods and datasets, an idea field that is a bit long for a listener to repeat, and a why_it_matters field that restates the summary. Fixing evidence and the glosses would bring it to a pass."
+      }
+    },
+    {
+      "step": "judge-placement",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "sections",
+            "problem": "The 'editing' section is not the paper's primary contribution. The paper's main contribution is a generative model: masked bidirectional token prediction with parallel confidence-ranked decoding. Inpainting, outpainting and class-conditional region editing are a secondary demonstration that reuses the same trained model with an initial mask, and no editing-specific training or method is proposed. Per Check 3, that does not earn an editing section.",
+            "suggestion": "Set sections to [\"generation\"]. Optionally mention the mask-as-constraint editing demo in the summary or notes, but do not file it under the editing section."
+          }
+        ],
+        "notes": "Check 1 (uses vs. contributes), line-discrete-tokens: keep. MaskGIT contributes to the discrete-token line. It keeps the VQ tokenizer, but its central bet is a change to how discrete tokens are generated: it replaces raster-order autoregression with masked bidirectional prediction and parallel iterative decoding. That is a direct argument about the autoregressive part of the line, comparable to VAR's reordering of the same line. Reusing the VQGAN tokenizer unchanged is not what earns membership, so the tokenizer detail does not matter here.\nCheck 2 (missing line): none. line-guidance-sampling does not fit because the paper changes training (a masked-token objective) as well as sampling, and the line is defined as changing inference without retraining. line-one-step-objectives does not fit because the paper is a many-step (8 to 12 iterations) iterative decoder, not a natively few-step objective. No editing line matches: the closest, line-editing-unified, requires a multimodal model, and MaskGIT is not one.\nCheck 3 (sections): 'generation' is correct. 'editing' is not a primary contribution (see findings).\nCheck 4 (tier): strong-followup is defensible. The ImageNet and 512x512 comparisons are clear and were widely reproduced, and the speedup is well evidenced. Automation must not assign landmark or core, so keep strong-followup.\nCheck 5 (duplicate): none of the papers already in the line is this work.\nCheck 6 (scope): in scope. It is image generation, not video, 3D, audio or agent work, and it is not a narrow application.\nOrgs (Google Research) are consistent with the paper. The summary and explained fields are broadly accurate; the 'why_it_matters' framing of editing as a headline contribution overstates a secondary demo and should be toned down if the editing section is removed."
+      }
+    },
+    {
+      "step": "claude-revise-judges",
+      "output": {
+        "decision": "include",
+        "reason": "Foundational precursor selected by the editor, in scope by topic. Its core bet is a new way to generate discrete VQ image tokens: masked bidirectional prediction with parallel, confidence-ranked decoding in place of raster-order autoregression. That sits on the discrete-token line. I accepted the placement review and dropped the editing section. The inpainting, outpainting and class-conditional region edits reuse the same decoder through the initial mask, with no editing-specific method. I also removed the earlier wording that implied priority in editing, because the paper's own priority claim is only for masked modeling on ImageNet generation.",
+        "short": "MaskGIT",
+        "tier": "strong-followup",
+        "sections": [
+          "generation"
+        ],
+        "lines": [
+          "line-discrete-tokens"
+        ],
+        "orgs": [
+          "Google Research"
+        ],
+        "summary": "MaskGIT replaces raster-order autoregressive decoding of discrete image tokens from a VQGAN tokenizer (a learned image compressor that maps images to discrete codes) with a bidirectional transformer trained to predict randomly masked tokens. At inference it decodes in a few parallel, confidence-ranked iterations. On ImageNet it beats the VQGAN transformer in FID and is 30-64x faster in runtime. The same decoder also handles inpainting, outpainting and bounding-box class editing by constraining the initial mask.",
+        "explained": {
+          "before": "Generative image transformers followed a two-stage recipe. A VQ tokenizer turned the image into discrete tokens, and an autoregressive transformer then predicted those tokens one at a time in raster-scan order. Most work focused on the tokenizer and reused the language-model-style second stage. Decoding was slow: the paper cites about 30 seconds per image on a GPU for a 32x32 token grid, because each token needs its own network pass.",
+          "problem": "Raster-order autoregressive decoding treats an image as a flat text-like sequence. It cannot use context from all directions, it needs as many network runs as there are tokens, and it cannot regenerate a region while keeping the surroundings fixed.",
+          "idea": "Train a transformer to fill in randomly hidden image tokens using context from every direction. Generate by starting from a fully hidden canvas and filling it in over a few rounds, keeping the most confident guesses each round.",
+          "method": "The first stage reuses the VQGAN tokenizer setup unchanged (VQGAN, a learned image tokenizer; 1024-token codebook, 16x downsampling), and tokenizer improvements are left out of scope. The second stage is a 24-layer, 8-head, 768-dimension bidirectional transformer trained with cross-entropy on masked tokens. A mask ratio is sampled per example from a mask scheduling function. Decoding runs for T iterations. Each iteration predicts all masked tokens in parallel, samples them, scores each by its prediction probability as confidence, and re-masks the least confident ones. The number re-masked follows the schedule, with temperature annealing on the sampling. Of the schedules tried, the cosine schedule works best. Editing reuses the decoding procedure with a constrained initial mask and no architectural change. Class-conditional editing uses the ImageNet model. Inpainting and outpainting use a MaskGIT trained on 512x512 center-cropped Places2 images (Places2, a scene-image dataset) with the same hyperparameters as the ImageNet model. Models were trained on 4x4 TPU devices with batch size 256, for 300 epochs on ImageNet and 200 on Places2.",
+          "evidence": "On ImageNet at 256x256, without special sampling heuristics, MaskGIT reaches FID 6.18 (lower is better) and IS 182.1 (Inception Score, higher is better) in 8 decoding steps. The original VQGAN reaches FID 15.78 and IS 78.3 with 256 steps. A VQGAN the authors retrained with the same tokenizer and hyperparameters reaches FID 18.65, so the gain is attributed to the bidirectional decoder rather than the tokenizer. At 512x512, MaskGIT reaches FID 7.32 in 12 steps. BigGAN-deep (a GAN image generator) reaches 8.43 and ADM (a diffusion model, values taken from prior publications) reaches 23.24. The runtime comparison on a single GPU shows MaskGIT 30-64x faster than VQGAN, with the gap growing as resolution grows. CAS (Classification Accuracy Score) trains a classifier only on generated samples and measures top-1 accuracy on the ImageNet validation set, where a classifier trained on real data scores 76.6. MaskGIT scores 63.14 at 256x256 and 63.43 at 512x512, against 53.10 and 51.29 for the retrained VQGAN. The 256x256 CAS classifier uses RandAugment data augmentation. The no-augmentation numbers are reported separately in Appendix B, Table 5, against a different real-data reference of 73.1 top-1 and 91.5 top-5. In the mask-schedule ablation (Table 3 reports, for each schedule, the best value over the sweep of iteration counts T), cosine gives FID 6.06 at T=10, against 6.35 for square at T=10 and 7.51 for linear at T=16. The paper also notes that more iterations are not always better. With classifier-based rejection sampling at a 0.05 acceptance rate (Appendix B, Table 4), IS reaches 355.6 at 256x256 (FID 4.02) and 342.0 at 512x512 (FID 4.46). The paper compares this with ADM under classifier guidance (FID 4.59, IS 186.70 at 256x256) and VQGAN with the same rejection rate (FID 5.88, IS 304.8), not with the Table 1 baselines. On Places2 (Table 2), right-50% outpainting gives MaskGIT FID 6.78 against 7.80 for Boundless (TF) and 10.60 for InfinityGAN. Center-50% inpainting gives FID 7.92 against 7.13 for CoModGAN, a GAN-based inpainting method. The Table 2 numbers are not at matched resolution: MaskGIT is evaluated at 512x512 while some baselines are evaluated at 256x256, following their training. Boundless (TF) and ICT are evaluated with released checkpoints (a TFHub model, and an ICT model trained on a Places2 subset).",
+          "limitations": "The paper's appendix shows failure cases. In outpainting, the model can forget semantics or colour from one end when working on the other, because of its limited attention size. It may ignore or modify objects at the boundary in outpainting and inpainting. It over-smooths or creates artifacts on complex structures such as faces, text and symmetric objects. The tokenizer is taken unchanged from VQGAN, so tokenizer quality is not studied. The paper notes that the editing results are not matched in resolution to every baseline, and that its inpainting FID is slightly worse than CoModGAN's.",
+          "why_it_matters": "For this atlas, MaskGIT is a reference point for replacing sequential token-by-token decoding of discrete image tokens with a fixed, small number of parallel steps (8 to 12 in the paper, against 256 for VQGAN at 256x256), with a 30-64x runtime gain over VQGAN. The paper also shows the same masked-token decoder can be applied to class-conditional region editing, inpainting and outpainting by changing only the initial mask, with results the authors describe as comparable to dedicated GAN methods on inpainting and outpainting."
+        }
+      }
+    },
+    {
+      "step": "gpt-review-1",
+      "output": {
+        "verdict": "revise",
+        "in_scope": true,
+        "issues": [
+          {
+            "field": "explained.limitations",
+            "problem": "The draft says the paper itself notes two limitations: editing results not being resolution-matched to every baseline, and inpainting FID being slightly worse than CoModGAN's. The paper concedes neither one. The resolution mismatch appears only as a description of the evaluation protocol in the Table 2 caption. For inpainting, the text calls MaskGIT's scores \"close to\" CoModGAN, not worse. Both points are fair for the drafter to make in its own voice, but they should not be attributed to the paper as concessions.",
+            "paper_says": "Table 2 caption: \"512 evaluated on 512×512 samples while others evaluated on the corresponding 256×256 ones, consistent with their training\". Text: \"MaskGIT beats both DeepFill and HiFill in FID and IS by a significant margin, while achieving scores close to the state-of-the-art inpainting approach CoModGAN\"."
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "\"The tokenizer is taken unchanged from VQGAN\" suggests the VQGAN weights were reused. The paper copies VQGAN's first-stage setup but trains its own autoencoder and codebook for each dataset. It describes this as leaving tokenizer improvements to future work, not as a failure.",
+            "paper_says": "\"we employ the same setup for the first stage as in the VQGAN model [15], and leave potential improvements to the tokenization step to future work\"; \"For each dataset, we only train a single autoencoder, decoder, and codebook with 1024 tokens on cropped 256x256 images\"."
+          }
+        ],
+        "notes": "I checked every number against the paper and they all match: Table 1 FID/IS/steps/CAS, the Table 3 ablation, the Table 4 rejection-sampling numbers, the Table 2 Places2 numbers, the 30-64x speedup and the training setup. The draft handles the comparison settings with care, separating the rejection-sampling comparison from the Table 1 baselines and keeping the two CAS reference values apart. Strong-followup is a reasonable tier, and so is placing the paper only under generation on the discrete-token line. One point to weigh: the paper's own evaluation of the iteration sweet spot (performance drops if T is too large) is a concession that could stay in evidence, where it already appears. If you want the reader to see where MaskGIT falls short of CoModGAN, put that comparison in evidence as a fact from Table 2 (7.92 vs 7.13), not in limitations as something the paper admits. Also, the paper says \\\"comparable performance to dedicated models\\\" without the word GAN. Every baseline in Table 2 is GAN-based or ICT, so \\\"dedicated GAN methods\\\" in why_it_matters is close enough, but ICT is a transformer.",
+        "model": "claude opus (GPT unavailable: codex exited 1: generation from SD and SDXL while keeping multi-step refinement.)"
+      }
+    },
+    {
+      "step": "claude-revise-1",
+      "output": {
+        "decision": "include",
+        "reason": "Foundational precursor selected by the editor, in scope by topic. Its core bet is a new way to generate discrete VQ image tokens: masked bidirectional prediction with parallel, confidence-ranked decoding in place of raster-order autoregression. That sits on the discrete-token line. I accepted the earlier placement review and kept only the generation section, because the inpainting, outpainting and class-conditional region edits reuse the same decoder through the initial mask with no editing-specific method. I accept both limitations issues from this review. The resolution mismatch and the CoModGAN gap are not concessions by the paper, so they now sit in evidence as facts. The tokenizer wording is corrected: the paper copies VQGAN's first-stage setup, trains its own autoencoder and codebook per dataset, and leaves tokenizer improvements to future work. I also dropped the word GAN from the paper's comparability claim, since ICT is a transformer.",
+        "short": "MaskGIT",
+        "tier": "strong-followup",
+        "sections": [
+          "generation"
+        ],
+        "lines": [
+          "line-discrete-tokens"
+        ],
+        "orgs": [
+          "Google Research"
+        ],
+        "summary": "MaskGIT replaces raster-order autoregressive decoding of discrete image tokens from a VQGAN-style tokenizer with a bidirectional transformer trained to predict randomly masked tokens. At inference it decodes in a few parallel, confidence-ranked iterations. On ImageNet it beats the VQGAN transformer in FID and is 30-64x faster in runtime. The same decoder also handles inpainting, outpainting and bounding-box class editing by constraining the initial mask.",
+        "explained": {
+          "before": "Generative image transformers followed a two-stage recipe. A VQ tokenizer turned the image into discrete tokens, and an autoregressive transformer then predicted those tokens one at a time in raster-scan order. Most work focused on the tokenizer and reused the language-model-style second stage. Decoding was slow: the paper cites about 30 seconds per image on a GPU for a 32x32 token grid.",
+          "problem": "Raster-order autoregressive decoding treats an image as a flat text-like sequence. It cannot use context from all directions, it needs as many network runs as there are tokens, and it cannot regenerate a region while keeping the surroundings fixed.",
+          "idea": "Train a transformer to fill in randomly hidden image tokens using context from every direction. Generate by starting from a fully hidden canvas and filling it in over a few rounds, keeping the most confident guesses each round.",
+          "method": "The first stage uses the same setup as VQGAN, and the authors train their own autoencoder, decoder and codebook (1024 tokens, 16x compression) for each dataset. They leave tokenizer improvements to future work. The second stage is a 24-layer, 8-head, 768-dimension bidirectional transformer trained with cross-entropy on masked tokens. A mask ratio is sampled per example and passed through a mask scheduling function. Decoding runs for T iterations. Each iteration predicts all masked tokens in parallel, samples them, uses each prediction probability as a confidence score, and re-masks the least confident ones. The number re-masked follows the schedule, with temperature annealing on the sampling. Of the schedules tried, cosine works best. Editing reuses the decoding procedure with a constrained initial mask and no architectural change or task-specific training. Class-conditional editing uses the ImageNet model. Inpainting and outpainting use a MaskGIT trained on 512x512 center-cropped Places2 images with the same hyperparameters as the ImageNet model. Models were trained on 4x4 TPU devices with batch size 256, for 300 epochs on ImageNet and 200 on Places2.",
+          "evidence": "On ImageNet at 256x256, without special sampling heuristics, MaskGIT reaches FID 6.18 and IS 182.1 in 8 decoding steps. The original VQGAN reaches FID 15.78 and IS 78.3 with 256 steps. A VQGAN the authors retrained with the same tokenizer and hyperparameters reaches FID 18.65, so the gain is attributed to the bidirectional decoder rather than the tokenizer. At 512x512, MaskGIT reaches FID 7.32 in 12 steps, against 8.43 for BigGAN-deep and 23.24 for ADM (values taken from prior publications). The single-GPU runtime comparison shows MaskGIT 30-64x faster than VQGAN, with the gap growing with resolution. On CAS (a classifier trained only on generated samples, scored on the ImageNet validation set), a classifier trained on real data scores 76.6 top-1. MaskGIT scores 63.14 at 256x256 and 63.43 at 512x512, against 53.10 and 51.29 for the retrained VQGAN. The 256x256 CAS uses RandAugment. No-augmentation numbers are in Appendix B, Table 5, against a different real-data reference of 73.1 top-1. In the mask-schedule ablation (Table 3 reports the best value per schedule over the sweep of T), cosine gives FID 6.06 at T=10, against 6.35 for square at T=10 and 7.51 for linear at T=16. More iterations are not always better: each schedule except logarithmic hits a sweet spot and then worsens. With classifier-based rejection sampling at a 0.05 acceptance rate (Appendix B, Table 4), IS reaches 355.6 at 256x256 (FID 4.02) and 342.0 at 512x512 (FID 4.46). The paper compares this with ADM under classifier guidance (FID 4.59, IS 186.70 at 256x256) and VQGAN at the same rejection rate (FID 5.88, IS 304.8). On Places2 (Table 2), right-50% outpainting gives MaskGIT FID 6.78 against 7.80 for Boundless (TF) and 10.60 for InfinityGAN. Center-50% inpainting gives FID 7.92 against 7.13 for CoModGAN, which the paper describes as MaskGIT achieving scores close to it. The Table 2 numbers are not at matched resolution: MaskGIT and CoModGAN are evaluated at 512x512, while other baselines are evaluated at 256x256, consistent with their training. Boundless (TF) uses a TFHub model and ICT uses a released model trained on a Places2 subset.",
+          "limitations": "The paper's appendix shows failure cases. In outpainting, the model can forget semantics or colour from one end when working on the other, because of its limited attention size. It may ignore or modify objects at the boundary in outpainting and inpainting. It over-smooths or creates artifacts on complex structures such as faces, text and symmetric objects, and the paper leaves improving these to future work. The paper also leaves tokenizer improvements and further study of masking design to future work.",
+          "why_it_matters": "For this atlas, MaskGIT is a reference point for replacing sequential token-by-token decoding of discrete image tokens with a fixed, small number of parallel steps (8 to 12 in the paper, against 256 for VQGAN at 256x256), with a 30-64x runtime gain over VQGAN. The paper also shows the same masked-token decoder can do class-conditional region editing, inpainting and outpainting by changing only the initial mask. The authors describe the inpainting and outpainting results as comparable to dedicated models."
+        }
+      }
+    },
+    {
+      "step": "gpt-review-2",
+      "output": {
+        "verdict": "revise",
+        "in_scope": true,
+        "issues": [
+          {
+            "field": "explained.evidence",
+            "problem": "The resolution note says only MaskGIT and CoModGAN are scored at 512x512 and that all other baselines are scored at 256x256. Table 2 also marks HiFill as scored at 512x512 in the inpainting rows. Name HiFill alongside MaskGIT and CoModGAN, or say that the models marked 512 in Table 2 are MaskGIT, HiFill and CoModGAN.",
+            "paper_says": "Table 2 rows: \"HiFill [50]512  16.60  19.93\", \"CoModGAN[57]512  7.13  21.82\", \"MaskGIT (Ours)512  7.92  22.95\"; caption: \"512 evaluated on 512 × 512 samples while others evaluated on the corresponding 256 × 256 ones, consistent with their training\""
+          }
+        ],
+        "notes": "Both round-1 fixes check out against the paper. Limitations are now limited to what Appendix F and the future-work statements concede. The resolution mismatch and the CoModGAN gap now sit in evidence as facts, not as concessions. The tokenizer wording now says the paper reuses VQGAN's first-stage setup and trains its own model per dataset, which matches the text. The paper supports every other number I checked: Table 1, Table 3, Table 4, Table 2 outpainting, the CAS figures with their 76.6 and 73.1 references, the 30-64x runtime gain, and the training details. One wording point: \"the gain is attributed to the bidirectional decoder\" is a fair reading of why the authors retrained VQGAN. The paper does not state the attribution in those words, though, so \"the paper uses this baseline to isolate bidirectional vs. unidirectional decoding\" would be closer to the text. A strong-followup tier is defensible for this editor-selected precursor. After the HiFill fix, this entry is ready to approve.",
+        "model": "claude opus (GPT unavailable: codex exited 1: generation from SD and SDXL while keeping multi-step refinement.)"
+      }
+    },
+    {
+      "step": "opus-resolve",
+      "output": {
+        "reason": "Table 2 resolution note corrected: HiFill is also evaluated at 512x512.",
+        "edits": [
+          {
+            "field": "explained.evidence",
+            "old": "MaskGIT and CoModGAN are evaluated at 512x512",
+            "new": "MaskGIT, HiFill and CoModGAN are evaluated at 512x512"
+          }
+        ]
+      },
+      "on": "2026-12-15T12:02:10+00:00"
+    }
+  ],
+  "source": "https://arxiv.org/html/2202.04200",
+  "depth": "full-text",
+  "truncated": false,
+  "outcome": "published",
+  "reason": "held; resolved by Opus: Table 2 resolution note corrected: HiFill is also evaluated at 512x512.",
+  "paper_id": "maskgit-2022"
+}

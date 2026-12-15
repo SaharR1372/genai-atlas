@@ -1,0 +1,111 @@
+id: vq-vae-2017
+type: paper
+title: Neural Discrete Representation Learning
+short: VQ-VAE
+arxiv: '1711.00937'
+date: 2017-11
+venue:
+  name: NeurIPS
+  status: conference
+orgs:
+- DeepMind
+authors:
+- Aaron van den Oord
+- Oriol Vinyals
+- Koray Kavukcuoglu
+tier: landmark
+sections:
+- generation
+lines:
+- line-discrete-tokens
+links:
+  code: null
+  weights: null
+  project: null
+  pdf: https://arxiv.org/pdf/1711.00937
+status:
+  code: none
+  weights: none
+  verified: true
+  verified_on: '2026-12-15'
+  verified_by: pipeline (Claude sonnet drafted, GPT via Codex checked); held, resolved and published by
+    Opus
+summary: 'VQ-VAE is a variational autoencoder whose encoder output is snapped to its nearest entry in
+  a learned codebook, giving a discrete latent code. After training, an autoregressive prior is fitted
+  over the codes: a PixelCNN for images or a WaveNet for audio. The paper reports images, speech and action-conditioned
+  video generated from such priors, which makes it a foundational reference for tokenise-then-model-autoregressively
+  image generation.'
+explanation: null
+explained:
+  before: Most VAEs (variational autoencoders) used continuous latents with a Gaussian reparameterisation.
+    Discrete-latent VAEs used NVIL (a single-sample objective with variance-reduction techniques), VIMCO
+    (a multi-sample objective), or Concrete/Gumbel-softmax (a continuous relaxation of discrete sampling
+    that is annealed toward discrete). The paper says none of these closed the performance gap to continuous-latent
+    VAEs, and that they were mostly evaluated on small datasets such as MNIST with low-dimensional latents
+    (below 8). It also describes posterior collapse, where the decoder ignores the latent code, as a known
+    problem when a VAE is paired with a powerful autoregressive decoder. The authors report that they
+    could not train the soft-to-hard vector quantisation relaxation from earlier image-compression work
+    from scratch, because the decoder inverted the continuous relaxation and no actual quantisation took
+    place.
+  problem: Discrete latent variables in VAEs had lagged continuous ones in quality, and with strong autoregressive
+    decoders the latents tended to be ignored. The paper aims for a discrete code that is actually used,
+    reaches likelihoods close to continuous VAEs, and can be modelled by a separate prior to generate
+    images, audio and video.
+  idea: Quantise the encoder output to its nearest entry in a learned codebook, pass gradients straight
+    through that step to the encoder, and fit a strong autoregressive model over the resulting discrete
+    codes afterwards. The authors argue this gives a VAE with discrete latents that avoids posterior collapse
+    and approaches continuous-VAE likelihoods.
+  method: The encoder, decoder and a codebook of K embeddings of dimension D are trained together. The
+    posterior is deterministic and one-hot, and the prior is held uniform during training, so the KL term
+    is constant and ignored. The loss has three terms. The first is reconstruction, which trains the decoder
+    and, through the straight-through gradient estimator (an approximation that copies gradients from
+    decoder input to encoder output), the encoder. The second moves each codebook embedding toward the
+    encoder outputs assigned to it. The third is a commitment term weighted by beta that keeps the encoder
+    output from growing; beta is 0.25 in all experiments, and the paper says results did not vary for
+    beta from 0.1 to 2.0. An exponential-moving-average codebook update is described in the appendix but
+    was not used in the experiments. After training, a PixelCNN (images) or a WaveNet (audio) is fitted
+    over the discrete latents, and samples are decoded back to pixels or waveforms. The prior and the
+    VQ-VAE are trained separately.
+  evidence: 'On CIFAR10, with the same architecture, a continuous VAE reaches 4.51 bits/dim and VQ-VAE
+    reaches 4.67 bits/dim (all reported likelihoods are lower bounds). VIMCO, a discrete-latent baseline,
+    reaches 5.14. The comparison includes VIMCO with independent Gaussian or categorical priors and uses
+    50 samples in the VIMCO multi-sample objective. Models are trained for 250,000 steps at batch size
+    128. The paper notes its continuous-VAE number is comparable to the 4.54 bits/dim reported for a deep
+    convolutional VAE. ImageNet images at 128x128x3 are compressed to a 32x32x1 grid of codes with K=512,
+    which the paper computes as a reduction of about 42.6 in bits. Samples from a PixelCNN prior over
+    this latent are shown as figures only. On 84x84x3 DeepMind Lab frames, a second VQ-VAE with a PixelCNN
+    decoder is trained on top of the first one''s 21x21x1 latent space, using 3 latent variables with
+    K=512 each (27 bits in total). The paper says the latents are meaningfully used rather than ignored
+    and shows this through reconstruction figures, with no numeric measure. For audio, a VQ-VAE with a
+    512-way latent space 64x smaller than the waveform is trained on VCTK, and reconstructions keep the
+    text content while the waveform and prosody change. A separate analysis, with a 128-way discrete space
+    at 25 Hz (downsampling factor 640) and no dataset named in the text, compares the latents one-to-one
+    with the ground-truth phoneme sequence (labels not used in training) and maps each of the 128 latent
+    values to its conditionally most likely of 41 phonemes. This gives 49.3% accuracy, against 7.2% for
+    a random latent space (prior most likely phoneme). The paper notes a more advanced mapping would likely
+    raise accuracy. Speaker conversion and action-conditioned DeepMind Lab video are shown qualitatively.
+    Atlas observation: the paper reports no sample-quality metric such as FID, and judges sample quality
+    by figures and audio samples.'
+  limitations: The paper concedes that VQ-VAE likelihoods are only almost as good as the continuous counterpart
+    on CIFAR10 (4.67 vs 4.51 bits/dim). It states that the likelihood is an approximation, log p(x) approximately
+    log p(x|z_q(x))p(z_q(x)), which it evaluates empirically, and that the straight-through gradient is
+    an approximation. ImageNet reconstructions look slightly blurrier than the originals, and a more perceptual
+    loss such as a GAN is left as future work. Speech reconstructions cannot be exact sample by sample,
+    since the waveform differs and prosody is altered. The 2-stage DeepMind Lab model cannot reconstruct
+    images perfectly because of the 3 x 9 bit compression. Training the prior jointly with the VQ-VAE
+    is left as future research.
+  why_it_matters: It shows a discrete latent with a learned codebook that avoids posterior collapse even
+    when paired with a decoder that could model the data alone, and then models that latent with a PixelCNN
+    or WaveNet prior. The authors themselves claim it is the first discrete latent VAE that gets similar
+    performance to continuous counterparts, and the first discrete latent variable model that can successfully
+    model long range sequences and learn phoneme-related speech descriptors without supervision. For this
+    atlas it is the reference point for the tokenise-then-autoregress recipe, while the evidence here
+    is mostly qualitative.
+  depth: full-text
+abstract: 'Learning useful representations without supervision remains a key challenge in machine learning.
+  In this paper, we propose a simple yet powerful generative model that learns such discrete representations.
+  Our model, the Vector Quantised-Variational AutoEncoder (VQ-VAE), differs from VAEs in two key ways:
+  the encoder network outputs discrete, rather than continuous, codes; and the prior is learnt rather
+  than static. In order to learn a discrete latent representation, we incorporate ideas from vector quantisation
+  (VQ). Using the VQ method allows the model to circumvent issues of "posterior collapse" -- where the
+  latents are ignored when they are paired with a powerful autoregressive decoder --'

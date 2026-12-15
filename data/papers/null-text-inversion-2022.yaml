@@ -1,0 +1,116 @@
+id: null-text-inversion-2022
+type: paper
+title: Null-text Inversion for Editing Real Images using Guided Diffusion Models
+short: Null-text inversion
+arxiv: '2211.09794'
+date: 2022-11
+venue:
+  name: CVPR
+  status: conference
+orgs:
+- Google Research
+- Tel Aviv University
+authors:
+- Ron Mokady
+- Amir Hertz
+- Kfir Aberman
+- Yael Pritch
+- Daniel Cohen-Or
+tier: core
+sections:
+- editing
+lines:
+- line-editing-inversion
+- line-guidance-sampling
+links:
+  code: null
+  weights: null
+  project: null
+  pdf: https://arxiv.org/pdf/2211.09794
+status:
+  code: none
+  weights: none
+  verified: true
+  verified_on: '2026-12-15'
+  verified_by: pipeline (Claude sonnet drafted, GPT via Codex checked); held, resolved and published by
+    Opus
+summary: Null-text inversion lets Prompt-to-Prompt (a text-only image editing method) work on real images
+  in Stable Diffusion (a text-to-image diffusion model). It runs DDIM inversion (a deterministic diffusion
+  inversion sampler) at guidance scale 1 to get a reference trajectory it calls the pivot. It then optimizes
+  only the null-text embedding of classifier-free guidance, one per timestep, with the model weights and
+  the conditional text embedding frozen. For this atlas it is a diffusion-era precursor entry on controlling
+  inversion error under classifier-free guidance.
+explanation: null
+explained:
+  before: Prompt-to-Prompt (a method that edits an image by changing only its text prompt and injecting
+    cross-attention maps) worked only on images the model had synthesized itself. DDIM inversion (running
+    the deterministic sampler backwards to recover a noise vector) worked for unconditional diffusion
+    models, but the paper reports it breaks once classifier-free guidance is applied, because guidance
+    magnifies the accumulated error. With guidance, it gives visual artifacts and a noise vector that
+    may fall outside the Gaussian distribution, which lowers editability. Concurrent methods such as Imagic
+    (which the paper describes as model-tuning per editing operation) and UniTune (which involves a parameter
+    search for each image) edited real images by tuning. Other works optimize the textual encoding, the
+    network weights, or both. Mask-based methods needed a user-provided mask, and concurrent DiffEdit
+    uses DDIM inversion but avoids the distortion by automatically producing a mask.
+  problem: Editing a real image with a guided text-to-image diffusion model needs an inversion that reproduces
+    the image at a large guidance scale while keeping it editable. The paper says this inversion has not
+    yet been fully addressed for text-guided diffusion models.
+  idea: Keep a plain DDIM inversion at guidance scale 1 as an editable but inaccurate reference path (the
+    pivot), and fix its error by optimizing only the null-text embedding of classifier-free guidance,
+    one embedding per timestep. The model weights and the text embedding stay frozen, so Prompt-to-Prompt
+    editing still works. To the best of the authors' knowledge, this is the first approach to enable Prompt-to-Prompt
+    on real images.
+  method: Nothing in the diffusion model is trained. Step one is DDIM inversion of the image with guidance
+    scale w=1, which gives latents z*_T to z*_0. Step two walks t from T down to 1 at the default guidance
+    scale w=7.5. For each t it optimizes a null-text embedding with a squared-error loss between the pivot
+    latent z*_{t-1} and the one-step DDIM prediction from the current latent. Each timestep runs N iterations,
+    with N=10 in the main experiments and a learning rate of 0.01. Each null-text embedding is initialized
+    from the previous timestep's, and early stopping at a loss of 1e-5 is used, giving 40s-120s per image
+    on a single A100 GPU. Editing then starts from z*_T with the optimized null-text embeddings and the
+    usual Prompt-to-Prompt edits. The base model is Stable Diffusion with T=50 DDIM steps. The method
+    needs a source caption, which an off-the-shelf captioning model can supply.
+  evidence: The ablation measures mean PSNR (peak signal-to-noise ratio, a reconstruction-fidelity score
+    where higher is better) on 100 image-caption pairs from COCO (a standard image-caption dataset) validation.
+    The upper bound is the reconstruction by Stable Diffusion's VQ auto-encoder, which the paper treats
+    as ground truth, and PSNR measures reconstruction only, not editing quality. With N=10, meaning 500
+    total iterations, null-text inversion converges to a near-optimal reconstruction relative to that
+    bound. After 250 iterations, about 1 minute on an A100 GPU, the paper calls the inversion high-quality.
+    The PSNR values themselves appear only in a figure, not in the text. With a random pivot instead of
+    DDIM inversion, the paper says the DDIM initialization is crucial for fast convergence, because the
+    initial error becomes significantly larger. A single global null-text embedding struggles to converge
+    and needs about 7500 optimization steps, about 30 minutes, to reconstruct accurately. Textual inversion
+    without a pivot converges much more slowly and gives poor reconstruction quality, according to the
+    paper's figure. Textual inversion with a pivot reconstructs comparably, but its attention maps are
+    less accurate and Prompt-to-Prompt editing is worse, as shown in a figure. Null-text optimization
+    without the pivot is inferior even to the DDIM-inversion baseline. In a 50-participant user study
+    with 48 images per baseline, participants chose null-text inversion 65.1% of the time. Text2LIVE,
+    SDEdit and VQGAN+CLIP (three text-guided image editing baselines) were chosen 16.6%, 14.5% and 3.8%
+    of the time. The study compared only methods without model tuning or masks, so Imagic, Glide, Blended-Diffusion
+    and Stable Diffusion Inpaint were not in it. Against an unofficial Stable Diffusion implementation
+    of Imagic, the paper reports better LPIPS (a learned perceptual distance where lower is better) fidelity
+    to the input, plotted in a figure without numbers in the text. UniTune and DiffEdit were not compared
+    because no implementations were available. Applying null-text inversion before SDEdit significantly
+    improves LPIPS fidelity over 100 examples, again shown as a curve. Inversion takes about 1 minute
+    against about 5 minutes for Imagic, and each edit takes about 10 seconds. The paper also notes that
+    quantitative evaluation of text-based real-image editing remains an open challenge, since there is
+    no ground truth.
+  limitations: 'The paper names inference time as the most notable limitation: inversion takes about one
+    minute per image, which is not enough for real-time applications. The VQ auto-encoder produces artifacts
+    in some cases, especially on human faces, and the paper leaves optimizing the decoder out of scope.
+    Stable Diffusion''s attention maps are less accurate than those of Imagen (a large-scale text-to-image
+    diffusion model), so text-based editing is weaker. Prompt-to-Prompt cannot do complicated structural
+    changes, such as turning a sitting dog into a standing one. The paper adds that the edited words must
+    appear in the source caption to give useful attention maps.'
+  why_it_matters: It is a clear early example of fixing inversion error under classifier-free guidance
+    by optimizing a small part of the conditioning at inference time instead of tuning the model, which
+    makes it a useful starting point for the atlas's inversion-based editing entries. The SDEdit result
+    shows the inversion can be reused by an editor other than Prompt-to-Prompt, and the paper itself calls
+    the approach orthogonal to the specific model and editing technique.
+  depth: full-text
+abstract: 'Recent text-guided diffusion models provide powerful image generation capabilities. Currently,
+  a massive effort is given to enable the modification of these images using text only as means to offer
+  intuitive and versatile editing. To edit a real image using these state-of-the-art tools, one must first
+  invert the image with a meaningful text prompt into the pretrained model''s domain. In this paper, we
+  introduce an accurate inversion technique and thus facilitate an intuitive text-based modification of
+  the image. Our proposed inversion consists of two novel key components: (i) Pivotal inversion for diffusion
+  models. While current methods aim at mapping random noise samples to a single input im'

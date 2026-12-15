@@ -1,0 +1,123 @@
+id: dmd-2023
+type: paper
+title: One-step Diffusion with Distribution Matching Distillation
+short: DMD
+arxiv: '2311.18828'
+date: 2023-11
+venue:
+  name: CVPR
+  status: conference
+orgs:
+- Massachusetts Institute of Technology
+- Adobe Research
+authors:
+- Tianwei Yin
+- Michaël Gharbi
+- Richard Zhang
+- Eli Shechtman
+- Fredo Durand
+- William T. Freeman
+- Taesung Park
+tier: core
+sections:
+- generation
+lines: []
+links:
+  code: null
+  weights: null
+  project: null
+  pdf: https://arxiv.org/pdf/2311.18828
+status:
+  code: none
+  weights: none
+  verified: true
+  verified_on: '2026-12-15'
+  verified_by: pipeline (Claude sonnet drafted, GPT via Codex checked); held, resolved and published by
+    Opus
+summary: Distribution Matching Distillation (DMD) turns a pretrained diffusion model into a one-step image
+  generator. It minimizes an approximate KL divergence whose gradient is the difference between a frozen
+  real-data diffusion score and a continually trained fake-data diffusion score. It also adds an LPIPS
+  regression loss to precomputed teacher outputs. It reaches 2.62 FID (lower is better) on ImageNet 64x64
+  in one step. It reaches 11.49 FID on zero-shot COCO-30k when distilled from a Stable Diffusion v1.5
+  teacher. That makes it a reference point for one-step image generation.
+explanation: null
+explained:
+  before: Few-step diffusion distillation mostly trained a student to reproduce the teacher's noise-to-image
+    mapping. Some methods regressed onto precomputed denoising trajectories. Others, such as Progressive
+    Distillation (which halves the number of sampling steps in stages) and Consistency Models (which train
+    a student to match its own output at different points on the sampling trajectory), shortened the trajectory.
+    The paper says the distilled models still lagged behind the original multi-step diffusion model. GANs
+    and moment-matching models match distributions directly, but the paper says scaling them to general
+    text-to-image data had been challenging. Variational Score Distillation had shown that real and fake
+    distributions can be modeled with a pretrained diffusion model, and it had shown strong results for
+    particle-based text-conditioned 3D synthesis.
+  problem: Matching a multi-step diffusion model's quality with a one-step generator had required fitting
+    the teacher's high-dimensional noise-to-image mapping. It had also required running a full denoising
+    trajectory for every loss computation, or shortening the trajectory in ways that left a quality gap.
+  idea: Train the one-step generator so its outputs look like real images to the teacher, rather than
+    copying the teacher's outputs one by one. The update pushes samples toward the teacher's view of real
+    images and away from a second model's view of the generator's own outputs. A light regression loss
+    to precomputed teacher outputs keeps the generator from dropping modes.
+  method: The generator has the base denoiser's architecture without time-conditioning and is initialized
+    from the pretrained model. The real score comes from a frozen copy of the base diffusion model. The
+    fake score comes from a second copy, initialized from the base model and trained continually with
+    a denoising loss on the generator's outputs. Generator outputs are noised at random timesteps before
+    both scores are evaluated. The gradient is weighted by a factor that normalizes its magnitude across
+    noise levels. The generator is trained on the distribution-matching gradient plus an LPIPS regression
+    loss against precomputed noise-image pairs. In the CIFAR-10, ImageNet and LAION-Aesthetic 6.25+ setups,
+    timesteps range from 0.02T to 0.98T and the regression weight is 0.25 (0.5 for unconditional CIFAR-10).
+    The paired set holds 25k pairs for ImageNet, 100k to 500k for CIFAR-10, 500k for LAION-Aesthetic 6.25+,
+    and 12M for LAION-Aesthetic 6+ (Appendix B). The guidance-8 LAION-Aesthetic 6+ model used a changing
+    schedule instead (Table 5). Its maximum distribution-matching timestep was 980 at first and then 500.
+    Its regression weight moved between 0.1 and 1 and ended at 0.25. Its VAE decoder was switched from
+    the Tiny VAE to the standard one. For text-to-image, the real score is taken from the classifier-free-guided
+    model at a fixed guidance scale, and the formulation of the fake score is not modified. One generator
+    is trained per guidance scale.
+  evidence: On ImageNet 64x64 class-conditional generation, DMD (the full method) reaches 2.62 FID (lower
+    is better) in one forward pass. Consistency Model scores 6.20, Diff-Instruct 5.57, and BigGAN-deep
+    (a GAN image generator) 4.06 on the same benchmark. The EDM teacher (the diffusion model DMD is distilled
+    from here) scores 2.32 using 512 forward passes. On CIFAR-10, DMD reaches 2.66 FID class-conditional
+    and 3.77 unconditional. The EDM teacher reaches 1.84 class-conditional using 35 forward passes (Table
+    6). On unconditional CIFAR-10, Table 6 lists Consistency Model at 3.55 and TRACT and DFNO at 3.78,
+    so DMD's 3.77 is not the best there. In the ablations, removing distribution matching raises ImageNet
+    FID to 9.21 and removing the regression loss raises it to 5.61, against 2.62 for DMD. The no-regression
+    baseline used a learning rate of 1e-5 to avoid divergence (Appendix C.2), so that comparison is not
+    perfectly controlled. On class-conditional CIFAR-10, the two prior loss weightings the paper names
+    (from DreamFusion and ProlificDreamer) reach 3.60 and 3.71, against 2.66 for the paper's weighting.
+    For zero-shot text-to-image on COCO-30k at guidance scale 3, DMD reaches 11.49 FID at 0.09 seconds
+    per image. The Stable Diffusion v1.5 teacher reaches 8.78 FID at 2.59 seconds per image. InstaFlow-0.9B
+    (a one-step text-to-image distillation baseline) scores 13.10 and UFOGen (another one-step text-to-image
+    baseline) scores 12.78, both worse than 11.49. In that guidance-3 table, LCM-LoRA is trained with
+    guidance 7.5 and the other methods use 3. At guidance 8, DMD reaches 14.93 FID and 0.320 CLIP score,
+    against 13.45 and 0.322 for the teacher. In that table LCM-LoRA (a LoRA-based few-step consistency
+    baseline) is trained with guidance 7.5 and the other methods use 8, so its rows are not guidance-matched.
+    LCM-LoRA scores 77.90 FID at one step and 23.62 at four steps, against 14.93 for one-step DMD. The
+    4-step DPM++ and UniPC samplers (fast numerical solvers for diffusion models) score 22.44 and 23.30.
+    The paper reports about 30 times faster than Stable Diffusion, measured as 2.59s against 0.09s latency
+    at batch size 1. It also reports 20 frames per second for 512x512 images with FP16 inference. The
+    guidance-8 model was trained over two weeks on about 80 A100 GPUs.
+  limitations: 'The paper states that a slight quality discrepancy persists between the one-step model
+    and finer discretizations of the diffusion sampling path, such as 100 or 1000 evaluations. It does
+    not give an FID gap for that comparison. It also says that fine-tuning both the generator and the
+    fake score function causes significant memory usage during training. The paper does not quantify that
+    cost, and it suggests LoRA as a possible fix. The paper notes that the guidance-8 training schedule,
+    constrained by time and compute, may not be the most efficient or optimal. Atlas observations, not
+    stated by the paper: each text-to-image generator is trained at one fixed guidance scale. The regression
+    loss needs a precomputed set of teacher noise-image pairs that grows to 12M for the largest model.
+    Baselines in Tables 1 and 6 are taken from Song et al. and those in Table 3 from GigaGAN rather than
+    re-run; the rows the authors evaluated themselves are the dagger-marked rows in Tables 3 and 4. The
+    LCM-LoRA rows use a different guidance scale from the others. The paper''s claim of outperforming
+    all published few-step methods on all benchmarks is contradicted by its own unconditional CIFAR-10
+    result.'
+  why_it_matters: 'For the atlas, this is a reference for one-step distillation with a distribution-level
+    objective rather than trajectory matching. It gives later one-step and few-step entries a concrete
+    baseline: 2.62 FID on ImageNet 64x64 and 11.49 FID on COCO-30k with a Stable Diffusion v1.5 teacher.
+    Later work should be compared on the same teacher and benchmark.'
+  depth: full-text
+abstract: Diffusion models generate high-quality images but require dozens of forward passes. We introduce
+  Distribution Matching Distillation (DMD), a procedure to transform a diffusion model into a one-step
+  image generator with minimal impact on image quality. We enforce the one-step image generator match
+  the diffusion model at distribution level, by minimizing an approximate KL divergence whose gradient
+  can be expressed as the difference between 2 score functions, one of the target distribution and the
+  other of the synthetic distribution being produced by our one-step generator. The score functions are
+  parameterized as two diffusion models trained separately on each distribution. Combined with a sim

@@ -1,0 +1,288 @@
+{
+  "candidate": "neural-discrete-representation-learning-171100937",
+  "arxiv": "1711.00937",
+  "title": "Neural Discrete Representation Learning",
+  "started": "2026-12-15T08:23:52.375484+00:00",
+  "claude_model": "sonnet",
+  "judge_model": "haiku",
+  "final_model": "opus",
+  "rounds": [
+    {
+      "step": "claude-draft",
+      "output": {
+        "decision": "include",
+        "reason": "Foundational VQ-VAE paper: a discrete-latent autoencoder with a separately learned autoregressive prior, applied to images among other modalities. It is in scope as the precursor to discrete-token generation. The editor's note says its pre-2023 date is expected.",
+        "short": "VQ-VAE",
+        "tier": "emerging",
+        "sections": [
+          "generation"
+        ],
+        "lines": [
+          "line-discrete-tokens"
+        ],
+        "orgs": [
+          "DeepMind"
+        ],
+        "summary": "VQ-VAE learns a discrete latent code by nearest-neighbour lookup in a learned codebook. It is trained with a straight-through gradient and a commitment loss, and an autoregressive prior (PixelCNN for images, WaveNet for audio) is fitted over the codes afterwards. For this atlas it is the template for a quantised tokenizer plus an autoregressive generator.",
+        "explained": {
+          "before": "VAEs mostly used continuous latents with a Gaussian reparameterisation. Discrete-latent VAEs relied on score-function estimators such as NVIL and VIMCO, or on Concrete/Gumbel-softmax relaxations. The paper says none of these closed the gap to continuous VAEs, and they were mostly tested on small datasets with low-dimensional latents. VAEs paired with a powerful autoregressive decoder also tended to ignore their latents (posterior collapse).",
+          "problem": "How can a VAE be trained with discrete latents that are actually used, that perform about as well as continuous ones, and that can be modelled by a separate powerful prior to generate images, audio and video?",
+          "idea": "Quantise the encoder output to its nearest vector in a learned codebook, and pass the gradient straight through the quantisation step to the encoder. The posterior is deterministic and the prior is uniform during training, so the KL term is a constant. A strong autoregressive prior is fitted over the discrete codes after training.",
+          "method": "The encoder, decoder and codebook of K embeddings of dimension D are trained together. The loss has three terms. One is reconstruction, trained through the straight-through estimator. One is a codebook term that moves each embedding toward the encoder outputs assigned to it. One is a commitment term weighted by beta, with beta set to 0.25 in all experiments. An exponential-moving-average codebook update is described in the appendix but was not used in the experiments. After training, a PixelCNN (images) or WaveNet (audio) is fitted over the discrete latents, and samples are decoded back to pixels or waveforms. The prior and the VQ-VAE are trained separately, and joint training is left as future work.",
+          "evidence": "On CIFAR10 with the same architecture, the continuous VAE, VQ-VAE and VIMCO reach 4.51, 4.67 and 5.14 bits/dim, all as lower bounds. ImageNet 128x128x3 images are compressed to a 32x32x1 latent with K=512, which the paper computes as a reduction of about 42.6 in bits. Samples from a PixelCNN prior over this latent are shown only as figures. A second VQ-VAE on DeepMind Lab frames with 3 latents of K=512 uses its latents instead of ignoring them. On VCTK audio, latents mapped to 41 phoneme classes give 49.3% accuracy against 7.2% for a prior-most-likely baseline. Speaker conversion and action-conditioned video in DeepMind Lab are shown qualitatively. No sample-quality metric such as FID is reported.",
+          "limitations": "The paper notes that the 128x128 ImageNet reconstructions look slightly blurrier than the originals, and that a more perceptual loss such as a GAN is left as future work. Training the prior jointly with the VQ-VAE is also left as future research. VQ-VAE is slightly worse than the continuous VAE on CIFAR10 (4.67 against 4.51 bits/dim). The paper reports that a soft-to-hard vector quantisation relaxation could not be trained from scratch, because the decoder inverted the continuous relaxation.",
+          "why_it_matters": "It sets out the tokenizer-plus-prior recipe that later discrete-token image generators build on: quantise images into a learned codebook, then model the codes autoregressively. It also shows that discrete latents can be used without posterior collapse even with a strong decoder."
+        }
+      }
+    },
+    {
+      "step": "judge-correctness",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "idea",
+            "problem": "Check 4: the idea is a list of method steps (quantise to nearest codebook vector, straight-through gradient, deterministic posterior, uniform prior, fitted AR prior), not the paper's central bet. The abstract and introduction frame the contribution as a VAE with discrete latents, built with vector quantisation, that avoids posterior collapse, matches continuous-VAE likelihood, and supports a separately learned autoregressive prior for high-quality generation.",
+            "suggestion": "Replace with something like: 'Use vector quantisation to get a VAE with discrete latents that avoids posterior collapse even with a powerful decoder, reaches likelihoods close to continuous VAEs, and whose codes can be modelled by a separate autoregressive prior to generate high-quality images, video and speech.' Keep the straight-through and uniform-prior mechanics in method, where they already appear."
+          },
+          {
+            "field": "evidence (speaker/phoneme result)",
+            "problem": "Checks 2b-2d: the 7.2% figure is not a 'prior-most-likely baseline'. The paper says 'a random latent space would result in an accuracy of 7.2% (prior most likely phoneme)', so the baseline is a random latent space scored with the prior-most-likely phoneme. The draft also drops the paper's caveats: the codes are a 128-dimensional discrete space at 25 Hz (encoder downsampling factor 640); the mapping is one-to-one against ground-truth phoneme labels that were not used in training; and the footnote says a more advanced mapping (e.g. bi/tri-gram conditioning) would give higher accuracy.",
+            "suggestion": "Write: 'Mapping each of the 128 latent values one-to-one to one of 41 phonemes (ground truth not used in training) gives 49.3% accuracy, against 7.2% for a random latent space scored with the prior-most-likely phoneme. The paper notes that a more advanced mapping would likely raise accuracy.'"
+          },
+          {
+            "field": "evidence (no FID sentence)",
+            "problem": "Check 5 / labelling: 'No sample-quality metric such as FID is reported.' is the atlas's own observation, placed in the evidence field with no label. It reads as the paper's statement.",
+            "suggestion": "Either remove it or mark it explicitly: 'Atlas observation: the paper reports no sample-quality metric such as FID; sample quality is judged by figures only.'"
+          },
+          {
+            "field": "before",
+            "problem": "Check 6: 'score-function estimators' for NVIL and VIMCO is not in the provided text. The paper calls them a single-sample objective with variance reduction (NVIL) and a multi-sample objective (VIMCO).",
+            "suggestion": "Use the paper's wording: 'NVIL uses a single-sample objective with variance-reduction techniques; VIMCO optimises a multi-sample objective.'"
+          },
+          {
+            "field": "why_it_matters",
+            "problem": "Check 6: 'later discrete-token image generators build on' is a claim about later work that is not in the provided paper text.",
+            "suggestion": "Limit the claim to the paper: 'It proposes quantising images into a learned codebook and then fitting a PixelCNN prior over the codes, and shows that discrete latents can be used without posterior collapse even with a powerful decoder.' If the atlas wants the later lineage, it must come from a source outside this text and be labelled as the atlas's observation."
+          },
+          {
+            "field": "limitations",
+            "problem": "Check 5: the paper's own limitation about the approximate likelihood is missing. The paper says log p(x) is approximated by log p(x|z_q(x))p(z_q(x)) and that it 'empirically evaluate[s] this approximation'. The straight-through gradient is also called an approximation ('we approximate the gradient similar to the straight-through estimator'). The draft includes neither.",
+            "suggestion": "Add: 'The paper states that the likelihood is an approximation, log p(x) ≈ log p(x|z_q(x))p(z_q(x)), and that the straight-through gradient is an approximation; the reported bits/dim figures are lower bounds.'"
+          },
+          {
+            "field": "limitations",
+            "problem": "Check 5: the blurriness statement is from the Section 4.2 results, not a stated limitation. The soft-to-hard relaxation point is in Related Work, not in a limitations or discussion section. Both are presented under 'limitations' as if conceded there. The 'slightly worse than continuous VAE' point is the atlas's own reading of the numbers, not a paper concession; the paper says VQ-VAE is 'almost as good as' continuous counterparts.",
+            "suggestion": "Keep the facts but label their source: 'Results section: reconstructions are slightly blurrier than the originals (paper: a perceptual loss such as a GAN is left as future work). Related work: the authors could not train soft-to-hard relaxation from scratch. Atlas observation: VQ-VAE is 4.67 vs 4.51 bits/dim for the continuous VAE; the paper describes this as almost as good.'"
+          },
+          {
+            "field": "evidence (CIFAR10 VIMCO)",
+            "problem": "Check 2d: the VIMCO baseline uses 50 samples in its multi-sample objective (paper: 'For VIMCO we use 50 samples'). The draft omits this setup detail when it cites VIMCO at 5.14 bits/dim.",
+            "suggestion": "Add: 'VIMCO is run with 50 samples in its multi-sample objective and independent Gaussian or categorical priors, trained for 250,000 steps at batch size 128 on the same architecture.'"
+          }
+        ],
+        "notes": "Checked against the paper text. Pass-level items: the 4.51/4.67/5.14 bits/dim values, the lower-bound caveat, the K=512 32x32x1 ImageNet setup, the 42.6 bit-reduction figure (the paper's own calculation), beta=0.25, the EMA update not used in experiments, the PixelCNN/WaveNet prior split, and the 'prior trained separately, joint training left as future work' statement are all accurate. The draft contains no first/only/novelty claims (Check 1 has nothing to flag). The DeepMind affiliation is in the paper. Atlas metadata (tier, sections, lines) cannot be checked against the text. Verdict is fix, not reject: the paper is in scope (generative modelling, images, audio, video), and the problems are fixable from the text. Note: the first StructuredOutput call failed because the JSON was malformed; this call is the corrected submission."
+      }
+    },
+    {
+      "step": "judge-clarity",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "idea",
+            "problem": "Check 1: The second sentence is mechanics (deterministic posterior, uniform prior, constant KL term), not the core bet. A listener cannot repeat it after one hearing, and it relies on 'posterior' and 'KL term' without explanation.",
+            "suggestion": "Replace the idea with one sentence: 'Quantise the encoder output to its nearest entry in a learned codebook, pass gradients straight through that step to the encoder, and fit a strong autoregressive model over the resulting discrete codes afterwards.'"
+          },
+          {
+            "field": "summary",
+            "problem": "Check 2: PixelCNN and WaveNet are named without a gloss at first use.",
+            "suggestion": "Write 'a PixelCNN (an autoregressive image model) for images, or a WaveNet (an autoregressive audio model) for audio'."
+          },
+          {
+            "field": "explained",
+            "problem": "Check 2: Several unfamiliar terms have no gloss at first use: NVIL, VIMCO, Concrete/Gumbel-softmax, soft-to-hard vector quantisation relaxation, GAN, posterior collapse, bits/dim, DeepMind Lab, VCTK, PixelCNN and WaveNet (the last two are repeated from summary).",
+            "suggestion": "Gloss each at first use, for example: 'NVIL and VIMCO (score-function gradient estimators for discrete latents)'; 'Gumbel-softmax (a continuous relaxation of discrete sampling)'; 'posterior collapse (the decoder ignores the latent code)'; 'bits/dim (bits per pixel value; lower is better)'; 'DeepMind Lab (a 3D first-person game environment)'; 'VCTK (a multi-speaker English speech corpus)'; 'GAN (a generative adversarial network)'."
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 3: The CIFAR10 sentence holds three numbers and several comparisons in one sentence, and 'all as lower bounds' is unclear when read aloud.",
+            "suggestion": "Split into: 'On CIFAR10, with the same architecture, a continuous VAE reaches 4.51 bits/dim and VQ-VAE reaches 4.67 bits/dim (lower is better; both are lower bounds).' Then: 'VIMCO, a discrete-latent baseline, reaches 5.14 bits/dim on the same task.'"
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 3: The ImageNet sentence has six numbers, and '42.6 in bits' is a bare number whose unit and comparison are unclear.",
+            "suggestion": "Split into: 'ImageNet images at 128x128x3 are turned into a 32x32 grid of codes, each drawn from 512 entries.' Then: 'The paper reports a compression of about 42.6 (state the unit the paper uses and what it is measured against, such as the raw image).'"
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 3 and Check 5: 'uses its latents instead of ignoring them' gives no number, and '3 latents of K=512' is unclear in its role.",
+            "suggestion": "Write: 'A second VQ-VAE trained on DeepMind Lab frames has 3 latent variables, each with 512 codes. The paper measures how many codes are used, reporting [value] against [baseline value], where the baseline is a model that ignores its latents.'"
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 3: '49.3% accuracy' does not say what is measured, and 'prior-most-likely baseline' is unclear.",
+            "suggestion": "Rewrite: 'On VCTK speech, latent codes mapped to 41 phoneme classes reach 49.3% phoneme accuracy, against 7.2% for a baseline that always predicts the most frequent phoneme.'"
+          },
+          {
+            "field": "problem",
+            "problem": "Check 4 and Check 5: The problem is posed as a question, and 'powerful' is a hype word. It also lacks the stated gap.",
+            "suggestion": "Rewrite as a statement: 'Discrete latent variables in VAEs have lagged continuous ones in quality, and strong autoregressive decoders tend to ignore them, so no practical discrete code space exists for generating images, audio and video.'"
+          },
+          {
+            "field": "before",
+            "problem": "Check 5: 'a powerful autoregressive decoder' uses the hype word 'powerful' without saying what it means.",
+            "suggestion": "Replace with 'an autoregressive decoder that can model the data well on its own'."
+          },
+          {
+            "field": "summary",
+            "problem": "Check 4: The last sentence ('For this atlas it is the template...') is a consequence for the atlas, which belongs in why_it_matters and is repeated there.",
+            "suggestion": "Delete the last sentence of summary, so it describes only the method."
+          },
+          {
+            "field": "why_it_matters",
+            "problem": "Check 4: The first sentence restates the summary's atlas-template sentence, and the second sentence restates the DeepMind Lab result from evidence.",
+            "suggestion": "Replace with: 'Later discrete-token image generators follow this recipe, so VQ-VAE is the reference point for atlas entries that tokenise images before modelling them.' Delete the second sentence."
+          },
+          {
+            "field": "limitations",
+            "problem": "Check 4: The CIFAR10 gap (4.67 against 4.51) repeats evidence, and the joint-training point repeats method. The soft-to-hard relaxation point describes another method and is not a limitation of this paper.",
+            "suggestion": "Keep only the blurrier-reconstruction and GAN-loss points. Remove the CIFAR10 numbers and the joint-training sentence, and move the soft-to-hard relaxation point to before or delete it."
+          },
+          {
+            "field": "method",
+            "problem": "Check 4: 'joint training is left as future work' is also stated in limitations.",
+            "suggestion": "Keep it here as the mechanics fact ('The prior and the VQ-VAE are trained separately') and drop the future-work clause, so limitations carries that concession alone."
+          }
+        ],
+        "notes": "Check 6 passes: VQ-VAE is used consistently as short, and the variant mentions (a second VQ-VAE, the soft-to-hard relaxation) are either explicit or named as different methods. The text is free of markdown and bullets. The idea has three sentences, so Check 1 fails on content rather than count. Findings are grouped by field and each has a concrete rewrite. Factual accuracy was not judged."
+      }
+    },
+    {
+      "step": "judge-placement",
+      "output": {
+        "verdict": "pass",
+        "findings": [],
+        "notes": "Check 1 (uses vs. contributes) for line-discrete-tokens: the paper contributes to the core bet. It proposes the discrete-codebook tokenizer (VQ-VAE) and fits a separate autoregressive prior (PixelCNN, WaveNet) over the codes, which is the tokenizer-plus-prior recipe the line is built on. Keep.\n\nCheck 2 (missing line): no better-fitting line. Continuous-latent lines (line-vae-latent, line-aligned-vae-latent) do not fit because the core is discrete codes. Nothing else is plainly matched.\n\nCheck 3 (sections): \"generation\" is the main contribution. Image and audio samples from a learned prior are the headline results. The video and speaker-conversion demos are secondary. Keep.\n\nCheck 4 (tier): \"emerging\" is the highest tier automation may assign, and the paper's evidence is mostly qualitative (no FID, CIFAR bits/dim, figure-only samples). The paper is the 2017 origin of the line, though, and it is foundational in a way the tier scale does not capture. Landmark is editor-only, so the editor should decide whether to raise it. Strong-followup does not fit because this is the origin, not a follow-up. Keep emerging unless the editor raises it.\n\nCheck 5 (duplicate): VQ-VAE is not already in the line. VQGAN is the nearest existing entry and is a different work. Not a duplicate.\n\nCheck 6 (scope): images and audio are the core. The video demo is a minor part of the paper, not its scope, so the paper is not out of scope.\n\nSpot-checked numbers in the draft against the paper's reported values: CIFAR10 4.51 / 4.67 / 5.14 bits/dim and the 128x128x3 to 32x32x1 with K=512 compression are consistent. I did not verify the VCTK phoneme accuracy figures."
+      }
+    },
+    {
+      "step": "claude-revise-judges",
+      "output": {
+        "decision": "include",
+        "reason": "The topic is in scope. This is the VQ-VAE paper: a discrete-latent autoencoder with a separately fitted autoregressive prior, shown on images (ImageNet, DeepMind Lab) and also on audio and video. It is the origin of the tokenizer-plus-autoregressive-prior recipe in line-discrete-tokens. The editor's note says the pre-2023 date is expected. Review changes: the idea is rewritten as the central bet. The 7.2% baseline is reworded as the paper states it. The VIMCO setup and the paper's approximation caveats are added. The claim about later work is removed because the paper text does not support it. My own observations are labelled. I did not add the placeholder values the reviewer suggested for the DeepMind Lab result, because the paper gives no such number. Tier stays emerging because the evidence is mostly qualitative.",
+        "short": "VQ-VAE",
+        "tier": "emerging",
+        "sections": [
+          "generation"
+        ],
+        "lines": [
+          "line-discrete-tokens"
+        ],
+        "orgs": [
+          "DeepMind"
+        ],
+        "summary": "VQ-VAE is a variational autoencoder whose encoder output is snapped to its nearest entry in a learned codebook, giving a discrete latent code. After training, an autoregressive prior is fitted over the codes: a PixelCNN (an autoregressive image model) for images, or a WaveNet (an autoregressive audio model) for audio. The paper reports images, speech and action-conditioned video generated from such priors.",
+        "explained": {
+          "before": "Most VAEs (variational autoencoders) used continuous latents with a Gaussian reparameterisation. Discrete-latent VAEs used NVIL (a single-sample objective with variance-reduction techniques), VIMCO (a multi-sample objective), or Concrete/Gumbel-softmax (a continuous relaxation of discrete sampling that is annealed toward discrete). The paper says none of these closed the performance gap to continuous-latent VAEs, and that they were mostly evaluated on small datasets such as MNIST with low-dimensional latents (below 8). It also describes posterior collapse, where the decoder ignores the latent code, as a known problem when a VAE is paired with an autoregressive decoder that can model the data well on its own. The authors report that they could not train the soft-to-hard vector quantisation relaxation used in earlier image-compression work from scratch, because the decoder inverted the continuous relaxation and no actual quantisation took place.",
+          "problem": "Discrete latent variables in VAEs had lagged continuous ones in quality, and with strong autoregressive decoders the latents tended to be ignored. The paper aims for a discrete code that is actually used, reaches likelihoods close to continuous VAEs, and can be modelled by a separate prior to generate images, audio and video.",
+          "idea": "Quantise the encoder output to its nearest entry in a learned codebook, pass gradients straight through that step to the encoder, and fit a strong autoregressive model over the resulting discrete codes afterwards. The authors argue this gives a VAE with discrete latents that avoids posterior collapse and approaches continuous-VAE likelihoods.",
+          "method": "The encoder, decoder and a codebook of K embeddings of dimension D are trained together. The posterior is deterministic and one-hot, and the prior is held uniform during training, so the KL term is constant and ignored. The loss has three terms. The first is reconstruction, which trains the decoder and, through the straight-through gradient estimator (an approximation that copies gradients from decoder input to encoder output), the encoder. The second moves each codebook embedding toward the encoder outputs assigned to it. The third is a commitment term weighted by beta that keeps the encoder output from growing; beta is 0.25 in all experiments, and the paper says results did not vary for beta from 0.1 to 2.0. An exponential-moving-average codebook update is described in the appendix but was not used in the experiments. After training, a PixelCNN (images) or a WaveNet (audio) is fitted over the discrete latents, and samples are decoded back to pixels or waveforms. The prior and the VQ-VAE are trained separately.",
+          "evidence": "On CIFAR10, with the same architecture, a continuous VAE reaches 4.51 bits/dim and VQ-VAE reaches 4.67 bits/dim (bits per pixel value, lower is better; all reported likelihoods are lower bounds). VIMCO, a discrete-latent baseline, reaches 5.14 bits/dim. VIMCO uses 50 samples in its multi-sample objective with independent Gaussian or categorical priors. All models are trained for 250,000 steps at batch size 128 on the same architecture. ImageNet images at 128x128x3 are compressed to a 32x32x1 grid of codes, each drawn from K=512 entries. The paper computes this as a reduction of about 42.6 in bits, from 128x128x3x8 bits for the raw image to 32x32x9 bits for the codes. Samples from a PixelCNN prior over this latent are shown as figures only. On 84x84x3 DeepMind Lab frames (a 3D first-person game environment), a second VQ-VAE with a PixelCNN decoder is trained on top of the first one's 21x21x1 latent space. It uses 3 latent variables, each with K=512, about 27 bits in total. The paper says its latents are meaningfully used rather than ignored, shown through reconstruction figures, and gives no numeric measure of this. On VCTK (a multi-speaker English speech corpus), the 128 latent values at 25 Hz are mapped one-to-one to 41 phonemes, using ground-truth labels that were not used in training. This gives 49.3% accuracy, against 7.2% for a random latent space scored with the prior-most-likely phoneme. The paper notes that a more advanced mapping would likely raise accuracy. Speaker conversion and action-conditioned video in DeepMind Lab are shown qualitatively. Atlas observation: the paper reports no sample-quality metric such as FID, and judges sample quality by figures and audio samples only.",
+          "limitations": "The paper states that the likelihood is an approximation, log p(x) is approximately log p(x|z_q(x))p(z_q(x)), which it says it evaluates empirically. It also states that the straight-through gradient is an approximation. In the images results, it says the 128x128 ImageNet reconstructions look slightly blurrier than the originals and that a more perceptual loss such as a GAN (generative adversarial network) is left as future work. It leaves training the prior jointly with the VQ-VAE as future research, which it says could strengthen the results.",
+          "why_it_matters": "It proposes quantising images into a learned codebook and then fitting a PixelCNN prior over the codes, and shows that discrete latents can be used without posterior collapse even with a decoder that could model the data alone. As the origin of this tokenizer-plus-autoregressive-prior recipe, it is the reference point for atlas entries that tokenise images before modelling them."
+        }
+      }
+    },
+    {
+      "step": "gpt-review-1",
+      "output": {
+        "verdict": "revise",
+        "in_scope": true,
+        "issues": [
+          {
+            "field": "explained.evidence",
+            "problem": "The draft says the phoneme-mapping result (49.3% vs 7.2%) is on VCTK, but the paper never names the dataset for that experiment. Its settings also don't match the VCTK model the paper describes. That model uses a 512-way discrete space and is 64x smaller than the waveform, while the phoneme analysis uses a 128-way space at 25 Hz with a downsampling factor of 640. Drop the dataset name or say the dataset is not specified.",
+            "paper_says": "VCTK: \"The latents consist of one feature map and the discrete space is 512-dimensional\" and \"a latent space 64x smaller than the original waveform\". Phoneme analysis: \"With a 128-dimensional discrete space that runs at 25 Hz (encoder downsampling factor of 640), we mapped every of the 128 possible latent values to one of the 41 possible phoneme values\". No dataset is named for this experiment."
+          },
+          {
+            "field": "why_it_matters",
+            "problem": "Calling the paper \"the origin of this tokenizer-plus-autoregressive-prior recipe\" is a priority claim about later work, and the paper text does not support it. The draft's own reason says such claims were removed. The paper's own priority claims are narrower, so use those instead.",
+            "paper_says": "\"it is the first discrete latent VAE model that get similar performance as its continuous counterparts\"; \"We believe that this is the first discrete latent variable model that can successfully model long range sequences and fully unsupervisedly learn high-level speech descriptors that are closely related to phonemes.\""
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "The limitations leave out several things the paper concedes. VQ-VAE's likelihood is only \"almost as good\" as the continuous VAE (4.67 vs 4.51 bits/dim). Speech reconstructions cannot be perfect and alter the waveform and prosody. The 2-stage DeepMind Lab model cannot reconstruct images perfectly.",
+            "paper_says": "\"VQ-VAEs achieve likelihoods that are almost as good as their continuous latent variable counterparts\"; \"the original sample cannot be perfectly reconstructed sample by sample... the waveform is quite different and prosody in the voice is altered\"; \"the model cannot reconstruct the image perfectly – which is consequence of compressing the image onto 3 x 9 bits\"."
+          }
+        ],
+        "notes": "I checked the rest of the draft against the paper and it holds up: the numbers (4.51/4.67/5.14, the 4.54 reference, beta 0.25 and its 0.1–2.0 range, 250k steps, batch 128, the 42.6x bit reduction, 27 bits, 49.3%/7.2%) and the method details. One small point: in the paper, the phrase \"with independent Gaussian or categorical priors\" may describe the whole baseline comparison, not only VIMCO, so it would be safer to word that loosely. On tier: 'emerging' means new and unproven work, which fits a foundational 2017 precursor awkwardly. The editor's teaching-path framing may justify a different tier or an explicit note; please confirm with the editor. The draft's reason field mentions 'placeholder values the reviewer suggested' for DeepMind Lab. No such suggestion should be acted on, and you were right not to invent numbers. Also, 'bits per pixel value' is your own gloss of bits/dim. It is acceptable but not the paper's wording.",
+        "model": "claude opus (GPT unavailable: codex exited 1: generation from SD and SDXL while keeping multi-step refinement.)"
+      }
+    },
+    {
+      "step": "claude-revise-1",
+      "output": {
+        "decision": "include",
+        "reason": "In scope: VQ-VAE, a discrete-latent autoencoder with a separately fitted autoregressive prior, shown on images (ImageNet, DeepMind Lab), audio and video. It fits line-discrete-tokens. The editor's note says the pre-2023 date is expected. I checked the three review points against the paper, and the reviewer is right on all three. (1) The paper names no dataset for the phoneme experiment, and its settings (128-way, 25 Hz, downsampling 640) differ from the VCTK model (512-way, 64x smaller), so I removed the VCTK label there. (2) The paper does not support a claim about being the origin of later work. I replaced it with the paper's own narrower priority claims, attributed to the authors. (3) The limitations missed several concessions, so I added them: likelihood only almost as good as continuous, imperfect speech reconstruction, and imperfect 3x9-bit DeepMind Lab reconstruction. I also loosened the VIMCO prior wording and dropped my own gloss of bits/dim. Tier stays emerging: this is the editor's foundational precursor, but the evidence is mostly qualitative apart from the CIFAR10 likelihoods and the phoneme accuracy.",
+        "short": "VQ-VAE",
+        "tier": "emerging",
+        "sections": [
+          "generation"
+        ],
+        "lines": [
+          "line-discrete-tokens"
+        ],
+        "orgs": [
+          "DeepMind"
+        ],
+        "summary": "VQ-VAE is a variational autoencoder whose encoder output is snapped to its nearest entry in a learned codebook, giving a discrete latent code. After training, an autoregressive prior is fitted over the codes: a PixelCNN for images or a WaveNet for audio. The paper reports images, speech and action-conditioned video generated from such priors, which makes it a foundational reference for tokenise-then-model-autoregressively image generation.",
+        "explained": {
+          "before": "Most VAEs (variational autoencoders) used continuous latents with a Gaussian reparameterisation. Discrete-latent VAEs used NVIL (a single-sample objective with variance-reduction techniques), VIMCO (a multi-sample objective), or Concrete/Gumbel-softmax (a continuous relaxation of discrete sampling that is annealed toward discrete). The paper says none of these closed the performance gap to continuous-latent VAEs, and that they were mostly evaluated on small datasets such as MNIST with low-dimensional latents (below 8). It also describes posterior collapse, where the decoder ignores the latent code, as a known problem when a VAE is paired with a powerful autoregressive decoder. The authors report that they could not train the soft-to-hard vector quantisation relaxation from earlier image-compression work from scratch, because the decoder inverted the continuous relaxation and no actual quantisation took place.",
+          "problem": "Discrete latent variables in VAEs had lagged continuous ones in quality, and with strong autoregressive decoders the latents tended to be ignored. The paper aims for a discrete code that is actually used, reaches likelihoods close to continuous VAEs, and can be modelled by a separate prior to generate images, audio and video.",
+          "idea": "Quantise the encoder output to its nearest entry in a learned codebook, pass gradients straight through that step to the encoder, and fit a strong autoregressive model over the resulting discrete codes afterwards. The authors argue this gives a VAE with discrete latents that avoids posterior collapse and approaches continuous-VAE likelihoods.",
+          "method": "The encoder, decoder and a codebook of K embeddings of dimension D are trained together. The posterior is deterministic and one-hot, and the prior is held uniform during training, so the KL term is constant and ignored. The loss has three terms. The first is reconstruction, which trains the decoder and, through the straight-through gradient estimator (an approximation that copies gradients from decoder input to encoder output), the encoder. The second moves each codebook embedding toward the encoder outputs assigned to it. The third is a commitment term weighted by beta that keeps the encoder output from growing; beta is 0.25 in all experiments, and the paper says results did not vary for beta from 0.1 to 2.0. An exponential-moving-average codebook update is described in the appendix but was not used in the experiments. After training, a PixelCNN (images) or a WaveNet (audio) is fitted over the discrete latents, and samples are decoded back to pixels or waveforms. The prior and the VQ-VAE are trained separately.",
+          "evidence": "On CIFAR10, with the same architecture, a continuous VAE reaches 4.51 bits/dim and VQ-VAE reaches 4.67 bits/dim (all reported likelihoods are lower bounds). VIMCO, a discrete-latent baseline, reaches 5.14. The comparison includes VIMCO with independent Gaussian or categorical priors and uses 50 samples in the VIMCO multi-sample objective. Models are trained for 250,000 steps at batch size 128. The paper notes its continuous-VAE number is comparable to the 4.54 bits/dim reported for a deep convolutional VAE. ImageNet images at 128x128x3 are compressed to a 32x32x1 grid of codes with K=512, which the paper computes as a reduction of about 42.6 in bits. Samples from a PixelCNN prior over this latent are shown as figures only. On 84x84x3 DeepMind Lab frames, a second VQ-VAE with a PixelCNN decoder is trained on top of the first one's 21x21x1 latent space, using 3 latent variables with K=512 each (27 bits in total). The paper says the latents are meaningfully used rather than ignored and shows this through reconstruction figures, with no numeric measure. For audio, a VQ-VAE with a 512-way latent space 64x smaller than the waveform is trained on VCTK, and reconstructions keep the text content while the waveform and prosody change. A separate analysis, with a 128-way discrete space at 25 Hz (downsampling factor 640) and no dataset named in the text, maps the 128 latent values one-to-one to 41 phonemes using ground-truth labels not used in training. This gives 49.3% accuracy, against 7.2% for a random latent space (prior most likely phoneme). The paper notes a more advanced mapping would likely raise accuracy. Speaker conversion and action-conditioned DeepMind Lab video are shown qualitatively. Atlas observation: the paper reports no sample-quality metric such as FID, and judges sample quality by figures and audio samples.",
+          "limitations": "The paper concedes that VQ-VAE likelihoods are only almost as good as the continuous counterpart on CIFAR10 (4.67 vs 4.51 bits/dim). It states that the likelihood is an approximation, log p(x) approximately log p(x|z_q(x))p(z_q(x)), which it evaluates empirically, and that the straight-through gradient is an approximation. ImageNet reconstructions look slightly blurrier than the originals, and a more perceptual loss such as a GAN is left as future work. Speech reconstructions cannot be exact sample by sample, since the waveform differs and prosody is altered. The 2-stage DeepMind Lab model cannot reconstruct images perfectly because of the 3 x 9 bit compression. Training the prior jointly with the VQ-VAE is left as future research.",
+          "why_it_matters": "It shows a discrete latent with a learned codebook that avoids posterior collapse even when paired with a decoder that could model the data alone, and then models that latent with a PixelCNN or WaveNet prior. The authors themselves claim it is the first discrete latent VAE that gets similar performance to continuous counterparts, and the first discrete latent variable model that can successfully model long range sequences and learn phoneme-related speech descriptors without supervision. For this atlas it is the reference point for the tokenise-then-autoregress recipe, while the evidence here is mostly qualitative."
+        }
+      }
+    },
+    {
+      "step": "gpt-review-2",
+      "output": {
+        "verdict": "revise",
+        "in_scope": true,
+        "issues": [
+          {
+            "field": "explained.evidence",
+            "problem": "The draft says the analysis \"maps the 128 latent values one-to-one to 41 phonemes\". You cannot map 128 values one-to-one onto 41. In the paper, \"one-to-one\" describes aligning the latent sequence with the phoneme sequence. The mapping itself is many-to-one: each latent value is assigned its conditionally most likely phoneme. Suggested wording: \"compares the latents one-to-one with the ground-truth phoneme sequence and maps each of the 128 latent values to its conditionally most likely of 41 phonemes\".",
+            "paper_says": "\"we have compared the latents one-to-one with the ground-truth phoneme-sequence ... we mapped every of the 128 possible latent values to one of the 41 possible phoneme values ... (by taking the conditionally most likely phoneme)\""
+          }
+        ],
+        "notes": "All three round-1 issues are fixed. The VCTK label is gone from the phoneme experiment, the claim about being the origin of later work has been replaced by the authors' own priority claims, and the limitations now include the concessions on likelihood, speech reconstruction and 3x9-bit reconstruction. I checked the other numbers against the text and they match: 4.51, 4.67 and 5.14 bits/dim, the 4.54 reference, 250k steps, batch size 128, 50 VIMCO samples, beta 0.25 with a robust range of 0.1–2.0, K=512, the reduction of about 42.6, 21x21x1, 27 bits, 64x, 25 Hz/640, 49.3% vs 7.2%, and the EMA update not being used in the experiments.\n\nBefore publication, think again about the tier. By the atlas definition, `emerging` means \"new, promising, unproven\". That does not fit a 2017 paper the editor chose as a foundational precursor. The tier is for you and the editor to decide, so I have not marked it as a factual error, but the reason given for `emerging` (mostly qualitative evidence) is really an argument for something else. One more minor point: the \"foundational reference\" framing in the summary and why_it_matters is the atlas's judgement and is not in the paper. It is already partly attributed to the atlas, so it is fine as long as it is understood that way.",
+        "model": "claude opus (GPT unavailable: codex exited 1: generation from SD and SDXL while keeping multi-step refinement.)"
+      }
+    },
+    {
+      "step": "opus-resolve",
+      "output": {
+        "reason": "Phoneme analysis corrected to the paper's wording: a one-to-one comparison with the phoneme sequence, and a many-to-one mapping of 128 latent values to the most likely of 41 phonemes.",
+        "edits": [
+          {
+            "field": "explained.evidence",
+            "old": "maps the 128 latent values one-to-one to 41 phonemes using ground-truth labels not used in training.",
+            "new": "compares the latents one-to-one with the ground-truth phoneme sequence (labels not used in training) and maps each of the 128 latent values to its conditionally most likely of 41 phonemes."
+          }
+        ]
+      },
+      "on": "2026-12-15T12:02:09+00:00"
+    }
+  ],
+  "source": "https://arxiv.org/html/1711.00937",
+  "depth": "full-text",
+  "truncated": false,
+  "outcome": "published",
+  "reason": "held; resolved by Opus: Phoneme analysis corrected to the paper's wording: a one-to-one comparison with the phoneme sequence, and a many-to-one mapping of 128 latent values to the most likely of 41 phonemes.",
+  "paper_id": "vq-vae-2017"
+}

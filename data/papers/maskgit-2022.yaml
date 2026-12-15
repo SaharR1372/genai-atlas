@@ -1,0 +1,105 @@
+id: maskgit-2022
+type: paper
+title: 'MaskGIT: Masked Generative Image Transformer'
+short: MaskGIT
+arxiv: '2202.04200'
+date: 2022-02
+venue:
+  name: CVPR
+  status: conference
+orgs:
+- Google Research
+authors:
+- Huiwen Chang
+- Han Zhang
+- Lu Jiang
+- Ce Liu
+- William T. Freeman
+tier: core
+sections:
+- generation
+lines:
+- line-discrete-tokens
+links:
+  code: null
+  weights: null
+  project: null
+  pdf: https://arxiv.org/pdf/2202.04200
+status:
+  code: none
+  weights: none
+  verified: true
+  verified_on: '2026-12-15'
+  verified_by: pipeline (Claude sonnet drafted, GPT via Codex checked); held, resolved and published by
+    Opus
+summary: MaskGIT replaces raster-order autoregressive decoding of discrete image tokens from a VQGAN-style
+  tokenizer with a bidirectional transformer trained to predict randomly masked tokens. At inference it
+  decodes in a few parallel, confidence-ranked iterations. On ImageNet it beats the VQGAN transformer
+  in FID and is 30-64x faster in runtime. The same decoder also handles inpainting, outpainting and bounding-box
+  class editing by constraining the initial mask.
+explanation: null
+explained:
+  before: 'Generative image transformers followed a two-stage recipe. A VQ tokenizer turned the image
+    into discrete tokens, and an autoregressive transformer then predicted those tokens one at a time
+    in raster-scan order. Most work focused on the tokenizer and reused the language-model-style second
+    stage. Decoding was slow: the paper cites about 30 seconds per image on a GPU for a 32x32 token grid.'
+  problem: Raster-order autoregressive decoding treats an image as a flat text-like sequence. It cannot
+    use context from all directions, it needs as many network runs as there are tokens, and it cannot
+    regenerate a region while keeping the surroundings fixed.
+  idea: Train a transformer to fill in randomly hidden image tokens using context from every direction.
+    Generate by starting from a fully hidden canvas and filling it in over a few rounds, keeping the most
+    confident guesses each round.
+  method: The first stage uses the same setup as VQGAN, and the authors train their own autoencoder, decoder
+    and codebook (1024 tokens, 16x compression) for each dataset. They leave tokenizer improvements to
+    future work. The second stage is a 24-layer, 8-head, 768-dimension bidirectional transformer trained
+    with cross-entropy on masked tokens. A mask ratio is sampled per example and passed through a mask
+    scheduling function. Decoding runs for T iterations. Each iteration predicts all masked tokens in
+    parallel, samples them, uses each prediction probability as a confidence score, and re-masks the least
+    confident ones. The number re-masked follows the schedule, with temperature annealing on the sampling.
+    Of the schedules tried, cosine works best. Editing reuses the decoding procedure with a constrained
+    initial mask and no architectural change or task-specific training. Class-conditional editing uses
+    the ImageNet model. Inpainting and outpainting use a MaskGIT trained on 512x512 center-cropped Places2
+    images with the same hyperparameters as the ImageNet model. Models were trained on 4x4 TPU devices
+    with batch size 256, for 300 epochs on ImageNet and 200 on Places2.
+  evidence: 'On ImageNet at 256x256, without special sampling heuristics, MaskGIT reaches FID 6.18 and
+    IS 182.1 in 8 decoding steps. The original VQGAN reaches FID 15.78 and IS 78.3 with 256 steps. A VQGAN
+    the authors retrained with the same tokenizer and hyperparameters reaches FID 18.65, so the gain is
+    attributed to the bidirectional decoder rather than the tokenizer. At 512x512, MaskGIT reaches FID
+    7.32 in 12 steps, against 8.43 for BigGAN-deep and 23.24 for ADM (values taken from prior publications).
+    The single-GPU runtime comparison shows MaskGIT 30-64x faster than VQGAN, with the gap growing with
+    resolution. On CAS (a classifier trained only on generated samples, scored on the ImageNet validation
+    set), a classifier trained on real data scores 76.6 top-1. MaskGIT scores 63.14 at 256x256 and 63.43
+    at 512x512, against 53.10 and 51.29 for the retrained VQGAN. The 256x256 CAS uses RandAugment. No-augmentation
+    numbers are in Appendix B, Table 5, against a different real-data reference of 73.1 top-1. In the
+    mask-schedule ablation (Table 3 reports the best value per schedule over the sweep of T), cosine gives
+    FID 6.06 at T=10, against 6.35 for square at T=10 and 7.51 for linear at T=16. More iterations are
+    not always better: each schedule except logarithmic hits a sweet spot and then worsens. With classifier-based
+    rejection sampling at a 0.05 acceptance rate (Appendix B, Table 4), IS reaches 355.6 at 256x256 (FID
+    4.02) and 342.0 at 512x512 (FID 4.46). The paper compares this with ADM under classifier guidance
+    (FID 4.59, IS 186.70 at 256x256) and VQGAN at the same rejection rate (FID 5.88, IS 304.8). On Places2
+    (Table 2), right-50% outpainting gives MaskGIT FID 6.78 against 7.80 for Boundless (TF) and 10.60
+    for InfinityGAN. Center-50% inpainting gives FID 7.92 against 7.13 for CoModGAN, which the paper describes
+    as MaskGIT achieving scores close to it. The Table 2 numbers are not at matched resolution: MaskGIT,
+    HiFill and CoModGAN are evaluated at 512x512, while other baselines are evaluated at 256x256, consistent
+    with their training. Boundless (TF) uses a TFHub model and ICT uses a released model trained on a
+    Places2 subset.'
+  limitations: The paper's appendix shows failure cases. In outpainting, the model can forget semantics
+    or colour from one end when working on the other, because of its limited attention size. It may ignore
+    or modify objects at the boundary in outpainting and inpainting. It over-smooths or creates artifacts
+    on complex structures such as faces, text and symmetric objects, and the paper leaves improving these
+    to future work. The paper also leaves tokenizer improvements and further study of masking design to
+    future work.
+  why_it_matters: For this atlas, MaskGIT is a reference point for replacing sequential token-by-token
+    decoding of discrete image tokens with a fixed, small number of parallel steps (8 to 12 in the paper,
+    against 256 for VQGAN at 256x256), with a 30-64x runtime gain over VQGAN. The paper also shows the
+    same masked-token decoder can do class-conditional region editing, inpainting and outpainting by changing
+    only the initial mask. The authors describe the inpainting and outpainting results as comparable to
+    dedicated models.
+  depth: full-text
+abstract: Generative transformers have experienced rapid popularity growth in the computer vision community
+  in synthesizing high-fidelity and high-resolution images. The best generative transformer models so
+  far, however, still treat an image naively as a sequence of tokens, and decode an image sequentially
+  following the raster scan ordering (i.e. line-by-line). We find this strategy neither optimal nor efficient.
+  This paper proposes a novel image synthesis paradigm using a bidirectional transformer decoder, which
+  we term MaskGIT. During training, MaskGIT learns to predict randomly masked tokens by attending to tokens
+  in all directions. At inference time, the model begins with generating all tokens of
