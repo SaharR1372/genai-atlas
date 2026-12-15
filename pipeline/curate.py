@@ -36,7 +36,8 @@ The daily budget counts every candidate attempted (published, rejected, held, or
 data/monitor/curation/budget.json, so a manual run on the same day cannot exceed it.
 
 Uses the `claude` and `codex` command-line tools signed in with the owner's subscriptions
-(no API keys, no per-token fees); without both installed it exits cleanly and does nothing.
+(no API keys, no per-token fees). Without `claude` it exits cleanly and does nothing; when GPT is
+unavailable (usage limit, not installed, signed out) the review runs on Claude Opus (D032).
 Automation never assigns `landmark` or `core` and never edits a line's arc: those stay
 with review sessions (D007).
 """

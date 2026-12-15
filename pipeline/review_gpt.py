@@ -3,6 +3,10 @@ The second reviewer: an OpenAI model checks Claude's draft against the same sour
 
 Runs through the Codex CLI signed in with the owner's ChatGPT account (no API key).
 OPENAI_MODEL overrides the model; otherwise Codex's own configured default is used.
+
+If GPT is unavailable (usage limit, not installed, or signed out), the same review runs on Claude
+(REVIEW_FALLBACK_MODEL, default opus), a different model from the drafter (D032). After the first
+GPT failure in a process, later reviews go straight to Claude. Each review records its model.
 """
 from __future__ import annotations
 
@@ -59,15 +63,35 @@ In round 2 the draft has been revised in answer to your round-1 issues: check th
 fixed or that the author's `reason` shows the paper supports the original wording."""
 
 
+FALLBACK_MODEL = os.environ.get("REVIEW_FALLBACK_MODEL") or "opus"
+_gpt_down: str | None = None  # why GPT was given up on in this process, if it was
+
+
 def review(paper_text: str, draft: dict, round_no: int) -> dict:
-    """Fact-check the draft with GPT through the Codex CLI (ChatGPT subscription)."""
-    from .llm_cli import codex_json
+    """Fact-check the draft with GPT through the Codex CLI, or with Claude when GPT is unavailable."""
+    global _gpt_down
+    import shutil
+
+    from .llm_cli import CLIError, claude_json, codex_json
 
     payload = (f"{paper_text}\n\nReview round {round_no}. The draft entry:\n"
                f"<draft>\n{json.dumps(draft, indent=2, ensure_ascii=False)}\n</draft>")
     task = (INSTRUCTIONS + "\n\nThe paper text and the draft are in the <stdin> block. "
             "Do not use any tools, files, or the web; judge only from that text. "
             "Reply with the JSON review only.")
-    result = codex_json(task, payload, REVIEW_SCHEMA)
-    result["model"] = os.environ.get("OPENAI_MODEL") or "codex default"
+    if _gpt_down is None and not shutil.which("codex"):
+        _gpt_down = "codex not installed"
+    if _gpt_down is None:
+        try:
+            result = codex_json(task, payload, REVIEW_SCHEMA)
+            result["model"] = os.environ.get("OPENAI_MODEL") or "codex default"
+            return result
+        except CLIError as e:  # usage limit, signed out, or a codex failure
+            _gpt_down = str(e)[:200]
+            print(f"   GPT unavailable, reviewing with Claude {FALLBACK_MODEL}: {_gpt_down[:120]}")
+    # claude_json raises UsageLimit itself if Claude is also out, which stops the run cleanly.
+    result = claude_json(INSTRUCTIONS, payload, "Review the draft entry as instructed. The paper text and "
+                         "the draft are on stdin. Reply with the JSON review only.", REVIEW_SCHEMA,
+                         model=FALLBACK_MODEL)
+    result["model"] = f"claude {FALLBACK_MODEL} (GPT unavailable: {_gpt_down[:80]})"
     return result

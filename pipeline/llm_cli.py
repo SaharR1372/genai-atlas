@@ -44,8 +44,9 @@ def _env(drop: str) -> dict:
 
 
 def available() -> list[str]:
-    """Names of missing tools; empty when both are installed."""
-    return [t for t in ("claude", "codex") if not shutil.which(t)]
+    """Names of missing required tools. Only claude is required: without codex the review falls
+    back to Claude (D032)."""
+    return [t for t in ("claude",) if not shutil.which(t)]
 
 
 def claude_json(system: str, stdin_text: str, prompt: str, schema: dict,
