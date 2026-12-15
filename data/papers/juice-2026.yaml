@@ -1,0 +1,149 @@
+id: juice-2026
+type: paper
+title: 'JUICE: Unified Multimodal Modeling in Pretrained Representation Spaces'
+short: JUICE
+arxiv: '2610.28801'
+date: 2026-10
+venue:
+  name: arXiv
+  status: preprint
+orgs:
+- New York University
+- Harvard University
+- University of Illinois Urbana-Champaign
+- Princeton University
+- University of Pennsylvania
+authors:
+- Jiahan Li
+- Huangyuan Su
+- Shengbang Tong
+- Shusheng Yang
+- Ruihan Guo
+- Suozhi Huang
+- Hexu Zhao
+- Pratyusha Sharma
+tier: emerging
+sections:
+- rae
+- unified
+axes:
+  representation:
+  - semantic-latent
+  objective:
+  - flow-matching
+  architecture:
+  - mmdit
+  conditioning:
+  - joint-attention
+lines:
+- line-guidance-sampling
+- line-representation-latent
+- line-unified-models
+links:
+  code: null
+  weights: null
+  project: null
+  pdf: https://arxiv.org/pdf/2610.28801
+status:
+  code: none
+  weights: none
+  verified: true
+  verified_on: '2026-12-15'
+  verified_by: pipeline (Claude sonnet drafted, GPT via Codex checked); held, resolved and published by
+    Opus
+summary: JUICE trains one flow-matching transformer from scratch over frozen image features (SigLIP2 or
+  WebSSL-DINO) and frozen Flan-T5 text states, giving each modality its own noise level. Text-to-image,
+  captioning, question answering and joint generation are then different paths through the space of pairs
+  of noise levels. Unlike RAE/Scale-RAE and BLM (frozen visual features for images, with BLM still predicting
+  text as tokens) and ELF (continuous flow matching for text only), it generates both modalities in pretrained
+  continuous spaces with one process. UniDiffuser and OmniFlow also generate both but with other features
+  or decoders. Its coupled sampling raises joint success on multi-solution mazes from 54.6% to 93.7% for
+  the SigLIP2 variant.
+explanation: null
+explained:
+  before: The paper's related work describes most unified models as hybrids that generate text and images
+    through different processes or spaces, for example autoregressive text with diffusion or flow-matching
+    images, or discrete tokens for both. RAE and Scale-RAE generate images in frozen pretrained visual
+    features. BLM trains a unified backbone from scratch with flow matching over frozen visual features
+    but still predicts language as discrete tokens. ELF applies continuous flow matching in pretrained
+    text spaces but only generates text on its own. Separate noise schedules per modality were already
+    a framework for joint, conditional and marginal modeling, and UniDiffuser implemented it by diffusing
+    CLIP embeddings and needing a separate GPT-2 to decode text. OmniFlow is an any-to-any rectified-flow
+    model that starts from Stable Diffusion 3, with a text latent from a VAE built on Flan-T5 and TinyLlama.
+  problem: In the dominant designs the paper discusses, outputs that contain both an image and text are
+    produced in a fixed order, so the first output cannot adapt to the second. It is unresolved whether
+    one process trained jointly from scratch can generate both modalities in spaces that carry pretrained
+    knowledge, without a language-model initialization.
+  idea: Train one transformer to denoise images and text together, giving each modality its own noise
+    level. Each of its image-and-text tasks (text-to-image, captioning, question answering and joint generation)
+    is a different path through those two levels, and both outputs can be sampled at once so that each
+    conditions on the other as it forms.
+  method: JUICE is built on the MM-RiT transformer. In each joint block, each modality has its own Q/K/V
+    projections, the sequences are concatenated for one bidirectional joint attention operation, and each
+    modality then has its own output projection and feedforward network. Per-token time embeddings tell
+    the network which positions are clean. It is trained from scratch and predicts clean states with a
+    velocity-style loss. The image encoders (SigLIP2 or WebSSL-DINO, called JUICE-SigLIP2 and JUICE-DINO
+    below) and the text encoder (Flan-T5-Small by default) are frozen, as are the decoders. Images are
+    decoded by the Scale-RAE decoder that belongs to the image encoder. Text is read out by task. Captions
+    in the pretraining study use a parallel caption decoder, and the final VQA readout uses a 35.36M-parameter
+    parallel decoder that maps all generated states to tokens in one pass. The moves in the maze and VSP
+    tasks are read by linear task heads, and the qualitative unconditional joint samples use an autoregressive
+    caption decoder. Default pretraining mixes joint denoising (55.6%) with conditional text-to-image
+    and image-to-text denoising (22.2% each), each modality with its own noise scale and time-shift schedule.
+    Guidance uses the generic caption 'a photo.' as the text reference. The two final models have 2.1B
+    trainable backbone parameters (about 3.03B fully loaded for SigLIP2 and 2.91B for DINO). They are
+    pretrained for 60k updates and finetuned for 15k updates on 20.6M examples, using conditional tasks
+    only. Both are then adapted to mazes, and only the SigLIP2 model is adapted to VSP.
+  evidence: Pretraining studies use a 668M backbone and report GenEval (an object-composition text-to-image
+    benchmark) on a 0 to 100 scale, with a single run per configuration. At the shared guidance scale
+    of 5, JUICE scores 48.41 against 47.86 for a text-to-image-only model, a 0.55-point difference from
+    single runs. All three token-text frameworks score lower, with Transfusion-style (autoregressive text
+    plus flow-matching images) closest at 44.23, or 46.07 with matched T5 conditioning. With guidance
+    tuned per model, the text-to-image-only model peaks at 51.23 and leads JUICE by 2.8 points. On captioning,
+    CLIPScore (a reference-free caption-agreement metric) is 80.20 against 80.37 for autoregressive text.
+    CIDEr (overlap with reference captions) is 88.80 against 160.52. The mixed training recipe scores
+    48.41 GenEval, against 36.30 for Multi-task (conditional only) and 31.33 for Joint only, at the shared
+    scale. With guidance tuned per recipe, Mixing still leads Multi-task, 48.41 against 44.29. Among the
+    controls, the matched dual-conditional run scores 45.90 GenEval, 2.51 points below Mixing, and the
+    blocked-joint run 45.49, 2.92 points below. A longer Multi-task run that matches Mixing's target count
+    reaches 43.16. For the image representation, with T5 text fixed, SigLIP2 and DINO reach 48.41 and
+    49.07 GenEval against 35.42 for the FLUX VAE and 24.48 for pixels. This holds even though the FLUX
+    VAE reconstructs best among the learned encoder-decoder pairs (ImageNet rFID 0.288 against 0.435 for
+    SigLIP2). The pixel identity reference has rFID 0.000. At 2.1B, GenEval on a 0 to 1 scale is 0.88
+    for JUICE-DINO and 0.87 for JUICE-SigLIP2, and TUNA ties at 0.88 among models of 1B to 3B. JUICE-SigLIP2
+    reaches 85.22 on DPG-Bench (Show-o2 85.02, TUNA 86.03) and 73.1 on VQAv2 test-dev. Its WISE (world-knowledge
+    text-to-image) WiScore is 0.45, the highest among 1B to 3B unified models that report one (best other
+    0.41), under the original protocol with a GPT-4o judge, two images per prompt and a 95% interval of
+    about plus or minus 0.02. It is below most LLM-initialized models on POPE and MME-P, and on AI2D it
+    scores 34.4 against 58.5 to 71.4 for them. On mazes with several valid solutions, joint success (means
+    over two sampling seeds, 500 mazes, all samplers at 16 backbone calls) for JUICE-SigLIP2 is 93.7%
+    with coupled sampling, 54.6% with independent sampling, 95.2% with image first and 85.3% with text
+    first. Image first beats coupled for SigLIP2 in a pooled exact McNemar test (p=0.017), with gaps of
+    0.6 and 2.4 points in the two seeds. For DINO the difference is not significant (p=0.19). On VSP (a
+    visual spatial-planning benchmark), the adapted JUICE-SigLIP2 model solves 99.8% of maps at levels
+    3 to 6 under the official rule, which scores the written move sequence. This follows task finetuning
+    on 55.9k maps, against 6k for ThinkMorph and coarse LatentUM and 18k step-by-step problems for fine
+    LatentUM. This is on par with fine LatentUM at 99%. It solves 94% and 69% at the unseen levels 7 and
+    8, with 100 benchmark maps per level. Image and text agreement is reported separately, at 99.6% on
+    500 of the authors' own maps held out from training.
+  limitations: The paper concedes that the models run at 224x224, which limits fine visual detail. Exact
+    wording lags autoregressive text, and without a language-model backbone the models trail most LLM-initialized
+    models on domain-knowledge benchmarks such as AI2D and MMMU. Each pretraining configuration was run
+    once, and the joint reasoning tasks are synthetic planning problems.
+  why_it_matters: For the representation-latent line, JUICE is evidence that semantic encoder spaces can
+    serve as the generation target for both text and images without a language-model backbone. In a controlled
+    comparison with the text representation held fixed at Flan-T5, SigLIP2 and DINO image features beat
+    FLUX VAE latents and pixels. For the unified-model line it tests a shared backbone with joint attention
+    and modality-specific projections and feedforward networks. At 668M, adding the text stream leaves
+    GenEval about level with a text-to-image-only reference model at the same guidance (48.41 against
+    47.86, single runs), and mixing joint with conditional training helps. Coupled sampling reaches agreement
+    between image and text without choosing a generation order, within 1.5 points of the better sequential
+    order on mazes for SigLIP2 (and 1.0 for DINO).
+  depth: full-text
+abstract: 'Most unified multimodal models treat images and text asymmetrically: a pretrained language
+  model generates text, an attached diffusion head generates images, and outputs that contain both are
+  produced in a fixed order, so the first output cannot adapt to the second. We ask whether both modalities
+  can instead be generated by one process that is trained on them jointly from scratch. Pretrained encoder
+  spaces hold both modalities in one continuous form and carry knowledge learned at scale, and recent
+  work finds them effective as generative targets for vision and language. We therefore model the joint
+  distribution directly in these spaces. We introduce JUICE (Joint Unified multimodal modeling In'
