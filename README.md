@@ -37,7 +37,6 @@ this month.
 | **Learning paths** | Ordered reading routes, from *start here* to the open frontier. |
 | **Open problems** | What the field has not solved, and which papers are attacking it. |
 | **Benchmarks** | Reported numbers with their settings and confounds, so results are compared fairly. |
-| **Notebooks** | Runnable notebooks on latents, guidance, editing and RAE, with outputs. |
 
 <table>
 <tr>
@@ -77,7 +76,6 @@ content/     long-form explanations (MDX) for lines, concepts and transitions
 site/        the Astro website
 pipeline/    the daily update: discovery, curation, review, placement
 scripts/     validation, graph build, fact-check and site-check tools
-notebooks/   runnable notebooks behind the Notebooks section
 tests/       test suite (model calls are stubbed)
 docs/        taxonomy, refuted claims, and fact-check records
 ```

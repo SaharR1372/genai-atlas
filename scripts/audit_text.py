@@ -166,9 +166,8 @@ def entry_text(pid: str) -> str:
 
 
 def site_pages() -> list[str]:
-    """Top-level site pages and notebooks, so links to them are not reported as stale."""
-    pages = sorted(f"/{f.stem}" for f in (ROOT / "site" / "src" / "pages").glob("*.astro") if f.stem != "index")
-    return pages + sorted(f"/notebooks/{f.stem}.html" for f in (ROOT / "notebooks").glob("*.ipynb"))
+    """Top-level site pages, so links to them are not reported as stale."""
+    return sorted(f"/{f.stem}" for f in (ROOT / "site" / "src" / "pages").glob("*.astro") if f.stem != "index")
 
 
 def stdin_for(doc: dict) -> str:
