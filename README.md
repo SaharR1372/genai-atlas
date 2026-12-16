@@ -59,34 +59,11 @@ away to get there. Every entry is placed on three layers:
 
 More in [`docs/taxonomy.md`](docs/taxonomy.md).
 
-## How it stays correct and current
-
-Nothing is claimed about a paper unless it was read from the paper. A daily job finds new papers,
-and every entry passes a review chain with two different model families before it is published:
-
-```mermaid
-flowchart LR
-    A[arXiv and trending papers] --> B[Score and shortlist]
-    B --> C[Draft from the full text<br/>Claude Sonnet]
-    C --> D[Three judges<br/>correctness · clarity · placement]
-    D --> E[Independent review<br/>GPT, two rounds]
-    E --> F[Final approval<br/>Claude Opus]
-    F --> G[Place in research lines<br/>same review chain]
-    G --> H[Validate and deploy]
-```
-
-- Every claim cites the paper's own text; numbers are copied with their setting and baseline.
-- A disputed entry is held, not published, until the disagreement is resolved against the paper.
-- Once a week, every line, concept and narrative that changed is re-checked against its sources.
-- Claims that circulated but did not survive a primary-source check are recorded in
-  [`docs/refuted-claims.md`](docs/refuted-claims.md); the check records live in [`docs/audit/`](docs/audit/).
-
 ## Contribute
 
 Spotted a mistake, or a paper that belongs here?
 [Report a mistake](https://github.com/SaharR1372/genai-atlas/issues/new?template=report-mistake.yml) ·
 [Suggest a paper](https://github.com/SaharR1372/genai-atlas/issues/new?template=suggest-paper.yml).
-Suggestions go through the same review as everything else.
 
 Follow new papers with the [RSS feed](https://saharr1372.github.io/genai-atlas/feed.xml). If the atlas
 is useful to you, a ⭐ helps others find it.
@@ -114,3 +91,7 @@ python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 
 cd site && npm install && npm run dev       # builds the graph from data/ and serves the site
 ```
+
+## License
+
+[MIT](LICENSE). Paper abstracts and quoted excerpts belong to their authors and keep their original terms.
