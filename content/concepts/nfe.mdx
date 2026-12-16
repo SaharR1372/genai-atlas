@@ -1,0 +1,28 @@
+---
+id: nfe
+title: 'NFE: sampling cost in network evaluations'
+---
+
+## The idea
+
+A diffusion or flow model generates an image by calling its network many times, refining the sample a little on each call. For a fixed network, speed is therefore set mostly by the number of calls. NFE, the number of function evaluations, counts those calls for one image. A quality number such as [FID](/concepts/fid) means little for these models without the NFE it was measured at. "FID 2 at 250 NFE" and "FID 2 at 1 NFE" describe very different systems.
+
+## How it works
+
+[EDM](/papers/edm-2022) defines NFE as how many times the denoiser $D_\theta$ is evaluated to produce a single image. It notes that because sampling cost is dominated by $D_\theta$, a lower NFE translates directly into faster sampling. Its figures plot FID against NFE for each sampler, and each sampler is summarized by the lowest NFE whose FID is within 3% of the best observed. EDM compares samplers by this curve rather than by a single number.
+
+Steps and NFE are not the same thing:
+
+- A **higher-order solver** spends more than one evaluation per step. EDM's Heun sampler evaluates the network twice per step, except on the final step, where it skips the correction. DPM-Solver-2 and -3 use 2 or 3 evaluations per step ([ODE solvers](/concepts/diffusion-ode-solvers)).
+- **[Classifier-free guidance](/concepts/cfg)** runs the network twice per step, once with the condition and once without. Whether a paper counts that as one evaluation or two changes the number. The [MeanFlow](/papers/meanflow-2025) entry flags this: IMM's one-step result of FID 7.77 uses guidance and so costs 2 NFE (1 × 2).
+- A **one-step model** spends one evaluation per image, the minimum.
+
+## Where it shows up
+
+NFE is a central axis of [the guidance-and-sampling line](/lines/line-guidance-sampling), [the distillation line](/lines/line-distillation) and [the one-step objectives line](/lines/line-one-step-objectives). [DPM-Solver](/papers/dpm-solver-2022) targets good samples in around 10 evaluations. [DMD](/papers/dmd-2023) reports FID 2.62 on ImageNet 64×64 in one step. On ImageNet 256×256, MeanFlow-XL/2 reports FID 3.43 at 1 NFE without distillation, against 10.60 for Shortcut-XL/2 at the same budget. [Flow-GRPO](/papers/flow-grpo-2025) uses fewer steps during RL training (10) than at inference (40) to speed up rollouts. The [comparison page](/compare) gives few-step results their own table, with an NFE column.
+
+## Trade-offs and limits
+
+- **NFE is not wall-clock time.** One evaluation of a large network costs more than one of a small network, and resolution, tokens and hardware all matter. NFE compares samplers for the same network well, but compares different architectures poorly.
+- **Counting conventions vary.** Guidance passes, solver stages and auxiliary networks (a teacher, a guiding model, a decoder) may or may not be counted. Check the definition before comparing.
+- **Few-step comparisons are rarely matched.** One-step and multi-step numbers usually come from models with different sizes, training budgets and guidance. Read them as evidence about a trade-off curve, not as rankings.

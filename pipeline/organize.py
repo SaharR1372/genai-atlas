@@ -292,6 +292,16 @@ def set_top_level(text: str, key: str, value, before: str = "links") -> str:
     return text[:m.start()] + block + text[m.start():] if m else text.rstrip("\n") + "\n" + block
 
 
+
+def merged_axes(paper: dict, proposal: dict) -> dict:
+    """The proposal's axes, keeping the paper's existing metric tags (`evaluation`) when the
+    proposal names none: those come from a separate pass, and the organizer is not asked about them."""
+    axes = {k: v for k, v in proposal["axes"].items() if v}
+    old_eval = (paper.get("axes") or {}).get("evaluation")
+    if axes and old_eval and not axes.get("evaluation"):
+        axes["evaluation"] = old_eval
+    return axes
+
 def apply(state: dict, pid: str, proposal: dict) -> list[Path]:
     """Write the approved change; returns the files touched (for revert)."""
     paper = state["papers"][pid]
@@ -308,7 +318,7 @@ def apply(state: dict, pid: str, proposal: dict) -> list[Path]:
             lines.append(pl["line"])
     pf = config.DATA / "papers" / f"{pid}.yaml"
     ptext = pf.read_text()
-    axes = {k: v for k, v in proposal["axes"].items() if v}
+    axes = merged_axes(paper, proposal)
     if axes and axes != (paper.get("axes") or {}):
         ptext = set_top_level(ptext, "axes", axes, before="lines")
     if lines != list(paper.get("lines") or []):
@@ -363,7 +373,7 @@ def organize_one(state: dict, pid: str, dry_run: bool = False) -> dict:
     log["suggestions"] = prop.get("suggestions", "")
     if outcome == "approved":
         adds = [p for p in prop["placements"] if p["action"] == "add"]
-        axes = {k: v for k, v in prop["axes"].items() if v}
+        axes = merged_axes(state["papers"][pid], prop)
         if not adds and (not axes or axes == (state["papers"][pid].get("axes") or {})):
             outcome = "no-change"
         elif dry_run:

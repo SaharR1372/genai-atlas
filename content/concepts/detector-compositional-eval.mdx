@@ -1,0 +1,32 @@
+---
+id: detector-compositional-eval
+title: Detector-based compositional scoring (GenEval)
+---
+
+## The idea
+
+A prompt such as "a photo of three red cups to the left of a dog" makes checkable claims: which objects appear, how many, what color, and where. [CLIPScore](/concepts/clip-score) collapses these into one similarity value. [GenEval](/papers/geneval-2023) checks them one by one, using pretrained vision models that already know how to find objects and name colors. An image passes only if every claim holds. The score is the fraction of images that pass. Because the check reports which element failed, a low score also says why.
+
+## How it works
+
+GenEval builds 553 prompts from templates over the 80 MS COCO object classes, 10 colors, counts from two to four, and four relative positions. The prompts cover six tasks: single object, two objects, counting, colors, position, and attribute binding. Nothing is trained.
+
+- **Detection.** A Mask2Former instance-segmentation model trained on COCO, from the MMDetection toolbox, finds objects above a 0.3 confidence threshold. For counting the threshold is raised to 0.9, because the detector otherwise reports too many low-confidence boxes.
+- **Position.** Relative positions are computed from the detected bounding boxes.
+- **Color.** Each object is cropped to its box, the background is replaced with solid gray using the segmentation mask, and CLIP ViT-L/14 classifies the crop zero-shot among prompts of the form "a photo of a [COLOR] [OBJECT]".
+- **Scoring.** An image is correct only if every element of the prompt is rendered correctly. Scores are averaged over the images of each task, then over the six tasks.
+
+The paper validated the protocol with 6,000 human annotations over 1,200 images. GenEval agreed with annotators 83% of the time, against an inter-annotator agreement of 88%, and 91% on images where annotators were unanimous.
+
+[T2I-CompBench](https://arxiv.org/abs/2307.06350) follows the same compositional approach with more categories. Its extended version has 8,000 prompts in four groups (attribute binding, object relationships, generative numeracy, complex compositions) and adds a detection-based metric for 3D-spatial relations and counting.
+
+## Where it shows up
+
+GenEval is reported across many atlas entries, including [SD3](/papers/sd3-2024), [Janus](/papers/janus-2024) (61% against Show-o's 53% and SDXL's 55%), and many [unified models](/lines/line-unified-models). It has also become a training target. [Flow-GRPO](/papers/flow-grpo-2025) runs online RL on the GenEval task and lifts SD3.5-Medium from 63% to 95%. It belongs to [the evaluation line](/lines/line-evaluation).
+
+## Trade-offs and limits
+
+- **Drift.** The judges and prompts are frozen while generators improve. [GenEval 2](/papers/geneval2-2025) measured drift of up to 17.7 percentage points from human judgment for recent models and calls the benchmark effectively saturated for them. It proposes a wider prompt set and Soft-TIFA, which scores each part of the prompt separately.
+- **Protocol sensitivity.** The [comparison page](/compare) shows the same public FLUX.1-dev checkpoint reported at 0.66 on GenEval by [HiDream-I1](/papers/hidream-2025) and at 0.82 by others, among them [SVG-T2I](/papers/svg-t2i-2025) with an LLM prompt rewriter. Compare GenEval numbers only within one paper's own protocol.
+- **Narrow coverage.** The templates use only COCO classes and simple spatial words. Text rendering, style, realism and world knowledge are outside its scope, which is why papers pair it with [question-answering scores](/concepts/vqa-alignment-score) such as DPG-Bench and with [MLLM judges](/concepts/mllm-judge-score).
+- **Optimizing the test.** When a model is trained directly on the benchmark's task, a high score shows that the training worked, not that general composition improved. Flow-GRPO also reports image quality dropping on the GenEval task when its KL penalty is removed.

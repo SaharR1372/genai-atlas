@@ -1,0 +1,30 @@
+---
+id: generative-precision-recall
+title: Precision and recall for generative models
+---
+
+## The idea
+
+[FID](/concepts/fid) and the [Inception Score](/concepts/inception-score) fold two questions into one number. Do individual samples look like real images? Do the samples cover the full variety of real images? A model can fail either way: it can make perfect copies of a few kinds of image, or produce a wide spread of blurry ones. [Kynkäänniemi et al., 2019](https://arxiv.org/abs/1904.06991) give each question its own number. **Precision** measures fidelity and **recall** measures diversity. Both range from 0 to 1, and higher is better.
+
+## How it works
+
+Embed an equal number of real and generated images in a feature space. The paper uses activations after the second fully connected layer of a pretrained VGG-16. Let $\Phi_r$ be the real feature vectors and $\Phi_g$ the generated ones. To approximate the manifold of a set $\Phi$, place a ball around each of its points, with radius equal to the distance to that point's $k$-th nearest neighbor in $\Phi$. A feature vector $\phi$ counts as inside the manifold if it falls in at least one ball:
+
+$$f(\phi,\Phi)=\begin{cases}1 & \text{if } \lVert\phi-\phi'\rVert_2\le\lVert\phi'-\mathrm{NN}_k(\phi',\Phi)\rVert_2 \text{ for at least one } \phi'\in\Phi,\\ 0 & \text{otherwise.}\end{cases}$$
+
+Then
+
+$$\mathrm{precision}=\frac{1}{|\Phi_g|}\sum_{\phi_g\in\Phi_g} f(\phi_g,\Phi_r),\qquad \mathrm{recall}=\frac{1}{|\Phi_r|}\sum_{\phi_r\in\Phi_r} f(\phi_r,\Phi_g).$$
+
+Precision asks whether each generated image lands among real ones. Recall asks whether each real image could have been produced by the generator.
+
+## Where it shows up
+
+[ADM](/papers/adm-classifier-guidance-2021) reports the pair as companions to FID, using precision (or IS) for fidelity and recall for diversity. [Improved DDPM](/papers/improved-ddpm-2021) used them to compare coverage against GANs: its large model has higher recall than BigGAN-deep at lower FID, but lower precision. On class-conditional ImageNet 64×64 with 50K samples, BigGAN-deep has precision 0.86 and recall 0.59 (FID 4.06), and the large Improved Diffusion model has precision 0.82 and recall 0.71 (FID 2.92). This is not a matched comparison: the models differ in size, training length and sampler. Later ImageNet papers such as [LlamaGen](/papers/llamagen-2024) and [PixelFlow](/papers/pixelflow-2025) also report the pair.
+
+## Trade-offs and limits
+
+- **Depends on choices.** The result depends on the feature network, on $k$, and on the number of samples, so values are comparable only under one protocol.
+- **Not a measure of human judgment.** [Stein et al., 2023](https://arxiv.org/abs/2306.04675) compared 17 metrics, including precision/recall and the related density/coverage metrics, against a large human study. They found that none correlates strongly with human evaluation of realism.
+- **Guidance is a trade-off, not a free gain.** [ADM](/papers/adm-classifier-guidance-2021) tunes the scale of [classifier guidance](/concepts/classifier-guidance) to trade diversity for fidelity, and plots the precision/recall trade-off against BigGAN's truncation trick. On ImageNet 128×128, classifier guidance is strictly better than truncation when trading FID against Inception Score, but on precision/recall it is the better choice only up to a certain precision threshold. FID alone would have hidden that difference, so read the pair together with FID.
