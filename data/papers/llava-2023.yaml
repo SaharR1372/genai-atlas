@@ -25,23 +25,27 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-12-12'
+  verified_on: '2026-12-16'
   added_on: '2026-09-10'
-  verified_by: 'audit 2026-12-12: sonnet revised from full text, haiku re-checked'
+  verified_by: 'audit 2026-12-16: sonnet revised from full text, haiku re-checked'
 summary: Connects a frozen CLIP ViT-L/14 encoder to a Vicuna LLM through one trainable linear projection,
-  and trains on GPT-4-generated visual instruction data. The paper calls this projection simple and lightweight
-  and leaves more sophisticated connectors to future work.
+  and trains on GPT-4-generated visual instruction data. The projection is trained alone in stage 1 with
+  the LLM frozen, then the projection and the LLM are fine-tuned end-to-end in stage 2 while the vision
+  encoder stays frozen. The paper calls this projection simple and lightweight and leaves more sophisticated
+  connectors to future work.
 explanation: null
 explained:
   before: Prior work connected vision and language through more elaborate machinery, Flamingo's gated
     cross-attention layers and BLIP-2's Q-former, and separately, text-only instruction tuning had already
-    shown that models like InstructGPT and FLAN generalize far better to new tasks once tuned on instruction-following
-    data. Multimodal models such as Flamingo, BLIP-2, KOSMOS-1, and LLaMA-Adapter showed strong visual
-    transfer but were not explicitly instruction-tuned on vision-language instruction data, and no large
-    multimodal instruction-following dataset existed to tune one on.
-  problem: There was no large-scale multimodal instruction-following dataset, and building one by human
-    annotation is slow and hard to specify well, so no general-purpose visual assistant that follows open-ended
-    human instructions about an image existed.
+    been shown to improve the zero- and few-shot generalization of LLMs such as InstructGPT and FLAN-T5.
+    Multimodal models such as Flamingo, BLIP-2, KOSMOS-1, and LLaMA-Adapter showed promising task transfer
+    but were not explicitly tuned with vision-language instruction data, and the available amount of multimodal
+    instruction-following data was limited. System-level agents such as Visual ChatGPT and MM-REACT coordinate
+    separate models through an LLM, whereas this paper focuses on a single end-to-end trained model.
+  problem: The amount of multimodal instruction-following data was limited, and building it by human annotation
+    is time-consuming and less well-defined, so instruction tuning remained less explored in the multimodal
+    field and open-ended human instructions about an image were not handled by a single end-to-end trained
+    model.
   idea: Use a language-only GPT-4, which never sees the image itself, to synthesize multimodal instruction-following
     data by feeding it symbolic textual surrogates of the image, namely captions describing the scene
     and bounding boxes localizing objects and their spatial relations, then instruction-tune a vision-language
@@ -55,29 +59,35 @@ explained:
     on 595K filtered CC3M image-caption pairs turned into simple question-caption pairs. In stage two,
     end-to-end instruction tuning, the vision encoder stays frozen but both the projection matrix and
     the LLM weights are now updated, on 158K generated multimodal instruction samples covering conversation,
-    detailed description, and complex reasoning. ScienceQA results use a separate fine-tuning run on ScienceQA
-    training data. The paper calls this single linear projection simple and lightweight, in contrast to
-    Flamingo's gated cross-attention and BLIP-2's Q-former, and leaves more sophisticated connectors as
-    future work.
+    detailed description, and complex reasoning. ScienceQA results start from the stage-one aligned model
+    and are then fine-tuned on ScienceQA for 12 epochs, using features before the last CLIP layer and
+    predicting the reasoning before the answer; training from scratch without pretraining gives 85.81%.
+    The paper calls this single linear projection simple and lightweight, in contrast to Flamingo's gated
+    cross-attention and BLIP-2's Q-former, and leaves more sophisticated connectors as future work.
   evidence: The 158K instruction dataset splits into 58K conversation samples, 23K detailed description
     samples, and 77K complex reasoning samples, generated with GPT-4 rather than ChatGPT because GPT-4
-    gave consistently higher-quality data including better spatial reasoning. On LLaVA-Bench (COCO), a
-    90-question author-built benchmark, the model scores 85.1% relative to a text-only GPT-4 given ground-truth
-    captions and boxes; without instruction tuning it scores 21.5%. On ScienceQA, LLaVA alone reaches
-    90.92% accuracy, and combining it with GPT-4 in a judge ensemble reaches 92.53%, a new state of the
-    art at the time versus the prior 91.68% from MM-CoT-Large. Removing the pretraining stage and training
-    from scratch drops ScienceQA accuracy to 85.81%.
+    gave consistently higher-quality data including better spatial reasoning. On LLaVA-Bench (COCO), an
+    author-built benchmark of 30 COCO images and 90 questions with no variance reported in Table 4, the
+    model scores 85.1% relative to a text-only GPT-4 given ground-truth captions and boxes; without instruction
+    tuning it scores 21.5%. These are relative ratings from a text-only GPT-4 judge, and the paper notes
+    that the robustness of GPT-4-based evaluation is future work. On ScienceQA, LLaVA (13B) alone reaches
+    90.92% accuracy, and a 7B variant reaches 89.84% (Table 8). GPT-4 alone with 2-shot prompting reaches
+    82.69%, and combining LLaVA with text-only GPT-4 as a judge in an ensemble reaches 92.53%, a new state
+    of the art at the time versus the prior 91.68% from MM-CoT-Large. Removing the pretraining stage and
+    training from scratch drops ScienceQA accuracy to 85.81%.
   limitations: The paper calls itself an initial step in visual instruction tuning that mainly focuses
     on real-life tasks. It concedes the projection scheme is a deliberately simple, lightweight choice
     and leaves more sophisticated connection architectures as future work. It reports that LLaVA sometimes
     answers yes about absent objects, such as strawberry-flavored yogurt in a fridge without any, which
     it reads as perceiving the image as a bag of patches, and that tasks needing broad knowledge, multilingual
-    understanding, or high-resolution detail remain hard (Table 6). On ScienceQA, GPT-4 often fails because
-    it reports insufficient context such as images or plots. The atlas notes that the appendix describes
-    OCR as rarely covered in the training data.
+    understanding, or high-resolution detail remain hard (Table 6). It also states that LLaVA might generate
+    outputs that are not grounded in facts or input data, that bias can be inherited from CLIP and from
+    LLaMA/Vicuna, and that the robustness of its text-only GPT-4 based evaluation in different situations
+    and its capability to evaluate other unexplored aspects are subjects for future work. The atlas notes
+    that the appendix describes OCR as rarely covered in the training data.
   why_it_matters: LLaVA shows that a single trained linear projection, trained in two stages on generated
-    instruction data, can give a frozen vision encoder and an LLM useful multimodal chat and ScienceQA
-    performance.
+    instruction data, can connect a frozen vision encoder to an LLM fine-tuned end-to-end and give useful
+    multimodal chat and ScienceQA performance.
   depth: full-text
 abstract: 'Instruction tuning large language models (LLMs) using machine-generated instruction-following
   data has improved zero-shot capabilities on new tasks, but the idea is less explored in the multimodal

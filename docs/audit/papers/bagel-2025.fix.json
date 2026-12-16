@@ -1,7 +1,7 @@
 {
  "paper": "bagel-2025",
  "tier": "core",
- "started": "2026-12-12T14:05:33+00:00",
+ "started": "2026-12-16T13:37:21+00:00",
  "revise_model": "sonnet",
  "check_model": "haiku",
  "rounds": [
@@ -10,83 +10,43 @@
     "summary": "A mixture-of-transformer-experts model with one expert for understanding and one for generation, routed over shared token sequences, trained on large-scale interleaved data. Unified at the sequence level, but not literally one network.",
     "explained": {
      "before": "The paper groups earlier unified models into three designs. Quantized-autoregressive models such as Janus and Emu3 predict discrete image tokens with the next-token paradigm, but the paper says their generation quality is empirically inferior to diffusion models and inference is slowed by sequential decoding. External-diffuser designs such as MetaQuery connect an LLM to a diffusion module through a small number of latent tokens, which the paper argues creates an information bottleneck between understanding and generation. Integrated-transformer designs such as Transfusion and LlamaFusion put the LLM and diffusion inside one transformer, which keeps a bottleneck-free context but demands substantially higher training compute than external diffusers; the paper picks this third design.",
-     "problem": "Whether integrating a diffusion-based generation objective directly inside the same transformer as the language model, rather than compressing context through an external adapter, can close the gap to proprietary systems such as GPT-4o and Gemini 2.0 while avoiding the understanding-generation bottleneck of adapter-based designs.",
+     "problem": "Whether scaling carefully curated multimodal interleaved data (text, images, video and web) on a bottleneck-free unified model can close the gap to proprietary systems such as GPT-4o and Gemini 2.0. The architectural choice of integrating a diffusion-based generation objective directly inside the same transformer as the language model, rather than compressing context through an external adapter, is the enabling choice that avoids the understanding-generation bottleneck of adapter-based designs.",
      "idea": "Scaling a bottleneck-free unified mixture-of-transformer-experts model on trillions of interleaved text, image, video and web tokens yields capabilities that emerge in a consistent order: understanding and generation first, then basic editing, then reasoning-heavy editing.",
-     "method": "This is a mixture-of-transformer-experts model, not one set of weights. Two experts exist, one for understanding and one for generation, each with its own duplicated feedforward and other block parameters, giving 7B active and 14B total parameters; what is shared is the self-attention, since all tokens from both experts attend to each other within every transformer block. Understanding uses continuous features from a SigLIP2-so400m/14 ViT encoder with NaViT for native resolutions up to 980x980. Generation uses continuous latents from a frozen, pretrained FLUX VAE at 8x downsampling and 16 channels, patchified 2x2, with no vector quantization anywhere in the generation path. Text tokens are trained with next-token cross-entropy; image latents are trained with a rectified-flow MSE loss, and the CE to MSE weighting is 0.25 to 1 in the pretraining, continued training and supervised fine-tuning stages (Table 3), a weighting the paper sets to reconcile the opposite learning-rate preferences of the two losses. BAGEL's generalized causal attention lets later tokens attend to the clean VAE tokens and ViT tokens of preceding images, which serve as conditioning, but not to their noised VAE counterparts (Sec. 2.3). Training totals about 5.2 trillion seen tokens (4.9B alignment, 2.5T pretraining, 2.6T continued training, 72.7B supervised fine-tuning, per Table 3) across four stages, alignment, pretraining, continued training and supervised fine-tuning, drawing on text, image-text pairs, interleaved video and interleaved web data, with interleaved data making up 25% of the sampling mix in pretraining, 45% in continued training and 60% in supervised fine-tuning.",
-     "evidence": "BAGEL reaches MMBench 85.0, MMMU 55.3 and MM-Vet 67.2, ahead of Janus-Pro-7B by 5.8, 14.3 and 17.1 points respectively (17.1 as stated in the paper's text; the Table 4 difference is 17.2), and GenEval 0.82, 0.88 with an LLM prompt rewriter, matching FLUX.1-dev's 0.82 and beating Janus-Pro-7B's 0.80. The emergence curves are evaluated with BAGEL's thinking mode disabled. On GEdit-Bench-EN it scores 7.36 G_SC, 6.83 perceptual quality (G_PQ) and 6.52 overall (G_O), against Step1X-Edit's 7.09/6.76/6.70 and Gemini 2.0's 6.73/6.61/6.32. The paper calls this competitive with Step1X-Edit: BAGEL leads on G_SC but trails on overall G_O (6.52 vs 6.70). On IntelligentBench, the authors' own 350-item proxy benchmark for reasoning-heavy editing, it scores 44.9, and 55.3 with an added self-CoT reasoning step, well behind GPT-4o's 78.9 but far above the open specialist Step1X-Edit's 14.9. GPT-4o's 78.9 is on the 318 of 350 questions it answered (Gemini 2.0 answered 349). A controlled ablation at 1.5B scale compares a dense shared backbone, an MoE variant duplicating only the feedforward layers, and the full MoT design used in BAGEL. It is measured by training loss curves: the MoT variant reaches the lowest generation (MSE) loss and the best CE loss in general, which the paper attributes to separate capacity mitigating optimization conflict between the two objectives; no downstream benchmark comparison of the variants is given. Editing capability also requires far more pretraining than the other capabilities, reaching 85% of its eventual GEdit performance only after 2.64T tokens against 0.18T for understanding and 0.68T for pure generation, with IntelligentBench needing 3.61T tokens.",
-     "limitations": "The paper concedes that special-IP generation, complex text rendering, intricate human pose generation, operations like swapping the positions of objects, and generating multiple distinct instances at once remain persistently difficult, and that text-rendering ability only emerges between roughly 1.5 and 4.5 trillion training tokens. Even with self-CoT reasoning, BAGEL's IntelligentBench score of 55.3 trails the private GPT-4o's 78.9 by a wide margin, and the model stays close to a copy-the-input fallback before about 3.5 trillion tokens.",
-     "why_it_matters": "BAGEL's own ablation is direct evidence for a tradeoff other unified papers only assert, that a fully dense shared backbone measurably underperforms a design with separated capacity per modality objective, at least at the 1.5B scale it tested. That makes explicit what unification costs when two objectives compete for the same weights. The paper attributes the late, gradual gains in editing to scaling pretraining, and also to the added ViT semantic tokens and the reasoning-augmented editing data, both of which it presents as important."
+     "method": "This is a mixture-of-transformer-experts model, not one set of weights. Two experts exist, one for understanding and one for generation, each with its own duplicated feedforward and other block parameters, giving 7B active and 14B total parameters; what is shared is the self-attention: both experts operate on the same token sequence through shared self-attention at every layer, under a generalized causal mask in which tokens attend to all tokens in preceding modality splits, text is causal, vision tokens are bidirectional within their split, and noised VAE tokens are hidden from later images (Sec. 2.2-2.3). Understanding uses continuous features from a SigLIP2-so400m/14 ViT encoder with NaViT for native resolutions up to 980x980. Generation uses continuous latents from a frozen, pretrained FLUX VAE at 8x downsampling and 16 channels, patchified 2x2, with no vector quantization anywhere in the generation path. Text tokens are trained with next-token cross-entropy; image latents are trained with a rectified-flow MSE loss, and the CE to MSE weighting is 0.25 to 1 in the pretraining, continued training and supervised fine-tuning stages (Table 3), a weighting the paper sets to reconcile the opposite learning-rate preferences of the two losses. BAGEL's generalized causal attention lets later tokens attend to the clean VAE tokens and ViT tokens of preceding images, which serve as conditioning, but not to their noised VAE counterparts (Sec. 2.3). Training totals about 5.2 trillion seen tokens (4.9B alignment, 2.5T pretraining, 2.6T continued training, 72.7B supervised fine-tuning, per Table 3) across four stages, alignment, pretraining, continued training and supervised fine-tuning, drawing on text, image-text pairs, interleaved video and interleaved web data, with interleaved data making up 25% of the sampling mix in pretraining, 45% in continued training and 60% in supervised fine-tuning.",
+     "evidence": "BAGEL reaches MMBench 85.0, MMMU 55.3 and MM-Vet 67.2, ahead of Janus-Pro-7B by 5.8, 14.3 and 17.1 points respectively (17.1 as stated in the paper's text; the Table 4 difference is 17.2). Its MMMU of 55.3 trails Qwen2.5-VL-7B and MetaQuery-XL (both 58.6) in Table 4, and the paper claims superior performance only on most of the benchmarks. On GenEval it scores 0.82 without a prompt rewriter and 0.88 with one (BAGEL†); FLUX.1-dev, which uses an LLM rewriter, scores 0.82 and Janus-Pro-7B 0.80. The emergence curves are evaluated with BAGEL's thinking mode disabled. On GEdit-Bench-EN it scores 7.36 G_SC, 6.83 perceptual quality (G_PQ) and 6.52 overall (G_O), against Step1X-Edit's 7.09/6.76/6.70 and Gemini 2.0's 6.73/6.61/6.32. The paper calls this competitive with Step1X-Edit: BAGEL leads on G_SC but trails on overall G_O (6.52 vs 6.70). On IntelligentBench, the authors' own 350-item proxy benchmark for reasoning-heavy editing, it scores 44.9, and 55.3 with an added self-CoT reasoning step, well behind GPT-4o's 78.9 but far above the open specialist Step1X-Edit's 14.9. GPT-4o's 78.9 is on the 318 of 350 questions it answered (Gemini 2.0 answered 349). A controlled ablation at 1.5B scale compares a dense shared backbone, an MoE variant duplicating only the feedforward layers, and the full MoT design used in BAGEL. It is measured by training loss curves: the MoT variant reaches the lowest generation (MSE) loss and the best CE loss in general, which the paper attributes to separate capacity mitigating optimization conflict between the two objectives; no downstream benchmark comparison of the variants is given. The MoE and MoT variants have roughly twice the dense model's total parameters at identical FLOPs. Editing capability also requires far more pretraining than the other capabilities: editing tasks reach 85% of peak performance only after 2.64T tokens (Sec. 6, Fig. 7), versus 0.18T for understanding and 0.68T for generation, and IntelligentBench reaches 85% at 3.61T.",
+     "limitations": "The paper concedes that special-IP generation, complex text rendering, intricate human pose generation, operations like swapping the positions of objects, and generating multiple distinct instances at once remain persistently difficult, and that text-rendering ability only emerges between roughly 1.5 and 4.5 trillion training tokens. Even with self-CoT reasoning, BAGEL's IntelligentBench score of 55.3 trails the private GPT-4o's 78.9 by a wide margin, and the model stays close to a copy-the-input fallback before about 3.5 trillion tokens. The paper also acknowledges that its evaluation metrics may not linearly capture the model's true capabilities, potentially leading to spurious signs of emergence (which it calls unlikely), and its architecture, data-ratio and learning-rate ablations are run at 1.5B only.",
+     "why_it_matters": "BAGEL's own ablation finds that a fully dense shared backbone reaches higher training loss than a design with separated capacity per objective, at the 1.5B scale it tested and with the separated variant holding about twice the parameters at the same FLOPs. Removing the ViT tokens costs 16% on IntelligentBench with minimal effect on GEdit-Bench, which the paper reads as evidence that ViT features supply semantic context; separately, editing reaches 85% of its peak only after 2.64T training tokens. Reasoning is a separate result: it helps at inference through self-CoT, and the paper does not ablate reasoning-augmented training data."
     },
     "changes": [
      {
-      "finding": "Total pretraining token count of 5.5T is wrong",
+      "finding": "method: 'all tokens from both experts attend to each other' overstates the attention pattern",
       "action": "fixed",
-      "why": "Table 3 gives 4.9B + 2.5T + 2.6T + 72.7B, about 5.2T; entry now lists the components."
+      "why": "Sec. 2.2-2.3 describe a generalized causal mask with modality splits, causal text, bidirectional vision tokens within a split, and noised VAE tokens hidden from later images. Shared self-attention is kept, but full mutual attention is replaced with the masked description."
      },
      {
-      "finding": "Interleaved-data fraction 'rising to 0.5' not in paper",
+      "finding": "evidence: GenEval 0.82 compared with FLUX.1-dev's 0.82 without the rewriter caveat",
       "action": "fixed",
-      "why": "Table 3 interleaved rows sum to 0.25 (PT), 0.45 (CT), 0.60 (SFT); replaced."
+      "why": "Table 5 shows BAGEL 0.82 without a rewriter and BAGEL† 0.88 with one, while FLUX.1-dev is marked † as using an LLM rewriter. The entry now states both BAGEL scores and the rewriter caveat, and no longer says the scores match."
      },
      {
-      "finding": "'Unmodified encoding of the source image' is interpretation",
+      "finding": "evidence: selective understanding comparison omits models that beat BAGEL on MMMU",
       "action": "fixed",
-      "why": "Paper only says clean VAE and ViT tokens of preceding images serve as conditioning and noised tokens are not visible; reworded to that."
+      "why": "Table 4 lists Qwen2.5-VL-7B and MetaQuery-XL at MMMU 58.6, above BAGEL's 55.3, and Sec. 7.1 says only 'most' benchmarks. Both points were added."
      },
      {
-      "finding": "Loss weighting 0.25:1 applies to CT and SFT only",
+      "finding": "evidence: '85% of its eventual GEdit performance' misstates the threshold",
       "action": "fixed",
-      "why": "Partly right: Alignment has no weight, but Table 3 also gives 0.25:1 for PT, so the entry says PT, CT and SFT, and notes the paper sets it to reconcile the learning-rate trade-off (Sec. 4.2)."
+      "why": "Sec. 6 defines the threshold as 85% of peak performance, and the 2.64T figure is for editing tasks in general, not GEdit alone. The wording now follows the paper, with the figure and section reference."
      },
      {
-      "finding": "G_SC mislabeled as 'structure coherence'",
+      "finding": "limitations: missing the paper's caveat that metrics may give spurious signs of emergence, and the 1.5B-only ablations",
       "action": "fixed",
-      "why": "The label was unsupported; the paper only defines G_SC, G_PQ, G_O as GPT-4.1 metrics and never expands G_SC, so the entry uses the paper's labels without a guessed expansion."
+      "why": "Sec. 6 says the metrics may not linearly capture capabilities and may produce spurious signs of emergence, 'albeit unlikely'. The ablations in Sec. 2.4, 4.1 and 4.2 are on a 1.5B LLM. Both are added, and the 'albeit unlikely' qualifier is kept."
      },
      {
-      "finding": "Selective reporting on GEdit overall vs Step1X-Edit",
+      "finding": "problem: framed as an architecture question rather than the paper's data-scaling bet",
       "action": "fixed",
-      "why": "BAGEL's G_O 6.52 is below Step1X-Edit's 6.70 while G_SC leads; added, with the paper's 'competitive' framing."
-     },
-     {
-      "finding": "IntelligentBench caveats missing",
-      "action": "fixed",
-      "why": "Added that it is the authors' own 350-item benchmark and GPT-4o's score is on 318 answered questions (Gemini 349), per Table 8."
-     },
-     {
-      "finding": "Thinking-mode-disabled caveat missing",
-      "action": "fixed",
-      "why": "Paper states this under Figure 7 for the emergence-curve evaluations; scoped the caveat to those rather than claiming it for every table."
-     },
-     {
-      "finding": "MM-Vet gap 17.2 vs paper's 17.1",
-      "action": "fixed",
-      "why": "Entry now cites 17.1 as stated in the text and notes Table 4 gives 17.2."
-     },
-     {
-      "finding": "Ablation overstated as 'best overall performance'",
-      "action": "fixed",
-      "why": "Figure 3 reports only loss curves; reworded to lowest MSE and generally best CE loss, with no downstream comparison."
-     },
-     {
-      "finding": "Before omits the Integrated Transformer category",
-      "action": "fixed",
-      "why": "Paper's Sec. 2.1 lists three designs; rewrote using the paper's descriptions and the examples it cites (Transfusion, LlamaFusion)."
-     },
-     {
-      "finding": "'Multi-person poses' not in paper",
-      "action": "fixed",
-      "why": "Paper says intricate human pose generation."
-     },
-     {
-      "finding": "Idea is a list of method steps rather than the central contribution",
-      "action": "fixed",
-      "why": "Rewrote around scaling interleaved pretraining with a bottleneck-free MoT and the observed order of emergence; loss and attention mechanics remain in method."
-     },
-     {
-      "finding": "Why_it_matters claims editing is set mainly by scale and data, not editing-specific mechanisms",
-      "action": "fixed",
-      "why": "Paper credits ViT tokens (16% drop on IntelligentBench when removed) and reasoning-augmented data too; replaced with the paper's attribution."
+      "why": "The introduction says the key to closing the gap lies in scaling with carefully structured multimodal interleaved data. The problem is reframed around that, with the bottleneck-free architecture kept as the enabling choice."
      }
     ]
    },
@@ -94,37 +54,31 @@
     "verdict": "fix",
     "findings": [
      {
-      "field": "explained.why_it_matters",
-      "problem": "Check 4/5 (claim the paper does not make). The draft says the paper presents the reasoning-augmented editing data as important to the late editing gains. The paper never ablates reasoning-augmented training data. Its only reasoning evidence is inference-time CoT (Self-CoT: IntelligentBench 44.9 to 55.3, RISEBench, KRIS-Bench, WISE). The ViT-token ablation (removing ViT drops Intelligent Edit by 16%) is the only data-side ablation on the editing gains.",
-      "suggestion": "Attribute only what the paper shows. Say the paper credits scaling pretraining and the ViT semantic tokens (ablated: removing ViT tokens costs 16% on Intelligent Edit, with minimal effect on GEdit). Reasoning helps at inference via Self-CoT, which is a separate result. Do not describe reasoning-augmented training data as shown to matter.",
+      "field": "explained.method",
+      "problem": "Check 3 (mechanisms). The draft says both experts have 'its own duplicated feedforward and other block parameters'. The paper says the understanding expert is the original Qwen2.5 parameters, and only the generation expert is a replicated copy: 'the newly replicated generation expert exclusively processes VAE tokens, while the original parameters—the understanding expert—handle text and ViT tokens' (Sec. 2.4, hard routing).",
+      "suggestion": "Replace with: the understanding expert is the original Qwen2.5 LLM parameters; the generation expert is a full duplicate of all trainable parameters (MoT), used with hard routing so it processes only VAE tokens, while text and ViT tokens go to the understanding expert. Only self-attention is shared across the two experts.",
       "severity": "error"
      },
      {
-      "field": "explained.idea",
-      "problem": "Check 2/4 (scope of the data claim). 'Trillions of interleaved text, image, video and web tokens' overstates the interleaved share. The abstract says the model is pretrained on trillions of tokens curated from interleaved data overall. Table 1 puts the interleaved subsets (understanding 0.5T, video 0.7T, web 0.4T) at about 1.6T of about 5.1T total tokens.",
-      "suggestion": "Say the model is pretrained on about 5T tokens, of which roughly 1.6T are interleaved text, image, video and web data (Table 1), or stay close to the abstract's wording about trillions of tokens curated from interleaved data.",
+      "field": "explained.problem",
+      "problem": "Check 4 (idea is the paper's idea). The draft calls the bottleneck-free architectural choice 'the enabling choice' for closing the gap. The paper's stated key is data: 'We argue that the key to close this gap lies in scaling with carefully structured multimodal interleaved data.' The architecture is presented as supporting scaling, not as the enabling factor.",
+      "suggestion": "Frame the problem around scaling interleaved multimodal data, and present the bottleneck-free integrated design as the architecture chosen to support that scaling (the paper: the design 'enables effective scaling of training data and steps').",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2(d) caveats. GEdit-Bench scores are automatic GPT-4.1 judgments (Table 7 caption, Sec. 5), and IntelligentBench is scored by GPT-4o on a 350-item author-built set. The draft names the benchmark as the authors' own proxy but omits that the scores come from an LLM judge.",
+      "suggestion": "Add: 'GEdit-Bench is scored automatically by GPT-4.1; IntelligentBench is scored by GPT-4o against a reference image.'",
       "severity": "nuance"
      },
      {
       "field": "explained.limitations",
-      "problem": "Check 5 (incomplete). The paper's own main caveat about its emergence claim is omitted: evaluation metrics may not linearly capture capability, which could produce spurious signs of emergence (Sec. 6). The draft also presents its own observation about the 55.3 gap as part of what the paper concedes, without labelling it as the atlas's reading.",
-      "suggestion": "Add the paper's caveat: 'While evaluation metrics may not linearly capture the model's true capabilities, potentially leading to spurious signs of emergence, albeit unlikely, the paper checks qualitative outputs across checkpoints.' Label the IntelligentBench gap versus GPT-4o as the atlas's observation, or attribute it to the paper only if it appears there.",
-      "severity": "nuance"
-     },
-     {
-      "field": "explained.why_it_matters",
-      "problem": "Check 1 (unsupported comparative claim). 'A tradeoff other unified papers only assert' is a claim about other papers' evidence that the draft does not check against the paper's related work or comparison tables.",
-      "suggestion": "Drop the comparison to other papers, or qualify it: 'The paper provides its own controlled comparison, at 1.5B scale only, showing that the dense shared backbone underperforms the MoT design on loss curves.'",
-      "severity": "nuance"
-     },
-     {
-      "field": "explained.problem",
-      "problem": "Check 4 (framing of the central question). The draft frames the problem as whether a diffusion objective inside one transformer can close the gap to proprietary systems. The paper's stated premise is that the gap is closed by scaling carefully structured interleaved multimodal data, and it chooses the integrated design as the vehicle for that. The draft's framing centers the architecture and drops the data-scaling premise.",
-      "suggestion": "Reframe: the paper argues the gap to proprietary systems such as GPT-4o and Gemini 2.0 is closed by scaling interleaved multimodal pretraining, and it picks a bottleneck-free integrated transformer as the design that can absorb that scaling.",
+      "problem": "Check 5. The 'concedes' list includes results rather than limitations: text-rendering emergence at 1.5T–4.5T tokens is reported as a finding in Sec. 6, and the 55.3 vs 78.9 gap is a comparison result. The paper's concession that its architecture, data-ratio and learning-rate ablations are run only at 1.5B is hedged in the paper ('at least at the 1.5B scale examined here') and is not stated as a limitation.",
+      "suggestion": "Move the text-rendering timing and the GPT-4o gap out of the 'concedes' sentence, or label them as results. For the 1.5B point, use the paper's own hedge: the separate-capacity finding holds 'at least at the 1.5B scale examined here.'",
       "severity": "nuance"
      }
     ],
-    "notes": "Checked the numbers against Tables 3, 4, 5, 7, 8 and the text. These are correct: MMBench 85.0 vs 79.2 (+5.8), MMMU 55.3 vs 41.0 (+14.3), MM-Vet 67.2 vs 50.0 (+17.2, the text says 17.1, and the draft flags this). GenEval 0.82/0.88, GEdit 7.36/6.83/6.52 vs Step1X 7.09/6.76/6.70, IntelligentBench 44.9/55.3/78.9/14.9 with the 318/349 answered caveat, and the Table 3 loss weights and sampling ratios (PT 25%, CT 45%, SFT 60%) are all right. Token totals (~5.2T) and the 2.64T/0.18T/0.68T/3.61T saturation points match. The mechanism descriptions (frozen FLUX VAE, continuous latents, SigLIP2 with NaViT, MoT with shared self-attention, rectified-flow MSE and CE) are correct. The only error is the reasoning-data attribution in why_it_matters. The rest are hedging and completeness points."
+    "notes": "Most numbers check out against Tables 3, 4, 5, 6, 7, 8, 9 and 10 and the text: the 5.8/14.3/17.1 differences (with the 17.2 table discrepancy correctly flagged), GenEval 0.82/0.88, GEdit triple, IntelligentBench 44.9/55.3/78.9/14.9 with 318 and 349 answered, the 2.64T/3.61T/0.18T/0.68T saturation points, and the 25%/45%/60% interleaved sampling shares (computed from Table 3's PT/CT/SFT columns). The 5.2T total is consistent with the stage sums. Mechanism descriptions for the frozen FLUX VAE, the continuous SigLIP2 and FLUX latents, the CE:MSE weights, and the generalized causal mask match the paper. The only clear error is the description of which expert is the duplicate. The rest are framing and caveat nuances. No novelty claims or unsupported facts were found."
    }
   },
   {
@@ -132,18 +86,18 @@
     "summary": "A mixture-of-transformer-experts model with one expert for understanding and one for generation, routed over shared token sequences, trained on large-scale interleaved data. Unified at the sequence level, but not literally one network.",
     "explained": {
      "before": "The paper groups earlier unified models into three designs. Quantized-autoregressive models such as Janus and Emu3 predict discrete image tokens with the next-token paradigm, but the paper says their generation quality is empirically inferior to diffusion models and inference is slowed by sequential decoding. External-diffuser designs such as MetaQuery connect an LLM to a diffusion module through a small number of latent tokens, which the paper argues creates an information bottleneck between understanding and generation. Integrated-transformer designs such as Transfusion and LlamaFusion put the LLM and diffusion inside one transformer, which keeps a bottleneck-free context but demands substantially higher training compute than external diffusers; the paper picks this third design.",
-     "problem": "Whether integrating a diffusion-based generation objective directly inside the same transformer as the language model, rather than compressing context through an external adapter, can close the gap to proprietary systems such as GPT-4o and Gemini 2.0 while avoiding the understanding-generation bottleneck of adapter-based designs.",
+     "problem": "Whether scaling carefully curated multimodal interleaved data (text, images, video and web) on a bottleneck-free unified model can close the gap to proprietary systems such as GPT-4o and Gemini 2.0. The architectural choice of integrating a diffusion-based generation objective directly inside the same transformer as the language model, rather than compressing context through an external adapter, is the enabling choice that avoids the understanding-generation bottleneck of adapter-based designs.",
      "idea": "Scaling a bottleneck-free unified mixture-of-transformer-experts model on trillions of interleaved text, image, video and web tokens yields capabilities that emerge in a consistent order: understanding and generation first, then basic editing, then reasoning-heavy editing.",
-     "method": "This is a mixture-of-transformer-experts model, not one set of weights. Two experts exist, one for understanding and one for generation, each with its own duplicated feedforward and other block parameters, giving 7B active and 14B total parameters; what is shared is the self-attention, since all tokens from both experts attend to each other within every transformer block. Understanding uses continuous features from a SigLIP2-so400m/14 ViT encoder with NaViT for native resolutions up to 980x980. Generation uses continuous latents from a frozen, pretrained FLUX VAE at 8x downsampling and 16 channels, patchified 2x2, with no vector quantization anywhere in the generation path. Text tokens are trained with next-token cross-entropy; image latents are trained with a rectified-flow MSE loss, and the CE to MSE weighting is 0.25 to 1 in the pretraining, continued training and supervised fine-tuning stages (Table 3), a weighting the paper sets to reconcile the opposite learning-rate preferences of the two losses. BAGEL's generalized causal attention lets later tokens attend to the clean VAE tokens and ViT tokens of preceding images, which serve as conditioning, but not to their noised VAE counterparts (Sec. 2.3). Training totals about 5.2 trillion seen tokens (4.9B alignment, 2.5T pretraining, 2.6T continued training, 72.7B supervised fine-tuning, per Table 3) across four stages, alignment, pretraining, continued training and supervised fine-tuning, drawing on text, image-text pairs, interleaved video and interleaved web data, with interleaved data making up 25% of the sampling mix in pretraining, 45% in continued training and 60% in supervised fine-tuning.",
-     "evidence": "BAGEL reaches MMBench 85.0, MMMU 55.3 and MM-Vet 67.2, ahead of Janus-Pro-7B by 5.8, 14.3 and 17.1 points respectively (17.1 as stated in the paper's text; the Table 4 difference is 17.2), and GenEval 0.82, 0.88 with an LLM prompt rewriter, matching FLUX.1-dev's 0.82 and beating Janus-Pro-7B's 0.80. The emergence curves are evaluated with BAGEL's thinking mode disabled. On GEdit-Bench-EN it scores 7.36 G_SC, 6.83 perceptual quality (G_PQ) and 6.52 overall (G_O), against Step1X-Edit's 7.09/6.76/6.70 and Gemini 2.0's 6.73/6.61/6.32. The paper calls this competitive with Step1X-Edit: BAGEL leads on G_SC but trails on overall G_O (6.52 vs 6.70). On IntelligentBench, the authors' own 350-item proxy benchmark for reasoning-heavy editing, it scores 44.9, and 55.3 with an added self-CoT reasoning step, well behind GPT-4o's 78.9 but far above the open specialist Step1X-Edit's 14.9. GPT-4o's 78.9 is on the 318 of 350 questions it answered (Gemini 2.0 answered 349). A controlled ablation at 1.5B scale compares a dense shared backbone, an MoE variant duplicating only the feedforward layers, and the full MoT design used in BAGEL. It is measured by training loss curves: the MoT variant reaches the lowest generation (MSE) loss and the best CE loss in general, which the paper attributes to separate capacity mitigating optimization conflict between the two objectives; no downstream benchmark comparison of the variants is given. Editing capability also requires far more pretraining than the other capabilities, reaching 85% of its eventual GEdit performance only after 2.64T tokens against 0.18T for understanding and 0.68T for pure generation, with IntelligentBench needing 3.61T tokens.",
-     "limitations": "The paper concedes that special-IP generation, complex text rendering, intricate human pose generation, operations like swapping the positions of objects, and generating multiple distinct instances at once remain persistently difficult, and that text-rendering ability only emerges between roughly 1.5 and 4.5 trillion training tokens. Even with self-CoT reasoning, BAGEL's IntelligentBench score of 55.3 trails the private GPT-4o's 78.9 by a wide margin, and the model stays close to a copy-the-input fallback before about 3.5 trillion tokens.",
-     "why_it_matters": "BAGEL's own ablation is direct evidence for a tradeoff other unified papers only assert, that a fully dense shared backbone measurably underperforms a design with separated capacity per modality objective, at least at the 1.5B scale it tested. That makes explicit what unification costs when two objectives compete for the same weights. The paper attributes the late, gradual gains in editing to scaling pretraining and to the added ViT semantic tokens; removing the ViT tokens costs 16% on Intelligent Edit with minimal effect on GEdit-Bench. Reasoning is a separate result: it helps at inference through self-CoT, and the paper does not ablate reasoning-augmented training data."
+     "method": "This is a mixture-of-transformer-experts model, not one set of weights. Two experts exist, one for understanding and one for generation: the understanding expert is the original Qwen2.5 LLM parameters, and the generation expert is a full duplicate of all trainable parameters (the MoT variant), used with hard routing so that it processes only VAE tokens while text and ViT tokens go to the understanding expert, giving 7B active and 14B total parameters; what is shared is the self-attention: both experts operate on the same token sequence through shared self-attention at every layer, under a generalized causal mask in which tokens attend to all tokens in preceding modality splits, text is causal, vision tokens are bidirectional within their split, and noised VAE tokens are hidden from later images (Sec. 2.2-2.3). Understanding uses continuous features from a SigLIP2-so400m/14 ViT encoder with NaViT for native resolutions up to 980x980. Generation uses continuous latents from a frozen, pretrained FLUX VAE at 8x downsampling and 16 channels, patchified 2x2, with no vector quantization anywhere in the generation path. Text tokens are trained with next-token cross-entropy; image latents are trained with a rectified-flow MSE loss, and the CE to MSE weighting is 0.25 to 1 in the pretraining, continued training and supervised fine-tuning stages (Table 3), a weighting the paper sets to reconcile the opposite learning-rate preferences of the two losses. BAGEL's generalized causal attention lets later tokens attend to the clean VAE tokens and ViT tokens of preceding images, which serve as conditioning, but not to their noised VAE counterparts (Sec. 2.3). Training totals about 5.2 trillion seen tokens (4.9B alignment, 2.5T pretraining, 2.6T continued training, 72.7B supervised fine-tuning, per Table 3) across four stages, alignment, pretraining, continued training and supervised fine-tuning, drawing on text, image-text pairs, interleaved video and interleaved web data, with interleaved data making up 25% of the sampling mix in pretraining, 45% in continued training and 60% in supervised fine-tuning.",
+     "evidence": "BAGEL reaches MMBench 85.0, MMMU 55.3 and MM-Vet 67.2, ahead of Janus-Pro-7B by 5.8, 14.3 and 17.1 points respectively (17.1 as stated in the paper's text; the Table 4 difference is 17.2). Its MMMU of 55.3 trails Qwen2.5-VL-7B and MetaQuery-XL (both 58.6) in Table 4, and the paper claims superior performance only on most of the benchmarks. On GenEval it scores 0.82 without a prompt rewriter and 0.88 with one (BAGEL†); FLUX.1-dev, which uses an LLM rewriter, scores 0.82 and Janus-Pro-7B 0.80. The emergence curves are evaluated with BAGEL's thinking mode disabled. On GEdit-Bench-EN it scores 7.36 G_SC, 6.83 perceptual quality (G_PQ) and 6.52 overall (G_O), against Step1X-Edit's 7.09/6.76/6.70 and Gemini 2.0's 6.73/6.61/6.32. The paper calls this competitive with Step1X-Edit: BAGEL leads on G_SC but trails on overall G_O (6.52 vs 6.70). On IntelligentBench, the authors' own 350-item proxy benchmark for reasoning-heavy editing, it scores 44.9, and 55.3 with an added self-CoT reasoning step, well behind GPT-4o's 78.9 but far above the open specialist Step1X-Edit's 14.9. GPT-4o's 78.9 is on the 318 of 350 questions it answered (Gemini 2.0 answered 349). A controlled ablation at 1.5B scale compares a dense shared backbone, an MoE variant duplicating only the feedforward layers, and the full MoT design used in BAGEL. It is measured by training loss curves: the MoT variant reaches the lowest generation (MSE) loss and the best CE loss in general, which the paper attributes to separate capacity mitigating optimization conflict between the two objectives; no downstream benchmark comparison of the variants is given. The MoE and MoT variants have roughly twice the dense model's total parameters at identical FLOPs. Editing capability also requires far more pretraining than the other capabilities: editing tasks reach 85% of peak performance only after 2.64T tokens (Sec. 6, Fig. 7), versus 0.18T for understanding and 0.68T for generation, and IntelligentBench reaches 85% at 3.61T.",
+     "limitations": "The paper concedes that special-IP generation, complex text rendering, intricate human pose generation, operations like swapping the positions of objects, and generating multiple distinct instances at once remain persistently difficult, and that text-rendering ability only emerges between roughly 1.5 and 4.5 trillion training tokens. Even with self-CoT reasoning, BAGEL's IntelligentBench score of 55.3 trails the private GPT-4o's 78.9 by a wide margin, and the model stays close to a copy-the-input fallback before about 3.5 trillion tokens. The paper also acknowledges that its evaluation metrics may not linearly capture the model's true capabilities, potentially leading to spurious signs of emergence (which it calls unlikely), and its architecture, data-ratio and learning-rate ablations are run at 1.5B only.",
+     "why_it_matters": "BAGEL's own ablation finds that a fully dense shared backbone reaches higher training loss than a design with separated capacity per objective, at the 1.5B scale it tested and with the separated variant holding about twice the parameters at the same FLOPs. Removing the ViT tokens costs 16% on IntelligentBench with minimal effect on GEdit-Bench, which the paper reads as evidence that ViT features supply semantic context; separately, editing reaches 85% of its peak only after 2.64T training tokens. Reasoning is a separate result: it helps at inference through self-CoT, and the paper does not ablate reasoning-augmented training data."
     },
     "changes": [
      {
-      "finding": "why_it_matters says the paper presents reasoning-augmented editing data as important to the late editing gains.",
+      "finding": "method said both experts have their own duplicated feedforward and other block parameters, but only the generation expert is a replica.",
       "action": "fixed",
-      "why": "The paper never ablates reasoning-augmented training data. Its only ablation on the editing gains is the ViT-token removal (16% drop on Intelligent Edit, minimal effect on GEdit). Its reasoning evidence is inference-time self-CoT. The sentence now credits only scaling pretraining and the ViT tokens, and it treats self-CoT as a separate result."
+      "why": "Sec. 2.4 says the understanding expert is the original Qwen2.5 parameters and the generation expert is a full duplicate of all trainable parameters (MoT). Hard routing sends only VAE tokens to the generation expert and text and ViT tokens to the understanding expert. I rewrote the sentence to say this and left the rest of the field unchanged."
      }
     ]
    },
@@ -151,72 +105,60 @@
     "verdict": "fix",
     "findings": [
      {
-      "field": "why_it_matters",
-      "problem": "Check 1/6: 'a tradeoff other unified papers only assert' is an unsupported claim about other papers. Nothing in the provided text says other unified papers merely assert this.",
-      "suggestion": "Drop the comparison to other papers. Paper text: 'these findings highlight the clear advantage of decoupling the parameters devoted to generation from those optimized for understanding... at least at the 1.5B scale examined here.' Say that BAGEL's own 1.5B ablation finds this, and scope it to that scale.",
-      "severity": "error"
-     },
-     {
-      "field": "why_it_matters / evidence",
-      "problem": "Check 2d: the draft omits the paper's caveat that MoE and MoT 'increase the total parameter count by approximately twofold compared to the dense baseline, all three model variants have identical FLOPs.' The MoT gain therefore comes with about double the parameters, and the framing of 'what unification costs' (a compute/capacity trade-off) misreads the comparison.",
-      "suggestion": "State: 'MoT and MoE roughly double total parameters relative to the dense baseline at identical FLOPs; the MoT advantage is measured in training loss at 1.5B, with no downstream benchmark comparison of the variants.'",
-      "severity": "error"
-     },
-     {
-      "field": "why_it_matters",
-      "problem": "Check 2/3: the paper does not attribute 'the late, gradual gains in editing' to the added ViT tokens. It says only that adopting both VAE and ViT features beats VAE alone on editing, 'supports the idea that ViT provides important semantic context.' The late gains are tied to the amount of training tokens and to the intelligent-editing curve.",
-      "suggestion": "Rephrase: 'The paper reports that removing ViT tokens has minimal impact on GEdit-Bench but causes a 16% drop on IntelligentBench, which it reads as evidence that ViT supplies semantic context to generation. Separately, editing performance reaches 85% of peak only after 2.64T tokens.'",
-      "severity": "error"
-     },
-     {
       "field": "idea",
-      "problem": "Check 4/2: 'trillions of interleaved text, image, video and web tokens' overstates the interleaved share. Table 1 lists interleaved understanding 0.5T, video 0.7T and web 0.4T, about 1.6T in total. The 5.2T total includes text, paired image-text and T2I data. The abstract uses similar wording, but the draft should match Table 1. The emergence claim is also stated as fact, while the paper hedges that metrics 'may not linearly capture the model's true capabilities.'",
-      "suggestion": "Say 'a corpus of about 5.2T tokens, of which roughly 1.6T are interleaved (Table 1),' and mark the emergence ordering as the paper's observation from its checkpoint curves, not a settled result.",
-      "severity": "nuance"
-     },
-     {
-      "field": "limitations",
-      "problem": "Check 5: the paper states a limitation about its central claim, that 'evaluation metrics may not linearly capture the model's true capabilities—potentially leading to spurious signs of emergence.' The draft leaves this out. The main concession items are present.",
-      "suggestion": "Add: 'The paper notes its metrics may not linearly capture true capability, which could produce spurious signs of emergence, though it considers this unlikely.'",
+      "problem": "Check 2/6: The draft says the model is scaled on 'trillions of interleaved text, image, video and web tokens'. The abstract's 'trillions of tokens' refers to all pretraining data. Table 1 puts interleaved data at about 1.6T (0.5T understanding + 0.7T video + 0.4T web), out of about 5.1T total.",
+      "suggestion": "Say 'trillions of tokens of multimodal data, about 1.6T of which is interleaved (Table 1)' or 'trained on trillions of tokens curated from interleaved text, image, video and web data' as the abstract puts it.",
       "severity": "nuance"
      },
      {
       "field": "evidence",
-      "problem": "Check 2d: GEdit-Bench scores are judged by GPT-4.1 (Table 7 caption). IntelligentBench is judged by GPT-4o. The draft names the GPT-4o judge for GPT-4o's 78.9 only implicitly and omits the GPT-4.1 judge for GEdit. Both are caveats the paper attaches.",
-      "suggestion": "Add: 'GEdit scores are assigned by GPT-4.1; IntelligentBench by GPT-4o on a question-image, reference-image and answer-image quadruplet.'",
+      "problem": "Check 2(c)/(d): The GEdit comparison says BAGEL 'leads on G_SC but trails on overall G_O'. It omits that BAGEL also leads Step1X-Edit on G_PQ (6.83 vs 6.76), so the picture is incomplete. The paper's own framing is 'competitive'.",
+      "suggestion": "Add: 'BAGEL leads Step1X-Edit on G_SC (7.36 vs 7.09) and G_PQ (6.83 vs 6.76) but trails on overall G_O (6.52 vs 6.70); the paper describes this as competitive with Step1X-Edit.'",
       "severity": "nuance"
      },
      {
-      "field": "method",
-      "problem": "Check 3: the draft omits that routing is hard: the generation expert exclusively processes VAE tokens, while the understanding expert handles text and ViT tokens. This is the paper's stated mechanism for the two experts.",
-      "suggestion": "Add: 'Routing is hard: the generation expert processes only VAE tokens; the understanding expert processes text and ViT tokens.'",
+      "field": "evidence",
+      "problem": "Check 2(d): IntelligentBench is described as the authors' own proxy benchmark, which is correct, but the draft does not mention that its scores are produced by a GPT-4o judge on a 0-2 per-item scale, normalised to 100. That scoring caveat applies to the 44.9 / 55.3 / 78.9 numbers.",
+      "suggestion": "Add that IntelligentBench is scored automatically by GPT-4o (gpt-4o-2024-11-20) on a 0-2 scale per item, normalised to a 100-point scale, and that it is an initial 350-item release.",
+      "severity": "nuance"
+     },
+     {
+      "field": "limitations",
+      "problem": "Check 5: The claim that 'the paper also acknowledges' that its architecture, data-ratio and learning-rate ablations are run only at 1.5B is a loose attribution. The paper's only hedge is 'at least at the 1.5B scale examined here', in the parameter-space discussion. The ablations themselves are stated to be at 1.5B, so the substance is right, but the wording overstates what the paper concedes.",
+      "suggestion": "Reword to: 'The ablations (transformer variant, data ratio, learning rate) are run at 1.5B, and the paper notes its separate-capacity finding holds \"at least at the 1.5B scale examined here\".'",
       "severity": "nuance"
      }
     ],
-    "notes": "I checked the Table 3 sampling ratios (25% interleaved in CT, 45% in SFT, 60% in... hold on: PT 25%, CT 45%, SFT 60%) against the rows and they are correct. The token total (about 5.2T), GEdit, GenEval, MMBench, MMMU, and IntelligentBench figures, the 85% token thresholds, and the Table 4 MM-Vet gap noted by the draft all match the paper. The 17.1 vs 17.2 discrepancy is disclosed by the draft. The 'before' section correctly maps the cited design families. The main errors are in why_it_matters: an unsupported claim about other papers, a missing parameter-doubling caveat, and a misattributed ViT effect. The main issues are otherwise nuances."
+    "notes": "I checked the draft against the paper's text and tables. I found no number errors. The 5.8/14.3/17.1 deltas (Janus-Pro-7B), 0.82/0.88 GenEval, GEdit 7.36/6.83/6.52 vs Step1X 7.09/6.76/6.70, IntelligentBench 44.9/55.3/78.9 (318 and 349 answered), the 2.64T / 0.18T / 0.68T / 3.61T saturation points, the 25%/45%/60% interleaved mix (PT/CT/SFT, computed from Table 3), the CE:MSE 0.25:1 weighting, the frozen FLUX VAE, the hard-routed MoT with 7B active / 14B total, and the 16% ViT-removal drop all match. The mechanisms (shared self-attention, generalized causal mask, clean VAE and ViT conditioning, continuous SigLIP2 and VAE features) are also correct. The before-section citations (Janus, Emu3, MetaQuery, Transfusion/LlamaFusion) are consistent with the paper's own citation mapping. The draft makes no unsupported novelty claims. The findings are nuance-level framing and caveat points only."
    }
   }
  ],
  "depth": "full-text",
- "outcome": "written (Opus resolved the remaining error)",
+ "outcome": "written",
  "left": [
   {
-   "field": "why_it_matters",
-   "problem": "Check 1/6: 'a tradeoff other unified papers only assert' is an unsupported claim about other papers. Nothing in the provided text says other unified papers merely assert this.",
-   "suggestion": "Drop the comparison to other papers. Paper text: 'these findings highlight the clear advantage of decoupling the parameters devoted to generation from those optimized for understanding... at least at the 1.5B scale examined here.' Say that BAGEL's own 1.5B ablation finds this, and scope it to that scale.",
-   "severity": "error"
+   "field": "idea",
+   "problem": "Check 2/6: The draft says the model is scaled on 'trillions of interleaved text, image, video and web tokens'. The abstract's 'trillions of tokens' refers to all pretraining data. Table 1 puts interleaved data at about 1.6T (0.5T understanding + 0.7T video + 0.4T web), out of about 5.1T total.",
+   "suggestion": "Say 'trillions of tokens of multimodal data, about 1.6T of which is interleaved (Table 1)' or 'trained on trillions of tokens curated from interleaved text, image, video and web data' as the abstract puts it.",
+   "severity": "nuance"
   },
   {
-   "field": "why_it_matters / evidence",
-   "problem": "Check 2d: the draft omits the paper's caveat that MoE and MoT 'increase the total parameter count by approximately twofold compared to the dense baseline, all three model variants have identical FLOPs.' The MoT gain therefore comes with about double the parameters, and the framing of 'what unification costs' (a compute/capacity trade-off) misreads the comparison.",
-   "suggestion": "State: 'MoT and MoE roughly double total parameters relative to the dense baseline at identical FLOPs; the MoT advantage is measured in training loss at 1.5B, with no downstream benchmark comparison of the variants.'",
-   "severity": "error"
+   "field": "evidence",
+   "problem": "Check 2(c)/(d): The GEdit comparison says BAGEL 'leads on G_SC but trails on overall G_O'. It omits that BAGEL also leads Step1X-Edit on G_PQ (6.83 vs 6.76), so the picture is incomplete. The paper's own framing is 'competitive'.",
+   "suggestion": "Add: 'BAGEL leads Step1X-Edit on G_SC (7.36 vs 7.09) and G_PQ (6.83 vs 6.76) but trails on overall G_O (6.52 vs 6.70); the paper describes this as competitive with Step1X-Edit.'",
+   "severity": "nuance"
   },
   {
-   "field": "why_it_matters",
-   "problem": "Check 2/3: the paper does not attribute 'the late, gradual gains in editing' to the added ViT tokens. It says only that adopting both VAE and ViT features beats VAE alone on editing, 'supports the idea that ViT provides important semantic context.' The late gains are tied to the amount of training tokens and to the intelligent-editing curve.",
-   "suggestion": "Rephrase: 'The paper reports that removing ViT tokens has minimal impact on GEdit-Bench but causes a 16% drop on IntelligentBench, which it reads as evidence that ViT supplies semantic context to generation. Separately, editing performance reaches 85% of peak only after 2.64T tokens.'",
-   "severity": "error"
+   "field": "evidence",
+   "problem": "Check 2(d): IntelligentBench is described as the authors' own proxy benchmark, which is correct, but the draft does not mention that its scores are produced by a GPT-4o judge on a 0-2 per-item scale, normalised to 100. That scoring caveat applies to the 44.9 / 55.3 / 78.9 numbers.",
+   "suggestion": "Add that IntelligentBench is scored automatically by GPT-4o (gpt-4o-2024-11-20) on a 0-2 scale per item, normalised to a 100-point scale, and that it is an initial 350-item release.",
+   "severity": "nuance"
+  },
+  {
+   "field": "limitations",
+   "problem": "Check 5: The claim that 'the paper also acknowledges' that its architecture, data-ratio and learning-rate ablations are run only at 1.5B is a loose attribution. The paper's only hedge is 'at least at the 1.5B scale examined here', in the parameter-space discussion. The ablations themselves are stated to be at 1.5B, so the substance is right, but the wording overstates what the paper concedes.",
+   "suggestion": "Reword to: 'The ablations (transformer variant, data ratio, learning rate) are run at 1.5B, and the paper notes its separate-capacity finding holds \"at least at the 1.5B scale examined here\".'",
+   "severity": "nuance"
   }
  ],
  "written": true

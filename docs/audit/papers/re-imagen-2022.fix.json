@@ -1,62 +1,37 @@
 {
  "paper": "re-imagen-2022",
  "tier": "landmark",
- "started": "2026-12-12T13:45:27+00:00",
+ "started": "2026-12-16T13:16:46+00:00",
  "revise_model": "sonnet",
  "check_model": "haiku",
  "rounds": [
   {
    "revision": {
-    "summary": "Retrieves image-text pairs from an external knowledge base so the model can render rare and long-tail entities it has not memorised, and introduces a benchmark for exactly that failure. The paper frames this as an entity-memorisation problem rather than as a general theory that generation failures are knowledge failures; the atlas files it as the origin of the retrieval bet, which is an extrapolation of its motivation rather than its own stated thesis.",
+    "summary": "Retrieves image-text pairs from an external knowledge base so the model can render rare and long-tail entities it has not memorised, and introduces a benchmark for exactly that failure. The paper frames this as an entity-memorisation problem rather than as a general theory that generation failures are knowledge failures. The atlas files it as one of several concurrent retrieval-augmented diffusion models (with RDM, KNN-Diffusion and Memory-Driven T2I), not as the origin of the retrieval idea.",
     "explained": {
      "before": "Text-to-image diffusion and autoregressive models trained on large-scale image-text data (this paper compares against Imagen and DALL-E 2) could generate high-quality images of common entities. The authors' qualitative observation was that their outputs are 'surprisingly sensitive to the frequency of the entities (or objects) in the text prompts', so for less frequent entities such as a specific dog breed or a regional food the models either hallucinate non-existent entities or output related frequent entities, because they are restricted to memorizing the visual appearance of entities in their parameters.",
      "problem": "How to generate faithful images of entities that are rare or effectively unseen in the training distribution, without requiring the model to have memorized their visual appearance from web-scale pretraining alone.",
      "idea": "Give a text-to-image diffusion model access to an external multimodal knowledge base at generation time: retrieve image-text pairs relevant to the prompt and feed them to the model as additional conditioning, so the model can copy visual and semantic detail rather than recall it purely from parametric memory.",
-     "method": "Re-Imagen fine-tunes Imagen's cascaded diffusion model (a 2.5B base model plus 750M and 400M super-resolution stages). A KNN-ImageText training set is built by retrieving each training pair's top-2 nearest neighbors via BM25 text similarity over a 50M-pair corpus, producing (image, text, retrieval) triples. At inference, the input prompt is used as the query to retrieve top-k pairs from an external database (an in-domain set or the LAION-400M out-of-domain set), using BM25 or CLIP similarity. Retrieved image-text pairs are encoded with a shared DStack encoder and fused into the denoising network via a cross-attention module that lets the diffusion model attend to neighbor features. Text and neighbor conditioning are each randomly dropped 10% of the time during training to support classifier-free guidance, and the paper introduces an interleaved sampling strategy that, at each guidance step, draws a uniform random number R and uses the text-enhanced noise prediction if R is below a predefined ratio η, and otherwise the neighbor-enhanced prediction, to balance prompt fidelity against retrieved-reference fidelity.",
-     "evidence": "Re-Imagen (3.6B, BM25, k=2), zero-shot with LAION retrieval: COCO FID-30K 6.88 versus Imagen's 7.27, and WikiImages FID 5.80 versus Imagen's 6.44 (Table 1, ZS FID columns). With access to the in-domain training set, which is not comparable to the zero-shot Imagen numbers, COCO FID is 5.25 and WikiImages FID is 5.88. On the authors' own EntityDrawBench (250 entity-centric prompts, best of four samples per prompt, human raters giving binary faithfulness and photorealism ratings), faithfulness in the Dogs column of Table 2 is 0.80 for Re-Imagen versus 0.60 for DALL-E 2 and 0.28 for Imagen. The paper states that it beats the existing best models by at least 30% and improves faithfulness over Imagen by around 40%, and that the improvements come mostly from low-frequency entities.",
+     "method": "Re-Imagen fine-tunes Imagen's cascaded diffusion model (a 2.5B base model plus 750M and 400M super-resolution stages). A KNN-ImageText training set is built by retrieving each training pair's top-2 nearest neighbors via BM25 text similarity over a 50M-pair corpus, producing (image, text, retrieval) triples. At inference, the input prompt is used as the query to retrieve top-k pairs from an external database (an in-domain set or the LAION-400M out-of-domain set). The paper defines the similarity function as BM25 or CLIP, but because indexing with CLIP is expensive it only considered BM25 for the ImageText and LAION databases, and every Table 1 row uses BM25. Retrieved image-text pairs are encoded with a shared DStack encoder and fused into the denoising network via a cross-attention module that lets the diffusion model attend to neighbor features. Text and neighbor conditioning are each randomly dropped 10% of the time during training to support classifier-free guidance, and the paper introduces an interleaved sampling strategy that, at each guidance step, draws a uniform random number R and uses the text-enhanced noise prediction if R is below a predefined ratio η, and otherwise the neighbor-enhanced prediction, to balance prompt fidelity against retrieved-reference fidelity. This interleaved sampler is used for the EntityDrawBench results, not for the COCO and WikiImages FID experiments.",
+     "evidence": "Re-Imagen (3.6B, BM25, k=2), zero-shot with LAION retrieval: COCO FID-30K 6.88 versus Imagen's 7.27, and WikiImages FID 5.80 versus Imagen's 6.44 (Table 1, ZS FID columns). With access to the in-domain training set, which is not comparable to the zero-shot Imagen numbers, COCO FID is 5.25 and WikiImages FID is 5.88. These FID numbers use standard non-interleaved classifier-free guidance, with the guidance weight chosen by best FID. On the authors' own EntityDrawBench (250 entity-centric prompts, best of four samples per prompt, human raters giving binary faithfulness and photorealism ratings), which is where interleaved guidance is used, faithfulness in the Dogs column of Table 2 is 0.80 for Re-Imagen versus 0.60 for DALL-E 2 and 0.28 for Imagen. On EntityDrawBench, Re-Imagen is given the curated source image-text pair for each entity as its retrieval, not neighbors retrieved from a database, so this comparison measures faithfulness given the paired reference; the other models are fed only the prompt. The paper states that it beats the existing best models by at least 30% and improves faithfulness over Imagen by around 40%, and that the improvements come mostly from low-frequency entities.",
      "limitations": "The paper concedes that low-quality retrieved images degrade generation quality, that highly compositional prompts involving multiple entities remain difficult, and that the super-resolution stages fail to preserve low-level detail from retrieved entities and introduce visual distortion. Its Ethics Statement notes that Re-Imagen faces the same social-bias challenges as Imagen and Parti because it uses Web-scale datasets.",
-     "why_it_matters": "The paper shows that adding retrieved image-text pairs improves faithfulness on less frequent entities compared with Imagen, DALL-E 2 and Stable Diffusion on EntityDrawBench. In this atlas, it is framed as the origin of the more general bet that some generation failures are knowledge failures fixable by retrieval; the paper's own framing is narrower than that generalization, centered specifically on entity frequency and memorization rather than a stated general theory of knowledge failures, so the broader framing is a reasonable extrapolation from this paper's motivation rather than a claim the paper itself makes explicitly."
+     "why_it_matters": "On the authors' own 250-prompt EntityDrawBench, where Re-Imagen is given the curated paired source image as retrieval and the baselines get only the prompt, Re-Imagen gets higher human faithfulness scores on less frequent entities than Imagen, DALL-E 2 and Stable Diffusion. In this atlas, it is read as one of several concurrent retrieval-augmented diffusion models (alongside RDM, KNN-Diffusion and Memory-Driven T2I), applied here to entity faithfulness. The paper's own framing is centered on entity frequency and memorization rather than a stated general theory of knowledge failures, so any broader reading of retrieval as a fix for knowledge failures is an extrapolation from this paper's motivation, not a claim the paper makes."
     },
     "changes": [
      {
-      "finding": "evidence: COCO/WikiImages FID compared in-domain Re-Imagen against zero-shot Imagen",
+      "finding": "Method says inference retrieval uses 'BM25 or CLIP similarity' over the external database.",
       "action": "fixed",
-      "why": "Table 1 separates FID (in-domain access) from ZS FID. Evidence now pairs zero-shot 6.88 vs 7.27 and 5.80 vs 6.44, and gives 5.25 and 5.88 as in-domain numbers not compared with zero-shot Imagen."
+      "why": "The paper says it only considered BM25 for the ImageText and LAION databases because CLIP indexing is expensive, and all Table 1 rows use BM25. The entry now says so. I did not adopt the suggestion that CLIP was compared only for training neighbors, because the paper defines CLIP as an option for the similarity function more generally."
      },
      {
-      "finding": "evidence: EntityDrawBench numbers mixed Table 2 columns and gave a derived average and 30%",
+      "finding": "Interleaved guidance is presented as the sampler behind the Table 1 numbers.",
       "action": "fixed",
-      "why": "Now uses the Dogs column consistently (0.80, 0.60, 0.28) and quotes the paper's own 'at least 30%' and 'around 40%' claims instead of a derived average."
+      "why": "Section 4.1 says COCO and WikiImages used standard non-interleaved classifier-free guidance, with the weight picked by best FID. Interleaved guidance is used only for EntityDrawBench. The evidence and method fields now say this."
      },
      {
-      "finding": "evidence: missing EntityDrawBench caveats",
+      "finding": "why_it_matters drops the caveat that the EntityDrawBench comparison is confounded.",
       "action": "fixed",
-      "why": "Added that it is the authors' own benchmark of 250 prompts, scored on the best of four samples by human raters with binary ratings."
-     },
-     {
-      "finding": "limitations: 'inherits hallucination' is not conceded",
-      "action": "fixed",
-      "why": "The Ethics Statement says Re-Imagen can reduce hallucination. It concedes only the same social-bias challenges as Imagen and Parti because of Web-scale data, so the clause was replaced."
-     },
-     {
-      "finding": "method: ratio described as randomly sampled",
-      "action": "fixed",
-      "why": "The ratio η is predefined. A uniform random R is drawn at each step and compared with η to choose the prediction."
-     },
-     {
-      "finding": "method: retrieval at inference omitted",
-      "action": "fixed",
-      "why": "Added that the prompt is the query at inference, retrieving from an in-domain or LAION-400M database with BM25 or CLIP similarity."
-     },
-     {
-      "finding": "why_it_matters: claims retrieval beats scaling model or data",
-      "action": "fixed",
-      "why": "The paper runs no scaling comparison. Replaced with the supported EntityDrawBench comparison against Imagen, DALL-E 2 and Stable Diffusion, and phrased the atlas framing as 'In this atlas'."
-     },
-     {
-      "finding": "before: misquoted the frequency sensitivity claim",
-      "action": "fixed",
-      "why": "The paper says outputs are 'surprisingly sensitive to the frequency of the entities (or objects) in the text prompts', as a qualitative observation. The failure modes are now given as the paper describes them: hallucinating entities or outputting related frequent ones."
+      "why": "Re-Imagen receives the curated source image-text pair as retrieval while the baselines get only the prompt, and the benchmark is author-built with 250 prompts. The claim is now qualified accordingly."
      }
     ]
    },
@@ -65,36 +40,30 @@
     "findings": [
      {
       "field": "evidence",
-      "problem": "Check 2d: the draft omits a caveat that changes how the headline EntityDrawBench result should be read. The paper says that for EntityDrawBench, 'the constructed prompt as the input and its corresponding image-text pairs as the retrieval', i.e. the retrieved references are the curated source images paired with each entity (from Wikimedia, Google Landmarks, and Fandom), not references retrieved by the system from a database. The draft's method describes inference as retrieval from a database, so the 0.80 vs 0.28/0.60 faithfulness comparison is not described as using curated references.",
-      "suggestion": "Add: 'On EntityDrawBench, Re-Imagen is conditioned on the curated source image-text pair for each entity (the paper's paired retrieval), not on a database-retrieved neighbor, so the human-eval comparison measures faithfulness given the paired reference; the baselines receive only the prompt.'",
-      "severity": "error"
+      "problem": "The zero-shot numbers are labelled 'COCO FID-30K 6.88 versus Imagen's 7.27'. In Table 1, 6.88 and 7.27 sit in the Zero-shot FID-30K column, which the paper separates from the in-domain FID-30K column. The label mixes the two settings, and the draft's own caveat about IND vs zero-shot comparability depends on keeping them apart.",
+      "severity": "error",
+      "suggestion": "Relabel as 'zero-shot FID-30K (no COCO training data): Re-Imagen (OOD LAION database, k=2) 6.88 versus Imagen 7.27'. Keep the in-domain figure (5.25) under the FID-30K label, as the paper does."
      },
      {
-      "field": "summary, why_it_matters",
-      "problem": "Check 1: calling this paper 'the origin of the retrieval bet' is a priority claim. The paper's related work lists concurrent retrieval-augmented diffusion work (RDM, KNN-Diffusion, Memory-driven T2I) and says retrieval-augmented models already exist in NLP (KNN-LM, RAG, REALM, RETRO) and vision (Long et al., Siddiqui et al., Xu et al.). The paper does not claim to originate the idea.",
-      "suggestion": "Replace 'origin of the retrieval bet' with a narrower statement, e.g. 'one of several concurrent retrieval-augmented diffusion models (with RDM, KNN-Diffusion, and Memory-driven T2I), applied here to text-to-image entity faithfulness'.",
-      "severity": "error"
-     },
-     {
-      "field": "method",
-      "problem": "Check 3: 'using BM25 or CLIP similarity' is stated for the external database in general. The paper says it only considered BM25 for the large databases (ImageText and LAION) because CLIP indexing is expensive. CLIP was used only in the smaller in-domain setting or the training-time experiments.",
-      "suggestion": "Say: 'BM25 for the 50M ImageText and LAION-400M databases; the paper also experimented with CLIP similarity, but only BM25 was used for those large databases.'",
-      "severity": "nuance"
+      "field": "why_it_matters",
+      "problem": "The draft reports only faithfulness and omits the paper's photorealism result. The paper says Re-Imagen keeps 'similar photorealism scores' to the baselines on EntityDrawBench. Leaving this out makes the human-eval gain look like a one-sided improvement.",
+      "severity": "nuance",
+      "suggestion": "Add: 'Re-Imagen keeps photorealism similar to the baselines (Table 2, Photorealism column), so the gain is in faithfulness.'"
      },
      {
       "field": "idea",
-      "problem": "Check 3/4: 'so the model can copy visual and semantic detail' overstates the mechanism. The paper says the model 'grounds on' retrieved references and explicitly contrasts this with in-place copying: 'Re-Imagen can transform the neighbor entities both geometrically and semantically according to the text guidance.'",
-      "suggestion": "Use the paper's wording: 'so the model can ground generation on retrieved visual and semantic knowledge of the entity, rather than recall it only from parametric memory.'",
-      "severity": "nuance"
+      "problem": "The phrase 'so the model can copy visual and semantic detail' overstates the mechanism. The paper says retrieval supplies high-level semantics and low-level visual details that the model attends to via cross-attention. It does not say the model copies them, and the paper also reports that low-level detail is still distorted by the super-resolution stage.",
+      "severity": "nuance",
+      "suggestion": "Reword to: 'so the model can attend to retrieved image-text pairs for high-level semantics and visual detail, rather than relying only on parametric memory of rare entities.'"
      },
      {
       "field": "limitations",
-      "problem": "Check 5: the main limitations are present, but the paper's appendix failure modes (over-strong text prior, e.g. 'Zoom' read as zoom-in; failure to bind the retrieval caption to the retrieval image; merging two conditioned entities into one object) are omitted. The Ethics statement's misuse risk (e.g. misinformation with realistic images of specific people) is also left out when the draft summarizes the ethics point as social bias only.",
-      "suggestion": "Add a line noting the appendix failure modes (text prior dominance, entity binding across two conditions) and the paper's stated misuse risk (misinformation via realistic images of specific people), attributed to the paper.",
-      "severity": "nuance"
+      "problem": "The paper's Appendix I lists concrete failure modes: the text prior overrides the reference (e.g. 'Zoom' read as zoom-in), the model fails to ground the retrieval text on the retrieved image, and it merges two conditioned entities into one object. The limitations field omits these, although the paper states them.",
+      "severity": "nuance",
+      "suggestion": "Add: 'Appendix I also reports failure modes: over-strong text priors, failure to ground retrieval text on the retrieved image, and merging of two conditioned entities into one object.'"
      }
     ],
-    "notes": "Numbers in the evidence field check out against Table 1 and Table 2: COCO ZS FID 6.88 vs Imagen 7.27 (OOD), WikiImages ZS FID 5.80 vs 6.44, IND COCO FID 5.25 and WikiImages FID 5.88, Dogs faithfulness 0.80 / 0.60 / 0.28. The model variant sizes, the 10% independent condition dropout, the top-2 BM25 neighbors over the 50M set, the DStack sharing and cross-attention, and the interleaved guidance rule (R < η uses the text-enhanced prediction) are all correct. No unsupported affiliation, release, or venue facts appear. The main problem is the omitted EntityDrawBench reference caveat, plus the 'origin' priority framing."
+    "notes": "Checked the novelty framing (no 'first' or 'only' claims in the draft), every Table 1 and Table 2 number, the BM25/CLIP retrieval details, the 10% condition dropping, the interleaved guidance formula, the stated limitations and the ethics text. The numbers for Imagen and Re-Imagen, the 2.5B/750M/400M model sizes, the DStack encoder, and the Dogs faithfulness values (0.80/0.60/0.28) match the paper. The main defect is the FID setting label in the evidence field. The other findings are framing or completeness issues."
    }
   },
   {
@@ -104,21 +73,16 @@
      "before": "Text-to-image diffusion and autoregressive models trained on large-scale image-text data (this paper compares against Imagen and DALL-E 2) could generate high-quality images of common entities. The authors' qualitative observation was that their outputs are 'surprisingly sensitive to the frequency of the entities (or objects) in the text prompts', so for less frequent entities such as a specific dog breed or a regional food the models either hallucinate non-existent entities or output related frequent entities, because they are restricted to memorizing the visual appearance of entities in their parameters.",
      "problem": "How to generate faithful images of entities that are rare or effectively unseen in the training distribution, without requiring the model to have memorized their visual appearance from web-scale pretraining alone.",
      "idea": "Give a text-to-image diffusion model access to an external multimodal knowledge base at generation time: retrieve image-text pairs relevant to the prompt and feed them to the model as additional conditioning, so the model can copy visual and semantic detail rather than recall it purely from parametric memory.",
-     "method": "Re-Imagen fine-tunes Imagen's cascaded diffusion model (a 2.5B base model plus 750M and 400M super-resolution stages). A KNN-ImageText training set is built by retrieving each training pair's top-2 nearest neighbors via BM25 text similarity over a 50M-pair corpus, producing (image, text, retrieval) triples. At inference, the input prompt is used as the query to retrieve top-k pairs from an external database (an in-domain set or the LAION-400M out-of-domain set), using BM25 or CLIP similarity. Retrieved image-text pairs are encoded with a shared DStack encoder and fused into the denoising network via a cross-attention module that lets the diffusion model attend to neighbor features. Text and neighbor conditioning are each randomly dropped 10% of the time during training to support classifier-free guidance, and the paper introduces an interleaved sampling strategy that, at each guidance step, draws a uniform random number R and uses the text-enhanced noise prediction if R is below a predefined ratio η, and otherwise the neighbor-enhanced prediction, to balance prompt fidelity against retrieved-reference fidelity.",
-     "evidence": "Re-Imagen (3.6B, BM25, k=2), zero-shot with LAION retrieval: COCO FID-30K 6.88 versus Imagen's 7.27, and WikiImages FID 5.80 versus Imagen's 6.44 (Table 1, ZS FID columns). With access to the in-domain training set, which is not comparable to the zero-shot Imagen numbers, COCO FID is 5.25 and WikiImages FID is 5.88. On the authors' own EntityDrawBench (250 entity-centric prompts, best of four samples per prompt, human raters giving binary faithfulness and photorealism ratings), faithfulness in the Dogs column of Table 2 is 0.80 for Re-Imagen versus 0.60 for DALL-E 2 and 0.28 for Imagen. On EntityDrawBench, Re-Imagen is given the curated source image-text pair for each entity as its retrieval, not neighbors retrieved from a database, so this comparison measures faithfulness given the paired reference; the other models are fed only the prompt. The paper states that it beats the existing best models by at least 30% and improves faithfulness over Imagen by around 40%, and that the improvements come mostly from low-frequency entities.",
+     "method": "Re-Imagen fine-tunes Imagen's cascaded diffusion model (a 2.5B base model plus 750M and 400M super-resolution stages). A KNN-ImageText training set is built by retrieving each training pair's top-2 nearest neighbors via BM25 text similarity over a 50M-pair corpus, producing (image, text, retrieval) triples. At inference, the input prompt is used as the query to retrieve top-k pairs from an external database (an in-domain set or the LAION-400M out-of-domain set). The paper defines the similarity function as BM25 or CLIP, but because indexing with CLIP is expensive it only considered BM25 for the ImageText and LAION databases, and every Table 1 row uses BM25. Retrieved image-text pairs are encoded with a shared DStack encoder and fused into the denoising network via a cross-attention module that lets the diffusion model attend to neighbor features. Text and neighbor conditioning are each randomly dropped 10% of the time during training to support classifier-free guidance, and the paper introduces an interleaved sampling strategy that, at each guidance step, draws a uniform random number R and uses the text-enhanced noise prediction if R is below a predefined ratio η, and otherwise the neighbor-enhanced prediction, to balance prompt fidelity against retrieved-reference fidelity. This interleaved sampler is used for the EntityDrawBench results, not for the COCO and WikiImages FID experiments.",
+     "evidence": "Re-Imagen (3.6B, BM25, k=2) with the out-of-domain LAION database, zero-shot FID-30K (no COCO training data): COCO 6.88 versus Imagen's 7.27, and WikiImages zero-shot FID 5.80 versus Imagen's 6.44 (Table 1, ZS FID columns). With access to the in-domain training set, the separate FID-30K column gives COCO FID 5.25 and WikiImages FID 5.88, which is not comparable to the zero-shot Imagen numbers. These FID numbers use standard non-interleaved classifier-free guidance, with the guidance weight chosen by best FID. On the authors' own EntityDrawBench (250 entity-centric prompts, best of four samples per prompt, human raters giving binary faithfulness and photorealism ratings), which is where interleaved guidance is used, faithfulness in the Dogs column of Table 2 is 0.80 for Re-Imagen versus 0.60 for DALL-E 2 and 0.28 for Imagen. On EntityDrawBench, Re-Imagen is given the curated source image-text pair for each entity as its retrieval, not neighbors retrieved from a database, so this comparison measures faithfulness given the paired reference; the other models are fed only the prompt. The paper states that it beats the existing best models by at least 30% and improves faithfulness over Imagen by around 40%, and that the improvements come mostly from low-frequency entities.",
      "limitations": "The paper concedes that low-quality retrieved images degrade generation quality, that highly compositional prompts involving multiple entities remain difficult, and that the super-resolution stages fail to preserve low-level detail from retrieved entities and introduce visual distortion. Its Ethics Statement notes that Re-Imagen faces the same social-bias challenges as Imagen and Parti because it uses Web-scale datasets.",
-     "why_it_matters": "The paper shows that adding retrieved image-text pairs improves faithfulness on less frequent entities compared with Imagen, DALL-E 2 and Stable Diffusion on EntityDrawBench. In this atlas, it is read as one of several concurrent retrieval-augmented diffusion models (alongside RDM, KNN-Diffusion and Memory-Driven T2I), applied here to entity faithfulness. The paper's own framing is centered on entity frequency and memorization rather than a stated general theory of knowledge failures, so any broader reading of retrieval as a fix for knowledge failures is an extrapolation from this paper's motivation, not a claim the paper makes."
+     "why_it_matters": "On the authors' own 250-prompt EntityDrawBench, where Re-Imagen is given the curated paired source image as retrieval and the baselines get only the prompt, Re-Imagen gets higher human faithfulness scores on less frequent entities than Imagen, DALL-E 2 and Stable Diffusion. In this atlas, it is read as one of several concurrent retrieval-augmented diffusion models (alongside RDM, KNN-Diffusion and Memory-Driven T2I), applied here to entity faithfulness. The paper's own framing is centered on entity frequency and memorization rather than a stated general theory of knowledge failures, so any broader reading of retrieval as a fix for knowledge failures is an extrapolation from this paper's motivation, not a claim the paper makes."
     },
     "changes": [
      {
-      "finding": "Evidence omits that EntityDrawBench uses curated paired source images as the retrieval rather than database retrieval.",
+      "finding": "Zero-shot COCO numbers 6.88 vs 7.27 were labelled 'COCO FID-30K', mixing the zero-shot and in-domain columns of Table 1.",
       "action": "fixed",
-      "why": "The paper says the constructed prompt and its corresponding image-text pairs serve as the retrieval for Re-Imagen, while other models get only the prompts. I added this caveat to the evidence."
-     },
-     {
-      "finding": "Calling the paper the 'origin of the retrieval bet' is an unsupported priority claim.",
-      "action": "fixed",
-      "why": "The paper lists concurrent retrieval-augmented diffusion work (RDM, KNN-Diffusion, Memory-Driven T2I) and earlier retrieval work in NLP and vision, and it does not claim to originate the idea. I replaced the claim in the summary and in why_it_matters with a narrower statement that names it as one of several concurrent models."
+      "why": "Table 1 puts 6.88 (Re-Imagen, LAION OOD database, k=2) and 7.27 (Imagen) in the Zero-shot FID-30K column, which has no COCO training data. The in-domain 5.25 belongs to the separate FID-30K column. The evidence now labels each setting by its column, and the WikiImages figures are labelled the same way."
      }
     ]
    },
@@ -126,37 +90,31 @@
     "verdict": "fix",
     "findings": [
      {
-      "field": "explained.evidence",
-      "problem": "The COCO and WikiImages numbers are reported without the sampling setting they came from. Table 1 uses standard non-interleaved classifier-free guidance (Section 4.1, guidance weight swept over [1.0, 1.25, 1.5, 1.75, 2.0]). The interleaved guidance is used only for EntityDrawBench (Section 4.2, w=30, 256 steps). The draft's method section presents interleaved guidance as part of the system behind all results, which the paper does not support for the FID numbers.",
-      "suggestion": "State that the FID numbers in Table 1 use standard non-interleaved guidance with the best-FID guidance weight, and that interleaved guidance is used only for the EntityDrawBench results.",
-      "severity": "nuance"
-     },
-     {
-      "field": "explained.evidence",
-      "problem": "The paper attributes the COCO gain to style knowledge, not entity knowledge: 'For the non-entity-centric dataset COCO, the performance gain is coming from biasing the model to generate images with similar styles as the retrieved in-domain images.' The draft cites the COCO FID gains as evidence for the entity-faithfulness thesis without this caveat.",
-      "suggestion": "Add that the paper attributes the COCO FID improvement to retrieved style knowledge, since COCO has few rare entities, and that the entity-focused claim rests on EntityDrawBench and the WikiImages discussion.",
-      "severity": "nuance"
-     },
-     {
-      "field": "explained.evidence / why_it_matters",
-      "problem": "The EntityDrawBench comparison is confounded. Re-Imagen is given the curated source image-text pair for each entity as its retrieval, while the other models get the prompt alone. The evidence field notes this, but why_it_matters then presents the result as showing that retrieval improves faithfulness on less frequent entities, with no caveat.",
-      "suggestion": "In why_it_matters, say that the EntityDrawBench gain compares Re-Imagen with a curated paired reference against prompt-only baselines, so it measures faithfulness given the reference rather than the effect of database retrieval alone.",
-      "severity": "nuance"
-     },
-     {
-      "field": "explained.method",
-      "problem": "The draft says inference retrieval uses 'BM25 or CLIP similarity'. The paper tried both, but says it 'only considered the BM25 retriever' for ImageText and LAION, and every reported Table 1 configuration uses BM25 (γ=BM25). CLIP is not shown in any reported result.",
-      "suggestion": "Say that the reported experiments use BM25 retrieval (γ=BM25, k=2), and that the paper also experimented with CLIP similarity for indexing the training set, though CLIP was not used for the large external databases.",
+      "field": "explained.before",
+      "problem": "Check 1/Check 2 completeness: the draft says the paper 'compares against Imagen and DALL-E 2'. The introduction and Table 2 also compare against Stable Diffusion, so the baseline list is incomplete.",
+      "suggestion": "Say the paper compares against Imagen, DALL-E 2 and Stable Diffusion in its human evaluation (intro: 'We compare Re-Imagen with Imagen, DALL-E 2 and StableDiffusion ... with human raters'; Table 2).",
       "severity": "nuance"
      },
      {
       "field": "explained.idea",
-      "problem": "The word 'copy' overstates the mechanism. The paper says the model 'grounds on' retrieved references, uses them to 'augment the intermediate representation' via attention, and can transform entities 'both geometrically and semantically' rather than reproduce them.",
-      "suggestion": "Replace 'copy visual and semantic detail' with wording such as 'ground generation on retrieved image-text references' to match the paper's description.",
+      "problem": "Check 4 framing: 'so the model can copy visual and semantic detail' overstates the mechanism. The paper says the model grounds on retrieved references through cross-attention. It does not describe copying, and its own failure analysis says the model sometimes fails to ground the retrieval on the image.",
+      "suggestion": "Reword to: 'so the model can ground its generation on retrieved references that carry visual and semantic detail of the mentioned entity, rather than relying only on parametric memory' (paper: 'the model to ground on both text prompt and retrieval'; Appendix I notes grounding failures).",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.why_it_matters",
+      "problem": "Check 2(d) caveat: the frequency-robustness claim ('higher human faithfulness scores on less frequent entities') rests on Figure 5, which is a plot with no numbers in the text. The text only says Re-Imagen is 'less sensitive to the frequency' with 'only minor performance drops'. The draft presents the comparison as a quantified result without saying the figure values are not given in the text.",
+      "suggestion": "Attribute the claim to the paper's Figure 5 description and state that the text reports it qualitatively ('less sensitive to the frequency of the input entities than the other models with only minor performance drops'), with no exact values given.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2(d) completeness: the paper attributes the two automatic-FID gains to different causes. COCO gains come from retrieved in-domain images supplying style knowledge, and WikiImages gains come from retrieving related entities (OOD LAION being better because it is 100x larger). The draft gives the numbers but omits these attributions, which the paper uses to interpret them.",
+      "suggestion": "Add the paper's interpretation: 'For COCO the gain is attributed to style knowledge from retrieved in-domain images; for WikiImages, the OOD LAION database performs better because it is about 100x larger and so more likely to retrieve related entities.'",
       "severity": "nuance"
      }
     ],
-    "notes": "I checked the draft's numbers against Table 1 and Table 2. All of them match: COCO ZS FID 6.88 vs Imagen 7.27; WikiImages ZS FID 5.80 vs 6.44; IND COCO FID 5.25 and WikiImages FID 5.88; Dogs faithfulness 0.80 / 0.60 / 0.28. The 40% and 30% claims, the 250-prompt count, the 2.5B/750M/400M model sizes, the 50M BM25 top-2 retrieval, the 10% dropout, and the interleaved rule with R<η all match the text. The limitations and ethics content matches the conclusion and ethics statement. I found no error-level problems. The remaining findings are about missing caveats and wording precision. The verdict is 'fix' only because of these nuance items."
+    "notes": "I checked every number in evidence against Table 1 and Table 2: COCO ZS FID 6.88 vs 7.27, WikiImages ZS FID 5.80 vs 6.44, IND FID-30K 5.25 and 5.88, Dogs faithfulness 0.80/0.60/0.28, 250 prompts, best-of-4, 50 candidates per category. All match, and the zero-shot and FID-30K columns are placed correctly. The mechanism claims (shared DStack encoder, cross-attention fusion, 10% independent dropping, interleaved sampler used only for EntityDrawBench, BM25-only for ImageText/LAION) match the text. The EntityDrawBench caveat (curated paired source image as retrieval, baselines given only the prompt) is correctly disclosed. The limitations and ethics statements match the paper. No novelty claims are made, and the draft does not assert affiliations, code release or dataset sizes beyond the paper's. Only nuance-level issues remain."
    }
   }
  ],
@@ -164,33 +122,27 @@
  "outcome": "written",
  "left": [
   {
-   "field": "explained.evidence",
-   "problem": "The COCO and WikiImages numbers are reported without the sampling setting they came from. Table 1 uses standard non-interleaved classifier-free guidance (Section 4.1, guidance weight swept over [1.0, 1.25, 1.5, 1.75, 2.0]). The interleaved guidance is used only for EntityDrawBench (Section 4.2, w=30, 256 steps). The draft's method section presents interleaved guidance as part of the system behind all results, which the paper does not support for the FID numbers.",
-   "suggestion": "State that the FID numbers in Table 1 use standard non-interleaved guidance with the best-FID guidance weight, and that interleaved guidance is used only for the EntityDrawBench results.",
-   "severity": "nuance"
-  },
-  {
-   "field": "explained.evidence",
-   "problem": "The paper attributes the COCO gain to style knowledge, not entity knowledge: 'For the non-entity-centric dataset COCO, the performance gain is coming from biasing the model to generate images with similar styles as the retrieved in-domain images.' The draft cites the COCO FID gains as evidence for the entity-faithfulness thesis without this caveat.",
-   "suggestion": "Add that the paper attributes the COCO FID improvement to retrieved style knowledge, since COCO has few rare entities, and that the entity-focused claim rests on EntityDrawBench and the WikiImages discussion.",
-   "severity": "nuance"
-  },
-  {
-   "field": "explained.evidence / why_it_matters",
-   "problem": "The EntityDrawBench comparison is confounded. Re-Imagen is given the curated source image-text pair for each entity as its retrieval, while the other models get the prompt alone. The evidence field notes this, but why_it_matters then presents the result as showing that retrieval improves faithfulness on less frequent entities, with no caveat.",
-   "suggestion": "In why_it_matters, say that the EntityDrawBench gain compares Re-Imagen with a curated paired reference against prompt-only baselines, so it measures faithfulness given the reference rather than the effect of database retrieval alone.",
-   "severity": "nuance"
-  },
-  {
-   "field": "explained.method",
-   "problem": "The draft says inference retrieval uses 'BM25 or CLIP similarity'. The paper tried both, but says it 'only considered the BM25 retriever' for ImageText and LAION, and every reported Table 1 configuration uses BM25 (γ=BM25). CLIP is not shown in any reported result.",
-   "suggestion": "Say that the reported experiments use BM25 retrieval (γ=BM25, k=2), and that the paper also experimented with CLIP similarity for indexing the training set, though CLIP was not used for the large external databases.",
+   "field": "explained.before",
+   "problem": "Check 1/Check 2 completeness: the draft says the paper 'compares against Imagen and DALL-E 2'. The introduction and Table 2 also compare against Stable Diffusion, so the baseline list is incomplete.",
+   "suggestion": "Say the paper compares against Imagen, DALL-E 2 and Stable Diffusion in its human evaluation (intro: 'We compare Re-Imagen with Imagen, DALL-E 2 and StableDiffusion ... with human raters'; Table 2).",
    "severity": "nuance"
   },
   {
    "field": "explained.idea",
-   "problem": "The word 'copy' overstates the mechanism. The paper says the model 'grounds on' retrieved references, uses them to 'augment the intermediate representation' via attention, and can transform entities 'both geometrically and semantically' rather than reproduce them.",
-   "suggestion": "Replace 'copy visual and semantic detail' with wording such as 'ground generation on retrieved image-text references' to match the paper's description.",
+   "problem": "Check 4 framing: 'so the model can copy visual and semantic detail' overstates the mechanism. The paper says the model grounds on retrieved references through cross-attention. It does not describe copying, and its own failure analysis says the model sometimes fails to ground the retrieval on the image.",
+   "suggestion": "Reword to: 'so the model can ground its generation on retrieved references that carry visual and semantic detail of the mentioned entity, rather than relying only on parametric memory' (paper: 'the model to ground on both text prompt and retrieval'; Appendix I notes grounding failures).",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.why_it_matters",
+   "problem": "Check 2(d) caveat: the frequency-robustness claim ('higher human faithfulness scores on less frequent entities') rests on Figure 5, which is a plot with no numbers in the text. The text only says Re-Imagen is 'less sensitive to the frequency' with 'only minor performance drops'. The draft presents the comparison as a quantified result without saying the figure values are not given in the text.",
+   "suggestion": "Attribute the claim to the paper's Figure 5 description and state that the text reports it qualitatively ('less sensitive to the frequency of the input entities than the other models with only minor performance drops'), with no exact values given.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.evidence",
+   "problem": "Check 2(d) completeness: the paper attributes the two automatic-FID gains to different causes. COCO gains come from retrieved in-domain images supplying style knowledge, and WikiImages gains come from retrieving related entities (OOD LAION being better because it is 100x larger). The draft gives the numbers but omits these attributions, which the paper uses to interpret them.",
+   "suggestion": "Add the paper's interpretation: 'For COCO the gain is attributed to style knowledge from retrieved in-domain images; for WikiImages, the OOD LAION database performs better because it is about 100x larger and so more likely to retrieve related entities.'",
    "severity": "nuance"
   }
  ],

@@ -35,10 +35,9 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-12-14'
+  verified_on: '2026-12-16'
   added_on: '2026-12-14'
-  verified_by: pipeline (Claude sonnet drafted, GPT via Codex checked); held, resolved and published by
-    Opus
+  verified_by: 'audit 2026-12-16: sonnet revised from full text, haiku re-checked'
 summary: Trains a convolutional VQGAN, a discrete-codebook autoencoder with perceptual and patch-adversarial
   losses, to compress images into short index sequences (typically 16x16). A GPT-2-style transformer then
   models those sequences autoregressively, with a sliding window for megapixel images. The atlas editor
@@ -57,22 +56,25 @@ explained:
     of high-resolution images infeasible. Prior efficient-attention work either restricted receptive fields,
     which the paper says introduces independence assumptions between pixels, or reduced cost only to n
     times the square root of n, which still leaves resolutions beyond 64 pixels prohibitively expensive.
-  idea: Split generation into two stages. A convolutional autoencoder with a discrete codebook learns
-    a vocabulary of perceptually rich image parts, so each image becomes a short sequence of indices into
-    that vocabulary. A transformer then models how those parts compose globally, and the first stage is
-    pushed to compress strongly while keeping perceptual quality.
+  idea: Transformers become feasible for high-resolution images if a learned discrete first stage captures
+    as much context as possible at strong compression while staying perceptually faithful. A convolutional
+    autoencoder with a discrete codebook learns a vocabulary of perceptually rich image parts, so each
+    image becomes a short sequence of indices into that vocabulary, and a transformer then models how
+    those parts compose globally. Unlike the shallow, small-receptive-field VQVAE used with ImageGPT,
+    the paper argues that this powerful first stage is the critical component.
   method: 'Stage one is VQGAN: an encoder and decoder with a learned codebook. Each encoder output is
     quantized to its nearest codebook entry, and gradients are copied through that non-differentiable
     step with a straight-through estimator. The L2 reconstruction loss of VQVAE is replaced by a perceptual
     loss, and a patch-based discriminator is added, with an adaptive weight on the adversarial term computed
-    from gradients at the decoder''s last layer. A single attention layer is applied at the lowest resolution.
-    Stage two is a GPT-2-style transformer that predicts the next codebook index in raster order. Conditioning
-    (class, depth, segmentation, pose, low-resolution input) is done by prepending conditioning tokens,
-    using a second VQGAN when the condition is spatial. For megapixel images, training uses crops that
-    fix the sequence length, and sampling then runs the transformer in a sliding window. Typical settings
-    use a 1024-entry codebook and 16x16 token sequences. The largest class-conditional ImageNet model
-    is configured with 16384 codes, of which the paper reports 973 are actually used, so codebook size
-    varies by experiment.'
+    from gradients at the decoder''s last layer. For discrete semantic-layout inputs, the first stage
+    instead uses a cross-entropy reconstruction loss, due to their discrete nature. A single attention
+    layer is applied at the lowest resolution. Stage two is a GPT-2-style transformer that predicts the
+    next codebook index in raster order. Conditioning (class, depth, segmentation, pose, low-resolution
+    input) is done by prepending conditioning tokens, using a second VQGAN when the condition is spatial.
+    For megapixel images, training uses crops that fix the sequence length, and sampling then runs the
+    transformer in a sliding window. Typical settings use a 1024-entry codebook and 16x16 token sequences.
+    The largest class-conditional ImageNet model is configured with 16384 codes, of which the paper reports
+    973 are actually used, so codebook size varies by experiment.'
   evidence: The paper reports sampling sweeps for some results only. Table 2 (semantic synthesis) uses
     top-k with k=100. Table 3 (faces) reports the best of five k values. Table 4 (ImageNet) reports FID
     and IS for the best top-k or top-p, plus classifier rejection settings. Table 5 (reconstruction) involves
@@ -86,20 +88,25 @@ explained:
     latent) was compared with one trained on a pixel-level dictionary of 512 RGB values, under a fixed
     computational budget. The paper reports an 18.63% FID improvement and 14.08x faster sampling. Third,
     for semantic image synthesis at 256x256 the model scored FID 22.4 on COCO-Stuff and 35.5 on ADE20K.
-    SPADE scored 22.6 and 33.9 as originally reported, and 23.9 and 35.7 when recalculated under the paper's
-    evaluation protocol, so the model is slightly worse than SPADE's originally reported ADE20K number.
-    Fourth, on class-conditional ImageNet 256x256 with a transformer of about 1.4B parameters (the paper
-    says about 10x fewer than VQVAE-2's estimated 13.5B, an estimate based on a third-party reimplementation),
-    Table 4 lists FID 15.78 and IS 74.3 +/- 1.8 at k=973, p=0.88 with acceptance rate 1.0. VQVAE-2 is
-    listed at about 31 FID and about 45 IS at acceptance 1.0, and DCTransformer at FID 36.5 with no IS
-    available. A second VQVAE-2 row (about 10 FID, about 330 IS) has no acceptance rate given. With ResNet-101
-    classifier rejection at acceptance rate 0.05 (k=600, p=1.0) the model reached FID 5.20 and IS 280.3
-    +/- 5.5. BigGAN-deep is listed at FID 6.84 and IS 203.6 at acceptance 1.0, so that comparison is not
-    matched. The paper's wording is that the model outperforms the other autoregressive approaches (VQVAE-2,
-    DCTransformer) on FID and IS (Table 4 gives no IS for DCTransformer), surpasses BigGAN and IDDPM even
-    at low rejection rates, and gets close to the state of the art at higher rejection rates. Fifth, reconstruction
-    FID on ImageNet validation images (Table 5) was 4.98 for VQGAN with a 16x16 grid and 16384 codes,
-    against 32.01 for the VQVAE behind DALL-E with a 32x32 grid and 8192 codes. The two differ in compression
+    SPADE scored 22.6 and 33.9 as originally reported, and 23.9 and 35.7 when the authors recalculated
+    it under their own evaluation protocol (marked * in Table 2). The model is therefore better than SPADE
+    on COCO-Stuff against both sets of numbers, but on ADE20K only against the recalculated number (35.5
+    against 35.7), while SPADE's originally reported 33.9 is better. Fourth, on class-conditional ImageNet
+    256x256 with a transformer of about 1.4B parameters (transformer only, excluding the VQGAN; Table
+    8, c-IN big), which the paper says is about 10x fewer than VQVAE-2's estimated 13.5B, an estimate
+    the authors based on a third-party PyTorch reimplementation, Table 4 lists FID 15.78 and IS 74.3 +/-
+    1.8 at k=973, p=0.88 with acceptance rate 1.0. VQVAE-2 is listed at about 31 FID and about 45 IS at
+    acceptance 1.0, and DCTransformer at FID 36.5 with no IS available. A second VQVAE-2 row (about 10
+    FID, about 330 IS) has no acceptance rate given. With ResNet-101 classifier rejection at acceptance
+    rate 0.05 (k=600, p=1.0) the model reached FID 5.20 and IS 280.3 +/- 5.5. At acceptance rate 1.0 the
+    model (FID 15.78) is worse than BigGAN (7.53) and BigGAN-deep (6.84, IS 203.6 +/- 2.6), and that pair
+    is matched, since neither is filtered. The model beats BigGAN only with classifier rejection (FID
+    7.35 at acceptance 0.25 and 5.88 at 0.05, both with mixed k), so the headline 5.20 is a filtered result.
+    The paper's wording is that the model outperforms the other autoregressive approaches (VQVAE-2, DCTransformer)
+    on FID and IS (Table 4 gives no IS for DCTransformer), surpasses BigGAN and IDDPM even at low rejection
+    rates, and gets close to the state of the art at higher rejection rates. Fifth, reconstruction FID
+    on ImageNet validation images (Table 5) was 4.98 for VQGAN with a 16x16 grid and 16384 codes, against
+    32.01 for the VQVAE behind DALL-E with a 32x32 grid and 8192 codes. The two differ in compression
     and codebook size as well as in training losses, so the comparison does not isolate which factor accounts
     for the gap. The hierarchical VQGAN setting gives the best reconstruction FID (1.45) but at the cost
     of a very long, impractical sequence. Sixth, in the appendix, raster order gave the lowest validation
@@ -109,19 +116,19 @@ explained:
     StyleGAN2 at 3.8 on FFHQ against 9.6 for this model. Reconstruction quality degrades beyond a critical
     downsampling factor (f=16 for faces), which bounds sample quality, and the best-reconstructing hierarchical
     configuration needs an impractically long sequence. The sliding window works only if image statistics
-    are approximately spatially invariant or spatial conditioning is available. For unconditional synthesis
-    on aligned data the authors suggest conditioning on image coordinates, which the text proposes but
-    does not evaluate. The sliding window also depends on row-major ordering. In the face experiments
+    are approximately spatially invariant or spatial conditioning is available. In the face experiments
     the paper shows FID failing to detect overfitting: checkpoints with the best training NLL reproduce
     training images yet score FIDs of 3.86 on CelebA-HQ and 2.68 on FFHQ, against 10.2 and 9.6 for the
     best validation-NLL checkpoints. It adds that it is unclear whether early stopping on validation NLL
     is optimal for sample quality, and that dataset size is the bottleneck for face synthesis. Except
     BigGAN and BigGAN-deep, which it ran from released models, the competing ImageNet numbers come from
     the original papers and could not be re-evaluated with the same code, and different implementations
-    may resize ImageNet images differently. The face results (Table 3) are the best of five top-k values,
-    and the ImageNet results (Table 4) are reported for the best top-k or top-p setting. The paper does
-    not list its compute cost as a limitation; its changelog states 45.8 days on a single A100 for the
-    larger ImageNet model.'
+    may resize ImageNet images differently. The atlas notes that for unconditional synthesis on aligned
+    data the authors suggest conditioning on image coordinates, which the text proposes but does not evaluate.
+    The atlas also notes that the sliding window depends on row-major ordering, and that the reported
+    scores are best-of-k choices (faces: best of five top-k values; ImageNet: best top-k or top-p setting),
+    which the paper states but does not list as a limitation. The paper does not list its compute cost
+    as a limitation; its changelog states 45.8 days on a single A100 for the larger ImageNet model.'
   why_it_matters: 'The paper presents a learned discrete tokenizer, trained with perceptual and adversarial
     losses, paired with an autoregressive transformer, and compares it directly with other codebook-based
     generators. The atlas editor selected it as a foundational precursor for the teaching path. It gives

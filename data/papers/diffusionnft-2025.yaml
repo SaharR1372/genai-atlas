@@ -36,9 +36,9 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-12-12'
+  verified_on: '2026-12-16'
   added_on: '2026-09-09'
-  verified_by: 'audit 2026-12-12: sonnet revised from full text, haiku re-checked'
+  verified_by: 'audit 2026-12-16: sonnet revised from full text, haiku re-checked'
 summary: Optimizes the forward diffusion process directly via flow matching instead of doing policy gradients
   through the reverse sampler, so it works with any black-box sampler and needs only clean images and
   rewards. The paper argues this avoids the SDE-sampler coupling of FlowGRPO and DanceGRPO.
@@ -60,27 +60,34 @@ explained:
     computed over the reverse trajectory.
   method: The base model is SD3.5-Medium, a flow-matching model whose pretrained objective predicts a
     velocity field along the noise-to-data trajectory. DiffusionNFT fine-tunes it with LoRA, rank 32 and
-    alpha 64, on top of the frozen pretrained weights. Each sample gets a continuous optimality probability
-    r in [0,1], computed from its group-normalized raw reward, and an implicit positive policy v_theta+
-    = (1-beta) v_old + beta v_theta and implicit negative policy v_theta- = (1+beta) v_old - beta v_theta
-    are defined. The loss regresses v_theta+ and v_theta- toward the forward-process velocity target v
-    = alpha_dot x0 + sigma_dot eps, weighted by r on the positive branch and 1-r on the negative branch,
-    with an adaptive self-normalized x0-regression weighting in place of a fixed w(t). This is a supervised
-    regression on the forward process rather than a GRPO-style policy gradient that needs log-probability
-    ratios from unrolling the reverse sampler; it requires only clean images and their rewards, no sampling
-    trajectories, importance sampling or likelihood estimates.
+    alpha 64. Each sample gets a continuous optimality probability r in [0,1], computed from its group-normalized
+    raw reward, and an implicit positive policy v_theta+ = (1-beta) v_old + beta v_theta and implicit
+    negative policy v_theta- = (1+beta) v_old - beta v_theta are defined. The loss regresses v_theta+
+    and v_theta- toward the forward-process velocity target v = alpha_dot x0 + sigma_dot eps, weighted
+    by r on the positive branch and 1-r on the negative branch, with an adaptive self-normalized x0-regression
+    weighting in place of a fixed w(t). The data-collection policy v_old is not hard-copied each iteration
+    but updated by a soft EMA of the training policy, theta_old <- eta_i theta_old + (1 - eta_i) theta,
+    with eta_i = min(0.001 i, 0.5) by default in single-reward runs and eta_max = 0.999 for single-reward
+    OCR (0.95 for OCR in multi-reward training). This is a supervised regression on the forward process
+    rather than a GRPO-style policy gradient that needs log-probability ratios from unrolling the reverse
+    sampler; it requires only clean images and their rewards, no sampling trajectories, importance sampling
+    or likelihood estimates.
   evidence: On SD3.5-Medium without CFG, DiffusionNFT raises GenEval from a 0.24 baseline to 0.98 within
-    about 1k training steps in the single-reward setting. In Table 1, one multi-reward model trained in
-    several stages reaches 0.94 GenEval and 0.91 OCR accuracy at 1.7k iterations, against FlowGRPO's 0.95
-    GenEval and 0.66 OCR after more than 5k iterations. The FlowGRPO rows are official checkpoints fit
-    to single rewards, and the paper notes its 0.95 GenEval used additional CFG. Against that same >5k
-    FlowGRPO row in Table 1, the multi-reward model has higher PickScore (23.80 vs 22.51), HPSv2.1 (0.331
-    vs 0.274), Aesthetics (6.01 vs 5.32) and ImageReward (1.49 vs 1.06). In the single-reward head-to-head
-    (Section 4.3, Figure 6), the paper reports 3x to 25x efficiency in wall-clock time versus FlowGRPO
-    across four tasks. The paper also states that the CFG-free model outperforms CFG-based larger models
-    such as SD3.5-Large (8B) and FLUX.1-Dev (12B); in Table 1, SD-XL and SD3.5-L are marked as evaluated
-    at 1024x1024 while DiffusionNFT is evaluated at 512x512, so that comparison spans different resolutions,
-    and the paper gives no resolution for FLUX.1-Dev.
+    about 1k training steps in the single-reward setting (Table 2). In Table 1, one multi-reward model
+    trained in several stages reaches 0.94 GenEval and 0.91 OCR accuracy at 1.7k iterations, against 0.95
+    GenEval and 0.66 OCR for the official FlowGRPO checkpoint after more than 5k iterations. The FlowGRPO
+    rows in Table 1 are official checkpoints fit to single rewards, and the paper notes that the 0.95
+    GenEval used additional CFG. The paper's own re-trained single-reward FlowGRPO reaches 0.97 GenEval
+    at 4k iterations (Table 2). For the head-to-head comparisons, the paper fixes rollout sampling at
+    10 steps for fairness (Appendix C), so the 0.98 versus 0.95 contrast with the official checkpoint
+    is not on matched settings. Against that same >5k FlowGRPO row in Table 1, the multi-reward model
+    has higher PickScore (23.80 vs 22.51), HPSv2.1 (0.331 vs 0.274), Aesthetics (6.01 vs 5.32) and ImageReward
+    (1.49 vs 1.06). In the single-reward head-to-head (Section 4.3, Figure 6), the paper reports 3x to
+    25x efficiency in wall-clock time versus FlowGRPO across four tasks. The paper also states that the
+    CFG-free model outperforms CFG-based larger models such as SD3.5-Large (8B) and FLUX.1-Dev (12B);
+    in Table 1, SD-XL and SD3.5-L are marked as evaluated at 1024x1024 while DiffusionNFT is evaluated
+    at 512x512, so that comparison spans different resolutions, and the paper gives no resolution for
+    FLUX.1-Dev.
   limitations: 'The paper has no dedicated limitations section; the following come from its ablations
     and table notes. Without the negative-policy loss, rewards collapse almost instantly during online
     training (Section 4.4), which the paper contrasts with language models, where rejection fine-tuning

@@ -43,9 +43,9 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-12-12'
+  verified_on: '2026-12-16'
   added_on: '2026-09-09'
-  verified_by: 'audit 2026-12-12: sonnet revised from full text, haiku re-checked'
+  verified_by: 'audit 2026-12-16: sonnet revised from full text, haiku re-checked'
 summary: Scales rectified flow to 8B-parameter text-to-image models with a dual-weight MM-DiT backbone,
   in which text and image tokens have separate weights and are joined by shared attention, and a logit-normal
   timestep sampler. It reports predictable scaling in validation loss.
@@ -60,25 +60,30 @@ explained:
     limited to class-conditional models, and it had not yet become decisively established in practice
     for text-to-image generation. Reflow had been applied to distill a pretrained text-to-image model,
     but rectified flow had not displaced diffusion as the standard approach.
-  problem: Uniform timestep sampling during rectified-flow training wastes capacity, since the velocity-prediction
-    target is hardest to learn for timesteps in the middle of the interval and easiest near the boundaries,
-    so treating all timesteps equally does not use training compute well. No architecture had been shown
-    to let a text-to-image rectified-flow model scale predictably to production size either.
+  problem: The rectified-flow loss trains the velocity uniformly over all timesteps, but the velocity
+    prediction target is more difficult for timesteps in the middle of the interval, so the paper biases
+    timestep sampling toward intermediate timesteps. On the architecture side, scaling laws for text-to-image
+    diffusion models remained unexplored, and prior rectified-flow evidence was limited to small and medium,
+    mostly class-conditional experiments.
   idea: Reweight rectified-flow training toward the timesteps that matter most using a logit-normal timestep
-    distribution, and replace single-stream conditioning with an MM-DiT architecture that gives text and
-    image tokens separate weights joined by shared joint attention, so information flows bidirectionally
-    between the two modalities instead of only from text into image.
+    distribution, and replace fixed text-representation conditioning, where prior work feeds a fixed text
+    representation into the model via cross-attention, with an MM-DiT architecture that gives text and
+    image tokens separate weights joined by shared joint attention, so information flows both ways between
+    the two modalities.
   method: Training samples timesteps t from a logit-normal distribution with location m and scale s rather
     than uniformly. Empirically m=0, s=1 (rf/lognorm(0.00, 1.00)) had the best average rank in Table 1
     among the 61 formulations compared, and it outperformed uniform rectified-flow sampling and LDM-Linear
-    (eps/linear). MM-DiT gives image and text tokens separate weight sets, each with hidden dimension
-    scaled by model depth, joined at every block by one joint attention operation so both streams can
-    attend to each other. Text conditioning combines three frozen encoders, CLIP-L/14, CLIP-G/14 and T5-XXL,
-    each independently dropped out 46.3% of the time during training so the model tolerates missing encoders
-    at inference. QK-normalization, RMSNorm with a learnable scale applied to queries and keys before
-    attention, was added to stabilize high-resolution fine-tuning from 256x256 up to 1024px, since attention
-    entropy would otherwise collapse under bf16 mixed precision. Models from depth 15 to depth 38 (up
-    to 8B parameters) were trained at 256x256 for 500k steps at batch size 4096 to study scaling.
+    (eps/linear). Ranks are averaged over 24 control settings (EMA and non-EMA weights, ImageNet and CC12M,
+    different sampler settings) using non-dominated sorting of CLIP and FID, so Table 1 reports rank,
+    not raw FID or CLIP values. MM-DiT gives image and text tokens separate weight sets, each with hidden
+    dimension scaled by model depth, joined at every block by one joint attention operation so both streams
+    can attend to each other. Text conditioning combines three frozen encoders, CLIP-L/14, CLIP-G/14 and
+    T5-XXL, each independently dropped out 46.3% of the time during training (Section 5.3.3; Appendix
+    B.3 gives 46.4%) so the model tolerates missing encoders at inference. QK-normalization, RMSNorm with
+    a learnable scale applied to queries and keys before attention, was added to stabilize high-resolution
+    fine-tuning from 256x256 up to 1024px, since attention entropy would otherwise collapse under bf16
+    mixed precision. Models from depth 15 to depth 38 (up to 8B parameters) were trained at 256x256 for
+    500k steps at batch size 4096 to study scaling.
   evidence: 'Validation loss decreases smoothly with model size up to 8B parameters with no observed saturation,
     and correlates with GenEval, human preference, and T2I-CompBench scores. The depth-38 model at 1024^2
     with DPO reaches GenEval overall 0.74 (the 512^2 depth-38 base model scores 0.68), against DALL-E
@@ -88,12 +93,13 @@ explained:
     15 and 2.71% for depth 38, and the path length (the sum of ||v dt|| over 50 steps) is 191.13 for depth
     15 against 185.96 for depth 38. The authors attribute this to increased robustness and a better fit
     to the straight-path objective.'
-  limitations: The paper reports that T5-XXL matters for complex prompts with detailed scene descriptions
-    or longer written text. Removing it at inference leaves aesthetic ratings at parity (50% win rate)
-    and prompt adherence only slightly lower (46%), but typography falls to a 38% win rate. QK-normalization
-    stabilizes mixed-precision fine-tuning at high resolution, but the authors say it is not a universal
-    recipe and may need to be adapted to the training setup. The depth-38 run needed learning-rate adjustments
-    at 3x10^5 steps to prevent divergence. The scaling study spans up to 8B parameters and 5x10^22 training
+  limitations: The paper has no dedicated limitations section. The caveats below are drawn from its body.
+    The paper reports that T5-XXL matters for complex prompts with detailed scene descriptions or longer
+    written text. Removing it at inference leaves aesthetic ratings at parity (50% win rate) and prompt
+    adherence only slightly lower (46%), but typography falls to a 38% win rate. QK-normalization stabilizes
+    mixed-precision fine-tuning at high resolution, but the authors say it is not a universal recipe and
+    may need to be adapted to the training setup. The depth-38 run needed learning-rate adjustments at
+    3x10^5 steps to prevent divergence. The scaling study spans up to 8B parameters and 5x10^22 training
     FLOPs in total. The authors describe the video scaling study as preliminary.
   why_it_matters: In this atlas, SD3 is read as the point at which rectified flow and joint dual-stream
     text-image attention move from small-scale, mostly class-conditional demonstrations to a scaling study

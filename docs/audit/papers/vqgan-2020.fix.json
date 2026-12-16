@@ -1,0 +1,114 @@
+{
+ "paper": "vqgan-2020",
+ "tier": "landmark",
+ "started": "2026-12-16T13:20:59+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Trains a convolutional VQGAN, a discrete-codebook autoencoder with perceptual and patch-adversarial losses, to compress images into short index sequences (typically 16x16). A GPT-2-style transformer then models those sequences autoregressively, with a sliding window for megapixel images. The atlas editor selected it as a foundational precursor for the discrete-token line, since it is a worked two-stage tokenizer-plus-transformer recipe.",
+    "explained": {
+     "before": "Transformers had been applied to image generation mostly at low resolution, either directly on pixels (up to 64x64 in the cited prior work) or on top of a deliberately shallow VQVAE (a discrete-codebook autoencoder) with a small receptive field. Convolutional autoregressive models such as PixelSNAIL had been used as the second stage of two-stage systems. VQVAE-2, which extends VQVAE with a hierarchy of learned representations, is the codebook-based model this paper compares against on class-conditional ImageNet.",
+     "problem": "Transformers have no built-in locality bias, so they must learn all relationships among their inputs, and attention cost grows quadratically with sequence length. This makes pixel-level modeling of high-resolution images infeasible. Prior efficient-attention work either restricted receptive fields, which the paper says introduces independence assumptions between pixels, or reduced cost only to n times the square root of n, which still leaves resolutions beyond 64 pixels prohibitively expensive.",
+     "idea": "Transformers become feasible for high-resolution images if a learned discrete first stage captures as much context as possible at strong compression while staying perceptually faithful. A convolutional autoencoder with a discrete codebook learns a vocabulary of perceptually rich image parts, so each image becomes a short sequence of indices into that vocabulary, and a transformer then models how those parts compose globally. Unlike the shallow, small-receptive-field VQVAE used with ImageGPT, the paper argues that this powerful first stage is the critical component.",
+     "method": "Stage one is VQGAN: an encoder and decoder with a learned codebook. Each encoder output is quantized to its nearest codebook entry, and gradients are copied through that non-differentiable step with a straight-through estimator. The L2 reconstruction loss of VQVAE is replaced by a perceptual loss, and a patch-based discriminator is added, with an adaptive weight on the adversarial term computed from gradients at the decoder's last layer. For discrete semantic-layout inputs, the first stage instead uses a cross-entropy reconstruction loss, due to their discrete nature. A single attention layer is applied at the lowest resolution. Stage two is a GPT-2-style transformer that predicts the next codebook index in raster order. Conditioning (class, depth, segmentation, pose, low-resolution input) is done by prepending conditioning tokens, using a second VQGAN when the condition is spatial. For megapixel images, training uses crops that fix the sequence length, and sampling then runs the transformer in a sliding window. Typical settings use a 1024-entry codebook and 16x16 token sequences. The largest class-conditional ImageNet model is configured with 16384 codes, of which the paper reports 973 are actually used, so codebook size varies by experiment.",
+     "evidence": "The paper reports sampling sweeps for some results only. Table 2 (semantic synthesis) uses top-k with k=100. Table 3 (faces) reports the best of five k values. Table 4 (ImageNet) reports FID and IS for the best top-k or top-p, plus classifier rejection settings. Table 5 (reconstruction) involves no sampling. NLL is negative log-likelihood and lower is better, as for FID. The paper does not state the NLL unit. First, transformer versus PixelSNAIL on the same VQGAN codes (Table 1). PixelSNAIL trains roughly twice as fast, so the paper reports NLL both at equal training time and at equal training steps. On RIN (a restricted ImageNet subset) with 85M parameters the transformer scored 4.84 at PixelSNAIL's training time and 4.78 at equal steps, against PixelSNAIL's 4.96. On LSUN-CT (LSUN churches and towers) with 310M parameters it scored 4.69 and 4.63, against 4.89. The transformer was better on all five tasks listed. Second, on CIFAR10 the same transformer architecture trained on f=2 VQGAN codes (a 16x16 latent) was compared with one trained on a pixel-level dictionary of 512 RGB values, under a fixed computational budget. The paper reports an 18.63% FID improvement and 14.08x faster sampling. Third, for semantic image synthesis at 256x256 the model scored FID 22.4 on COCO-Stuff and 35.5 on ADE20K. SPADE scored 22.6 and 33.9 as originally reported, and 23.9 and 35.7 when the authors recalculated it under their own evaluation protocol (marked * in Table 2). The model is therefore better than SPADE on COCO-Stuff against both sets of numbers, but on ADE20K only against the recalculated number (35.5 against 35.7), while SPADE's originally reported 33.9 is better. Fourth, on class-conditional ImageNet 256x256 with a transformer of about 1.4B parameters (transformer only, excluding the VQGAN; Table 8, c-IN big), which the paper says is about 10x fewer than VQVAE-2's estimated 13.5B, an estimate the authors based on a third-party PyTorch reimplementation, Table 4 lists FID 15.78 and IS 74.3 +/- 1.8 at k=973, p=0.88 with acceptance rate 1.0. VQVAE-2 is listed at about 31 FID and about 45 IS at acceptance 1.0, and DCTransformer at FID 36.5 with no IS available. A second VQVAE-2 row (about 10 FID, about 330 IS) has no acceptance rate given. With ResNet-101 classifier rejection at acceptance rate 0.05 (k=600, p=1.0) the model reached FID 5.20 and IS 280.3 +/- 5.5. At acceptance rate 1.0 the model (FID 15.78) is worse than BigGAN (7.53) and BigGAN-deep (6.84, IS 203.6 +/- 2.6), and that pair is matched, since neither is filtered. The model beats BigGAN only with classifier rejection (FID 7.35 at acceptance 0.25 and 5.88 at 0.05, both with mixed k), so the headline 5.20 is a filtered result. The paper's wording is that the model outperforms the other autoregressive approaches (VQVAE-2, DCTransformer) on FID and IS (Table 4 gives no IS for DCTransformer), surpasses BigGAN and IDDPM even at low rejection rates, and gets close to the state of the art at higher rejection rates. Fifth, reconstruction FID on ImageNet validation images (Table 5) was 4.98 for VQGAN with a 16x16 grid and 16384 codes, against 32.01 for the VQVAE behind DALL-E with a 32x32 grid and 8192 codes. The two differ in compression and codebook size as well as in training losses, so the comparison does not isolate which factor accounts for the gap. The hierarchical VQGAN setting gives the best reconstruction FID (1.45) but at the cost of a very long, impractical sequence. Sixth, in the appendix, raster order gave the lowest validation NLL of six orderings (4.767, against 4.810 to 5.015 for the others), and samples were compared only qualitatively.",
+     "limitations": "The paper states that some task-specialized GANs still report better FID, for example StyleGAN2 at 3.8 on FFHQ against 9.6 for this model. Reconstruction quality degrades beyond a critical downsampling factor (f=16 for faces), which bounds sample quality, and the best-reconstructing hierarchical configuration needs an impractically long sequence. The sliding window works only if image statistics are approximately spatially invariant or spatial conditioning is available. In the face experiments the paper shows FID failing to detect overfitting: checkpoints with the best training NLL reproduce training images yet score FIDs of 3.86 on CelebA-HQ and 2.68 on FFHQ, against 10.2 and 9.6 for the best validation-NLL checkpoints. It adds that it is unclear whether early stopping on validation NLL is optimal for sample quality, and that dataset size is the bottleneck for face synthesis. Except BigGAN and BigGAN-deep, which it ran from released models, the competing ImageNet numbers come from the original papers and could not be re-evaluated with the same code, and different implementations may resize ImageNet images differently. The atlas notes that for unconditional synthesis on aligned data the authors suggest conditioning on image coordinates, which the text proposes but does not evaluate. The atlas also notes that the sliding window depends on row-major ordering, and that the reported scores are best-of-k choices (faces: best of five top-k values; ImageNet: best top-k or top-p setting), which the paper states but does not list as a limitation. The paper does not list its compute cost as a limitation; its changelog states 45.8 days on a single A100 for the larger ImageNet model.",
+     "why_it_matters": "The paper presents a learned discrete tokenizer, trained with perceptual and adversarial losses, paired with an autoregressive transformer, and compares it directly with other codebook-based generators. The atlas editor selected it as a foundational precursor for the teaching path. It gives a concrete reference for the discrete-token line: strong first-stage compression so the transformer sees short sequences, and a sliding-window route to megapixel images that later tokenizer-plus-generator entries can be read against."
+    },
+    "changes": [
+     {
+      "finding": "ImageNet BigGAN comparison called 'not matched' and omitting dependence on rejection",
+      "action": "fixed",
+      "why": "Table 4 shows ours at acceptance 1.0 (FID 15.78) is worse than BigGAN (7.53) and BigGAN-deep (6.84), and both are unfiltered, so the pair is matched. The paper's claim of surpassing BigGAN depends on classifier rejection (7.35 at 0.25, 5.88 at 0.05), so I added that caveat."
+     },
+     {
+      "finding": "Semantic synthesis Table 2 comparison with SPADE incomplete",
+      "action": "fixed",
+      "why": "Table 2 gives ours 22.4/35.5 against SPADE 22.6/33.9 as originally reported and 23.9/35.7 recalculated by the authors (*). I now give all numbers, the COCO-Stuff win, and the ADE20K result that holds only against the recalculated figure."
+     },
+     {
+      "finding": "1.4B parameter count compared with VQVAE-2's 13.5B without noting scope",
+      "action": "fixed",
+      "why": "Table 8 defines '# params' as transformer parameters (c-IN big, 1400M), which excludes the VQGAN. The 13.5B is the paper's estimate from a third-party reimplementation [67]. I stated both."
+     },
+     {
+      "finding": "Method omits cross-entropy reconstruction loss for semantic layouts",
+      "action": "fixed",
+      "why": "Sec. 4.1 says the first stage for semantic layouts is trained with a cross-entropy reconstruction loss due to their discrete nature, so the perceptual-loss description needed this exception."
+     },
+     {
+      "finding": "Idea field lists pipeline steps instead of the central bet",
+      "action": "fixed",
+      "why": "The paper (Sec. 2 and Sec. C) argues that a powerful first stage capturing as much context as possible is critical, in contrast to the shallow VQVAE of ImageGPT. I reframed the idea around that claim."
+     },
+     {
+      "finding": "Limitations mixes atlas observations with paper concessions without labels",
+      "action": "fixed",
+      "why": "Best-of-k reporting, the row-major dependence and the unevaluated coordinate-conditioning suggestion are stated by the paper as facts or proposals, not conceded as limitations. I moved them into sentences labelled as atlas notes and kept the paper's own concessions attributed to the paper."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "limitations",
+      "problem": "The draft attributes the row-major dependence of the sliding window to 'the atlas'. Appendix F says it directly: 'our sliding-window approach depends on a row-major ordering'. This is the paper's own statement, so labelling it as an atlas observation misattributes it.",
+      "suggestion": "Move it into the paper-attributed part: 'Appendix F notes that the sliding-window approach depends on row-major ordering, and that row-major gives the lowest validation NLL of the six orderings tested.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "limitations",
+      "problem": "The draft calls the 45.8-day A100 run 'the larger ImageNet model'. The changelog says only 'the new model' (2.4M steps, batch 16 x 8 accumulation). It does not say the model is larger, and it does not name the Table 8 row.",
+      "suggestion": "Write: 'the changelog reports that the updated class-conditional ImageNet model trained for 2.4M steps, taking 45.8 days on a single A100.' Drop 'larger' unless it is stated.",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "The 1.4B-parameter ImageNet model is tied to 'Table 8, c-IN big' as if the paper made that link. The paper does not name the Table 4 model. The link is an inference from dim Z = 16384 and f = 16, and the draft presents it as fact.",
+      "suggestion": "Say it is inferred: 'the Table 4 model appears to be the c-IN (big) configuration in Table 8 (about 1.4B transformer parameters, excluding the VQGAN), given its 16384-entry codebook and f=16.' Also keep the paper's caveat that FIDs use 50k samples against the whole training split, so they are not comparable to the earlier-version numbers in Table 6.",
+      "severity": "nuance"
+     },
+     {
+      "field": "idea",
+      "problem": "The abstract and introduction frame the core contribution as combining the locality inductive bias of CNNs with the expressivity of transformers, using a CNN to learn a codebook of context-rich parts and a transformer to model their composition. The draft's idea states the 'powerful first stage is the critical component', which is a narrower claim taken from Sec. 2. The draft does not state the combination principle that the abstract leads with.",
+      "suggestion": "Reframe the idea around the paper's stated bet: 'CNNs supply the local inductive bias and a learned, perceptually rich discrete vocabulary, and transformers supply long-range modelling of how those parts compose, so high-resolution synthesis becomes feasible.' Keep the first-stage point as the supporting argument.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked every number in the evidence field against Tables 1, 2, 4, 5 and the Appendix F values. All match in value, variant, baseline and the caveats given. The mechanism descriptions (straight-through estimator, adaptive weight on the adversarial term, cross-entropy loss for semantic layouts, prepended conditioning tokens, a second VQGAN for spatial conditions, one attention layer at the lowest resolution) are correct. The limitations, including the FID-overfitting numbers 3.86/2.68 versus 10.2/9.6 and the StyleGAN2 3.8 versus 9.6, are supported. I found no numeric errors, no wrong mechanisms and no novelty claims that the paper's related work contradicts. The only issues are attribution and framing nuances. The draft is substantively sound."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "limitations",
+   "problem": "The draft attributes the row-major dependence of the sliding window to 'the atlas'. Appendix F says it directly: 'our sliding-window approach depends on a row-major ordering'. This is the paper's own statement, so labelling it as an atlas observation misattributes it.",
+   "suggestion": "Move it into the paper-attributed part: 'Appendix F notes that the sliding-window approach depends on row-major ordering, and that row-major gives the lowest validation NLL of the six orderings tested.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "limitations",
+   "problem": "The draft calls the 45.8-day A100 run 'the larger ImageNet model'. The changelog says only 'the new model' (2.4M steps, batch 16 x 8 accumulation). It does not say the model is larger, and it does not name the Table 8 row.",
+   "suggestion": "Write: 'the changelog reports that the updated class-conditional ImageNet model trained for 2.4M steps, taking 45.8 days on a single A100.' Drop 'larger' unless it is stated.",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "The 1.4B-parameter ImageNet model is tied to 'Table 8, c-IN big' as if the paper made that link. The paper does not name the Table 4 model. The link is an inference from dim Z = 16384 and f = 16, and the draft presents it as fact.",
+   "suggestion": "Say it is inferred: 'the Table 4 model appears to be the c-IN (big) configuration in Table 8 (about 1.4B transformer parameters, excluding the VQGAN), given its 16384-entry codebook and f=16.' Also keep the paper's caveat that FIDs use 50k samples against the whole training split, so they are not comparable to the earlier-version numbers in Table 6.",
+   "severity": "nuance"
+  },
+  {
+   "field": "idea",
+   "problem": "The abstract and introduction frame the core contribution as combining the locality inductive bias of CNNs with the expressivity of transformers, using a CNN to learn a codebook of context-rich parts and a transformer to model their composition. The draft's idea states the 'powerful first stage is the critical component', which is a narrower claim taken from Sec. 2. The draft does not state the combination principle that the abstract leads with.",
+   "suggestion": "Reframe the idea around the paper's stated bet: 'CNNs supply the local inductive bias and a learned, perceptually rich discrete vocabulary, and transformers supply long-range modelling of how those parts compose, so high-resolution synthesis becomes feasible.' Keep the first-stage point as the supporting argument.",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

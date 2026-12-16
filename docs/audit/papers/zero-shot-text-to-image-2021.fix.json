@@ -1,0 +1,104 @@
+{
+ "paper": "zero-shot-text-to-image-2021",
+ "tier": "landmark",
+ "started": "2026-12-16T13:36:30+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Trains a 12-billion-parameter autoregressive transformer on one stream of byte-pair-encoded (BPE, a subword text tokenizer) text tokens and discrete-VAE (dVAE, an autoencoder that turns images into discrete codes) image tokens, using 250 million internet image-text pairs. Without blur, its zero-shot FID on MS-COCO (a standard captioned-image benchmark; lower is better) is within 2 points of the best prior approach. The prior approaches are domain-specific models, while this model was never trained on the MS-COCO captions. It is nearly 40 FID points behind on CUB. It uses a two-stage procedure similar to Oord et al. (2017) and Razavi et al. (2019), which first learns a discrete image codebook and then learns a prior over text and image tokens.",
+    "explained": {
+     "before": "Prior text-to-image work built on DRAW (a recurrent VAE), GANs such as AttnGAN, DM-GAN and DF-GAN, an energy-based framework, and optimization through a pretrained cross-modal masked language model. Text-to-image generation had typically been evaluated on relatively small datasets such as MS-COCO and CUB-200 (Caltech-UCSD Birds 200). Progress came from architectural changes, auxiliary losses, and side information such as object part labels or segmentation masks.",
+     "problem": "Because text-to-image generation had typically been evaluated on small datasets, the authors asked whether dataset size and model size were the limiting factor of current approaches. Modeling raw pixels autoregressively needs too much memory at high resolution, and likelihood objectives tend to prioritize short-range dependencies, so much of the capacity would go to high-frequency detail instead of the structure that makes objects recognizable.",
+     "idea": "The bet is that scale drives generalization: a single autoregressive transformer over BPE text tokens and dVAE image tokens, trained at scale (12 billion parameters, 250 million web image-text pairs), can be competitive with previous domain-specific models when evaluated zero-shot. The authors find that scale can lead to improved generalization, both in zero-shot performance and in the range of capabilities that emerge from a single generative model.",
+     "method": "Stage 1 trains a discrete VAE that maps a 256x256 RGB image to a 32x32 grid of tokens from an 8192-entry codebook. It uses a gumbel-softmax relaxation (a differentiable approximation to sampling discrete codes), a logit-Laplace reconstruction likelihood (the log density of a distribution defined on (0, 1), used as the reconstruction term), and a KL penalty weight increased from 0 to 6.6 over the first 5,000 updates, which the authors found improves codebook usage and reconstruction. Stage 2 freezes the dVAE and trains a 12-billion-parameter sparse decoder-only transformer on up to 256 BPE text tokens followed by the 1024 image tokens. It uses row, column and convolutional attention masks, and the text loss is weighted 1/8 against 7/8 for the image loss. Training uses 16-bit mixed precision with per-resblock gradient scaling, parameter sharding, and PowerSGD gradient compression (a low-rank method for shrinking gradient messages between machines). At sampling time a pretrained contrastive model reranks candidates: N candidates are drawn and the top k by contrastive score are kept. Unless otherwise stated, N is 512 and temperature is 1, and Figure 3 uses the best of 512 for each sample from the model.",
+     "evidence": "In a best-of-five human vote against DF-GAN (a GAN-based text-to-image model) on MS-COCO captions, with the model evaluated zero-shot without temperature reduction (and 512-candidate reranking as the default), its sample was chosen as most realistic 90.0% of the time. In the same setup it was chosen as the image best matching a shared caption 93.3% of the time. Without blur, zero-shot FID on MS-COCO (Figure 9a) is within 2 points of the best prior approach, even though this model was never trained on the MS-COCO captions while the prior approaches are domain-specific models trained on the dataset. About 21% of MS-COCO validation images were found in the training data, and FID computed with and without them showed no significant change; FID uses a subset of 30,000 validation captions. Only after a Gaussian blur of radius 1, applied to both the validation images and the samples from the models to test the effect of the missing high-frequency detail, does the model have the best FID, by a margin of about 6 points. On CUB there is a nearly 40-point FID gap to the leading prior approach, with 12% overlap and no significant difference after removing overlapping images. Reranking improves FID and IS (Inception Score) on MS-COCO up to a sample size of 32, with diminishing returns after that. Qualitatively, with varying degrees of reliability, the samples suggest a rudimentary ability to compose unusual concepts, render text, and perform some zero-shot image-to-image translation.",
+     "limitations": "The paper states that the heavy dVAE compression leaves the model unable to produce high-frequency details. It does much worse on CUB, and the authors speculate that zero-shot is less likely to compare favorably on specialized distributions, leaving fine-tuning to future work. Variable binding, meaning which attribute goes with which object, is unreliable: a prompt for a hedgehog in a sweater walking a dog sometimes gives both animals in sweaters or a hedgehog walking a smaller hedgehog. The Figure 2 caption says composition works with varying degrees of reliability, and image-to-image translation works to a limited degree. The training data includes a fraction of MS-COCO validation images but none of the captions; the authors recomputed MS-COCO FID with and without the overlapping images and found no significant change.",
+     "why_it_matters": "It shows a two-stage design that learns a discrete image codebook and jointly models text and image tokens with an autoregressive transformer at scale, with human-evaluation and FID evidence. Its stated costs, namely lost high-frequency detail from heavy compression and a large gap on a specialized dataset like CUB, are weaknesses that later tokenizer and latent designs in the atlas can be compared against."
+    },
+    "changes": [
+     {
+      "finding": "explained.idea listed method steps instead of the paper's central bet about scale",
+      "action": "fixed",
+      "why": "The abstract, introduction and conclusion frame the work as a scale and generalization claim. The idea now states that bet and leaves the tokenization steps to the method field."
+     },
+     {
+      "finding": "The within-2-points FID and the 6-point lead were not tied to their conditions",
+      "action": "fixed",
+      "why": "The paper reports the within-2-points result in Figure 9(a) without blur. The best-FID margin of about 6 points appears only with a radius-1 Gaussian blur applied to both the validation images and the samples, which the paper uses to test the effect of missing high-frequency detail. The summary and evidence now say this."
+     },
+     {
+      "finding": "The zero-shot versus domain-specific setting asymmetry was not stated",
+      "action": "fixed",
+      "why": "The paper says the model is competitive with previous domain-specific models in a zero-shot fashion and had never been trained on the MS-COCO captions. The summary and evidence now state the asymmetry."
+     },
+     {
+      "finding": "The summary phrase 'scaled up for text-to-image generation' is not in the paper",
+      "action": "fixed",
+      "why": "The paper only says the two-stage procedure is similar to Oord et al. (2017) and Razavi et al. (2019). The summary now uses that wording and describes the two stages."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.method",
+      "problem": "Check 3 (mechanism) is incomplete. The draft says 'Unless otherwise stated, N is 512 and temperature is 1'. The paper says all samples use t=1 'except for Figure 2', which uses reduced temperature. The exception is omitted.",
+      "suggestion": "Add the exception: 'Unless otherwise stated, samples use temperature 1 (except Figure 2) and N=512 reranking.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "Check 2(d) caveats are missing for the human evaluation. The paper reports 1000 captions, five distinct Mechanical Turk workers per task, and one worker's answers disqualified for disagreement and fast answers. The draft gives only the percentages and the comparison to DF-GAN alone.",
+      "suggestion": "Add: 'Human evaluation used 1,000 MS-COCO captions with five Mechanical Turk workers per comparison; one worker was disqualified for disagreement and fast answers. It compares only against DF-GAN.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "The blur result is incomplete. The paper says the best FID holds with blur radius 1 (margin about 6 points), and the highest IS only holds at blur radius 2 or more. The draft omits the IS condition. The 'Only after' phrasing also reads as a stronger claim than the paper's wording ('with a slight blur of radius 1').",
+      "suggestion": "Use the paper's framing: 'With a slight blur of radius 1, the model achieves the best FID by about 6 points; it gets the highest IS only for blur radius of at least 2. The gap to other methods widens as blur increases.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.limitations",
+      "problem": "The MS-COCO overlap check (training data contains about 21% of MS-COCO validation images, FID unchanged with and without them) is a robustness check, not a limitation the paper states. It is listed under limitations without being labelled as such.",
+      "suggestion": "Move this sentence out of 'limitations' into evidence, or label it as a robustness check, since the paper presents it as evidence that overlap has no appreciable effect.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked the summary, before, problem, idea, method, evidence, limitations and why_it_matters fields against the paper text. Every number matches the paper: 12B parameters, 250M pairs, 8192 codebook, 32x32 grid, 256 text tokens, 1/8 and 7/8 loss weights, 6.6 KL weight, 5,000 updates, N=512, 90.0% and 93.3% human-eval figures, 21% overlap, 12% CUB overlap, 30,000-caption FID subset, about 6-point blur-1 margin, nearly 40-point CUB gap, and diminishing returns after 32 samples. The mechanisms are also correct: the dVAE is frozen in stage 2, the codebook is discrete, the transformer is decoder-only and sparse, and the objective is cross-entropy with gumbel-softmax in stage 1. No novelty claims (\"first\", \"only\", \"no prior\") appear, and the idea matches the paper's abstract and conclusion. I found no error-severity problems. Fixes are caveat completeness only."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "explained.method",
+   "problem": "Check 3 (mechanism) is incomplete. The draft says 'Unless otherwise stated, N is 512 and temperature is 1'. The paper says all samples use t=1 'except for Figure 2', which uses reduced temperature. The exception is omitted.",
+   "suggestion": "Add the exception: 'Unless otherwise stated, samples use temperature 1 (except Figure 2) and N=512 reranking.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.evidence",
+   "problem": "Check 2(d) caveats are missing for the human evaluation. The paper reports 1000 captions, five distinct Mechanical Turk workers per task, and one worker's answers disqualified for disagreement and fast answers. The draft gives only the percentages and the comparison to DF-GAN alone.",
+   "suggestion": "Add: 'Human evaluation used 1,000 MS-COCO captions with five Mechanical Turk workers per comparison; one worker was disqualified for disagreement and fast answers. It compares only against DF-GAN.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.evidence",
+   "problem": "The blur result is incomplete. The paper says the best FID holds with blur radius 1 (margin about 6 points), and the highest IS only holds at blur radius 2 or more. The draft omits the IS condition. The 'Only after' phrasing also reads as a stronger claim than the paper's wording ('with a slight blur of radius 1').",
+   "suggestion": "Use the paper's framing: 'With a slight blur of radius 1, the model achieves the best FID by about 6 points; it gets the highest IS only for blur radius of at least 2. The gap to other methods widens as blur increases.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.limitations",
+   "problem": "The MS-COCO overlap check (training data contains about 21% of MS-COCO validation images, FID unchanged with and without them) is a robustness check, not a limitation the paper states. It is listed under limitations without being labelled as such.",
+   "suggestion": "Move this sentence out of 'limitations' into evidence, or label it as a robustness check, since the paper presents it as evidence that overlap has no appreciable effect.",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

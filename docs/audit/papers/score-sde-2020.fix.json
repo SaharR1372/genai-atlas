@@ -1,0 +1,97 @@
+{
+ "paper": "score-sde-2020",
+ "tier": "landmark",
+ "started": "2026-12-16T13:18:09+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Score SDE (a continuous-time framework for score-based generative models) recasts score matching with Langevin dynamics (SMLD) and DDPM as discretizations of two continuous-time noising processes, the variance-exploding (VE) and variance-preserving (VP) SDEs. Generation runs the reverse-time SDE using only the learned score. The framework adds predictor-corrector samplers, a probability-flow ODE with exact likelihoods, and conditioning from a single unconditional model, which makes it a foundational precursor for the atlas's generation lines.",
+    "explained": {
+     "before": "Two families of noise-and-reverse generative models existed: score matching with Langevin dynamics (SMLD) and denoising diffusion probabilistic models (DDPM). Both used a finite set of noise scales and had their own sampling procedures. DDPM had recently been reported to give higher sample quality than SMLD.",
+     "problem": "The paper proposes a unified continuous-time framework that relates SMLD and DDPM. It presents predictor-corrector samplers, probability-flow ODE likelihoods and conditioning from an unconditional model as its additions. Its probability-flow derivation is inspired by Maoutsa et al. (2020).",
+     "idea": "Replace a fixed list of noise levels with one continuous noising process, and generate by running it backward using only the learned score, the gradient of the log data density. The two earlier methods, SMLD and DDPM, turn out to be discrete versions of this process.",
+     "method": "Score SDE trains a time-dependent score network with a continuous denoising score matching objective, weighted over times t. The VE SDE corresponds to SMLD and the VP SDE to DDPM. The paper also proposes a sub-VP SDE, inspired by the VP SDE, whose variance is always bounded by the VP SDE's. Samples come from general SDE solvers such as reverse diffusion and Euler-Maruyama, or from predictor-corrector samplers that add Langevin MCMC steps after each solver step. A probability flow ODE (a deterministic ordinary differential equation with the same marginals as the SDE) gives deterministic sampling, exact likelihood through the change-of-variables formula, and an encoding of data into latents. Conditioning adds the gradient of a time-dependent classifier, or an imputation rule, to the score of a single unconditional model. The architectures NCSN++ (best for VE) and DDPM++ (best for VP) are mostly based on the DDPM architecture of Ho et al. (2020). They add FIR up/downsampling, rescaled skip connections, BigGAN residual blocks, more residual blocks per resolution, and in some configurations progressive growing, with several components taken from StyleGAN-2. The paper also adds continuous-time training and doubled depth in the cont. and deep variants.",
+     "evidence": "On unconditional CIFAR-10 the best model, NCSN++ cont. (deep, VE), reaches FID 2.20 (lower is better) and Inception score 9.89 (higher is better). Prior unconditional entries in Table 3 include StyleGAN2-ADA at 2.92 FID and 9.83 IS, and DDPM at 3.17 FID and 9.46 IS. The paper also says this FID beats the previous best conditional model, StyleGAN2-ADA at 2.42 FID, without labels. That conditional model's Inception score of 10.14 is higher than 9.89. These numbers use the best-FID checkpoint over training with predictor-corrector samplers (Table 3). Table 2 instead uses the last checkpoint with ODE solvers. DDPM++ cont. (deep, sub-VP) reaches 2.99 bits/dim (lower is better) on uniformly dequantized CIFAR-10, averaged over five runs at the last checkpoint. The same table lists 3.28 for Residual Flow, 3.29 for Flow++ and 3.28 for the paper's own re-evaluation of the original DDPM. The paper says that, to its best knowledge, this is the highest likelihood on that task, and it compares only with models evaluated the same way. In Table 1 (mean and standard deviation over five runs), predictor-corrector sampling with 1000 predictor and 1000 corrector steps (PC1000) improves on predictor-only sampling with 1000 steps (P1000). PC1000 uses twice the score evaluations of P1000. At equal computation, the paper says PC1000 is typically better than predictor-only sampling with 2000 steps (P2000). P2000 relies on ad hoc interpolation between the 1000 trained noise scales (Appendix G). Table 1 uses linear interpolation and Table 4 uses rounding interpolation. The two give different numbers, but the general trend is kept. With a larger ODE solver tolerance, function evaluations drop by over 90% without affecting visual quality, shown on a 256-pixel CelebA-HQ face model. The paper also shows 1024x1024 CelebA-HQ samples, which it calls the first from a score-based model, and notes visible flaws such as facial symmetry. Class-conditional generation includes a plot of the noise-conditional classifier's accuracy across noise scales (Fig. 13), while the samples, and the imputation and colorization results, are visual only. Encodings from two differently built models are shown to be close on 16 CIFAR-10 images.",
+     "limitations": "The paper says its samplers are still slower than GANs on the same datasets, though it gives no number. It also says the breadth of samplers introduces many hyperparameters, which need better automatic selection and further study. It reports that probability-flow samples usually have worse FID than SDE samples when no corrector is used, and that ODE sampler quality for VE SDEs is much worse than for VP SDEs, especially for high-dimensional data. It also finds that VE SDEs give better sample quality but worse likelihood than VP and sub-VP SDEs, so practitioners likely need to try different SDEs for different domains and architectures. The VP architecture exploration skipped CelebA due to limited computing resources.",
+     "why_it_matters": "It is the continuous-time SDE and probability-flow ODE view that unifies SMLD and DDPM. It also contributes inference-time machinery built on one trained unconditional score model: predictor-corrector samplers, solver trade-offs, and conditioning by adding a gradient to the score. Class-conditional sampling also trains a time-dependent classifier, while imputation and colorization need no extra training. This makes it a natural starting point for the atlas's generation lines."
+    },
+    "changes": [
+     {
+      "finding": "PC1000 vs P2000 comparison omits the ad hoc interpolation caveat",
+      "action": "fixed",
+      "why": "Appendix G says P2000 needs 2000 noise scales, so the 1000 trained scales are interpolated ad hoc. Table 1 uses linear interpolation and Table 4 uses rounding. Performance differs but the trend holds. I added this to evidence."
+     },
+     {
+      "finding": "Limitations claim that DDPM++ was chosen on CIFAR-10 alone is the draft's inference",
+      "action": "fixed",
+      "why": "The paper only says CelebA experiments were skipped for VP due to limited computing resources. I kept that wording and dropped the inference."
+     },
+     {
+      "finding": "'Needs no retraining' overstates conditioning",
+      "action": "fixed",
+      "why": "Class-conditional sampling trains a separate time-dependent classifier (Section 5, Appendix I.1). Only the score model is unconditional and not retrained. I reworded why_it_matters to say so."
+     },
+     {
+      "finding": "Problem field makes unsupported claims about prior work lacking a unifying framework or those options",
+      "action": "fixed",
+      "why": "The paper only presents its framework and additions as proposals. I narrowed the field to the paper's framing and added that the probability-flow derivation is inspired by Maoutsa et al. (2020)."
+     },
+     {
+      "finding": "'Class-conditional... results are qualitative' omits the classifier accuracy curve",
+      "action": "fixed",
+      "why": "Fig. 13 plots the noise-conditional classifier's accuracy over noise scales. I added it and stated that the samples and the imputation and colorization results are visual only."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.evidence",
+      "problem": "The likelihood comparison is stated too broadly. The draft says the paper 'compares only with models evaluated the same way', but Table 2's note says the paper compares only with uniformly dequantized models, with one exception: the DDPM (L) and DDPM (L_simple) ELBO values, marked *, are on discrete data. The table also omits models evaluated with variational dequantization. The draft drops both the exception and the omission, so the reader cannot see that the comparison set is restricted and mixed.",
+      "suggestion": "Paper: 'We compute log-likelihoods on uniformly dequantized data, and only compare to models evaluated in the same way (omitting models evaluated with variational dequantization or discrete data), except for DDPM (L / L_simple) whose ELBO values (annotated with *) are reported on discrete data.' Reword to: the paper compares mainly with models evaluated under uniform dequantization; the DDPM ELBO rows (*) are on discrete data and are included as an exception.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "The paper attaches a caveat to the 2.99 bits/dim claim that the draft omits: the record is reached 'even without maximum likelihood training', because the model is trained with the continuous score-matching objective (Eq. 7), not with likelihood. The draft presents the number without this qualifier.",
+      "suggestion": "Add the paper's qualifier: 'DDPM++ cont. (deep, sub-VP) reaches 2.99 bits/dim on uniformly dequantized CIFAR-10 even without maximum likelihood training (it is trained with the continuous score-matching objective).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.method",
+      "problem": "The method sentence presents the continuous denoising score-matching objective as the training procedure for the reported models. The paper's architecture exploration and Table 1 use the original discrete SMLD and DDPM objectives (Eqs. 1 and 3). The continuous objective is used for the cont. and deep variants that produce the headline numbers (Table 3 cont.; Table 2 cont.). The draft does not say which objective each reported number uses.",
+      "suggestion": "Say that the continuous objective (Eq. 7) is the framework's proposed training objective, and that the architecture search (NCSN++ 2.45 FID, DDPM++ 2.78 FID) and Table 1 use the original discrete objectives. The continuous objective gives the 'cont.' models in Tables 2 and 3.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked every number in evidence against Tables 1, 2, 3 and 4 and the appendices. The values are correct: 2.20 FID and 9.89 IS for NCSN++ cont. (deep, VE); 2.92/9.83 for unconditional StyleGAN2-ADA; 3.17/9.46 for DDPM; 2.42/10.14 for conditional StyleGAN2-ADA; 2.99 bits/dim; and the 3.28, 3.29 and 3.28 NLL entries. The checkpoint-selection difference between Table 2 and Table 3 is stated correctly. The Table 1 vs Table 4 interpolation difference is correct. The novelty and priority claims do not overreach. The mechanisms (VE/SMLD, VP/DDPM, sub-VP bounded variance, probability-flow ODE, PC samplers, imputation without extra training) match the paper. The limitations section matches the paper's own statements. The findings are all nuance-level caveat issues, with no numeric or mechanism errors."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "explained.evidence",
+   "problem": "The likelihood comparison is stated too broadly. The draft says the paper 'compares only with models evaluated the same way', but Table 2's note says the paper compares only with uniformly dequantized models, with one exception: the DDPM (L) and DDPM (L_simple) ELBO values, marked *, are on discrete data. The table also omits models evaluated with variational dequantization. The draft drops both the exception and the omission, so the reader cannot see that the comparison set is restricted and mixed.",
+   "suggestion": "Paper: 'We compute log-likelihoods on uniformly dequantized data, and only compare to models evaluated in the same way (omitting models evaluated with variational dequantization or discrete data), except for DDPM (L / L_simple) whose ELBO values (annotated with *) are reported on discrete data.' Reword to: the paper compares mainly with models evaluated under uniform dequantization; the DDPM ELBO rows (*) are on discrete data and are included as an exception.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.evidence",
+   "problem": "The paper attaches a caveat to the 2.99 bits/dim claim that the draft omits: the record is reached 'even without maximum likelihood training', because the model is trained with the continuous score-matching objective (Eq. 7), not with likelihood. The draft presents the number without this qualifier.",
+   "suggestion": "Add the paper's qualifier: 'DDPM++ cont. (deep, sub-VP) reaches 2.99 bits/dim on uniformly dequantized CIFAR-10 even without maximum likelihood training (it is trained with the continuous score-matching objective).'",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.method",
+   "problem": "The method sentence presents the continuous denoising score-matching objective as the training procedure for the reported models. The paper's architecture exploration and Table 1 use the original discrete SMLD and DDPM objectives (Eqs. 1 and 3). The continuous objective is used for the cont. and deep variants that produce the headline numbers (Table 3 cont.; Table 2 cont.). The draft does not say which objective each reported number uses.",
+   "suggestion": "Say that the continuous objective (Eq. 7) is the framework's proposed training objective, and that the architecture search (NCSN++ 2.45 FID, DDPM++ 2.78 FID) and Table 1 use the original discrete objectives. The continuous objective gives the 'cont.' models in Tables 2 and 3.",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

@@ -1,7 +1,7 @@
 {
  "paper": "emu-edit-2023",
  "tier": "core",
- "started": "2026-12-12T19:04:25+00:00",
+ "started": "2026-12-16T13:41:18+00:00",
  "revise_model": "sonnet",
  "check_model": "haiku",
  "rounds": [
@@ -12,66 +12,46 @@
      "before": "Instruction editors such as InstructPix2Pix generated their own training data from GPT-3 instructions and Prompt-to-Prompt edited pairs, but that synthetic-only supervision left the resulting model struggling to execute instructions precisely, especially localized or compositional ones. MagicBrush added manually annotated real-image edits, but its target images all came from one tool, DALL-E 2's image editing platform, which bounded the diversity and edit types it could teach.",
      "problem": "Instruction-editing models generalize poorly to editing requests that sit even slightly outside their training distribution, failing especially on combined edits, spatial and counting instructions, and precise local changes.",
      "idea": "Treat instruction editing as one of many generative tasks, spanning region-based edits, free-form edits, and computer-vision recognition tasks such as detection and segmentation recast as image generation, and train a single model across all of them at once, using a learned embedding per task to steer generation toward the right kind of edit.",
-     "method": "Emu Edit is built on Emu, a latent diffusion model with a 16-channel VAE, so the edit is written in VAE latent space. It is a scaled-down version of Emu, whose U-Net has 2.8B parameters, and the paper does not give Emu Edit's own parameter count. The source image enters only through its latent, which is concatenated into the denoising network's input channels with the new weights zero-initialized, following InstructPix2Pix. The instruction text is encoded by CLIP ViT-L and T5 (the paper lists T5-XXL in Sec. 4.1 and T5-XL in Sec. 11) and enters through cross-attention. Sixteen task-embedding vectors, one per task, are learned jointly with the diffusion weights and injected both through cross-attention and by addition to the timestep embedding; at inference a fine-tuned Flan-T5-XL predicts which task embedding an instruction calls for. Multi-turn edits use a separate per-pixel thresholding rule, reverting a pixel to its prior value when the predicted change falls below 0.03, to limit drift across turns. The 10 million training pairs were synthesized per task with Prompt-to-Prompt, DINO and SAM masks, ControlNet-style conditioning, and Plug-and-Play DDIM inversion, after filtering out 70 percent of an initially larger pool. The mask blending belongs to this pair-generation step, not to the trained model's inference. For region-based tasks, edited regions were blended with the input at each denoising step using DINO- and SAM-derived masks, the edited latent times the mask plus the input latent times one minus the mask, while global edits used a blank mask.",
-     "evidence": "On the paper's own Emu Edit benchmark, 3,055 test samples across seven task categories (Table 6 test split), the model reaches a CLIP directional similarity of 0.109 against InstructPix2Pix's 0.078 on the same set. On the MagicBrush test set it reaches a CLIP directional similarity of 0.135 against the MagicBrush-trained baseline's 0.123. In human evaluation on the Emu Edit test set, raters preferred Emu Edit over InstructPix2Pix 77.33 percent of the time for text alignment and 76.71 percent for image faithfulness; against MagicBrush on the MagicBrush test set the figures are 59.54 percent and 60.39 percent. On the validation split of the Emu Edit benchmark, ablating task embeddings drops the directional CLIP score from 0.119 with the ground-truth task label, and 0.117 with a predicted label, down to 0.104 with none. In few-shot tests on held-out tasks with 1, 10 and 100 examples (Fig. 6, 10), task inversion was comparable to a full finetune, and for some tasks about 100 examples approach an expert trained on 100,000 examples. The paper's text gives no super-resolution numbers. The Scratch baseline was not trained on the multi-task dataset, while Task Inversion and Finetune were.",
-     "limitations": "The conclusion notes that counting objects and complex, highly detailed edits may need integration with a multimodal LLM, left to future work. The paper motivates task embeddings by saying that ambiguous or unusual instructions can leave the model unsure of the edit type. The atlas notes that at inference the model depends on a separate Flan-T5-XL classifier to predict the task, although Table 3 shows the predicted-task model close to the ground-truth one. On multi-turn editing, the paper says thresholding helps preserve image quality across turns (Fig. 12), while a large threshold value interferes with editing and gives poor edit quality.",
+     "method": "Emu Edit is built on Emu, a latent diffusion model with a 16-channel VAE, so the edit is written in VAE latent space. It is a scaled-down version of Emu, whose U-Net has 2.8B parameters, and the paper does not give Emu Edit's own parameter count. The source image enters only through its latent, which is concatenated into the denoising network's input channels with the new weights zero-initialized, following InstructPix2Pix. The instruction text is encoded by CLIP ViT-L and T5 (the paper lists T5-XXL in Sec. 4.1 and T5-XL in Sec. 11) and enters through cross-attention. Sixteen task-embedding vectors, one per task, are learned jointly with the diffusion weights and injected both through cross-attention and by addition to the timestep embedding; at inference a fine-tuned Flan-T5-XL predicts which task embedding an instruction calls for. Multi-turn edits use a separate per-pixel thresholding rule, reverting a pixel to its prior value when the predicted change falls below 0.03, to limit drift across turns. The 10 million training pairs were synthesized with a separate pipeline per task: Prompt-to-Prompt with DINO and SAM masks, Plug-and-Play with DDIM inversion for style, and inpainting and OCR pipelines for background and text tasks. For the image-to-image translation tasks, the conditioning maps (depth, segmentation, pose, normal, sketch) were generated following ControlNet. Filtering removed 70 percent of an initially larger pool. The mask blending belongs to this pair-generation step, not to the trained model's inference. In the grounded editing pipeline, used for Local, Add, Remove, Texture and Global pairs, during the first blend_s percent of the denoising steps each noisy generated image is replaced by the corresponding noisy version of the input image, which is meant to preserve structure. In the remaining steps the paper blends as x_t times m plus (1 minus m) times y_t, where x_t is the noisy edited image at step t and y_t is the noisy version of the input image. The masks m come from DINO and SAM for the region-based pairs, and Global pairs used a blank mask.",
+     "evidence": "On the paper's own Emu Edit benchmark, 3,055 test samples across seven task categories (Table 6 test split), the model reaches a CLIP directional similarity of 0.109 against InstructPix2Pix's 0.078 on the same set. This benchmark is author-built, curated by crowd workers from MagicBrush images. On the MagicBrush test set it reaches a CLIP directional similarity of 0.135 against the MagicBrush-trained baseline's 0.123. Null-Text Inversion, which is given ground-truth captions that the automatic metrics also use, scores higher on CLIP_out on the Emu Edit test set (0.236 against 0.231) and lower on L1 (0.075 against 0.094); the paper says Emu Edit outperforms the baselines on the automatic metrics apart from Null-Text Inversion. In human evaluation on the Emu Edit test set, raters preferred Emu Edit over InstructPix2Pix 77.33 percent of the time for text alignment and 76.71 percent for image faithfulness; against MagicBrush on the MagicBrush test set the figures are 59.54 percent and 60.39 percent. On the validation split of the Emu Edit benchmark, ablating task embeddings drops the directional CLIP score from 0.119 with the ground-truth task label, and 0.117 with a predicted label, down to 0.104 with none. In few-shot tests on held-out tasks, Sec. 5.5 says models were trained with 0, 1 and 100 examples, while the Fig. 6 and 10 captions say 1, 10 and 100. The few-shot results appear only as plots (Fig. 6, 10), with no tabulated numbers. The paper says task inversion was comparable to a full finetune, and that 100 samples nearly achieve expert-level performance against an expert trained on 100,000 examples. The introduction says this holds for some tasks. Super-resolution results appear only as plots (Fig. 10); the text gives no tabulated numbers for them. The Scratch baseline was not trained on the multi-task dataset, while Task Inversion and Finetune were.",
+     "limitations": "The paper has no limitations section. Its conclusion proposes integrating a multimodal LLM as future work, for editing tasks that need more intricate reasoning, such as counting objects, or complex, highly detailed edits. The paper notes that Null-Text Inversion is given ground-truth captions, which could give it an edge since the automatic metrics also rely on those captions. The atlas notes that the headline benchmark is author-built and that at inference the model depends on a separate Flan-T5-XL classifier to predict the task, although Table 3 shows the predicted-task model close to the ground-truth one.",
      "why_it_matters": "In this atlas, the entry is read as evidence that recognition tasks can help editing. Raters favored the full model over one trained without detect and segment tasks 60.0 percent (text alignment) and 60.2 percent (image faithfulness) on region-based edits, and over one trained without image-to-image tasks 58.0 and 60.1 percent on free-form edits. The authors hypothesize that recognition tasks sharpen localization and that image-to-image tasks help the model understand whole-image structure."
     },
     "changes": [
      {
-      "finding": "Wrong test-set size (2,087 vs Table 6 sum).",
+      "finding": "ControlNet-style conditioning listed as a pair-generation method",
       "action": "fixed",
-      "why": "Table 6 test counts sum to 3,055, so the entry now says 3,055 and cites the Table 6 test split."
+      "why": "The paper cites ControlNet only for generating conditioning maps for image-to-image translation tasks. The method now says that and lists the other task pipelines as the paper describes them."
      },
      {
-      "finding": "Human-preference numbers misattributed to MagicBrush baseline.",
+      "finding": "Evidence lacks caveats on author-built benchmark and Null-Text ground-truth captions",
       "action": "fixed",
-      "why": "In Table 2, 77.33/76.71 are Emu Edit vs InstructPix2Pix on the Emu Edit test set. 59.54/60.39 are vs MagicBrush on the MagicBrush test set. The sentence is now split by benchmark."
+      "why": "Added that the benchmark is author-built and that Null-Text, given ground-truth captions, beats Emu Edit on CLIP_out (0.236 vs 0.231) and L1 (0.075 vs 0.094) in Table 2, with the paper's own statement of the exception."
      },
      {
-      "finding": "Task-embedding ablation is on the validation set, caveat dropped.",
+      "finding": "Few-shot shot counts and near-expert claim",
       "action": "fixed",
-      "why": "Table 3 is the validation set of the benchmark, so the sentence now says validation split."
+      "why": "Sec. 5.5 says 0, 1 and 100 examples while the figure captions say 1, 10 and 100. Both are now stated, the results are marked as plot-only, and the near-expert wording follows the paper (100 samples in Sec. 5.5, some tasks in the introduction)."
      },
      {
-      "finding": "Super-resolution few-shot claim unsupported; Scratch caveat.",
+      "finding": "Misleading statement that the paper gives no super-resolution numbers",
       "action": "fixed",
-      "why": "The text gives no super-resolution numbers. It only says that for some tasks about 100 examples nearly match the expert. The caveat that Scratch was not trained on multi-task data is kept."
+      "why": "Fig. 10 plots super-resolution results; the sentence now says they appear only as plots with no tabulated numbers."
      },
      {
-      "finding": "2.8B parameter figure belongs to Emu's U-Net, not Emu Edit.",
+      "finding": "Limitations contains motivation and design-choice text rather than concessions",
       "action": "fixed",
-      "why": "Sec. 4.1 gives 2.8B for the Emu U-Net and Sec. 11 says Emu Edit is a scaled-down version, with no count given. The method now says this."
+      "why": "Removed the task-embedding motivation and the thresholding trade-off. Kept the conclusion's multimodal LLM future work, framed as such. Added the paper's Null-Text ground-truth-caption caveat, and labelled the author-built benchmark and Flan-T5 notes as the atlas's observations."
      },
      {
-      "finding": "Source-image CLIP ViT-L embedding via cross-attention is not in the paper; T5-XXL vs T5-XL inconsistency.",
+      "finding": "Blend steps scoped to region-based tasks",
       "action": "fixed",
-      "why": "CLIP ViT-L and T5 are text encoders. The image enters only through channel concatenation. The paper's T5-XXL (Sec. 4.1) and T5-XL (Sec. 11) mismatch is now flagged."
+      "why": "Sec. 7.2.1 describes the grounded editing pipeline for Local, Add, Remove, Texture and Global pairs, with a blank mask for Global. The method now scopes it that way."
      },
      {
-      "finding": "Mask blending described as runtime denoising step; global-edit contrast is data-generation detail.",
-      "action": "fixed",
-      "why": "The blending (Sec. 3.3, App. 7.2.1, 7.2.4) is part of training-pair generation, with blank masks for global edits. It was moved there and is no longer described as an inference constraint."
-     },
-     {
-      "finding": "'DALL-E 2's inpainting editor' is not in the paper.",
-      "action": "fixed",
-      "why": "Sec. 5.2 says 'DALLE-2 image editing platform', so the entry now uses that wording."
-     },
-     {
-      "finding": "Summary claim of poor generalization outside the taxonomy is not a paper claim.",
-      "action": "fixed",
-      "why": "The paper does not test this and claims few-shot adaptation to unseen tasks, so the sentence was replaced with the paper's task-embedding adaptation claim."
-     },
-     {
-      "finding": "Limitations are unlabeled atlas opinions; paper's stated limitation missing; multi-turn claim contradicts the paper.",
-      "action": "fixed",
-      "why": "The limitations now lead with the conclusion's multimodal-LLM and counting note. The classifier dependence is labelled as an atlas observation. The multi-turn point follows the paper. The locality line was dropped because it rested on data-generation detail."
-     },
-     {
-      "finding": "'Regularization' and 'early argument' framing in why_it_matters unsupported.",
-      "action": "fixed",
-      "why": "The paper only reports the Table 4 ablation and a localization hypothesis. The text is rewritten with those figures, phrased as the atlas's view, and the unsupported framing is removed."
+      "finding": "Affiliation 'Meta AI' should be 'GenAI, Meta' (orgs field)",
+      "action": "rejected",
+      "why": "The entry has no orgs field and the output format has none, so there is nothing to change. The entry text never names the affiliation."
      }
     ]
    },
@@ -79,112 +59,31 @@
     "verdict": "fix",
     "findings": [
      {
-      "field": "explained.method",
-      "problem": "Check 3 (mechanism). The draft says edited regions were blended with the input 'at each denoising step' using edited latent x m + input latent x (1-m). The paper (Sec. 7.2.1) says that for the first blend_s percent of steps each noisy generated image is replaced by the noisy version of the input image, and only in the remaining steps is the mask blending x_t·m + (1-m)·y_t applied, where y_t is the noisy input. The draft drops both the replacement phase and the noisy-latent detail.",
-      "suggestion": "Paper: 'In the first blend_s percent of the steps we replace each of the noisy generated images with the corresponding noisy version of the input images. In the rest of the steps we use blending', with blending defined as x_t·m + (1-m)·y_t, where x_t is the noisy edited image and y_t the noisy input at step t. Write the pair-generation blending in those terms, and state that it is part of data generation only.",
-      "severity": "error"
-     },
-     {
-      "field": "explained.method",
-      "problem": "Check 3/2. The draft says the thresholding rule reverts a pixel 'when the predicted change falls below 0.03'. The paper's rule uses the absolute RGB difference d = |c^{s+1} - c^s|_1, passed through a low-pass filter to give d̄, compared with α = 0.03. Nothing is predicted; the test is on the observed, filtered difference.",
-      "suggestion": "'Reverts a pixel to its previous-turn value when the low-pass-filtered absolute RGB change between turns is below α = 0.03 (Eq. 4).'",
-      "severity": "nuance"
-     },
-     {
-      "field": "explained.method",
-      "problem": "Check 3. 'ControlNet-style conditioning' is attributed to the pair pipeline generally. The paper only says that for image-to-image translation tasks (depth, segmentation, pose, normal, sketch) it 'follow[s] [30]' (ControlNet) to generate those maps. It is not a stated conditioning method for the other tasks.",
-      "suggestion": "'...and, for image-to-image translation tasks, control-map generation following ControlNet [30]'.",
-      "severity": "nuance"
-     },
-     {
       "field": "explained.evidence",
-      "problem": "Check 2(d). The few-shot setting is stated as 1, 10 and 100 examples, which matches the Fig. 6 and Fig. 10 captions. The Sec. 5.5 text says 0, 1 and 100 examples. The paper is inconsistent here and the draft does not flag it. Also, 'nearly matches an expert' is stated for 100 samples in general in the text, and the draft narrows it to 'some tasks' without noting the source of that restriction.",
-      "suggestion": "Note the inconsistency: 'Sec. 5.5 text lists 0, 1 and 100 examples; Fig. 6 and 10 captions list 1, 10 and 100.' Keep the claim as 'the paper says 100 samples nearly achieve expert-level performance'.",
+      "problem": "Check 2(b)/(d): the draft says '3,055 test samples across seven task categories (Table 6 test split)'. Table 6 reports 'Number of images per task and split', not samples, and it lists a 'Color' category where the paper's benchmark text lists 'Texture' among its seven categories (Sec. 5.2). The draft repeats the seven-category framing without noting this inconsistency in the paper.",
+      "suggestion": "Say 'Table 6 lists 3,055 test images across seven task rows (the table labels one row Color, while Sec. 5.2 names the seven categories with Texture)'. Keep the author-built caveat.",
       "severity": "nuance"
      },
      {
-      "field": "explained.evidence",
-      "problem": "Check 2(d). The MagicBrush comparison (0.135 vs 0.123 CLIP_dir, 59.54/60.39 human) is on the MagicBrush test set, where the MagicBrush baseline was trained on the MagicBrush data. The draft does not mention that this makes the baseline in-distribution. The Emu Edit benchmark is also the authors' own benchmark; the draft says 'the paper's own', but does not carry over the paper's note that automatic metrics for the text-based baselines use ground-truth captions.",
-      "suggestion": "Add: 'MagicBrush was trained on MagicBrush data, so this comparison is in-distribution for the baseline. The Emu Edit benchmark is the authors' own. Authors note that the caption-based baselines (PnP, Null-Text) receive ground-truth captions, which the automatic metrics also use.'",
+      "field": "explained.method",
+      "problem": "Check 3 / completeness: the 10M-pair pipeline is described without the step that creates every instruction, the dialogue-optimized Llama 2 70B with per-task in-context prompting (Sec. 3.2, 7.1), which the paper says it used to avoid single-agent bias. The mask description also says masks 'come from DINO and SAM for the region-based pairs', but Sec. 7.2.2 also uses dilated/Gaussian-blurred masks and DINO bounding boxes, and Add masks are taken from the generated output image.",
+      "suggestion": "Add: 'Instructions and edited-object names were generated by a dialogue-tuned Llama 2 70B using task-specific in-context prompts (Sec. 3.2).' and change the mask sentence to 'masks come from DINO and SAM, with dilated and bounding-box variants; for Add, the mask is extracted from the generated output image.'",
       "severity": "nuance"
      },
      {
-      "field": "explained.limitations",
-      "problem": "Check 5. The paper has no limitations section. The field mostly lists findings (the multi-turn thresholding result, the task-embedding motivation) rather than concessions. Two caveats the paper states are missing: the multi-task versus expert ablation was trained for half the steps of the full model, and the Fig. 6 and Table 4 results are small-sample or aggregated comparisons. The atlas's observation about the Flan-T5-XL classifier is labelled as the atlas's note, which is allowed.",
-      "suggestion": "Separate the paper's stated limitation (counting and highly detailed edits may benefit from a multimodal LLM; the conclusion calls this future work) from the atlas's own observations. Add the half-step training caveat for the expert ablation. Move the thresholding result out of 'limitations' into a findings note.",
+      "field": "explained.method",
+      "problem": "Check 3 (mechanism wording): the multi-turn rule is described as reverting a pixel 'when the predicted change falls below 0.03'. The paper's Eq. 4 thresholds the measured, low-pass-filtered absolute difference between the output and input images (d-bar < alpha, alpha = 0.03). Nothing is predicted.",
+      "suggestion": "Write: 'a pixel is reverted to the input value when the low-pass-filtered absolute difference between the new output and the previous turn's image is below alpha = 0.03 (Eq. 4).'",
       "severity": "nuance"
      },
      {
       "field": "explained.before",
-      "problem": "Check 2/1. 'Its target images all came from one tool.' The paper says annotators were directed to use the DALL-E 2 editing platform to generate the edited images. This is supported, but 'all' is stronger than the paper's wording about the benchmark's bias.",
-      "suggestion": "'Annotators were directed to use the DALL-E 2 editing platform to generate the edited images, which biases it toward instructions DALL-E 2 can follow.'",
+      "problem": "Check 4/2: 'that synthetic-only supervision left the resulting model struggling' states a causal explanation the paper does not make. The paper says InstructPix2Pix-type models 'still struggle' and that synthetic datasets 'often lack in diversity or quality'; it does not attribute the struggle solely to synthetic-only supervision. Similarly, 'all came from one tool' overstates the paper's point, which is that annotators were directed to use DALL-E 2, which biases instructions toward what it can follow.",
+      "suggestion": "Use the paper's wording: 'publicly available synthetic datasets often lack in diversity or quality' and 'MagicBrush annotators were directed to use the DALL-E 2 editing platform, which biases the benchmark toward instructions that tool can follow.'",
       "severity": "nuance"
      }
     ],
-    "notes": "Checked novelty claims (none in the draft), every number in evidence against Tables 2, 3, 4 and 6 (all match, and 3,055 is the correct Table 6 test total), the task-embedding and few-shot mechanisms, and the Flan-T5 and T5 details (the T5-XXL/T5-XL inconsistency is correctly flagged). The main error is the description of the pair-generation blending schedule. Other findings are wording and caveat completeness issues. No unsupported affiliations, release, or venue claims were found."
-   }
-  },
-  {
-   "revision": {
-    "summary": "Trains one editor across region-based edits, free-form edits and recognition tasks such as detection and segmentation recast as generation, steering between them with learned task embeddings. It adapts to new tasks by learning only a new task embedding with the model frozen.",
-    "explained": {
-     "before": "Instruction editors such as InstructPix2Pix generated their own training data from GPT-3 instructions and Prompt-to-Prompt edited pairs, but that synthetic-only supervision left the resulting model struggling to execute instructions precisely, especially localized or compositional ones. MagicBrush added manually annotated real-image edits, but its target images all came from one tool, DALL-E 2's image editing platform, which bounded the diversity and edit types it could teach.",
-     "problem": "Instruction-editing models generalize poorly to editing requests that sit even slightly outside their training distribution, failing especially on combined edits, spatial and counting instructions, and precise local changes.",
-     "idea": "Treat instruction editing as one of many generative tasks, spanning region-based edits, free-form edits, and computer-vision recognition tasks such as detection and segmentation recast as image generation, and train a single model across all of them at once, using a learned embedding per task to steer generation toward the right kind of edit.",
-     "method": "Emu Edit is built on Emu, a latent diffusion model with a 16-channel VAE, so the edit is written in VAE latent space. It is a scaled-down version of Emu, whose U-Net has 2.8B parameters, and the paper does not give Emu Edit's own parameter count. The source image enters only through its latent, which is concatenated into the denoising network's input channels with the new weights zero-initialized, following InstructPix2Pix. The instruction text is encoded by CLIP ViT-L and T5 (the paper lists T5-XXL in Sec. 4.1 and T5-XL in Sec. 11) and enters through cross-attention. Sixteen task-embedding vectors, one per task, are learned jointly with the diffusion weights and injected both through cross-attention and by addition to the timestep embedding; at inference a fine-tuned Flan-T5-XL predicts which task embedding an instruction calls for. Multi-turn edits use a separate per-pixel thresholding rule, reverting a pixel to its prior value when the predicted change falls below 0.03, to limit drift across turns. The 10 million training pairs were synthesized per task with Prompt-to-Prompt, DINO and SAM masks, ControlNet-style conditioning, and Plug-and-Play DDIM inversion, after filtering out 70 percent of an initially larger pool. The mask blending belongs to this pair-generation step, not to the trained model's inference. For region-based tasks, during the first blend_s percent of the denoising steps each noisy generated image is replaced by the corresponding noisy version of the input image, which is meant to preserve structure. In the remaining steps the paper blends with DINO- and SAM-derived masks as x_t times m plus (1 minus m) times y_t, where x_t is the noisy edited image at step t and y_t is the noisy version of the input image. Global edits used a blank mask.",
-     "evidence": "On the paper's own Emu Edit benchmark, 3,055 test samples across seven task categories (Table 6 test split), the model reaches a CLIP directional similarity of 0.109 against InstructPix2Pix's 0.078 on the same set. On the MagicBrush test set it reaches a CLIP directional similarity of 0.135 against the MagicBrush-trained baseline's 0.123. In human evaluation on the Emu Edit test set, raters preferred Emu Edit over InstructPix2Pix 77.33 percent of the time for text alignment and 76.71 percent for image faithfulness; against MagicBrush on the MagicBrush test set the figures are 59.54 percent and 60.39 percent. On the validation split of the Emu Edit benchmark, ablating task embeddings drops the directional CLIP score from 0.119 with the ground-truth task label, and 0.117 with a predicted label, down to 0.104 with none. In few-shot tests on held-out tasks with 1, 10 and 100 examples (Fig. 6, 10), task inversion was comparable to a full finetune, and for some tasks about 100 examples approach an expert trained on 100,000 examples. The paper's text gives no super-resolution numbers. The Scratch baseline was not trained on the multi-task dataset, while Task Inversion and Finetune were.",
-     "limitations": "The conclusion notes that counting objects and complex, highly detailed edits may need integration with a multimodal LLM, left to future work. The paper motivates task embeddings by saying that ambiguous or unusual instructions can leave the model unsure of the edit type. The atlas notes that at inference the model depends on a separate Flan-T5-XL classifier to predict the task, although Table 3 shows the predicted-task model close to the ground-truth one. On multi-turn editing, the paper says thresholding helps preserve image quality across turns (Fig. 12), while a large threshold value interferes with editing and gives poor edit quality.",
-     "why_it_matters": "In this atlas, the entry is read as evidence that recognition tasks can help editing. Raters favored the full model over one trained without detect and segment tasks 60.0 percent (text alignment) and 60.2 percent (image faithfulness) on region-based edits, and over one trained without image-to-image tasks 58.0 and 60.1 percent on free-form edits. The authors hypothesize that recognition tasks sharpen localization and that image-to-image tasks help the model understand whole-image structure."
-    },
-    "changes": [
-     {
-      "finding": "Method described mask blending as applied at each denoising step on latents, omitting the initial replacement phase and the noisy-latent detail.",
-      "action": "fixed",
-      "why": "Sec. 7.2.1 says that in the first blend_s percent of steps the noisy generated images are replaced by the noisy input versions, and blending x_t·m + (1-m)·y_t (noisy edited and noisy input) is used only in the remaining steps. The entry now says this and keeps it as part of data generation only."
-     }
-    ]
-   },
-   "check": {
-    "verdict": "fix",
-    "findings": [
-     {
-      "field": "evidence",
-      "problem": "Checked every number against Tables 2, 3, 4, 6 and the text. All values match the paper (CLIP_dir 0.109 vs 0.078; 0.135 vs 0.123; human 77.33/76.71 and 59.54/60.39; Table 3 0.104/0.117/0.119; Table 4 60.0/60.2 and 58.0/60.1; Table 6 sums to 3,055). No error. However, the draft does not mention that the Emu Edit benchmark's inputs come from the MagicBrush (MS-COCO) images, and that the paper's own text describes 0, 1 and 100 few-shot examples (Sec. 5.5) while the Fig. 6 caption says 1, 10 and 100. The draft silently uses the figure version.",
-      "suggestion": "Add that the Emu Edit benchmark reuses MagicBrush input images and is the authors' own benchmark. Note that Sec. 5.5 text says 0, 1, 100 examples while Fig. 6 caption says 1, 10, 100.",
-      "severity": "nuance"
-     },
-     {
-      "field": "method",
-      "problem": "The data-pipeline description is incomplete relative to Sec. 3 and 7. It omits that instructions come from Llama 2 70B in-context generation, that Background uses an inpainting model, that Text Editing uses OCR (PP-OCR), and that Color uses photometric and blur filters. It also omits filtering by the task predictor and by CLIP, depth-L1 and detectors.",
-      "suggestion": "Name the Llama 2 70B instruction generator and the per-task tools (inpainting for Background, OCR for Text, filters for Color, ControlNet-style maps for image-to-image), and list the filtering steps (task predictor, CLIP, depth L1, detector checks).",
-      "severity": "nuance"
-     },
-     {
-      "field": "method",
-      "problem": "The blending description is narrowed beyond the paper. The blend_s replacement rule in Sec. 7.2.1 belongs to the general mask-based attention control, which the paper also applies to Global with a blank mask, not only to region-based tasks. The mask is also not always DINO/SAM: Sec. 7.2.2 uses three mask types (DINO+SAM precise, dilated and Gaussian-blurred, and DINO bounding box).",
-      "suggestion": "Say that mask-based attention control (Sec. 7.2.1) uses the blend_s replacement and blending for region-based and global edits. Say that masks come from DINO+SAM, dilated/blurred versions, or DINO bounding boxes, with the best output chosen by filtering.",
-      "severity": "nuance"
-     },
-     {
-      "field": "method",
-      "problem": "The thresholding rule is described as reverting when the 'predicted change' is below 0.03. The paper (Eq. 4) thresholds an observed, low-pass-filtered absolute difference between the new output and the previous input, not a predicted change.",
-      "suggestion": "Replace 'predicted change' with 'the low-pass-filtered absolute RGB difference between the new output and the previous input' and keep alpha = 0.03.",
-      "severity": "nuance"
-     },
-     {
-      "field": "before",
-      "problem": "The draft attributes InstructPix2Pix's weakness causally to 'synthetic-only supervision'. The paper only says its synthetic datasets 'often lack in diversity or quality' and that IP2P struggles; it does not make that attribution. Also, 'its target images all came from one tool' generalizes the paper's statement that annotators were directed to use the DALL-E 2 platform, which it says biases the benchmark.",
-      "suggestion": "Use the paper's framing: synthetic datasets 'often lack in diversity or quality', and MagicBrush annotators were directed to use the DALL-E 2 editing platform, which 'biases' it toward instructions that tool can follow.",
-      "severity": "nuance"
-     },
-     {
-      "field": "limitations",
-      "problem": "The paper has no explicit limitations section. The draft's 'limitations' field includes a sentence about task embeddings that is the paper's motivation, not a stated limitation. It also has no statement that these are the atlas's observations, which the draft's own 'atlas notes' sentence partly signals.",
-      "suggestion": "Label the paper as having no dedicated limitations section. Move the task-embedding sentence to method or idea as motivation, and keep the conclusion's multimodal-LLM future-work remark as the paper's only stated limitation.",
-      "severity": "nuance"
-     }
-    ],
-    "notes": "I checked the draft against the paper text in order. No error-severity findings: every number in evidence and why_it_matters matches the paper's tables and text with the right variant, baseline and setting, and the caveats about the authors' own benchmark and the Scratch baseline are kept. No novelty or priority claims appear in the draft, so Check 1 raises nothing. The mechanisms (frozen vs trained, zero-initialized image-channel concatenation, task embeddings via cross-attention plus timestep addition, Flan-T5-XL task predictor, 2.8B U-Net belonging to Emu) match the paper. The findings are nuance-level hedges and completeness points. Verdict is fix only because of those nuance items."
+    "notes": "Checked every number in evidence against Tables 2, 3, 4, 6 and the few-shot text: the CLIP_dir, CLIP_out, L1, human-preference, ablation, and Table 6 sum (3,055) values are all correct. The draft also correctly flags the 0/1/100 vs 1/10/100 few-shot inconsistency and the T5-XXL vs T5-XL discrepancy. Mechanisms checked: 16-channel VAE, zero-initialized concatenated image channels, task embeddings via cross-attention plus timestep addition, Flan-T5-XL task predictor, blend schedule, blank mask for Global, and the 2.8B U-Net attribution to Emu are all faithful. No novelty claims appear in the draft. Limitations are consistent with the paper's conclusion, and the atlas-observation sentence is labelled as such. No hard errors found; the findings are wording and completeness issues."
    }
   }
  ],
@@ -192,39 +91,27 @@
  "outcome": "written",
  "left": [
   {
-   "field": "evidence",
-   "problem": "Checked every number against Tables 2, 3, 4, 6 and the text. All values match the paper (CLIP_dir 0.109 vs 0.078; 0.135 vs 0.123; human 77.33/76.71 and 59.54/60.39; Table 3 0.104/0.117/0.119; Table 4 60.0/60.2 and 58.0/60.1; Table 6 sums to 3,055). No error. However, the draft does not mention that the Emu Edit benchmark's inputs come from the MagicBrush (MS-COCO) images, and that the paper's own text describes 0, 1 and 100 few-shot examples (Sec. 5.5) while the Fig. 6 caption says 1, 10 and 100. The draft silently uses the figure version.",
-   "suggestion": "Add that the Emu Edit benchmark reuses MagicBrush input images and is the authors' own benchmark. Note that Sec. 5.5 text says 0, 1, 100 examples while Fig. 6 caption says 1, 10, 100.",
+   "field": "explained.evidence",
+   "problem": "Check 2(b)/(d): the draft says '3,055 test samples across seven task categories (Table 6 test split)'. Table 6 reports 'Number of images per task and split', not samples, and it lists a 'Color' category where the paper's benchmark text lists 'Texture' among its seven categories (Sec. 5.2). The draft repeats the seven-category framing without noting this inconsistency in the paper.",
+   "suggestion": "Say 'Table 6 lists 3,055 test images across seven task rows (the table labels one row Color, while Sec. 5.2 names the seven categories with Texture)'. Keep the author-built caveat.",
    "severity": "nuance"
   },
   {
-   "field": "method",
-   "problem": "The data-pipeline description is incomplete relative to Sec. 3 and 7. It omits that instructions come from Llama 2 70B in-context generation, that Background uses an inpainting model, that Text Editing uses OCR (PP-OCR), and that Color uses photometric and blur filters. It also omits filtering by the task predictor and by CLIP, depth-L1 and detectors.",
-   "suggestion": "Name the Llama 2 70B instruction generator and the per-task tools (inpainting for Background, OCR for Text, filters for Color, ControlNet-style maps for image-to-image), and list the filtering steps (task predictor, CLIP, depth L1, detector checks).",
+   "field": "explained.method",
+   "problem": "Check 3 / completeness: the 10M-pair pipeline is described without the step that creates every instruction, the dialogue-optimized Llama 2 70B with per-task in-context prompting (Sec. 3.2, 7.1), which the paper says it used to avoid single-agent bias. The mask description also says masks 'come from DINO and SAM for the region-based pairs', but Sec. 7.2.2 also uses dilated/Gaussian-blurred masks and DINO bounding boxes, and Add masks are taken from the generated output image.",
+   "suggestion": "Add: 'Instructions and edited-object names were generated by a dialogue-tuned Llama 2 70B using task-specific in-context prompts (Sec. 3.2).' and change the mask sentence to 'masks come from DINO and SAM, with dilated and bounding-box variants; for Add, the mask is extracted from the generated output image.'",
    "severity": "nuance"
   },
   {
-   "field": "method",
-   "problem": "The blending description is narrowed beyond the paper. The blend_s replacement rule in Sec. 7.2.1 belongs to the general mask-based attention control, which the paper also applies to Global with a blank mask, not only to region-based tasks. The mask is also not always DINO/SAM: Sec. 7.2.2 uses three mask types (DINO+SAM precise, dilated and Gaussian-blurred, and DINO bounding box).",
-   "suggestion": "Say that mask-based attention control (Sec. 7.2.1) uses the blend_s replacement and blending for region-based and global edits. Say that masks come from DINO+SAM, dilated/blurred versions, or DINO bounding boxes, with the best output chosen by filtering.",
+   "field": "explained.method",
+   "problem": "Check 3 (mechanism wording): the multi-turn rule is described as reverting a pixel 'when the predicted change falls below 0.03'. The paper's Eq. 4 thresholds the measured, low-pass-filtered absolute difference between the output and input images (d-bar < alpha, alpha = 0.03). Nothing is predicted.",
+   "suggestion": "Write: 'a pixel is reverted to the input value when the low-pass-filtered absolute difference between the new output and the previous turn's image is below alpha = 0.03 (Eq. 4).'",
    "severity": "nuance"
   },
   {
-   "field": "method",
-   "problem": "The thresholding rule is described as reverting when the 'predicted change' is below 0.03. The paper (Eq. 4) thresholds an observed, low-pass-filtered absolute difference between the new output and the previous input, not a predicted change.",
-   "suggestion": "Replace 'predicted change' with 'the low-pass-filtered absolute RGB difference between the new output and the previous input' and keep alpha = 0.03.",
-   "severity": "nuance"
-  },
-  {
-   "field": "before",
-   "problem": "The draft attributes InstructPix2Pix's weakness causally to 'synthetic-only supervision'. The paper only says its synthetic datasets 'often lack in diversity or quality' and that IP2P struggles; it does not make that attribution. Also, 'its target images all came from one tool' generalizes the paper's statement that annotators were directed to use the DALL-E 2 platform, which it says biases the benchmark.",
-   "suggestion": "Use the paper's framing: synthetic datasets 'often lack in diversity or quality', and MagicBrush annotators were directed to use the DALL-E 2 editing platform, which 'biases' it toward instructions that tool can follow.",
-   "severity": "nuance"
-  },
-  {
-   "field": "limitations",
-   "problem": "The paper has no explicit limitations section. The draft's 'limitations' field includes a sentence about task embeddings that is the paper's motivation, not a stated limitation. It also has no statement that these are the atlas's observations, which the draft's own 'atlas notes' sentence partly signals.",
-   "suggestion": "Label the paper as having no dedicated limitations section. Move the task-embedding sentence to method or idea as motivation, and keep the conclusion's multimodal-LLM future-work remark as the paper's only stated limitation.",
+   "field": "explained.before",
+   "problem": "Check 4/2: 'that synthetic-only supervision left the resulting model struggling' states a causal explanation the paper does not make. The paper says InstructPix2Pix-type models 'still struggle' and that synthetic datasets 'often lack in diversity or quality'; it does not attribute the struggle solely to synthetic-only supervision. Similarly, 'all came from one tool' overstates the paper's point, which is that annotators were directed to use DALL-E 2, which biases instructions toward what it can follow.",
+   "suggestion": "Use the paper's wording: 'publicly available synthetic datasets often lack in diversity or quality' and 'MagicBrush annotators were directed to use the DALL-E 2 editing platform, which biases the benchmark toward instructions that tool can follow.'",
    "severity": "nuance"
   }
  ],

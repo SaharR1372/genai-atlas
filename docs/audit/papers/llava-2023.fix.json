@@ -1,67 +1,57 @@
 {
  "paper": "llava-2023",
  "tier": "landmark",
- "started": "2026-12-12T09:07:04+00:00",
+ "started": "2026-12-16T13:14:37+00:00",
  "revise_model": "sonnet",
  "check_model": "haiku",
  "rounds": [
   {
    "revision": {
-    "summary": "Connects a frozen CLIP ViT-L/14 encoder to a Vicuna LLM through one trainable linear projection, and trains on GPT-4-generated visual instruction data. The paper calls this projection simple and lightweight and leaves more sophisticated connectors to future work.",
+    "summary": "Connects a frozen CLIP ViT-L/14 encoder to a Vicuna LLM through one trainable linear projection, and trains on GPT-4-generated visual instruction data. The projection is trained alone in stage 1 with the LLM frozen, then the projection and the LLM are fine-tuned end-to-end in stage 2 while the vision encoder stays frozen. The paper calls this projection simple and lightweight and leaves more sophisticated connectors to future work.",
     "explained": {
-     "before": "Prior work connected vision and language through more elaborate machinery, Flamingo's gated cross-attention layers and BLIP-2's Q-former, and separately, text-only instruction tuning had already shown that models like InstructGPT and FLAN generalize far better to new tasks once tuned on instruction-following data. Multimodal models such as Flamingo, BLIP-2, KOSMOS-1, and LLaMA-Adapter showed strong visual transfer but were not explicitly instruction-tuned on vision-language instruction data, and no large multimodal instruction-following dataset existed to tune one on.",
-     "problem": "There was no large-scale multimodal instruction-following dataset, and building one by human annotation is slow and hard to specify well, so no general-purpose visual assistant that follows open-ended human instructions about an image existed.",
+     "before": "Prior work connected vision and language through more elaborate machinery, Flamingo's gated cross-attention layers and BLIP-2's Q-former, and separately, text-only instruction tuning had already been shown to improve the zero- and few-shot generalization of LLMs such as InstructGPT and FLAN-T5. Multimodal models such as Flamingo, BLIP-2, KOSMOS-1, and LLaMA-Adapter showed promising task transfer but were not explicitly tuned with vision-language instruction data, and the available amount of multimodal instruction-following data was limited. System-level agents such as Visual ChatGPT and MM-REACT coordinate separate models through an LLM, whereas this paper focuses on a single end-to-end trained model.",
+     "problem": "The amount of multimodal instruction-following data was limited, and building it by human annotation is time-consuming and less well-defined, so instruction tuning remained less explored in the multimodal field and open-ended human instructions about an image were not handled by a single end-to-end trained model.",
      "idea": "Use a language-only GPT-4, which never sees the image itself, to synthesize multimodal instruction-following data by feeding it symbolic textual surrogates of the image, namely captions describing the scene and bounding boxes localizing objects and their spatial relations, then instruction-tune a vision-language model on the result.",
-     "method": "A frozen pretrained CLIP ViT-L/14 vision encoder produces grid visual features Zv, which a single trainable linear projection matrix W maps into Hv, tokens with the same dimensionality as the language model's word embeddings, so the image contributes tokens directly into the LLM's input sequence rather than through cross-attention. The language model is Vicuna (LLaMA-based, chosen for the best instruction-following among public checkpoints). Training has two stages. In stage one, feature alignment pretraining, both the vision encoder and the LLM are kept fully frozen and only the projection matrix W is trained, on 595K filtered CC3M image-caption pairs turned into simple question-caption pairs. In stage two, end-to-end instruction tuning, the vision encoder stays frozen but both the projection matrix and the LLM weights are now updated, on 158K generated multimodal instruction samples covering conversation, detailed description, and complex reasoning. ScienceQA results use a separate fine-tuning run on ScienceQA training data. The paper calls this single linear projection simple and lightweight, in contrast to Flamingo's gated cross-attention and BLIP-2's Q-former, and leaves more sophisticated connectors as future work.",
-     "evidence": "The 158K instruction dataset splits into 58K conversation samples, 23K detailed description samples, and 77K complex reasoning samples, generated with GPT-4 rather than ChatGPT because GPT-4 gave consistently higher-quality data including better spatial reasoning. On LLaVA-Bench (COCO), a 90-question author-built benchmark, the model scores 85.1% relative to a text-only GPT-4 given ground-truth captions and boxes; without instruction tuning it scores 21.5%. On ScienceQA, LLaVA alone reaches 90.92% accuracy, and combining it with GPT-4 in a judge ensemble reaches 92.53%, a new state of the art at the time versus the prior 91.68% from MM-CoT-Large. Removing the pretraining stage and training from scratch drops ScienceQA accuracy to 85.81%.",
-     "limitations": "The paper calls itself an initial step in visual instruction tuning that mainly focuses on real-life tasks. It concedes the projection scheme is a deliberately simple, lightweight choice and leaves more sophisticated connection architectures as future work. It reports that LLaVA sometimes answers yes about absent objects, such as strawberry-flavored yogurt in a fridge without any, which it reads as perceiving the image as a bag of patches, and that tasks needing broad knowledge, multilingual understanding, or high-resolution detail remain hard (Table 6). On ScienceQA, GPT-4 often fails because it reports insufficient context such as images or plots. The atlas notes that the appendix describes OCR as rarely covered in the training data.",
-     "why_it_matters": "LLaVA shows that a single trained linear projection, trained in two stages on generated instruction data, can give a frozen vision encoder and an LLM useful multimodal chat and ScienceQA performance."
+     "method": "A frozen pretrained CLIP ViT-L/14 vision encoder produces grid visual features Zv, which a single trainable linear projection matrix W maps into Hv, tokens with the same dimensionality as the language model's word embeddings, so the image contributes tokens directly into the LLM's input sequence rather than through cross-attention. The language model is Vicuna (LLaMA-based, chosen for the best instruction-following among public checkpoints). Training has two stages. In stage one, feature alignment pretraining, both the vision encoder and the LLM are kept fully frozen and only the projection matrix W is trained, on 595K filtered CC3M image-caption pairs turned into simple question-caption pairs. In stage two, end-to-end instruction tuning, the vision encoder stays frozen but both the projection matrix and the LLM weights are now updated, on 158K generated multimodal instruction samples covering conversation, detailed description, and complex reasoning. ScienceQA results start from the stage-one aligned model and are then fine-tuned on ScienceQA for 12 epochs, using features before the last CLIP layer and predicting the reasoning before the answer; training from scratch without pretraining gives 85.81%. The paper calls this single linear projection simple and lightweight, in contrast to Flamingo's gated cross-attention and BLIP-2's Q-former, and leaves more sophisticated connectors as future work.",
+     "evidence": "The 158K instruction dataset splits into 58K conversation samples, 23K detailed description samples, and 77K complex reasoning samples, generated with GPT-4 rather than ChatGPT because GPT-4 gave consistently higher-quality data including better spatial reasoning. On LLaVA-Bench (COCO), an author-built benchmark of 30 COCO images and 90 questions with no variance reported in Table 4, the model scores 85.1% relative to a text-only GPT-4 given ground-truth captions and boxes; without instruction tuning it scores 21.5%. These are relative ratings from a text-only GPT-4 judge, and the paper notes that the robustness of GPT-4-based evaluation is future work. On ScienceQA, LLaVA (13B) alone reaches 90.92% accuracy, and a 7B variant reaches 89.84% (Table 8). GPT-4 alone with 2-shot prompting reaches 82.69%, and combining LLaVA with text-only GPT-4 as a judge in an ensemble reaches 92.53%, a new state of the art at the time versus the prior 91.68% from MM-CoT-Large. Removing the pretraining stage and training from scratch drops ScienceQA accuracy to 85.81%.",
+     "limitations": "The paper calls itself an initial step in visual instruction tuning that mainly focuses on real-life tasks. It concedes the projection scheme is a deliberately simple, lightweight choice and leaves more sophisticated connection architectures as future work. It reports that LLaVA sometimes answers yes about absent objects, such as strawberry-flavored yogurt in a fridge without any, which it reads as perceiving the image as a bag of patches, and that tasks needing broad knowledge, multilingual understanding, or high-resolution detail remain hard (Table 6). It also states that LLaVA might generate outputs that are not grounded in facts or input data, that bias can be inherited from CLIP and from LLaMA/Vicuna, and that the robustness of its text-only GPT-4 based evaluation in different situations and its capability to evaluate other unexplored aspects are subjects for future work. The atlas notes that the appendix describes OCR as rarely covered in the training data.",
+     "why_it_matters": "LLaVA shows that a single trained linear projection, trained in two stages on generated instruction data, can connect a frozen vision encoder to an LLM fine-tuned end-to-end and give useful multimodal chat and ScienceQA performance."
     },
     "changes": [
      {
-      "finding": "method says the language model is LLaMA",
+      "finding": "Summary implies only the projection is trained",
       "action": "fixed",
-      "why": "The paper chooses Vicuna as the LLM; LLaMA is only its base."
+      "why": "Paper's stage 2 updates both W and the LLM (θ={W, φ}); only stage 1 trains W alone. Summary now says so."
      },
      {
-      "finding": "method claims the pattern was later reused to condition image generators",
+      "finding": "why_it_matters reads as if the LLM is frozen",
       "action": "fixed",
-      "why": "Not in the paper; replaced with the paper's own framing of the projection as simple and lightweight versus Flamingo and BLIP-2."
+      "why": "The LLM is fine-tuned end-to-end in stage 2, so the sentence now says that."
      },
      {
-      "finding": "summary overclaims 'cheapest possible bridge' and later generator reuse",
+      "finding": "90.92% ScienceQA accuracy lacks model size",
       "action": "fixed",
-      "why": "Unsupported; rewritten to the paper's wording about a simple, lightweight projection and future work."
+      "why": "Paper ties 90.92% to the best 13B model and gives 89.84% for 7B (Table 8); both now stated."
      },
      {
-      "finding": "why_it_matters claims widest reuse and carryover to generators",
+      "finding": "ScienceQA fine-tuning described as separate run, omitting stage-1 start",
       "action": "fixed",
-      "why": "Adoption claims are not supported and name no atlas paper; rewritten to what the paper shows."
+      "why": "Paper's two-stage procedure and the from-scratch ablation imply ScienceQA starts from the aligned model; added 12 epochs, pre-last-layer features, reasoning-first, and the 85.81% scratch result."
      },
      {
-      "finding": "evidence 85.1% lacks benchmark and baseline caveats",
+      "finding": "Overstated before/problem claims (no assistant existed, no dataset existed, 'far better')",
       "action": "fixed",
-      "why": "It is LLaVA-Bench (COCO), 90 questions, relative to text-only GPT-4 with ground-truth captions and boxes."
+      "why": "Paper says data is limited and instruction tuning improves zero- and few-shot generalization, and its related work describes system-level agents; wording narrowed accordingly."
      },
      {
-      "finding": "limitations attributes COCO subset and entity/OCR coverage concessions to the paper",
+      "finding": "Missing GPT-4 judge caveat and ensemble clarification for evidence",
       "action": "fixed",
-      "why": "Not stated as concessions; removed, with the OCR observation kept as an atlas note."
+      "why": "Scores are relative ratings from a text-only GPT-4 judge on a 30-image, 90-question author-built benchmark, and the paper calls evaluation robustness future work. I did not claim a single run, since the paper does not say so for Table 4; I wrote that no variance is reported. The 92.53% is marked as a GPT-4 ensemble."
      },
      {
-      "finding": "limitations claims no exploration of object-level encoders and misframes GPT-4 failure",
+      "finding": "Limitations omit hallucination, bias, evaluation caveats and include a GPT-4 ScienceQA observation",
       "action": "fixed",
-      "why": "Encoder sentence deleted; GPT-4 failure restated as reporting insufficient context on ScienceQA."
-     },
-     {
-      "finding": "limitations omits bag-of-patches failure, knowledge/high-resolution needs, initial-step statement",
-      "action": "fixed",
-      "why": "These are the paper's actual stated limitations and were added."
-     },
-     {
-      "finding": "method omits separate ScienceQA fine-tuning",
-      "action": "fixed",
-      "why": "Added a short note since the paper fine-tunes on ScienceQA separately."
+      "why": "Appendix A states hallucination, inherited bias and evaluation complexities, so these were added. The GPT-4 insufficient-context point is about GPT-4, not LLaVA, so it was removed from limitations. The OCR note was kept because it is already labelled as the atlas's own observation."
      }
     ]
    },
@@ -69,49 +59,31 @@
     "verdict": "fix",
     "findings": [
      {
-      "field": "explained.before",
-      "problem": "Check 1/2 (strength of claims): the draft says text-only instruction tuning let InstructGPT and FLAN 'generalize far better to new tasks'. The paper says only that instruction tuning 'improve[s] the zero- and few-shot generalization abilities of LLMs'. 'Far better' is an overstatement the paper does not make.",
-      "suggestion": "Paraphrase the paper: text-only instruction tuning was shown to improve zero- and few-shot generalization of LLMs such as InstructGPT and FLAN-T5.",
+      "field": "method",
+      "problem": "Check 3 (mechanism scope). Stage 1 is described as training on 595K filtered CC3M pairs 'turned into simple question-caption pairs', which is correct. But the draft's summary and why_it_matters say the model is 'trained on GPT-4-generated visual instruction data' or 'trained in two stages on generated instruction data'. Stage 1 uses the original CC3M captions, converted by naive expansion, not GPT-4-generated data. Only stage 2 uses the 158K GPT-4-generated samples.",
+      "suggestion": "Say that stage 1 aligns features on 595K filtered CC3M image-caption pairs (converted to a brief-description instruction format), and that only stage 2 uses the 158K GPT-4-generated instruction samples. Apply the same correction to why_it_matters and summary.",
       "severity": "nuance"
      },
      {
-      "field": "explained.before",
-      "problem": "Check 2 (framing of a qualitative claim): the draft says Flamingo, BLIP-2, KOSMOS-1 and LLaMA-Adapter 'showed strong visual transfer'. The paper says these models 'present promising task transfer generalization performance' but 'usually fall[] short compared to language-only tasks'. The draft drops that shortfall.",
-      "suggestion": "Use the paper's wording: these models show promising task transfer, but are not explicitly tuned on vision-language instruction data and usually fall short of language-only performance.",
+      "field": "idea",
+      "problem": "Check 2/3 (mechanism detail). The paper says each bounding box 'encodes the object concept and its spatial location'. It does not say the boxes encode spatial relations between objects. Relative-position questions are one of the question types GPT-4 writes from that context, not a property of the boxes.",
+      "suggestion": "Use the paper's wording: bounding boxes that 'localize the objects in the scene, and each box encodes the object concept and its spatial location', with GPT-4 asked about relative positions between objects.",
       "severity": "nuance"
      },
      {
-      "field": "explained.evidence",
-      "problem": "Check 2(a/d): the draft says the 158K dataset was 'generated with GPT-4 rather than ChatGPT'. The paper only says it 'leverage[s] language-only GPT-4 or ChatGPT' and that GPT-4 gave higher quality in early ablation experiments. It does not state that all 158K samples came from GPT-4.",
-      "suggestion": "Say that the paper used GPT-4 (or ChatGPT) for generation and that GPT-4 was found to give higher quality data in early experiments.",
+      "field": "limitations",
+      "problem": "Check 5 (attribution). The OCR point is attributed to 'the atlas', but the paper states it itself in Appendix B: LLaVA 'demonstrates impressive OCR ability ... which is rarely covered in our training data'. The paper presents this as an emergent strength, not as a limitation, so it does not belong in the limitations field with an atlas label.",
+      "suggestion": "Either remove the OCR sentence from limitations, or attribute it to the paper: 'Appendix B reports OCR ability that the paper itself describes as rarely covered in the training data, as an emergent behavior.'",
       "severity": "nuance"
      },
      {
-      "field": "explained.evidence",
-      "problem": "Check 2(d): the 85.1% LLaVA-Bench (COCO) score omits caveats the paper attaches. The benchmark is 90 questions over 30 COCO images, the scores come from a GPT-4 judge comparing against a text-only GPT-4 reference, and the paper reports no seed or repeat-run statistics for this table (the in-the-wild table has mean ± std over three runs).",
-      "suggestion": "Add: 'a 90-question benchmark built on 30 COCO images, scored by a GPT-4 judge relative to a text-only GPT-4 reference, with no variance reported.'",
-      "severity": "nuance"
-     },
-     {
-      "field": "explained.evidence",
-      "problem": "Check 3 (model variant): the draft never states the model size of the headline results. The paper's best ScienceQA and chatbot model is 13B; the 7B variant scores 89.84%. Without this, the 90.92% and 92.53% figures appear to belong to an unspecified model.",
-      "suggestion": "State that the headline results use the 13B model, and that the 7B variant reaches 89.84% on ScienceQA (Table 8).",
-      "severity": "nuance"
-     },
-     {
-      "field": "explained.limitations",
-      "problem": "Check 5: the OCR sentence is not a limitation. Appendix B presents OCR as an 'impressive' emergent ability that is 'rarely covered in our training data'. The draft places it under limitations as an atlas note, which is misfiled. Also, 'deliberately simple' goes beyond the paper, which calls the projection lightweight so that data experiments can iterate quickly.",
-      "suggestion": "Remove the OCR sentence from limitations, or move it to a capabilities note attributed to Appendix B. Replace 'deliberately simple' with the paper's stated reason: the scheme is lightweight, enabling quick data-centric iteration.",
-      "severity": "nuance"
-     },
-     {
-      "field": "explained.limitations",
-      "problem": "Check 5: the paper's Broader Impact section names further limitations the draft omits. It says text-only GPT-4 evaluation's robustness in other situations, and its ability to judge other aspects, are 'subjects for future work', and it lists hallucination and bias inherited from the base models.",
-      "suggestion": "Add that the paper flags GPT-4-based evaluation robustness as future work and notes hallucination and bias inherited from CLIP, LLaMA and Vicuna (Appendix A).",
+      "field": "problem",
+      "problem": "Check 3/4 (framing). 'Open-ended human instructions about an image were not handled by a single end-to-end trained model' is the atlas's inference. The paper's motivation is that prior models 'usually have a fixed interface with limited interactivity and adaptability to the user's instructions', and that they are not tuned with vision-language instruction data.",
+      "suggestion": "Quote the paper's framing: prior vision models have 'a fixed interface with limited interactivity and adaptability to the user's instructions', and multimodal LMMs 'are not explicitly tuned with vision-language instruction data'.",
       "severity": "nuance"
      }
     ],
-    "notes": "I checked the method, numbers, and limitations against the paper text. The core mechanism (frozen CLIP ViT-L/14, single trainable linear projection, two-stage training with what is frozen in each stage, 158K split 58K/23K/77K), the 85.1%, 21.5%, 90.92%, 92.53%, 91.68% and 85.81% figures, and the Table 6 limitations are all correct. I found no hard errors. The findings are framing and caveat issues: overstated prior-work wording, an unstated model size, a GPT-4 vs ChatGPT generalization, a missing evaluation caveat, and a misfiled OCR point in limitations."
+    "notes": "I checked every number in evidence against Tables 4, 7 and 8 and the text: 58K/23K/77K (sum 158K), 85.1, 21.5, 90.92, 89.84, 82.69, 92.53, 91.68, 85.81 and 30 images / 90 questions all match. The mechanisms (frozen CLIP ViT-L/14, single linear projection W, stage-1 projection-only training, stage-2 projection plus LLM with the encoder frozen, 12 ScienceQA epochs, answer-after-reasoning ordering) match the paper. The limitations concessions that the draft attributes to the paper (bag-of-patches yes-answer, knowledge/multilingual/high-resolution difficulty, hallucination, bias, GPT-4 evaluation robustness as future work, initial step on real-life tasks) are all in the paper. I found no novelty claims in the draft, so Check 1 had nothing to test. No unsupported facts were found. All findings are nuance-level; none is a wrong number or mechanism."
    }
   }
  ],
@@ -119,45 +91,27 @@
  "outcome": "written",
  "left": [
   {
-   "field": "explained.before",
-   "problem": "Check 1/2 (strength of claims): the draft says text-only instruction tuning let InstructGPT and FLAN 'generalize far better to new tasks'. The paper says only that instruction tuning 'improve[s] the zero- and few-shot generalization abilities of LLMs'. 'Far better' is an overstatement the paper does not make.",
-   "suggestion": "Paraphrase the paper: text-only instruction tuning was shown to improve zero- and few-shot generalization of LLMs such as InstructGPT and FLAN-T5.",
+   "field": "method",
+   "problem": "Check 3 (mechanism scope). Stage 1 is described as training on 595K filtered CC3M pairs 'turned into simple question-caption pairs', which is correct. But the draft's summary and why_it_matters say the model is 'trained on GPT-4-generated visual instruction data' or 'trained in two stages on generated instruction data'. Stage 1 uses the original CC3M captions, converted by naive expansion, not GPT-4-generated data. Only stage 2 uses the 158K GPT-4-generated samples.",
+   "suggestion": "Say that stage 1 aligns features on 595K filtered CC3M image-caption pairs (converted to a brief-description instruction format), and that only stage 2 uses the 158K GPT-4-generated instruction samples. Apply the same correction to why_it_matters and summary.",
    "severity": "nuance"
   },
   {
-   "field": "explained.before",
-   "problem": "Check 2 (framing of a qualitative claim): the draft says Flamingo, BLIP-2, KOSMOS-1 and LLaMA-Adapter 'showed strong visual transfer'. The paper says these models 'present promising task transfer generalization performance' but 'usually fall[] short compared to language-only tasks'. The draft drops that shortfall.",
-   "suggestion": "Use the paper's wording: these models show promising task transfer, but are not explicitly tuned on vision-language instruction data and usually fall short of language-only performance.",
+   "field": "idea",
+   "problem": "Check 2/3 (mechanism detail). The paper says each bounding box 'encodes the object concept and its spatial location'. It does not say the boxes encode spatial relations between objects. Relative-position questions are one of the question types GPT-4 writes from that context, not a property of the boxes.",
+   "suggestion": "Use the paper's wording: bounding boxes that 'localize the objects in the scene, and each box encodes the object concept and its spatial location', with GPT-4 asked about relative positions between objects.",
    "severity": "nuance"
   },
   {
-   "field": "explained.evidence",
-   "problem": "Check 2(a/d): the draft says the 158K dataset was 'generated with GPT-4 rather than ChatGPT'. The paper only says it 'leverage[s] language-only GPT-4 or ChatGPT' and that GPT-4 gave higher quality in early ablation experiments. It does not state that all 158K samples came from GPT-4.",
-   "suggestion": "Say that the paper used GPT-4 (or ChatGPT) for generation and that GPT-4 was found to give higher quality data in early experiments.",
+   "field": "limitations",
+   "problem": "Check 5 (attribution). The OCR point is attributed to 'the atlas', but the paper states it itself in Appendix B: LLaVA 'demonstrates impressive OCR ability ... which is rarely covered in our training data'. The paper presents this as an emergent strength, not as a limitation, so it does not belong in the limitations field with an atlas label.",
+   "suggestion": "Either remove the OCR sentence from limitations, or attribute it to the paper: 'Appendix B reports OCR ability that the paper itself describes as rarely covered in the training data, as an emergent behavior.'",
    "severity": "nuance"
   },
   {
-   "field": "explained.evidence",
-   "problem": "Check 2(d): the 85.1% LLaVA-Bench (COCO) score omits caveats the paper attaches. The benchmark is 90 questions over 30 COCO images, the scores come from a GPT-4 judge comparing against a text-only GPT-4 reference, and the paper reports no seed or repeat-run statistics for this table (the in-the-wild table has mean ± std over three runs).",
-   "suggestion": "Add: 'a 90-question benchmark built on 30 COCO images, scored by a GPT-4 judge relative to a text-only GPT-4 reference, with no variance reported.'",
-   "severity": "nuance"
-  },
-  {
-   "field": "explained.evidence",
-   "problem": "Check 3 (model variant): the draft never states the model size of the headline results. The paper's best ScienceQA and chatbot model is 13B; the 7B variant scores 89.84%. Without this, the 90.92% and 92.53% figures appear to belong to an unspecified model.",
-   "suggestion": "State that the headline results use the 13B model, and that the 7B variant reaches 89.84% on ScienceQA (Table 8).",
-   "severity": "nuance"
-  },
-  {
-   "field": "explained.limitations",
-   "problem": "Check 5: the OCR sentence is not a limitation. Appendix B presents OCR as an 'impressive' emergent ability that is 'rarely covered in our training data'. The draft places it under limitations as an atlas note, which is misfiled. Also, 'deliberately simple' goes beyond the paper, which calls the projection lightweight so that data experiments can iterate quickly.",
-   "suggestion": "Remove the OCR sentence from limitations, or move it to a capabilities note attributed to Appendix B. Replace 'deliberately simple' with the paper's stated reason: the scheme is lightweight, enabling quick data-centric iteration.",
-   "severity": "nuance"
-  },
-  {
-   "field": "explained.limitations",
-   "problem": "Check 5: the paper's Broader Impact section names further limitations the draft omits. It says text-only GPT-4 evaluation's robustness in other situations, and its ability to judge other aspects, are 'subjects for future work', and it lists hallucination and bias inherited from the base models.",
-   "suggestion": "Add that the paper flags GPT-4-based evaluation robustness as future work and notes hallucination and bias inherited from CLIP, LLaMA and Vicuna (Appendix A).",
+   "field": "problem",
+   "problem": "Check 3/4 (framing). 'Open-ended human instructions about an image were not handled by a single end-to-end trained model' is the atlas's inference. The paper's motivation is that prior models 'usually have a fixed interface with limited interactivity and adaptability to the user's instructions', and that they are not tuned with vision-language instruction data.",
+   "suggestion": "Quote the paper's framing: prior vision models have 'a fixed interface with limited interactivity and adaptability to the user's instructions', and multimodal LMMs 'are not explicitly tuned with vision-language instruction data'.",
    "severity": "nuance"
   }
  ],

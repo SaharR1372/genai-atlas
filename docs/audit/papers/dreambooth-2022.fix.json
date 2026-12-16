@@ -1,0 +1,65 @@
+{
+ "paper": "dreambooth-2022",
+ "tier": "landmark",
+ "started": "2026-12-16T13:11:09+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "DreamBooth fine-tunes a pretrained text-to-image diffusion model on a few images of one subject (typically 3-5). It binds the subject to a rare-token identifier and adds a class-specific prior preservation loss, computed on the model's own generated samples, to counter language drift. The paper frames this as subject-driven generation, meaning new images of a given subject made from a few reference photos, and supplies a 30-subject dataset and evaluation protocol for it.",
+    "explained": {
+     "before": "Large text-to-image models such as Imagen and DALL-E 2 (two text-to-image models the paper cites) gave high-quality, diverse synthesis from a text prompt. They could not reproduce the appearance of a specific subject from reference images. The paper says even a detailed text description may yield instances with different appearances. It also says that models whose text embedding lies in a shared language-vision space cannot accurately reconstruct a given subject but only create variations of the image content, illustrated in Figure 2 with DALL-E 2 image-guided generation of a clock. The concurrent Textual Inversion work learned new token embeddings in a frozen text-to-image model, which the paper says limits it to the expressiveness of that frozen model.",
+     "problem": "Existing text-to-image models cannot reproduce a specific subject from about 3-5 casual photos in new scenes, poses, views and lighting while keeping its key visual features. Naive few-shot fine-tuning risks overfitting to those photos and language drift, where the model slowly forgets how to generate other members of the subject's class.",
+     "idea": "Fine-tune the diffusion model on a few photos captioned with a rare identifier plus the class noun, such as 'a [V] dog'. The identifier is a short sequence (one to three) of rare tokens already in the vocabulary, chosen to minimize the chance that it has a strong prior meaning. To keep the model from forgetting what the class looks like, also train on images the original model generates from the class noun alone.",
+     "method": "The loss is the standard diffusion denoising loss on the subject images plus a lambda-weighted copy of the same loss on images the frozen pretrained model generated from the prompt 'a [class noun]'. The identifier is chosen by looking up rare tokens in the tokenizer vocabulary and decoding them to text; sequences of one to three tokens worked well. For Imagen, the authors uniformly sampled tokens that correspond to 3 or fewer Unicode characters without spaces, from the T5-XXL tokenizer range 5000 to 10000. T5-XXL is the text encoder that turns the prompt into the conditioning embedding. In the authors' experience the best subject fidelity comes from fine-tuning all layers, including those conditioned on text embeddings. For latent diffusion (Stable Diffusion), the supplement says the U-Net and possibly the text encoder are trained and the decoder is fixed. The paper reports about 1000 iterations with lambda=1, learning rate 10^-5 for Imagen and 5x10^-6 for Stable Diffusion, and about 5 minutes on one TPUv4 (Imagen) or one A100 (Stable Diffusion). Imagen is a cascade of a 64x64 base model and super-resolution models. For Imagen, the 64x64 to 256x256 super-resolution model is also fine-tuned, with noise augmentation lowered from 10^-3 to 10^-5.",
+     "evidence": "The benchmark is the authors' own: 30 subjects, of which 21 are objects and 9 are live subjects or pets. Objects use 20 recontextualization and 5 property-modification prompts. Live subjects use 10 recontextualization, 10 accessorization and 5 property-modification prompts. Four images per subject and applicable prompt give 3,000 images. DINO is the authors' proposed subject-fidelity metric and the one they prefer. It is the average cosine similarity between DINO embeddings of generated and real images. CLIP-I is the same kind of similarity using CLIP embeddings, taken from earlier work, and the paper says it is not built to distinguish subjects with similar text descriptions. CLIP-T is the CLIP similarity between prompt and image. On this benchmark, DreamBooth on Imagen scores 0.696 DINO, where higher means more similar to the reference subject and real images score 0.774. Textual Inversion on Stable Diffusion scores 0.569 DINO, against 0.668 for DreamBooth on Stable Diffusion. The CLIP-I and CLIP-T scores are 0.812 and 0.306 for DreamBooth on Imagen, 0.803 and 0.305 for DreamBooth on Stable Diffusion, and 0.780 and 0.255 for Textual Inversion on Stable Diffusion. Real images score 0.885 CLIP-I. The user study compared the two Stable Diffusion methods. The supplement reports 72 users, 1800 answers and 600 image pairs for each of the two studies (subject fidelity and prompt fidelity). Table 2 reports results after majority voting. DreamBooth was preferred for subject fidelity by 68% to 22%, with 10% undecided. For prompt fidelity, DreamBooth was preferred 81% to 12%, with 7% undecided. In the prior preservation ablation (Imagen, 15 subjects), PRES, the paper's prior-collapse score where lower is better, is 0.493 with the loss and 0.664 without it. Diversity rises from 0.371 without the loss to 0.391 with it. DINO drops from 0.712 to 0.684, a 0.028 loss. In the class-name ablation, Imagen fine-tuned on 5 subjects scores DINO 0.744 with the correct class noun, 0.454 with a wrong class noun and 0.303 with no class noun (higher is better). The supplement correlates metric scores with normalized human preference scores and reports Pearson coefficients of 0.32 for DINO and 0.27 for CLIP-I.",
+     "limitations": "The paper lists three failure modes. The model can fail to generate the prompted context; the paper offers a weak prior for the context, or low co-occurrence of subject and context in the training set, as possible reasons. Context and subject appearance can become entangled, for example the backpack changing color. The model can overfit to the training images when the prompt resembles the original setting. It also says some subjects are easier to learn than others (dogs and cats), for rarer subjects the model is occasionally unable to support as many variations, and subject fidelity is variable. Generated images may contain hallucinated subject features, depending on the strength of the model prior and the complexity of the semantic modification. The Societal Impact section notes that malicious parties might use such images to mislead viewers.",
+     "why_it_matters": "For this atlas, DreamBooth is the reference for fine-tuning-based personalization of a text-to-image diffusion model. The authors say that, to the best of their knowledge, it is the first technique for subject-driven generation, and they name Textual Inversion as concurrent work. The paper contrasts it with Textual Inversion, which learns new token embeddings in a frozen model, and its comparisons in Tables 1 and 2 are against that method."
+    },
+    "changes": [
+     {
+      "finding": "Class-name ablation numbers (Table 4) omitted the model variant, so they read as model-independent.",
+      "action": "fixed",
+      "why": "The paper says 'We finetune Imagen on a subset of our dataset subjects (5 subjects)', so the evidence sentence now names Imagen as the variant and keeps the 5-subject count and the DINO values."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.evidence",
+      "problem": "The Imagen vs. Stable Diffusion comparison is presented without the paper's framing. The paper says DreamBooth (Imagen) scores higher than DreamBooth (Stable Diffusion) and attributes this to Imagen's larger expressive power and output quality with \"We believe\", which is a hedged explanation, not a measured result. The two DreamBooth variants also use different base models and different training settings (Imagen uses SR fine-tuning and a different lr), so the gap is not a controlled comparison. The draft reports the numbers without this caveat.",
+      "suggestion": "Add: \"The paper attributes the Imagen advantage to its larger expressive power and higher output quality (stated as a belief, not tested). The two DreamBooth rows use different base models and training setups, so the gap is not isolated.\"",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "The Textual Inversion baseline is run with the hyperparameters from Gal et al. (paper Sec. 4.2), and the benchmark is the authors' own 30-subject set. The draft says the benchmark is the authors' own, but it does not mention that the baseline was run with the original paper's hyperparameters rather than tuned for this benchmark. This is a caveat the paper attaches to Tables 1 and 2.",
+      "suggestion": "Add: \"Textual Inversion was run with the hyperparameters from its original paper [20] on this benchmark.\"",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked every number in the draft (Tables 1-4, the user-study counts 72/1800/600 and 68/22/10 and 81/12/7, the PPL ablation values, the class-name ablation, the Pearson values 0.32/0.27, the hyperparameters 1000 iterations, lambda=1, 1e-5 and 5e-6, the timings, the T5-XXL range 5000-10000, and the noise augmentation 1e-3 to 1e-5). All match the paper. The mechanisms are correct: all layers fine-tuned including text-conditioned ones, the frozen pretrained model generates the prior samples, and the Stable Diffusion decoder is fixed. The limitations section matches the paper's failure modes and its statements about subject difficulty. The novelty claim is correctly attributed to the authors' own \"to the best of our knowledge\" wording. No finding is an error. The two findings are caveats the draft could state more completely."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "explained.evidence",
+   "problem": "The Imagen vs. Stable Diffusion comparison is presented without the paper's framing. The paper says DreamBooth (Imagen) scores higher than DreamBooth (Stable Diffusion) and attributes this to Imagen's larger expressive power and output quality with \"We believe\", which is a hedged explanation, not a measured result. The two DreamBooth variants also use different base models and different training settings (Imagen uses SR fine-tuning and a different lr), so the gap is not a controlled comparison. The draft reports the numbers without this caveat.",
+   "suggestion": "Add: \"The paper attributes the Imagen advantage to its larger expressive power and higher output quality (stated as a belief, not tested). The two DreamBooth rows use different base models and training setups, so the gap is not isolated.\"",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.evidence",
+   "problem": "The Textual Inversion baseline is run with the hyperparameters from Gal et al. (paper Sec. 4.2), and the benchmark is the authors' own 30-subject set. The draft says the benchmark is the authors' own, but it does not mention that the baseline was run with the original paper's hyperparameters rather than tuned for this benchmark. This is a caveat the paper attaches to Tables 1 and 2.",
+   "suggestion": "Add: \"Textual Inversion was run with the hyperparameters from its original paper [20] on this benchmark.\"",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

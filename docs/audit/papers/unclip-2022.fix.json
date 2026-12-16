@@ -1,57 +1,52 @@
 {
  "paper": "unclip-2022",
  "tier": "landmark",
- "started": "2026-12-12T13:52:39+00:00",
+ "started": "2026-12-16T13:19:40+00:00",
  "revise_model": "sonnet",
  "check_model": "haiku",
  "rounds": [
   {
    "revision": {
-    "summary": "Generates a CLIP image embedding from a text prompt (the 'prior'), then decodes that embedding to pixels with a diffusion decoder. Unlike Bordes et al., who sample contrastive image representations with kernel density estimation before decoding, unCLIP trains a text-conditioned prior to generate CLIP image embeddings, so a semantic, language-aligned feature space rather than a reconstruction-optimized autoencoder latent is what the generative model produces.",
+    "summary": "Generates a CLIP image embedding from a text prompt (the 'prior'), then decodes that embedding to pixels with a diffusion decoder. Unlike Bordes et al., who use image-only contrastive representations sampled with kernel density estimation before decoding, unCLIP uses multimodal CLIP embeddings and trains a text-conditioned prior to generate them, so a semantic, language-aligned feature space is what the generative model produces.",
     "explained": {
      "before": "Text-to-image diffusion models such as GLIDE generated directly in pixel space conditioned on text, using classifier-free guidance to raise photorealism and caption alignment. Increasing guidance improved fidelity but tended to reduce diversity; the semantics of GLIDE samples converged as guidance scale rose.",
      "problem": "How to improve photorealism and caption alignment through guidance without paying for it in sample diversity, and whether a semantically rich but non-generative representation like CLIP's image embedding can itself be made the generative target.",
      "idea": "Split generation into two stages, a prior that generates a CLIP image embedding from a text caption, and a decoder that generates pixels conditioned on that embedding. Because the CLIP embedding already fixes what the image depicts, guidance on the decoder only needs to refine visual quality rather than fight to preserve semantics, decoupling fidelity gains from diversity loss.",
      "method": "The prior is trained two ways. An autoregressive version PCA-reduces CLIP embeddings and quantizes them into discrete buckets predicted causally; a diffusion version uses a causal-attention decoder-only transformer that directly denoises the continuous CLIP embedding, predicting the clean embedding rather than noise. The diffusion prior wins on FID and human preference at comparable compute, so it is the one used. The decoder is a modified 3.5B-parameter GLIDE diffusion model conditioned on the CLIP image embedding, projected into the timestep embedding and appended as four extra context tokens; classifier-free guidance is enabled by randomly dropping the CLIP embedding 10% of the time and the caption 50% of the time during training. Two cascaded unconditional diffusion upsamplers take the 64x64 decoder output to 256x256 then 1024x1024. Encoding an image as a CLIP embedding plus a DDIM-inversion latent also gives image variations, since decoding with nonzero DDIM stochasticity keeps semantics and style fixed while varying other details.",
-     "evidence": "unCLIP with the diffusion prior reaches zero-shot MS-COCO FID 10.39 (decoder guidance scale 1.25), against GLIDE's 12.24 and the autoregressive-prior variant's 10.63; the authors call this a new state of the art compared with other zero-shot models. They note that FID is not always aligned with human judgment, so they also run human evaluations against GLIDE on 1,000 MS-COCO validation captions, with sampling hyperparameters swept on an automated proxy for human photorealism judgments. For the diffusion prior, unCLIP beats GLIDE 48.9% ± 3.1% of the time on photorealism, 45.3% ± 3.0% on caption similarity, and 70.5% ± 2.8% on diversity, so GLIDE is slightly preferred on photorealism and caption similarity, though the authors say the photorealism gap is very small. The diversity evaluation uses a protocol the authors propose. The authors summarize this as achieving similar photorealism to GLIDE while maintaining substantially more diversity. As guidance scale increases, unCLIP's FID degrades less than GLIDE's, evidence that fixing semantics in the CLIP embedding protects diversity as guidance rises.",
-     "limitations": "The authors concede unCLIP struggles to bind attributes to the correct objects, for instance producing mixed-up colors for \"a red cube on top of a blue cube.\" They hypothesize that the CLIP embedding does not explicitly bind attributes to objects. It also fails to render coherent text in images; they say it is possible that CLIP embeddings do not precisely encode spelling information, and that BPE tokenization likely makes this worse. Complex scenes lose detail, which they hypothesize is a limitation of the 64x64 base resolution before upsampling. They also say that as the technology matures it leaves fewer traces that outputs are AI-generated, making it easier to mistake generated images for authentic ones, that unCLIP's performance improvements raise the risk profile over GLIDE, and that more research is needed on how the architecture change affects learned biases.",
+     "evidence": "unCLIP with the diffusion prior reaches zero-shot MS-COCO FID 10.39 (decoder guidance scale 1.25), against GLIDE's 12.24 and the autoregressive-prior variant's 10.63; the authors call this a new state of the art compared with other zero-shot models. Sampling hyperparameters for the unCLIP priors were swept and fixed to the settings with the best minimum FID (Figure 11), and the filtered zero-shot FID is 10.87 for the diffusion prior (Table 2). They note that FID is not always aligned with human judgment, so they also run human evaluations against GLIDE, with sampling hyperparameters swept on an automated proxy for human photorealism judgments. Photorealism and caption similarity use pairwise human comparisons with a third Not-sure option, while for diversity sample grids were produced for 1,000 MS-COCO validation captions. For the diffusion prior, the probability that unCLIP beats GLIDE is 48.9% ± 3.1% on photorealism, 45.3% ± 3.0% on caption similarity, and 70.5% ± 2.8% on diversity, where the figures are 95% confidence intervals (Table 1), so GLIDE is slightly preferred on photorealism and caption similarity, though the authors say the photorealism gap is very small. The diversity evaluation uses a protocol the authors propose. The authors summarize this as achieving similar photorealism to GLIDE while maintaining substantially more diversity. As guidance scale increases, unCLIP's FID degrades less than GLIDE's, evidence that fixing semantics in the CLIP embedding protects diversity as guidance rises.",
+     "limitations": "The authors concede unCLIP is worse than GLIDE at binding attributes to objects, for instance on the prompt \"a red cube on top of a blue cube\" (Figure 14), and that its decoder reconstructions often mix up attributes and objects (Figure 15). They hypothesize that the CLIP embedding does not explicitly bind attributes to objects. It also struggles to produce coherent text in images; they say it is possible that CLIP embeddings do not precisely encode spelling information, and that BPE tokenization likely makes this worse. Complex scenes lose detail, which they hypothesize is a limitation of the 64x64 base resolution before upsampling. They also say that as the technology matures it leaves fewer traces that outputs are AI-generated, making it easier to mistake generated images for authentic ones, that unCLIP's performance improvements raise the risk profile over GLIDE, and that more research is needed on how the architecture change affects learned biases.",
      "why_it_matters": "It makes a semantic, language-aligned embedding, rather than a reconstruction-optimized autoencoder latent, the primary object a text-conditioned generative prior produces, showing that decoupling what to depict from how to render it buys a better diversity-fidelity trade-off. In this atlas, generating into a frozen semantic representation instead of a reconstruction latent is read as an idea that RAE and SVG later revisit."
     },
     "changes": [
      {
-      "finding": "Priority claim: 'first time' / 'first system' for a semantic latent as the generative target",
-      "action": "fixed",
-      "why": "The paper's related work describes Bordes et al. (KDE-sampled contrastive representations fed to a diffusion model) and CLIP-GEN (autoregressive model on CLIP image embeddings). The first-claim is removed and the summary now contrasts unCLIP with Bordes et al. using the paper's own distinction."
+      "finding": "why_it_matters: RAE/SVG sentence is unsupported by the paper and should be removed or moved.",
+      "action": "rejected",
+      "why": "The sentence is already phrased as the atlas's view ('In this atlas, ... is read as'), sits in why_it_matters, and names only RAE and SVG, both in the atlas paper list. Our rules allow that. The paper not mentioning them is expected for an influence claim."
      },
      {
-      "finding": "RAE/SVG claim not in the paper",
+      "finding": "summary: Bordes contrast omits that Bordes use image-only representations versus unCLIP's multimodal CLIP; 'reconstruction-optimized autoencoder latent' is not in the paper.",
       "action": "fixed",
-      "why": "Removed from the summary. In why_it_matters it is kept only as an explicit atlas view ('In this atlas...'), naming RAE and SVG, which are in the atlas list; the 'three years later' and 'revive' wording is dropped."
+      "why": "Sec. 6 says the difference is image-only versus multimodal contrastive representations and a more powerful text-conditioned first stage. Summary now says this and drops the autoencoder-latent framing."
      },
      {
-      "finding": "Human evaluation numbers (51.1%, 54.7%) are unreported complements",
+      "finding": "evidence: FID 10.39 omits that prior sampling hyperparameters were swept to best minimum FID and that it is the unfiltered column (filtered 10.87).",
       "action": "fixed",
-      "why": "Table 1 gives unCLIP win rates for the diffusion prior: 48.9% ± 3.1%, 45.3% ± 3.0%, 70.5% ± 2.8%. Now reported directly, with the prior named, 1,000 COCO captions, proxy-swept hyperparameters, and the authors' new diversity protocol."
+      "why": "Figure 11 caption states the sweep to best minimum FID, and Table 2 gives 10.87 in the filtered column. Both added."
      },
      {
-      "finding": "FID caveats omitted",
+      "finding": "evidence: '1,000 MS-COCO validation captions' wrongly applied to all human evaluations.",
       "action": "fixed",
-      "why": "Added that the authors say FID is not always aligned with human judgment, and that 10.39 is the diffusion prior at decoder guidance scale 1.25."
+      "why": "The paper ties the 1,000 captions to the diversity grids only. Photorealism and caption similarity are described as pairwise comparisons with a Not-sure option."
      },
      {
-      "finding": "Risk statement misquoted",
+      "finding": "evidence: Table 1 ± values reported without saying they are 95% confidence intervals.",
       "action": "fixed",
-      "why": "Reworded to the paper: as the technology matures it leaves fewer traces, unCLIP's improvements raise the risk profile over GLIDE, and more research is needed on biases."
+      "why": "The Table 1 caption says they are 95% confidence intervals of the probability that unCLIP beats GLIDE. Now stated."
      },
      {
-      "finding": "Hedged hypotheses stated as fact",
+      "finding": "limitations: paraphrase conflates Figures 14 and 15, drops the GLIDE comparison, and overstates 'fails to render' text.",
       "action": "fixed",
-      "why": "The paper says 'we hypothesize' for binding and for 64x64 resolution, and 'it is possible' for spelling; the wording now carries those hedges."
-     },
-     {
-      "finding": "'Reliably collapsed sample diversity' overstates the paper",
-      "action": "fixed",
-      "why": "Replaced with the paper's wording: guidance improves fidelity at the cost of diversity, and GLIDE semantics converge as guidance rises."
+      "why": "Sec. 7 says unCLIP is worse than GLIDE at binding (Fig. 14), reconstructions often mix up attributes and objects (Fig. 15), and that it struggles at producing coherent text. Wording now matches."
      }
     ]
    },
@@ -59,129 +54,72 @@
     "verdict": "fix",
     "findings": [
      {
-      "field": "explained.why_it_matters",
-      "problem": "Check 6 (unsupported facts). The claim that RAE and SVG later revisit this idea is not in the provided paper text. The paper does not mention RAE or SVG.",
-      "suggestion": "Remove the RAE/SVG sentence, or move it to a clearly marked atlas-level cross-reference that is not presented as the paper's content. The paper supports only: explicitly generating CLIP image embeddings improves diversity with minimal loss in photorealism and caption similarity.",
-      "severity": "error"
-     },
-     {
-      "field": "summary",
-      "problem": "Check 1/3. The contrast with 'a reconstruction-optimized autoencoder latent' is the draft's own framing. The paper's stated difference from Bordes et al. is (a) multimodal contrastive representations rather than image-only ones, and (b) a much more powerful text-conditioned generative model for the first stage. The paper does not describe Bordes's latent as reconstruction-optimized.",
-      "suggestion": "Use the paper's own contrast: 'Unlike Bordes et al., who sample image-only contrastive representations with kernel density estimation, unCLIP uses multimodal CLIP embeddings and a much more powerful text-conditioned prior to generate them.'",
+      "field": "evidence",
+      "problem": "Check 2d: the diversity-related wording is a paraphrase that overstates the paper. The paper says that 'even with similar photorealism, unCLIP is strongly preferred over GLIDE in terms of diversity'. The draft says the authors summarize the result as 'substantially more diversity', which is not their wording.",
+      "suggestion": "Quote the paper: 'Even with similar photorealism, unCLIP is strongly preferred over GLIDE in terms of diversity' (Table 1: 70.5% ± 2.8% for the diffusion prior), and drop 'substantially' or attribute it to the draft.",
       "severity": "nuance"
      },
      {
-      "field": "explained.method",
-      "problem": "Check 2d/Check 3. 'The diffusion prior wins on FID and human preference' implies a direct human comparison of the two priors. The paper compares each prior separately against GLIDE in Table 1 and says the diffusion prior performs better in those pairwise comparisons. The direct claim is about FID and comparable-compute efficiency.",
-      "suggestion": "Say: 'The diffusion prior gets better FID than the AR prior and, in pairwise comparisons against GLIDE, better human preference scores, at comparable model size and reduced training compute.'",
+      "field": "evidence",
+      "problem": "Check 2d: the guidance-scale FID caveat is incomplete. Figure 11 varies only the decoder guidance scale, and the paper says 'we fix the guidance scale of the unCLIP prior and only vary the guidance scale of the decoder'. The draft omits this condition.",
+      "suggestion": "Add: 'with the prior's guidance fixed and only the decoder's guidance varied (Figure 11)'.",
       "severity": "nuance"
      },
      {
-      "field": "explained.method",
-      "problem": "Check 3. The decoder description omits that the GLIDE text-conditioning pathway is retained, so captions are optional decoder inputs. The diffusion prior's selection step (sample two z_i and keep the one with higher dot product with z_t) is also omitted.",
-      "suggestion": "Add: 'The decoder optionally also takes the caption through the retained GLIDE text pathway.' and 'The diffusion prior draws two samples and keeps the one with the higher dot product with the CLIP text embedding.'",
+      "field": "evidence",
+      "problem": "Check 2: 'GLIDE is slightly preferred on photorealism and caption similarity' blurs the two results. The paper calls the photorealism gap 'very small' and says caption matching is 'slightly worse'. The caption-similarity figure (45.3%) is a somewhat larger gap than the photorealism figure (48.9%).",
+      "suggestion": "Report each figure separately, e.g. 'photorealism 48.9% (gap described by the authors as very small); caption similarity 45.3%, which the authors describe as slightly worse'.",
       "severity": "nuance"
      },
      {
-      "field": "explained.evidence",
-      "problem": "Check 2d. The FID figures are MS-COCO zero-shot at 256x256 resolution, which the draft omits. The paper gives no GLIDE guidance setting for the table, so the draft should not imply a matched setting.",
-      "suggestion": "State 'zero-shot MS-COCO FID at 256x256' and note that the paper does not specify GLIDE's guidance setting for the table.",
-      "severity": "nuance"
-     },
-     {
-      "field": "explained.evidence",
-      "problem": "Check 2d. The paper uses 1,000 MS-COCO validation captions for the diversity grids. The draft places this count on the whole human evaluation, which the paper does not state for the photorealism and caption-similarity comparisons. The caveat that guidance was varied only on the decoder, with the prior's guidance fixed, is also dropped from the FID-vs-guidance claim.",
-      "suggestion": "Attribute the 1,000 captions to the diversity evaluation only. Add: 'For the FID-vs-guidance comparison, only the decoder's guidance scale is varied; the prior's guidance is fixed.'",
+      "field": "before",
+      "problem": "Check 6: 'generated directly in pixel space' for GLIDE is not stated in the provided paper text. The paper describes GLIDE only as a text-guided diffusion model.",
+      "suggestion": "Say 'GLIDE, a text-guided diffusion model that generates images directly conditioned on text' or cite the GLIDE paper, rather than asserting a pixel-space detail the provided text does not contain.",
       "severity": "nuance"
      },
      {
       "field": "idea",
-      "problem": "Check 4. 'Decoupling fidelity gains from diversity loss' is stronger than the paper. The paper says guidance hurts unCLIP's FID and diversity much less than GLIDE's, not that the two are decoupled. The central bet in the abstract is explicitly generating image representations, which the draft does not state directly.",
-      "suggestion": "Use the paper's core claim: 'Generating a CLIP image embedding explicitly before decoding improves diversity with minimal loss in photorealism and caption similarity; guidance on the decoder then hurts diversity much less than in GLIDE.'",
-      "severity": "nuance"
-     },
-     {
-      "field": "limitations",
-      "problem": "Check 5. The paper says unCLIP struggles more than GLIDE with binding attributes to objects. The draft drops this comparison, so the limitation reads as absolute rather than relative to GLIDE.",
-      "suggestion": "Add: 'unCLIP is worse than a corresponding GLIDE model at binding attributes to objects (e.g. a red cube on top of a blue cube).'",
+      "problem": "Check 4: the mechanism 'guidance on the decoder only needs to refine visual quality rather than fight to preserve semantics' is the draft's framing. The paper's reason is narrower: 'the semantic information of the scene is frozen in the CLIP image embedding and therefore does not collapse when guiding the decoder'.",
+      "suggestion": "Use the paper's wording: the semantic information is frozen in the CLIP image embedding, so decoder guidance does not collapse the scene semantics (Section 5.3, Figure 9).",
       "severity": "nuance"
      }
     ],
-    "notes": "Checked all numbers against Table 1, Table 2, Table 3, Section 2.1, Section 2.2 and Appendix C; all match. Table 2's zero-shot FID column (10.39 diffusion, 10.63 AR, 12.24 GLIDE) is used correctly, and the 1.25 decoder guidance scale is right. The mechanisms (frozen CLIP, four context tokens, 10% CLIP drop, 50% caption drop, 319 PCA components with 1024 buckets, unconditional ADMNet upsamplers) are correct. The draft's novelty framing contains no \"first\" or \"only\" claims. Limitations track Section 7. The only clear error is the unsupported RAE/SVG cross-reference. Everything else is nuance."
-   }
-  },
-  {
-   "revision": {
-    "summary": "Generates a CLIP image embedding from a text prompt (the 'prior'), then decodes that embedding to pixels with a diffusion decoder. Unlike Bordes et al., who sample contrastive image representations with kernel density estimation before decoding, unCLIP trains a text-conditioned prior to generate CLIP image embeddings, so a semantic, language-aligned feature space rather than a reconstruction-optimized autoencoder latent is what the generative model produces.",
-    "explained": {
-     "before": "Text-to-image diffusion models such as GLIDE generated directly in pixel space conditioned on text, using classifier-free guidance to raise photorealism and caption alignment. Increasing guidance improved fidelity but tended to reduce diversity; the semantics of GLIDE samples converged as guidance scale rose.",
-     "problem": "How to improve photorealism and caption alignment through guidance without paying for it in sample diversity, and whether a semantically rich but non-generative representation like CLIP's image embedding can itself be made the generative target.",
-     "idea": "Split generation into two stages, a prior that generates a CLIP image embedding from a text caption, and a decoder that generates pixels conditioned on that embedding. Because the CLIP embedding already fixes what the image depicts, guidance on the decoder only needs to refine visual quality rather than fight to preserve semantics, decoupling fidelity gains from diversity loss.",
-     "method": "The prior is trained two ways. An autoregressive version PCA-reduces CLIP embeddings and quantizes them into discrete buckets predicted causally; a diffusion version uses a causal-attention decoder-only transformer that directly denoises the continuous CLIP embedding, predicting the clean embedding rather than noise. The diffusion prior wins on FID and human preference at comparable compute, so it is the one used. The decoder is a modified 3.5B-parameter GLIDE diffusion model conditioned on the CLIP image embedding, projected into the timestep embedding and appended as four extra context tokens; classifier-free guidance is enabled by randomly dropping the CLIP embedding 10% of the time and the caption 50% of the time during training. Two cascaded unconditional diffusion upsamplers take the 64x64 decoder output to 256x256 then 1024x1024. Encoding an image as a CLIP embedding plus a DDIM-inversion latent also gives image variations, since decoding with nonzero DDIM stochasticity keeps semantics and style fixed while varying other details.",
-     "evidence": "unCLIP with the diffusion prior reaches zero-shot MS-COCO FID 10.39 (decoder guidance scale 1.25), against GLIDE's 12.24 and the autoregressive-prior variant's 10.63; the authors call this a new state of the art compared with other zero-shot models. They note that FID is not always aligned with human judgment, so they also run human evaluations against GLIDE on 1,000 MS-COCO validation captions, with sampling hyperparameters swept on an automated proxy for human photorealism judgments. For the diffusion prior, unCLIP beats GLIDE 48.9% ± 3.1% of the time on photorealism, 45.3% ± 3.0% on caption similarity, and 70.5% ± 2.8% on diversity, so GLIDE is slightly preferred on photorealism and caption similarity, though the authors say the photorealism gap is very small. The diversity evaluation uses a protocol the authors propose. The authors summarize this as achieving similar photorealism to GLIDE while maintaining substantially more diversity. As guidance scale increases, unCLIP's FID degrades less than GLIDE's, evidence that fixing semantics in the CLIP embedding protects diversity as guidance rises.",
-     "limitations": "The authors concede unCLIP struggles to bind attributes to the correct objects, for instance producing mixed-up colors for \"a red cube on top of a blue cube.\" They hypothesize that the CLIP embedding does not explicitly bind attributes to objects. It also fails to render coherent text in images; they say it is possible that CLIP embeddings do not precisely encode spelling information, and that BPE tokenization likely makes this worse. Complex scenes lose detail, which they hypothesize is a limitation of the 64x64 base resolution before upsampling. They also say that as the technology matures it leaves fewer traces that outputs are AI-generated, making it easier to mistake generated images for authentic ones, that unCLIP's performance improvements raise the risk profile over GLIDE, and that more research is needed on how the architecture change affects learned biases.",
-     "why_it_matters": "It makes a semantic, language-aligned embedding, rather than a reconstruction-optimized autoencoder latent, the primary object a text-conditioned generative prior produces, showing that decoupling what to depict from how to render it buys a better diversity-fidelity trade-off. In this atlas, generating into a frozen semantic representation instead of a reconstruction latent is read as an idea that RAE and SVG later revisit."
-    },
-    "changes": [
-     {
-      "finding": "why_it_matters claims RAE and SVG later revisit the idea, but the paper does not mention RAE or SVG.",
-      "action": "rejected",
-      "why": "The rules allow influence claims in why_it_matters when phrased as the atlas's view and naming only papers from the atlas list. The sentence begins \"In this atlas,\" and names RAE (2025) and SVG (2025), both of which are in the atlas list. The paper's silence on later work is expected, so the sentence stays word for word."
-     }
-    ]
-   },
-   "check": {
-    "verdict": "fix",
-    "findings": [
-     {
-      "field": "explained.why_it_matters",
-      "problem": "Check 6 (unsupported facts). The sentence 'generating into a frozen semantic representation instead of a reconstruction latent is read as an idea that RAE and SVG later revisit' makes a claim about later papers that is not in the provided paper text. The paper does not mention RAE or SVG.",
-      "suggestion": "Delete the RAE/SVG sentence, or move it out of the paper's entry into a clearly labelled atlas cross-reference. The paper-supported version is: 'The paper shows that generating a CLIP image embedding first, then decoding it, gives a better diversity-fidelity trade-off than guiding a GLIDE-style model directly.'",
-      "severity": "error"
-     },
-     {
-      "field": "explained.evidence",
-      "problem": "Check 2(d), caveat dropped. The paper says GLIDE at guidance scale 2.0 is 'very close to the photorealism and caption similarity of unCLIP, while still producing less diverse samples' (Figure 10). The draft states only the photorealism and caption gaps at the default setting, so the reader does not see that a lower-guidance GLIDE closes most of the quality gap.",
-      "suggestion": "Add: 'At GLIDE guidance scale 2.0, the authors find GLIDE very close to unCLIP on photorealism and caption similarity, but still less diverse.'",
-      "severity": "nuance"
-     },
-     {
-      "field": "explained.evidence",
-      "problem": "Check 2(d), wording. The paper says unCLIP is 'strongly preferred' over GLIDE for diversity, and that the photorealism gap is 'very small'. The draft's 'substantially more diversity' is a stronger paraphrase than the paper's wording. The FID row also omits the filtered FID (10.87 vs GLIDE 12.89), which is the other column in Table 2.",
-      "suggestion": "Use the paper's phrasing ('strongly preferred' on diversity), and report the filtered zero-shot FID alongside the unfiltered one (diffusion prior 10.87 vs GLIDE 12.89) or say which column the numbers come from.",
-      "severity": "nuance"
-     },
-     {
-      "field": "explained.method",
-      "problem": "Check 3, incomplete mechanism. For the diffusion prior the paper says that instead of conditioning on z_i·z_t, the sampler draws two samples of z_i and keeps the one with the higher dot product with z_t. The draft leaves this step out, although it is part of how the diffusion prior is sampled.",
-      "suggestion": "Add: 'At sampling time, the diffusion prior draws two candidate image embeddings and keeps the one with the higher dot product with the CLIP text embedding; it is not conditioned on that dot product.'",
-      "severity": "nuance"
-     },
-     {
-      "field": "summary",
-      "problem": "Check 4/1, framing. The draft contrasts unCLIP with 'a reconstruction-optimized autoencoder latent', a comparison the paper never makes. The paper contrasts CLIP embeddings with image-only representations (Bordes et al.) and with GLIDE's pixel-space generation.",
-      "suggestion": "Rephrase to the paper's contrast: 'Unlike Bordes et al., who use image-only contrastive representations and a kernel-density sampler, unCLIP uses multimodal CLIP embeddings produced by a text-conditioned prior.'",
-      "severity": "nuance"
-     },
-     {
-      "field": "explained.limitations",
-      "problem": "Check 5, incomplete. The paper says a higher base decoder resolution should fix the complex-scene detail problem, 'at the cost of additional training and inference compute'. The draft gives the hypothesis but drops the cost trade-off.",
-      "suggestion": "Add: 'The authors suggest training at a higher base resolution would help, at the cost of additional training and inference compute.'",
-      "severity": "nuance"
-     }
-    ],
-    "notes": "Most numbers check out against Tables 1 and 2 and Appendix C (FID 10.39 at guidance 1.25; GLIDE 12.24; AR 10.63; human-eval 48.9 / 45.3 / 70.5 with ±3.1 / ±3.0 / ±2.8; 3.5B decoder; CFG drop rates 10% and 50%; 4 context tokens). The mechanisms (frozen CLIP, causal decoder-only prior, predicting the clean embedding, unconditional upsamplers) are described correctly. The one hard error is the RAE/SVG sentence in why_it_matters, which the paper does not support. The rest are nuance-level hedging and completeness points."
+    "notes": "I checked every number in the draft against Tables 1 and 2, Figures 9 to 11, and Appendix C: FID 10.39 (guidance 1.25), GLIDE 12.24, AR prior 10.63, filtered FID 10.87, Table 1 values (48.9, 45.3, 70.5 with their CIs), the 3.5B decoder, the four context tokens, the 10%/50% dropout, the upsampler conditioning, and the 1,000 MS-COCO captions. All match. The mechanisms (frozen CLIP, the AR prior quantizing PCA components, the diffusion prior predicting the clean embedding) are correct. The novelty contrast with Bordes et al. is correct. The limitations all appear in Section 7 and the figures. The cross-reference to RAE and SVG is an allowed atlas statement and was not reported. No errors were found. The findings are wording and caveat completeness issues."
    }
   }
  ],
  "depth": "full-text",
- "outcome": "written (Opus resolved the remaining error)",
+ "outcome": "written",
  "left": [
   {
-   "field": "explained.why_it_matters",
-   "problem": "Check 6 (unsupported facts). The sentence 'generating into a frozen semantic representation instead of a reconstruction latent is read as an idea that RAE and SVG later revisit' makes a claim about later papers that is not in the provided paper text. The paper does not mention RAE or SVG.",
-   "suggestion": "Delete the RAE/SVG sentence, or move it out of the paper's entry into a clearly labelled atlas cross-reference. The paper-supported version is: 'The paper shows that generating a CLIP image embedding first, then decoding it, gives a better diversity-fidelity trade-off than guiding a GLIDE-style model directly.'",
-   "severity": "error"
+   "field": "evidence",
+   "problem": "Check 2d: the diversity-related wording is a paraphrase that overstates the paper. The paper says that 'even with similar photorealism, unCLIP is strongly preferred over GLIDE in terms of diversity'. The draft says the authors summarize the result as 'substantially more diversity', which is not their wording.",
+   "suggestion": "Quote the paper: 'Even with similar photorealism, unCLIP is strongly preferred over GLIDE in terms of diversity' (Table 1: 70.5% ± 2.8% for the diffusion prior), and drop 'substantially' or attribute it to the draft.",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "Check 2d: the guidance-scale FID caveat is incomplete. Figure 11 varies only the decoder guidance scale, and the paper says 'we fix the guidance scale of the unCLIP prior and only vary the guidance scale of the decoder'. The draft omits this condition.",
+   "suggestion": "Add: 'with the prior's guidance fixed and only the decoder's guidance varied (Figure 11)'.",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "Check 2: 'GLIDE is slightly preferred on photorealism and caption similarity' blurs the two results. The paper calls the photorealism gap 'very small' and says caption matching is 'slightly worse'. The caption-similarity figure (45.3%) is a somewhat larger gap than the photorealism figure (48.9%).",
+   "suggestion": "Report each figure separately, e.g. 'photorealism 48.9% (gap described by the authors as very small); caption similarity 45.3%, which the authors describe as slightly worse'.",
+   "severity": "nuance"
+  },
+  {
+   "field": "before",
+   "problem": "Check 6: 'generated directly in pixel space' for GLIDE is not stated in the provided paper text. The paper describes GLIDE only as a text-guided diffusion model.",
+   "suggestion": "Say 'GLIDE, a text-guided diffusion model that generates images directly conditioned on text' or cite the GLIDE paper, rather than asserting a pixel-space detail the provided text does not contain.",
+   "severity": "nuance"
+  },
+  {
+   "field": "idea",
+   "problem": "Check 4: the mechanism 'guidance on the decoder only needs to refine visual quality rather than fight to preserve semantics' is the draft's framing. The paper's reason is narrower: 'the semantic information of the scene is frozen in the CLIP image embedding and therefore does not collapse when guiding the decoder'.",
+   "suggestion": "Use the paper's wording: the semantic information is frozen in the CLIP image embedding, so decoder guidance does not collapse the scene semantics (Section 5.3, Figure 9).",
+   "severity": "nuance"
   }
  ],
  "written": true

@@ -1,7 +1,7 @@
 {
  "paper": "chung-ye-2021",
  "tier": "landmark",
- "started": "2026-12-12T08:59:45+00:00",
+ "started": "2026-12-16T09:11:09+00:00",
  "revise_model": "sonnet",
  "check_model": "haiku",
  "rounds": [
@@ -11,7 +11,7 @@
     "explained": {
      "before": "Reconstructing undersampled MRI relied on hand-crafted sparsity priors such as compressed sensing, or on supervised networks trained on paired k-space data that had to be retrained for every new sampling pattern.",
      "problem": "The paper addresses reconstructing accelerated MRI from arbitrary undersampling patterns without retraining, while also handling complex-valued data, multi-coil parallel imaging, and providing uncertainty quantification that regression models cannot give.",
-     "idea": "Train a single unconditional score model on magnitude images alone, then at inference alternate reverse-diffusion sampling steps with a data-consistency projection that enforces agreement with the measured k-space.",
+     "idea": "Use an unconditional score prior learned from magnitude images alone, never trained for reconstruction and never shown complex-valued or multi-coil data, as a reusable prior. Data consistency with the measured k-space at every reverse-diffusion step lets this one model handle any sub-sampling pattern, complex-valued data, and parallel imaging, and the paper reports that it can outperform supervised networks trained for reconstruction.",
      "method": "Generation happens directly in pixel space, with an NCSN++ score network trained on magnitude images only by denoising score matching under a variance-exploding SDE on about 25,000 fastMRI knee slices. At inference, predictor-corrector sampling (2000 steps by default) alternates with a projection step that adds lambda times the adjoint operator applied to the measurement residual, where the forward operator A = P_Omega F S maps the image-domain estimate to subsampled k-space via Fourier transform and coil sensitivities. The paper does not discuss pixel space versus a latent representation. For complex single-coil data, the magnitude-trained score is applied separately to the real and imaginary parts in the predictor and corrector steps (Algorithm 3). For parallel imaging, the paper uses either SSOS-type coil-by-coil reconstruction (Algorithm 4) or a hybrid (Algorithm 5) that adds a SENSE-type data-consistency step every m iterations, with lambda decreasing linearly from 1.0 to 0.2. The paper reports that the hybrid generally performs better with 1D sampling patterns and the SSOS-type with 2D patterns, and uses each accordingly.",
      "evidence": "Evidence is mostly reconstruction-quality metrics rather than downstream clinical task or reader-study evidence, though one downstream detection result is reported. The supervised baselines (U-Net, DuDoRNet, E2E-VarNet) were all trained only with Gaussian 1D random masks, so the 2D x8 setting is outside their training pattern. On single-coil complex data at Gaussian 2D x8 undersampling (Table 1, mean ± SD over 30 test volumes), the method reaches PSNR 29.45 ± 2.97 dB and SSIM 0.676 against a supervised U-Net's 19.99 ± 5.12 dB and 0.520; DuDoRNet reaches 21.53 ± 10.86 dB. On multi-coil parallel imaging at the same setting (Table 2, 10 test volumes) it reaches PSNR 31.43 ± 1.70 dB against E2E-VarNet's 20.97 ± 2.98 dB. In the pathology-detection experiment, fully sampled images give mAP 0.754, which the paper calls the upper bound for the detection model. Reconstructions from the proposed method perform on par or sometimes better on a small test set of 15 cases, and the paper says this does not mean the method is better than fully sampled data. No radiologist reader study is reported.",
      "limitations": "The paper concedes multi-coil reconstruction shows some averaging effect compared with single-coil reconstruction, and that naive parallel-imaging inference costs c times longer per coil unless coils are computed in parallel. Reconstruction already takes about 10 minutes for real-valued and 20 minutes for complex data at 2000 sampling steps. It also notes mild aliasing-like artifacts on local edges when reconstructing out-of-distribution data with 1D under-sampling, and occasional unsatisfactory samples at extreme acceleration (Uniform 1D x15), where the detailed structure has high variance among posterior samples because of the high ill-posedness.",
@@ -19,29 +19,14 @@
     },
     "changes": [
      {
-      "finding": "Summary and method: pixel-space 'structural requirement' and latent claims, October 2021 sentence",
+      "finding": "explained.idea lists method steps and omits the paper's central bet, a task-agnostic magnitude-only score prior.",
       "action": "fixed",
-      "why": "The paper never discusses latent versus pixel space. I removed the structural-requirement and latent-breaking claims and the date and latent-diffusion remarks. The entry now says only that the operator is applied to the image-domain estimate and that the paper does not discuss latent alternatives."
+      "why": "The abstract, introduction and conclusion stress that the score model is trained on magnitude images only, is not trained for reconstruction, and never sees complex-valued or multi-coil data. The paper says it handles any sub-sampling pattern and can outperform supervised models. The idea now states this and keeps the paper's hedged outperformance claim."
      },
      {
-      "finding": "Evidence: pathology detection mAP 0.754 'matching' fully sampled",
-      "action": "fixed",
-      "why": "The paper gives 0.754 only for fully sampled data, as the upper bound. For reconstructions it says only 'on par, or sometimes even better'. It also says the test set is small (15 cases) and that this does not show the method beats fully sampled data. The entry now says so."
-     },
-     {
-      "finding": "Evidence: baselines trained on Gaussian 1D masks only, and spread of the values",
-      "action": "fixed",
-      "why": "Section 4.4 says all deep-learning baselines were trained with Gaussian 1D masks, so the 2D x8 comparison is outside their training pattern. I added the SDs from Tables 1 and 2. I wrote 30 volumes for the single-coil table and 10 volumes for the multi-coil table, because the paper used 10 volumes for parallel imaging. The finding's blanket '30 test volumes' would be wrong for the multi-coil number."
-     },
-     {
-      "finding": "Limitations: omitted Section 6.6 items; 1D-versus-2D preference is not a limitation",
-      "action": "fixed",
-      "why": "Section 6.6 lists mild artifacts on OOD data with 1D under-sampling, and unsatisfactory samples and high posterior variance at extreme acceleration. I added these. The 1D-versus-2D algorithm choice is a method decision in Section 3.3, so I moved it to the method field."
-     },
-     {
-      "finding": "Method: missing magnitude-only training, real/imaginary handling, SSOS and hybrid parallel-imaging algorithms",
-      "action": "fixed",
-      "why": "Algorithms 3 to 5 and Section 3.3 support these details, including lambda decreasing from 1.0 to 0.2. I added them to the method field."
+      "finding": "tier \"landmark\" is an editorial rating the paper does not support.",
+      "action": "rejected",
+      "why": "The entry has no tier field, so there is no label to remove. The paper gives no impact classification either, so nothing was added. The other fields are unchanged."
      }
     ]
    },
@@ -49,25 +34,25 @@
     "verdict": "fix",
     "findings": [
      {
+      "field": "summary",
+      "problem": "Check 3 (mechanism). The summary says the step 'applies the forward operator directly to the image-domain estimate'. Eq. (12) and Algorithm 2 show the data-consistency update x <- x + lambda A*(y - A x): it applies A to the estimate and then the adjoint A* to the residual, not the forward operator alone.",
+      "suggestion": "Paper Eq. (12): 'x_i <- x_i + lambda A*(y - A x_i)', with A = P_Omega F S. The data-consistency step computes the residual in k-space and maps it back with the adjoint A*.",
+      "severity": "nuance"
+     },
+     {
       "field": "idea",
-      "problem": "Check 4. The idea is a list of method steps (train on magnitude images, alternate sampling with a projection). The paper's central bet is that a score prior learned from magnitude-only DICOM images, used as a stochastic prior with data consistency at every step, generalizes across sampling patterns, anatomies and complex/multi-coil data without retraining. The draft gives the mechanism but not that central claim.",
-      "suggestion": "Reword as the central bet, e.g.: 'Use a score prior learned from magnitude-only DICOM knee images as a stochastic prior, enforcing measured k-space by data consistency at every sampling step, so one model generalizes across undersampling patterns, anatomy, and complex/multi-coil data without retraining.'",
+      "problem": "Check 3 (mechanism). The idea says data consistency is applied 'at every reverse-diffusion step'. That holds for the single-coil and SSOS-type algorithms (Alg. 3 and 4). For the hybrid Algorithm 5, the paper applies the SENSE-type data-consistency step only every m iterations ('for every m steps of individual coil updates'). The method field states this correctly, so the two fields disagree.",
+      "suggestion": "Say 'data consistency after each unconditional update (every step in single-coil and SSOS-type sampling; every m steps in the hybrid multi-coil variant)', as in Section 3.3 and Algorithm 5.",
       "severity": "nuance"
      },
      {
-      "field": "evidence",
-      "problem": "Check 2d. The U-Net baseline is the authors' own re-implementation. The paper says it did not use the open-source fastMRI pretrained model because it re-implemented the model 'to achieve better performance'. The draft compares against 'a supervised U-Net' without saying so, which matters when judging how strong the baseline is.",
-      "suggestion": "Add: 'the U-Net baseline is the authors' re-implementation, not the official fastMRI pretrained model, which they state was re-implemented to achieve better performance.'",
-      "severity": "nuance"
-     },
-     {
-      "field": "evidence",
-      "problem": "Check 2d. The paper attributes E2E-VarNet's collapse on 2D patterns to its sensitivity-map module failing, but explicitly labels this as a conjecture ('We conjecture'). The draft reports the 20.97 dB figure without this hedge, so it reads as an established cause.",
-      "suggestion": "Keep the number, and add: 'the authors conjecture the E2E-VarNet drop stems from sensitivity-map estimation failing with 2D patterns; this is not verified.'",
+      "field": "limitations",
+      "problem": "Check 5 (completeness). The paper states a downside of the SSOS-type method (Algorithm 4) in Section 3.3: 'there exists no cross-talk between the coil reconstructions', which may be suboptimal. The limitations field does not mention it, though the draft otherwise lists the paper's stated limitations.",
+      "suggestion": "Add: 'The SSOS-type coil-by-coil variant has no cross-talk between coils, which the paper says may be suboptimal; the hybrid variant adds SENSE-type coupling to address this.' Or note that it is in Section 3.3 rather than the limitations section.",
       "severity": "nuance"
      }
     ],
-    "notes": "I checked every number in evidence, method and summary against Tables 1 and 2 and the implementation section. All match: Gaussian 2D x8 single-coil (29.45±2.97 / 0.676 vs U-Net 19.99±5.12 / 0.520; DuDoRNet 21.53±10.86), multi-coil (31.43±1.70 vs E2E-VarNet 20.97±2.98), mAP 0.754, 30 and 10 test volumes, 15 detection cases, N=2000, lambda 1.0 to 0.2, roughly 25k slices, and the 10 and 20 minute timings. The 1D-only training of the supervised baselines is stated correctly. The mechanisms are right: magnitude-only training, Algorithm 3 real/imag split, SSOS vs hybrid choice by sampling pattern, and the projection as lambda A*(y - Ax). Limitations match the paper's Section 6.6 and the averaging and c-times-cost remarks in Sections 3.3 and 5.3. No novelty or priority claims appear, and no unsupported affiliation, release or venue facts appear. The only issues are the framing and hedging points above, none of which is a factual error."
+    "notes": "Checked all numbers against Tables 1 and 2 and the text: Gaussian 2D x8 single-coil (proposed 29.45 ± 2.97 dB / SSIM 0.676; U-Net 19.99 ± 5.12 / 0.520; DuDoRNet 21.53 ± 10.86), multi-coil (31.43 ± 1.70 vs E2E-VarNet 20.97 ± 2.98), mAP 0.754, 15 detection cases, 25k slices, 2000 steps, 10/20 minutes, lambda 1.0 to 0.2, and the baselines trained only on Gaussian 1D masks are all correct, and the 10-volume PI caveat is kept. Mechanisms (VE-SDE, magnitude-only training, real/imag split for Algorithm 3, SSOS vs hybrid choice by sampling pattern) are correct. No novelty or priority claims were found. The core idea is correctly identified. The limitations match Sections 5.3 and 6.6 and 6.1. No unsupported facts were found. Only nuance-level issues remain."
    }
   }
  ],
@@ -75,21 +60,21 @@
  "outcome": "written",
  "left": [
   {
+   "field": "summary",
+   "problem": "Check 3 (mechanism). The summary says the step 'applies the forward operator directly to the image-domain estimate'. Eq. (12) and Algorithm 2 show the data-consistency update x <- x + lambda A*(y - A x): it applies A to the estimate and then the adjoint A* to the residual, not the forward operator alone.",
+   "suggestion": "Paper Eq. (12): 'x_i <- x_i + lambda A*(y - A x_i)', with A = P_Omega F S. The data-consistency step computes the residual in k-space and maps it back with the adjoint A*.",
+   "severity": "nuance"
+  },
+  {
    "field": "idea",
-   "problem": "Check 4. The idea is a list of method steps (train on magnitude images, alternate sampling with a projection). The paper's central bet is that a score prior learned from magnitude-only DICOM images, used as a stochastic prior with data consistency at every step, generalizes across sampling patterns, anatomies and complex/multi-coil data without retraining. The draft gives the mechanism but not that central claim.",
-   "suggestion": "Reword as the central bet, e.g.: 'Use a score prior learned from magnitude-only DICOM knee images as a stochastic prior, enforcing measured k-space by data consistency at every sampling step, so one model generalizes across undersampling patterns, anatomy, and complex/multi-coil data without retraining.'",
+   "problem": "Check 3 (mechanism). The idea says data consistency is applied 'at every reverse-diffusion step'. That holds for the single-coil and SSOS-type algorithms (Alg. 3 and 4). For the hybrid Algorithm 5, the paper applies the SENSE-type data-consistency step only every m iterations ('for every m steps of individual coil updates'). The method field states this correctly, so the two fields disagree.",
+   "suggestion": "Say 'data consistency after each unconditional update (every step in single-coil and SSOS-type sampling; every m steps in the hybrid multi-coil variant)', as in Section 3.3 and Algorithm 5.",
    "severity": "nuance"
   },
   {
-   "field": "evidence",
-   "problem": "Check 2d. The U-Net baseline is the authors' own re-implementation. The paper says it did not use the open-source fastMRI pretrained model because it re-implemented the model 'to achieve better performance'. The draft compares against 'a supervised U-Net' without saying so, which matters when judging how strong the baseline is.",
-   "suggestion": "Add: 'the U-Net baseline is the authors' re-implementation, not the official fastMRI pretrained model, which they state was re-implemented to achieve better performance.'",
-   "severity": "nuance"
-  },
-  {
-   "field": "evidence",
-   "problem": "Check 2d. The paper attributes E2E-VarNet's collapse on 2D patterns to its sensitivity-map module failing, but explicitly labels this as a conjecture ('We conjecture'). The draft reports the 20.97 dB figure without this hedge, so it reads as an established cause.",
-   "suggestion": "Keep the number, and add: 'the authors conjecture the E2E-VarNet drop stems from sensitivity-map estimation failing with 2D patterns; this is not verified.'",
+   "field": "limitations",
+   "problem": "Check 5 (completeness). The paper states a downside of the SSOS-type method (Algorithm 4) in Section 3.3: 'there exists no cross-talk between the coil reconstructions', which may be suboptimal. The limitations field does not mention it, though the draft otherwise lists the paper's stated limitations.",
+   "suggestion": "Add: 'The SSOS-type coil-by-coil variant has no cross-talk between coils, which the paper says may be suboptimal; the hybrid variant adds SENSE-type coupling to address this.' Or note that it is in Section 3.3 rather than the limitations section.",
    "severity": "nuance"
   }
  ],

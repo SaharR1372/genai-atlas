@@ -35,12 +35,13 @@ status:
   code: released
   weights: none
   verified: true
-  verified_on: '2026-12-12'
+  verified_on: '2026-12-16'
   added_on: '2026-09-09'
-  verified_by: 'audit 2026-12-12: sonnet revised from full text, haiku re-checked'
-summary: Replaces the UNet backbone of latent diffusion with a plain Vision Transformer operating on latent
-  patches, showing that sample quality improves with forward-pass Gflops as the transformer is scaled.
-  The paper suggests DiT could be explored as a drop-in backbone for text-to-image models.
+  verified_by: 'audit 2026-12-16: sonnet revised from full text, haiku re-checked'
+summary: Replaces the UNet backbone of latent diffusion with a ViT-based transformer with modified blocks
+  (adaLN-Zero) operating on latent patches, showing that sample quality improves with forward-pass Gflops
+  as the transformer is scaled. The paper suggests DiT could be explored as a drop-in backbone for text-to-image
+  models.
 explanation: null
 lines:
 - line-vae-latent
@@ -52,42 +53,50 @@ explained:
     but the high-level design of the U-Net from Ho et al. had largely remained intact.
   problem: It was unclear whether the UNet's convolutional inductive bias was actually necessary for diffusion
     models to work well, or whether it was simply the architecture nobody had gotten around to replacing.
-  idea: 'The U-Net inductive bias is not crucial for diffusion models: a standard Vision Transformer operating
-    on patchified latent tokens can replace it, and scaling its forward-pass compute, measured in Gflops,
-    gives lower FID. Timestep and class conditioning are injected through adaptive layer norm.'
+  idea: FID improves with forward-pass compute, measured in Gflops, when the transformer is scaled, so
+    the U-Net inductive bias is not needed for diffusion models. A ViT-based transformer with modified
+    blocks (adaLN-Zero), operating on patchified latent tokens, can replace it.
   method: DiT operates on the latent space of a frozen, pretrained VAE, the same one used by Stable Diffusion,
     with 8x spatial downsampling. A 32x32x4 latent is patchified with patch size p in {2, 4, 8} into a
-    sequence of T=(I/p)^2 tokens, then processed by a standard transformer stack. Four conditioning mechanisms
-    were compared on DiT-XL/2 with identical training hyperparameters, in-context conditioning, cross-attention,
-    adaptive layer norm (adaLN), and adaLN-Zero, which regresses per-block scale and shift parameters
-    plus a residual-gating coefficient from the timestep and class embedding and initializes each block
-    as the identity function. adaLN-Zero won and became the default block. Model size (DiT-S through DiT-XL,
-    12 to 28 layers) and patch size jointly control Gflops, and all 12 configurations were trained with
-    identical hyperparameters so that Gflops, not tuning, explains differences in FID.
+    sequence of T=(I/p)^2 tokens, then processed by a stack of transformer blocks that make small modifications
+    to the standard ViT block to take conditioning. Timestep and class conditioning are injected through
+    these blocks. Four conditioning mechanisms were compared on DiT-XL/2 with identical training hyperparameters,
+    in-context conditioning, cross-attention, adaptive layer norm (adaLN), and adaLN-Zero, which regresses
+    dimension-wise scale and shift parameters plus dimension-wise residual-scaling parameters from the
+    sum of the timestep and class embeddings, and initializes the MLP so the residual scaling is zero,
+    making each block the identity function at initialization. adaLN-Zero won and became the default block.
+    Model size (DiT-S through DiT-XL, 12 to 28 layers) and patch size jointly control Gflops, and all
+    12 configurations were trained with identical hyperparameters so that Gflops, not tuning, explains
+    differences in FID.
   evidence: 'On DiT-XL/2 only, without guidance and at 400K steps, adaLN-Zero reaches FID-50K 19.47 versus
-    25.21 for plain adaLN, 26.14 for cross-attention, and 35.24 for in-context conditioning. These runs
-    were not at equal compute: cross-attention uses 137.6 Gflops, in-context 119.4, and adaLN and adaLN-Zero
-    118.6, and the block comparison was not run at other scales. The flagship DiT-XL/2 trained for 7M
-    steps reaches FID 9.62 at 256x256 without guidance and 2.27 with classifier-free guidance at scale
-    1.50, with guidance applied to only the first three latent channels. At 2.35M steps the guided FID
-    is 2.55. The 2.27 beats LDM-4-G''s 3.60 at the same guidance scale and StyleGAN-XL''s 2.30. At 512x512,
-    trained for 3M steps, DiT-XL/2 reaches FID 12.03 unguided and 3.04 guided, ahead of the previous best
-    of 3.85 from ADM-G with ADM-U, while using 524.6 Gflops against ADM-U''s 2813 Gflops. At 400K steps,
-    FID-50K shows a strong negative correlation with model Gflops across the 12 variants, but models with
-    equal training Gflops can still differ by patch size; for example XL/4 is outperformed by XL/2 after
-    roughly 1e10 Gflops. On 400K-step models, DiT-XL/2 sampled with 128 steps beats DiT-L/2 sampled with
-    1000 steps on FID-10K (23.7 vs 25.9), while using 15.2 Tflops against 80.7.'
-  limitations: The authors did not tune learning rates, warm-up or decay schedules, Adam betas or weight
-    decays; the training hyperparameters were almost entirely retained from ADM and held identical across
-    all model sizes and patch sizes. Guidance was applied to only the first three of the four latent channels.
-    The authors found this gives similar FID to four-channel guidance with an adjusted scale, and they
-    leave it to future work to explore this further. The experiments cover class-conditional ImageNet
-    only, and use in text-to-image models is left to future work. The atlas notes that the paper relies
-    on an off-the-shelf pretrained VAE and reports no wall-clock sampling speed comparison with U-Nets.
-  why_it_matters: DiT shows FID improving with forward-pass Gflops, a trend the paper describes as consistent
-    with language-model scaling, and this holds with a generic transformer and no U-Net-specific inductive
-    bias. In this atlas, DiT is read as a starting point for later transformer-backbone diffusion work
-    such as SiT and SD3 / MMDiT.
+    25.21 for plain adaLN, 26.14 for cross-attention, and 35.24 for in-context conditioning. Atlas note:
+    the block comparison uses only DiT-XL/2 (Figure 5), and the variants differ in Gflops (Section 5):
+    cross-attention uses 137.6 Gflops, in-context 119.4, and adaLN and adaLN-Zero 118.6. The flagship
+    DiT-XL/2 trained for 7M steps reaches FID 9.62 at 256x256 without guidance (Table 4 note: ft-MSE VAE
+    decoder) and 2.27 with classifier-free guidance at scale 1.50, with guidance applied to only the first
+    three latent channels. The 2.27 uses the ft-EMA VAE decoder; the original LDM decoder gives 2.46 (Table
+    5). At 2.35M steps the guided FID is 2.55. The 2.27 beats LDM-4-G''s 3.60 at the same guidance scale
+    and StyleGAN-XL''s 2.30. At 512x512, trained for 3M steps, DiT-XL/2 reaches FID 12.03 unguided and
+    3.04 guided, ahead of the previous best of 3.85 from ADM-G with ADM-U, while using 524.6 Gflops against
+    ADM-U''s 2813 Gflops. Gflops for the U-Net baselines count only DDPM components (Table 6), and DiT
+    counts exclude the VAE (Table 4 note). At 400K steps, FID-50K shows a strong negative correlation
+    with model Gflops across the 12 variants, but models with equal training Gflops can still differ by
+    patch size; for example XL/4 is outperformed by XL/2 after roughly 1e10 Gflops. On 400K-step models,
+    DiT-XL/2 sampled with 128 steps beats DiT-L/2 sampled with 1000 steps on FID-10K (23.7 vs 25.9), while
+    using 15.2 Tflops against 80.7.'
+  limitations: The conclusion says future work should continue to scale DiTs to larger models and token
+    counts, and that DiT could be explored as a drop-in backbone for text-to-image models, so that use
+    is untested here. The experiments cover class-conditional ImageNet only. Guidance was applied to only
+    the first three of the four latent channels; the authors found this gives similar FID to four-channel
+    guidance with an adjusted scale, and they leave it to future work to explore this further. The atlas
+    notes that the training hyperparameters were almost entirely retained from ADM, held identical across
+    all model sizes and patch sizes, and not tuned, which is a methodology choice rather than a conceded
+    limitation. The atlas also notes that the paper relies on an off-the-shelf pretrained VAE and reports
+    no wall-clock sampling speed comparison with U-Nets.
+  why_it_matters: DiT shows FID improving with forward-pass Gflops (Figure 8), and the paper links its
+    training-loss trend (Figure 13) to language-model scaling; this holds with a transformer backbone
+    and no U-Net-specific inductive bias. In this atlas, DiT is read as a starting point for later transformer-backbone
+    diffusion work such as SiT and SD3 / MMDiT.
   depth: full-text
 abstract: We explore a new class of diffusion models based on the transformer architecture. We train latent
   diffusion models of images, replacing the commonly-used U-Net backbone with a transformer that operates

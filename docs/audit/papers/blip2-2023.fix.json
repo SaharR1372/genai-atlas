@@ -1,7 +1,7 @@
 {
  "paper": "blip2-2023",
  "tier": "landmark",
- "started": "2026-12-12T08:57:57+00:00",
+ "started": "2026-12-16T09:10:04+00:00",
  "revise_model": "sonnet",
  "check_model": "haiku",
  "rounds": [
@@ -11,52 +11,27 @@
     "explained": {
      "before": "Vision-language pre-training before BLIP-2 was dominated by end-to-end training of large multimodal models. Some methods already froze the language model. Frozen finetuned an image encoder whose outputs were used directly as soft prompts for the LLM. Flamingo froze the language model, inserted new cross-attention layers into it to inject visual features, and pre-trained those layers on billions of image-text pairs (with a Perceiver Resampler). Both used a language modeling loss, which the BLIP-2 paper argues is insufficient to bridge the modality gap. End-to-end routes required large compute budgets and large trainable parameter counts, and the paper notes that keeping unimodal models frozen helps counteract catastrophic forgetting.",
      "problem": "How to connect an already-strong frozen image encoder to an already-strong frozen language model, getting vision-language competence without paying to train either backbone and without eroding the LLM's original capabilities.",
-     "idea": "Insert a small trainable Querying Transformer (Q-Former) as an information bottleneck between a frozen image encoder and a frozen LLM. A fixed set of learnable query embeddings cross-attend to the frozen image features, are first pre-trained to extract text-relevant visual representations, and are then projected and prepended as soft prompts to the frozen LLM's input.",
-     "method": "The Q-Former has 32 learnable queries of dimension 768, cross-attending to frozen image encoder features every other transformer block; it is initialized from BERT-base weights (cross-attention layers randomly initialized), giving it 188M parameters. Training has two pre-training stages with frozen backbones. Stage 1 (representation learning) jointly optimizes image-text contrastive learning, image-grounded text generation, and image-text matching, using different attention masks so queries and text interact in task-specific ways. Stage 2 (generative learning) attaches the Q-Former plus frozen image encoder to a frozen LLM: the 32 output query embeddings are linearly projected into the LLM's embedding dimension and prepended to the input text embeddings as soft visual prompts, trained with a language-modeling (or prefix-LM) loss. During both pre-training stages the image encoder and LLM are frozen, and only the Q-Former and the projection layer are trained. For downstream finetuning, the Q-Former and image encoder are updated while the LLM stays frozen (captioning, VQA), or the image encoder and Q-Former are updated without an LLM (retrieval).",
-     "evidence": "Zero-shot VQAv2 (test-dev): BLIP-2 (ViT-g + FlanT5-XXL) reaches 65.0% accuracy versus Flamingo80B's 56.3%, an 8.7-point gain with 54x fewer trainable parameters (188M Q-Former parameters as in Table 1, versus Flamingo's 10.2B; Table 2 lists 108M trainable for this model in the VQA setting). On NoCaps (validation), after finetuning on COCO and zero-shot transfer to NoCaps, BLIP-2 (ViT-g + OPT-2.7B) gets overall CIDEr 119.7 / SPICE 15.4, versus BLIP's overall 113.2 / 14.8. Flickr30K retrieval, after COCO finetuning and zero-shot transfer, with ITM re-ranking of the top-128 candidates: BLIP-2 ViT-g image-to-text R@1 97.6% and text-to-image R@1 89.7%, versus BLIP's 96.7% / 86.7%.",
+     "idea": "Keep both the image encoder and the LLM frozen, and close the modality gap with a small Q-Former that is pre-trained in two stages: first to extract text-relevant visual features, then to produce soft visual prompts the frozen LLM can read. The Q-Former acts as an information bottleneck between the two frozen models.",
+     "method": "The Q-Former has 32 learnable queries of dimension 768, cross-attending to frozen image encoder features every other transformer block; it is initialized from BERT-base weights (cross-attention layers randomly initialized), giving it 188M parameters. Training has two pre-training stages with frozen backbones. Stage 1 (representation learning) jointly optimizes image-text contrastive learning, image-grounded text generation, and image-text matching, using different attention masks so queries and text interact in task-specific ways. Stage 2 (generative learning) attaches the Q-Former plus frozen image encoder to a frozen LLM: the 32 output query embeddings are linearly projected into the LLM's embedding dimension and prepended to the input text embeddings as soft visual prompts, trained with a language-modeling (or prefix-LM) loss. In stage 1 the image encoder is frozen and only the Q-Former is trained, with no LLM attached. In stage 2 the image encoder and LLM are frozen, and the Q-Former and the fully-connected projection layer are trained. For downstream finetuning, the Q-Former and image encoder are updated while the LLM stays frozen (captioning, VQA), or the image encoder and Q-Former are updated without an LLM (retrieval).",
+     "evidence": "Zero-shot VQAv2 (test-dev): BLIP-2 (ViT-g + FlanT5-XXL) reaches 65.0% accuracy versus Flamingo80B's 56.3%, which the paper states as outperforming Flamingo80B by 8.7% with 54x fewer trainable parameters. The 54x ratio uses the 188M Q-Former count from Table 1 against Flamingo's 10.2B; separately, Table 2 lists 108M trainable parameters for the ViT-g FlanT5-XXL row. On NoCaps (validation), after finetuning on COCO and zero-shot transfer to NoCaps, BLIP-2 (ViT-g + OPT-2.7B) gets overall CIDEr 119.7 / SPICE 15.4, versus BLIP's overall 113.2 / 14.8. Flickr30K retrieval, after COCO finetuning and zero-shot transfer, with ITM re-ranking of the top-128 candidates: BLIP-2 ViT-g image-to-text R@1 97.6% and text-to-image R@1 89.7%, versus BLIP's 96.7% / 86.7%.",
      "limitations": "The paper's own limitations section states that in-context few-shot VQA examples did not improve performance, which it attributes to the pretraining data containing only single image-text pairs per sample rather than multi-pair sequences. It concedes BLIP-2 inherits LLM risks such as offensive language, social bias, and leaked private information. It also reports generation errors from inaccurate LLM knowledge, incorrect reasoning paths, or lack of up-to-date information about image content.",
      "why_it_matters": "It showed that zero-shot VQAv2 accuracy above Flamingo80B is reachable with far fewer trainable parameters by never touching the LLM's own weights during pre-training, only feeding it a short, learned visual prefix. In this atlas, it is read as an alternative to Flamingo's in-LLM cross-attention for connecting a vision encoder to a language model."
     },
     "changes": [
      {
-      "finding": "before: Flamingo 'hundreds of millions' of pairs and 'gated' cross-attention",
+      "finding": "Method says only the Q-Former and projection layer are trained in both pre-training stages.",
       "action": "fixed",
-      "why": "The paper says Flamingo inserts new cross-attention layers and pre-trains them on billions of image-text pairs. It never says 'gated'. The Perceiver Resampler is mentioned in the paper."
+      "why": "The paper introduces the FC projection layer only in stage 2 (Section 3.3, Figure 3). Stage 1 trains only the Q-Former on a frozen image encoder with no LLM. The method now states each stage separately."
      },
      {
-      "finding": "before / why_it_matters: omits Frozen and prior soft-prompt, frozen-LLM work; prefix injection presented as originating here",
+      "finding": "The 54x trainable-parameter figure is attached to the ViT-g FlanT5-XXL result, and 188M and 108M are listed without reconciling them.",
       "action": "fixed",
-      "why": "Sec. 2.2 says Frozen used image-encoder outputs as soft prompts for a frozen LLM. The before field now names Frozen. why_it_matters no longer implies the pattern originated here, and the Q-Former's two-stage pre-training remains in the idea and method."
+      "why": "The paper claims 8.7% over Flamingo80B with 54x fewer trainable parameters. That ratio matches 10.2B against the 188M of Table 1. Table 2 lists 108M for the FlanT5-XXL row. The evidence now says which count the 54x uses and treats the 108M as a separate Table 2 figure. It also gives the 8.7% as the paper words it, not as a point gain."
      },
      {
-      "finding": "evidence: NoCaps numbers mixed in-domain with overall and lacked the COCO-finetuning caveat",
+      "finding": "The idea field lists method steps instead of the paper's central bet.",
       "action": "fixed",
-      "why": "Table 3 gives BLIP-2 OPT-2.7B overall as 119.7 / 15.4, and 123.0 / 15.8 is the in-domain column. BLIP's 113.2 / 14.8 is overall. Sec. 4.2 says finetuning is on COCO with zero-shot transfer to NoCaps."
-     },
-     {
-      "finding": "evidence: Flickr30K retrieval missing COCO finetuning and re-ranking setup",
-      "action": "fixed",
-      "why": "Sec. 4.4 and Table 5 say the models are finetuned on COCO, zero-shot transferred to Flickr30K, and that k=128 candidates are re-ranked by ITM. The numbers already matched Table 5."
-     },
-     {
-      "finding": "evidence/method: 54x and 188M trainable parameters stated without noting the table basis",
-      "action": "fixed",
-      "why": "The 54x figure comes from the 188M in Table 1, while Table 2 lists 108M trainable for ViT-g FlanT5-XXL. The evidence now states both. The VQAv2 figure is also labelled test-dev."
-     },
-     {
-      "finding": "method: 'image encoder and LLM are frozen throughout' is wrong for finetuning",
-      "action": "fixed",
-      "why": "Secs. 4.2 to 4.4 say the image encoder is finetuned with the Q-Former for captioning, VQA and retrieval. The LLM stays frozen where it is used. The frozen claim is now scoped to the two pre-training stages."
-     },
-     {
-      "finding": "summary: editorial claim that BLIP-2 is the more widely copied answer",
-      "action": "fixed",
-      "why": "The paper makes no adoption claim, so the sentence was replaced with a neutral description of the alternative to Flamingo."
-     },
-     {
-      "finding": "why_it_matters: 'became one of the two dominant templates' for connecting vision to LLMs",
-      "action": "fixed",
-      "why": "This unsupported adoption claim was removed. The replacement is phrased as the atlas's view and names only Flamingo, which is in the atlas list."
+      "why": "The abstract and introduction frame the contribution as keeping both unimodal models frozen and bridging the modality gap with a lightweight Q-Former pre-trained in two stages, acting as an information bottleneck. The idea now says this. The step-level detail stays in the method field."
      }
     ]
    },
@@ -65,18 +40,12 @@
     "findings": [
      {
       "field": "evidence",
-      "problem": "Check 2(d), caveat on the parameter count. The 54x figure is computed from the 188M Q-Former count against Flamingo80B's 10.2B (Table 1). That 188M excludes the frozen image encoder and frozen LLM. Table 2 lists 108M trainable for the same ViT-g + FlanT5-XXL model, and against that count the ratio would be about 94x. The draft cites both numbers without saying which one the 54x uses or what the 188M excludes. It also describes Table 2 as 'the VQA setting', but Table 2 is the zero-shot VQA table.",
-      "suggestion": "State that the paper's '54x fewer trainable parameters' uses the 188M Q-Former count (trainable only; frozen ViT and LLM excluded), and that Table 2 lists 108M trainable for the XXL model. Drop 'in the VQA setting' or say 'in the zero-shot VQA table (Table 2)'.",
-      "severity": "nuance"
-     },
-     {
-      "field": "evidence",
-      "problem": "Check 2(c)/(d): the VQA evidence reports only the VQAv2 win and omits the paper's own caveat. The paper says BLIP-2 'comes secondary to Flamingo80B' on OK-VQA (BLIP-2 best 45.9 vs Flamingo80B 50.6 in Table 2), and attributes this to OK-VQA needing more world knowledge than the 11B FlanT5-XXL holds. The why_it_matters framing ('reachable... with far fewer trainable parameters') reads as a general win.",
-      "suggestion": "Add: 'On OK-VQA, BLIP-2 (45.9 with FlanT5-XXL) trails Flamingo80B (50.6); the paper attributes this to OK-VQA requiring more open-world knowledge than the 11B FlanT5-XXL holds.'",
+      "problem": "Check 2(b,d): The draft says the 54x ratio 'uses the 188M Q-Former count from Table 1 against Flamingo's 10.2B.' The paper does not say how the 54x was computed. Table 2 lists 108M trainable parameters for the headline ViT-g FlanT5-XXL row, and the draft mentions this only as a separate aside. Using 108M, the ratio against 10.2B would be roughly 94x. The paper's own parameter counts are inconsistent, and the draft presents its own reconstruction as the basis of the paper's claim.",
+      "suggestion": "Report the paper's claim as written: 'outperforms Flamingo80B by 8.7% on zero-shot VQAv2 with 54x fewer trainable parameters' (Section 1 and 4.1). Then note that the paper's trainable-parameter counts conflict: Table 1 gives 188M for BLIP-2, while Table 2 gives 107M–108M for the ViT-g variants. The paper does not reconcile them or say which count the 54x uses.",
       "severity": "nuance"
      }
     ],
-    "notes": "I checked every number in the draft against Tables 1, 2, 3 and 5 and the text. The VQAv2 65.0 vs 56.3 (8.7 points), NoCaps 119.7/15.4 vs BLIP 113.2/14.8, and Flickr30K R@1 97.6/89.7 vs 96.7/86.7 values all match the paper, with the right variants and baselines. The mechanism descriptions (32 queries of dimension 768, 188M parameters, BERT-base init, cross-attention every other block, ITC/ITG/ITM in stage 1, frozen image encoder and LLM in both stages, FC projection with prepended soft prompts, LLM frozen during captioning and VQA finetuning, unimodal-only retrieval finetuning) are all supported. The limitations paragraph matches Section 5. The novelty language ('never touching the LLM's own weights during pre-training') is accurate, and no unsupported affiliation, release or venue claims appear. The findings are caveat and framing gaps, not wrong numbers."
+    "notes": "Checked the novelty claims (none present), the numbers (VQAv2 65.0 vs 56.3 test-dev, 8.7 points; NoCaps 119.7/15.4 vs BLIP 113.2/14.8 with COCO finetuning caveat; Flickr zero-shot R@1 97.6/89.7 vs 96.7/86.7 with top-128 ITM re-ranking), the mechanisms (32 queries of dim 768, BERT-base init, 188M, cross-attention every other block, stage 1 with no LLM, stage 2 with frozen image encoder and LLM, FC projection prepended as soft prompts), the idea, and the limitations (in-context learning failure attributed to single-pair data, LLM risks, generation errors). All of these match the paper. The only issue is the unreconciled 188M vs 108M parameter counts behind the 54x claim."
    }
   }
  ],
@@ -85,14 +54,8 @@
  "left": [
   {
    "field": "evidence",
-   "problem": "Check 2(d), caveat on the parameter count. The 54x figure is computed from the 188M Q-Former count against Flamingo80B's 10.2B (Table 1). That 188M excludes the frozen image encoder and frozen LLM. Table 2 lists 108M trainable for the same ViT-g + FlanT5-XXL model, and against that count the ratio would be about 94x. The draft cites both numbers without saying which one the 54x uses or what the 188M excludes. It also describes Table 2 as 'the VQA setting', but Table 2 is the zero-shot VQA table.",
-   "suggestion": "State that the paper's '54x fewer trainable parameters' uses the 188M Q-Former count (trainable only; frozen ViT and LLM excluded), and that Table 2 lists 108M trainable for the XXL model. Drop 'in the VQA setting' or say 'in the zero-shot VQA table (Table 2)'.",
-   "severity": "nuance"
-  },
-  {
-   "field": "evidence",
-   "problem": "Check 2(c)/(d): the VQA evidence reports only the VQAv2 win and omits the paper's own caveat. The paper says BLIP-2 'comes secondary to Flamingo80B' on OK-VQA (BLIP-2 best 45.9 vs Flamingo80B 50.6 in Table 2), and attributes this to OK-VQA needing more world knowledge than the 11B FlanT5-XXL holds. The why_it_matters framing ('reachable... with far fewer trainable parameters') reads as a general win.",
-   "suggestion": "Add: 'On OK-VQA, BLIP-2 (45.9 with FlanT5-XXL) trails Flamingo80B (50.6); the paper attributes this to OK-VQA requiring more open-world knowledge than the 11B FlanT5-XXL holds.'",
+   "problem": "Check 2(b,d): The draft says the 54x ratio 'uses the 188M Q-Former count from Table 1 against Flamingo's 10.2B.' The paper does not say how the 54x was computed. Table 2 lists 108M trainable parameters for the headline ViT-g FlanT5-XXL row, and the draft mentions this only as a separate aside. Using 108M, the ratio against 10.2B would be roughly 94x. The paper's own parameter counts are inconsistent, and the draft presents its own reconstruction as the basis of the paper's claim.",
+   "suggestion": "Report the paper's claim as written: 'outperforms Flamingo80B by 8.7% on zero-shot VQAv2 with 54x fewer trainable parameters' (Section 1 and 4.1). Then note that the paper's trainable-parameter counts conflict: Table 1 gives 188M for BLIP-2, while Table 2 gives 107M–108M for the ViT-g variants. The paper does not reconcile them or say which count the 54x uses.",
    "severity": "nuance"
   }
  ],

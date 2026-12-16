@@ -1,0 +1,104 @@
+{
+ "paper": "interflow-2022",
+ "tier": "landmark",
+ "started": "2026-12-16T13:14:09+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "InterFlow learns a continuous-time flow between a base and a target density by training a velocity field on a stochastic interpolant. The velocity network takes the interpolated point and the time as input. The loss is a quadratic objective in the velocity, G(v̂) = E[|v̂|^2 - 2 ∂tI·v̂]. It has the same first variation as the regression E|v̂ - ∂tI|^2, but that regression stays strictly positive at the optimum. The quadratic loss needs no backpropagation through ODE solvers. The paper notes concurrent work by Liu et al. and Lipman et al. with an analogous objective. It also derives a link between the velocity and the score of the interpolant density for a standard Gaussian base and the trigonometric interpolant.",
+    "explained": {
+     "before": "Continuous normalizing flows define a generative map through an ODE. The paper says conventional maximum-likelihood training of them requires costly backpropagation through numerical ODE solves. The paper also discusses score-based diffusion, where the transport is an SDE evolved for infinite time in the conventional Ornstein-Uhlenbeck construction. Earlier simulation-free velocity-fitting methods are described as having scalability issues, biased optimization, or a limitation to manifolds. Bridge-based methods give finite-time diffusion-based models.",
+     "problem": "The paper wants a flow between a base and a target density that can be trained cheaply and stably, with finite-time integration and no backpropagation through ODE solves. It also wants a computable likelihood and the freedom to connect densities that are not Gaussian.",
+     "idea": "Define a stochastic interpolant, a time-indexed path that mixes a base sample and a data sample, and regress a velocity field onto it. The interpolant fixes the density path, and the velocity field that transports that density (the probability current divided by the density) is, wherever the density is positive, the unique minimizer of a quadratic objective that can be estimated from samples, so training needs no ODE simulation. The objective depends explicitly on the interpolant and its time derivative, but the choice of path is decoupled from maximizing a likelihood.",
+     "method": "InterFlow trains a neural velocity field by minimizing the empirical objective over sampled times, base samples and data samples. The network takes the interpolated point and the time (a sinusoidal time embedding in the image models) as input, and the target is the interpolant's time derivative. It uses a feed-forward ReLU network for the 2D experiments, feed-forward networks for the tabular data, and the DDPM U-Net architecture for images, built on the public lucidrains implementation with changed dimension multipliers. The interpolant is mostly cos(pi t/2) x0 + sin(pi t/2) x1. Time sampling is reweighted with a Beta distribution in the tabular and image experiments. Samples are drawn by integrating the learned ODE with the Dormand-Prince solver, an explicit Runge-Kutta method of order (4)5. The paper also shows that the interpolant, or parameters of a Gaussian base density, can be optimized in a max-min problem to shorten the path toward optimal transport. For a standard Gaussian base and the trigonometric interpolant, Proposition 4 ties the velocity to the score of the interpolant density.",
+     "evidence": "On five tabular datasets (POWER, GAS, HEPMASS, MINIBOONE, BSDS300), the paper reports test negative log-likelihood (lower is better). It says InterFlow gets better or equal held-out likelihood than all ODE-based models except on BSDS300, where FFJORD is better. In the table that is -157.40 for FFJORD against -156.22 for InterFlow, a 1.18-nat gap of about 0.75 percent of either value; the paper describes the gap as about 0.6 percent. For example, GAS is -12.35 for InterFlow against -8.59 for FFJORD. The table also lists non-ODE models such as NSP, which has -13.09 on GAS. The paper also notes upwards of 30 percent improvements compared to baselines, without naming the dataset, and notes these likelihoods are achieved without directly optimizing likelihood. In the efficiency comparison, both models use the same FFJORD architectures on a 2D Gaussian and the 43-dimensional MiniBooNE. Per-iteration cost is constant for InterFlow and grows for the FFJORD maximum-likelihood method, with a 400x speedup on MiniBooNE (Figure I.1). The paper says the convergence-speed benefit depends on hyperparameters and dataset, so a general statement is difficult to make, and that the convergence comparison is averaged over 5 trials for each model and dataset, with variance shown (Appendix I.1). On unconditional images without data augmentation, NLL is in bits per dim and FID is a separate metric (both lower is better). CIFAR-10 gets NLL 2.99 and FID 10.27. Table 2 lists ScoreFlow at 2.81 and 5.40, Soft Truncation at 2.88 and 3.45, VDM at 2.65 or below (an upper bound) and 7.41, and ScoreSDE at 2.99 and 2.92. So InterFlow is behind all of these on CIFAR-10 FID, behind ScoreFlow, Soft Truncation and VDM on NLL, and tied with ScoreSDE on NLL. ImageNet 32x32 gets NLL 3.48 and FID 8.49 in Table 2, against ScoreFlow at 3.76 and 10.18 and Soft Truncation at 3.85 and 8.42. The paper's prose gives the ImageNet NLL as 3.45, and this entry uses the table value. The authors call the likelihoods competitive with diffusions and the FIDs proximal to diffusions but slightly behind the best. Samples at 128x128 on Oxford flowers are shown with no quantitative metric. On a 2D checkerboard, learning the interpolant shortens the path and improves log-likelihood, and also learning the base density shortens it further.",
+     "limitations": "The authors say the image results are a first example of this type of model and have not been optimized with common diffusion tricks such as exponential moving averages, truncations and learning-rate warm-ups. They state that the learned map is not optimal in general, because the interpolant density is fixed by the chosen interpolant. Optimal transport is guaranteed by Proposition 2 if the optimal density path is interpolable and Equation (23) has a classical solution, and optimizing the interpolant within a restricted class gives up optimality. They leave a full investigation, including learning the interpolant in a wider class of functions, to future work. The squared-error form of the objective remains strictly positive at the optimum in general, so it offers no baseline measure of convergence, and the shifted quantity used as a diagnostic is necessary but not sufficient for convergence. The score-based SDE derived from the velocity has drift and diffusion coefficients that are singular at t=0 and t=1. The paper suggests adding a penalty on the spatial gradient of the velocity field, and says the reported experiments did not include it. The FIDs trail the best diffusion results: on CIFAR-10, 10.27 against 2.92 for ScoreSDE, and on ImageNet 32x32, 8.49 against 8.42 for Soft Truncation.",
+     "why_it_matters": "For readers tracing the flow-matching line, this paper gives an interpolant-based velocity-regression objective as one of the concurrent formulations. The paper names Liu et al. and Lipman et al. as deriving an analogous objective with straight interpolants. It also makes explicit, for a standard Gaussian base and the trigonometric interpolant, how the learned velocity relates to the score of the interpolant density (Proposition 4). That relation links the normalizing-flow and diffusion lines in the atlas."
+    },
+    "changes": [
+     {
+      "finding": "CIFAR-10 comparison lists only ScoreSDE and omits ScoreFlow, Soft Truncation and VDM (and ScoreFlow on ImageNet).",
+      "action": "fixed",
+      "why": "Table 2 lists ScoreFlow 2.81/5.40, Soft Truncation 2.88/3.45, VDM at most 2.65/7.41 and ScoreSDE 2.99/2.92 on CIFAR-10 against InterFlow's 2.99/10.27. The evidence now lists them all, notes that VDM's NLL is an upper bound and that NLL ties ScoreSDE. ScoreFlow's ImageNet figures (3.76, 10.18) were added."
+     },
+     {
+      "finding": "The BSDS300 gap of about 0.6 percent does not match the table values.",
+      "action": "fixed",
+      "why": "The table gives -157.40 for FFJORD and -156.22 for InterFlow, a 1.18-nat gap of about 0.75 percent. The entry now gives the table-derived gap and attributes the 0.6 percent figure to the paper's prose."
+     },
+     {
+      "finding": "The 5-trial averaging caveat is missing from the efficiency comparison.",
+      "action": "fixed",
+      "why": "Appendix I.1 says the comparison was averaged over 5 trials per model and dataset with variance shown. That sentence follows the convergence-speed discussion (right panel of Figure I.1), so the caveat is attached to the convergence comparison and not to the 400x per-iteration speedup, for which the paper states no trial count."
+     },
+     {
+      "finding": "The summary presents the interpolant's time derivative as the regression target, which reads as the training loss.",
+      "action": "fixed",
+      "why": "The paper's objective is G(v̂) in Eq. (9). It says E|v̂ - ∂tI|^2 only has the same first variation and stays strictly positive at the optimum (Eqs. 19-21). The summary now states G and that relation. The method field was not changed because no finding covers it."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "evidence",
+      "problem": "Check 2(d), missing caveat. Table 2 is not one matched experiment. The paper says MADE, Real NVP and Glow values are quoted from the FFJORD paper, and OT-Flow, CPF and NSP values are quoted from their own publications. The draft presents the tabular comparison without this caveat.",
+      "suggestion": "Add: 'Baseline values for MADE, Real NVP and Glow are quoted from the FFJORD paper, and for OT-Flow, CPF and NSP from their original publications; they were not re-run under the paper's setup.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "The draft's own arithmetic (1.18-nat gap, about 0.75%) disagrees with the paper's stated 'about 0.6 percent'. The draft mixes its own computation with the paper's claim without marking which is which.",
+      "suggestion": "Label the 0.75% figure as the atlas's own calculation from the table, and keep 'the paper states ~0.6%' as the paper's claim.",
+      "severity": "nuance"
+     },
+     {
+      "field": "idea",
+      "problem": "Check 4 framing. The paper's objective G is a quadratic in the velocity. It shares its first variation with the regression E|v̂ - ∂tI|^2 but is not that regression (Section 2, 'Optimality gap'). 'Regress a velocity field onto it' blurs this.",
+      "suggestion": "Say: 'fit a velocity field by minimizing a quadratic objective G(v̂)=E[|v̂|^2 - 2∂tI·v̂], which has the same minimizer and first variation as regressing v̂ onto ∂tI.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "method",
+      "problem": "'The interpolant is mostly cos(pi t/2) x0 + sin(pi t/2) x1' is vague. The paper says the trigonometric interpolant (5) was chosen for all experiments in Sections 3.1-3.4, and the learned-interpolant variant is only in Appendix H.",
+      "suggestion": "Replace with: 'Sections 3.1-3.4 use the trigonometric interpolant cos(πt/2)x0 + sin(πt/2)x1; learned interpolants (Fourier-parameterized) are used only in the Appendix H checkerboard experiment.'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked every number in the table, the image comparisons (CIFAR-10 and ImageNet NLL/FID, including the VDM upper bound), the 400x speedup and 5-trial averaging, the hyperparameters, and the limitations. All of these match the paper. The Table 2 ImageNet NLL discrepancy with the prose (3.48 vs 3.45) is already flagged in the draft. No novelty claims appear in the draft. I found no error-severity issues. Remaining findings are about caveat completeness and framing."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "evidence",
+   "problem": "Check 2(d), missing caveat. Table 2 is not one matched experiment. The paper says MADE, Real NVP and Glow values are quoted from the FFJORD paper, and OT-Flow, CPF and NSP values are quoted from their own publications. The draft presents the tabular comparison without this caveat.",
+   "suggestion": "Add: 'Baseline values for MADE, Real NVP and Glow are quoted from the FFJORD paper, and for OT-Flow, CPF and NSP from their original publications; they were not re-run under the paper's setup.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "The draft's own arithmetic (1.18-nat gap, about 0.75%) disagrees with the paper's stated 'about 0.6 percent'. The draft mixes its own computation with the paper's claim without marking which is which.",
+   "suggestion": "Label the 0.75% figure as the atlas's own calculation from the table, and keep 'the paper states ~0.6%' as the paper's claim.",
+   "severity": "nuance"
+  },
+  {
+   "field": "idea",
+   "problem": "Check 4 framing. The paper's objective G is a quadratic in the velocity. It shares its first variation with the regression E|v̂ - ∂tI|^2 but is not that regression (Section 2, 'Optimality gap'). 'Regress a velocity field onto it' blurs this.",
+   "suggestion": "Say: 'fit a velocity field by minimizing a quadratic objective G(v̂)=E[|v̂|^2 - 2∂tI·v̂], which has the same minimizer and first variation as regressing v̂ onto ∂tI.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "method",
+   "problem": "'The interpolant is mostly cos(pi t/2) x0 + sin(pi t/2) x1' is vague. The paper says the trigonometric interpolant (5) was chosen for all experiments in Sections 3.1-3.4, and the learned-interpolant variant is only in Appendix H.",
+   "suggestion": "Replace with: 'Sections 3.1-3.4 use the trigonometric interpolant cos(πt/2)x0 + sin(πt/2)x1; learned interpolants (Fourier-parameterized) are used only in the Appendix H checkerboard experiment.'",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

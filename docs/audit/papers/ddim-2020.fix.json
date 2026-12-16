@@ -1,0 +1,97 @@
+{
+ "paper": "ddim-2020",
+ "tier": "landmark",
+ "started": "2026-12-16T09:12:06+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "DDIM (denoising diffusion implicit model) generalizes DDPM (denoising diffusion probabilistic model) to a family of non-Markovian inference processes that share the DDPM training objective. An already-trained DDPM network can then be sampled deterministically with far fewer steps, and the deterministic sampler supports latent interpolation and image encoding with low reconstruction error. The paper proposes the deterministic sampler and shows short-trajectory sampling and latent encoding, though it leaves applications of the encodings to future work.",
+    "explained": {
+     "before": "DDPMs and noise conditional score networks (NCSN) produced image samples comparable to GANs without adversarial training. Their samplers were Markov chains needing many sequential iterations, with T=1000 in the DDPM setup. The paper says it takes around 20 hours to sample 50k images of size 32x32 from a DDPM, against under a minute from a GAN on a Nvidia 2080 Ti GPU. It puts 50k images of size 256x256 at nearly 1000 hours on the same GPU.",
+     "problem": "The original DDPM and NCSN samplers need many sequential iterations per sample, and the DDPM generative process is stochastic. In DDPM the same initial latent x_T can lead to highly diverse outputs, so interpolating x_T alone is not meaningful, although the paper notes that interpolating all T noise variables might be possible. DDPMs also cannot encode an image and reconstruct it because of the stochastic sampling.",
+     "idea": "The DDPM objective depends only on the marginals of the noisy variables, not on the joint over the whole chain. So many different inference processes, and hence generative processes, have variational objectives equal to a weighted denoising objective plus a constant. If the denoiser parameters are not shared across timesteps, the optimal solution does not depend on the weights, so a network trained with the plain DDPM surrogate can serve all of them. Setting the added noise to zero gives DDIM, a deterministic sampler that can run over a short subsequence of the timesteps.",
+     "method": "No new training is needed for sampling: the same noise-prediction network trained with the DDPM objective, written as L with gamma set to the all-ones vector, is reused, with T=1000. The authors trained their own model only for CelebA 64x64 on the original CelebA, not CelebA-HQ, because no pretrained model was provided. Pretrained DDPM checkpoints are used for CIFAR10, LSUN Bedroom and LSUN Church. The paper defines a family of inference processes indexed by a vector sigma. Theorem 1 shows that for all sigma greater than zero the variational objective equals a weighted DDPM objective plus a constant. If model parameters are not shared across timesteps, the optimal solution does not depend on the weights, so a DDPM-trained model serves every sigma. The zero-noise case is not covered by the theorem and is treated as a limit of very small sigma. The sampling update predicts the clean image from the noise estimate, adds a direction pointing to x_t, and adds random noise scaled by sigma. A hyperparameter eta sets the noise: 0 is DDIM and 1 is the original DDPM generative process (1000 steps in Ho et al.; shorter eta=1 runs simulate DDPMs with fewer steps). A hatted-sigma variant of DDPM with larger noise is also compared. Faster sampling runs over a subsequence tau of the timesteps, chosen linearly or quadratically. The deterministic update is an Euler step of an ODE. With the optimal denoiser, this ODE is equivalent to the probability flow ODE for the variance-exploding SDE. With enough discretization steps, running the ODE in reverse encodes an image to x_T.",
+     "evidence": "On CIFAR10 (Table 1), lower FID is better. DDIM (eta=0) reaches FID 13.36 with 10 steps, against 41.07 for DDPM (eta=1.0) at 10 steps. DDIM reaches 4.16 at 100 steps and 4.04 at 1000 steps. The eta=1.0 DDPM reaches 4.73 at 1000 steps. The larger-noise hatted-sigma DDPM reaches 3.17 at 1000 steps but 367.43 at 10 steps. On CelebA at 10 steps, DDIM reaches 17.33 against 33.12 for DDPM (eta=1.0). On CelebA, 100-step DDPM (eta=1.0) reaches 13.93 and 20-step DDIM reaches 13.73. The CelebA model is the one the authors trained themselves. On LSUN 256x256 at 10 steps (Table 3), DDIM reaches 16.95 against 42.78 for DDPM on Bedroom, and 19.45 against 51.56 on Church. The paper gives 1000-step DDPM FIDs of 6.36 for Bedroom and 7.89 for Church. The authors report that DDIM produces samples with quality comparable to 1000-step models within 20 to 100 steps, which the paper reports as 10x to 50x faster in wall-clock time than DDPM, and that time per sample scales linearly with trajectory length. In the illustrated samples, most high-level features stay similar across trajectory lengths for the same x_T, and spherical interpolation in x_T gives semantically meaningful interpolations shown as figures. CIFAR10 test-set reconstruction error, measured as per-dimension mean squared error on images scaled to [0,1] with S steps each for encoding and decoding, falls from 0.014 at S=10 to 0.0001 at S=1000.",
+     "limitations": "The paper says the efficiency gain comes at a minor cost in sample quality, and Table 1 shows quality improving as steps increase, a quality-compute trade-off. At 1000 steps, the hatted-sigma DDPM from Ho et al. reaches FID 3.17 on CIFAR10, against 4.04 for DDIM, and the paper calls DDIM marginally worse there. The paper notes x_T and the image have the same dimensions, so compression of the latent is not a concern of its experiment. The discrete-data variant in the appendix is left without empirical evaluation. The authors leave open training with more steps or in continuous time, and multi-step ODE solvers to reduce discretization error. They also note that the Euler update for the probability flow ODE differs from DDIM's, which matters at few steps even though the ODEs are equivalent. The atlas notes that on LSUN Church, 100-step DDIM reaches 10.58 against 7.89 for 1000-step DDPM (Table 3), which the paper does not discuss as a limitation. The atlas also notes that the paper reports reconstruction only on CIFAR-10 and shows interpolation results as figures.",
+     "why_it_matters": "The paper shows one trained diffusion network can be sampled by a deterministic, short-trajectory procedure, with no retraining. At 20 to 100 steps it gives quality the authors call comparable to 1000-step models. At 10 steps on CIFAR10, DDIM reaches FID 13.36 against 41.07 for DDPM (eta=1.0) at the same 10 steps. The atlas notes that against the 1000-step eta=1.0 DDPM (FID 4.73, a different step count), 10-step DDIM is still worse. Because the generative process is deterministic given x_T and a fixed trajectory, the paper shows interpolation in the latent and encoding an image to x_T with low reconstruction error. The authors suggest the encodings might be useful for downstream applications, and the paper does not evaluate any."
+    },
+    "changes": [
+     {
+      "finding": "idea drops the condition that parameters are not shared across timesteps",
+      "action": "fixed",
+      "why": "Section 3 makes the surrogate argument conditional on unshared parameters, so the condition was added to the idea field."
+     },
+     {
+      "finding": "why_it_matters compares 10-step DDIM with 1000-step DDPM",
+      "action": "fixed",
+      "why": "Table 1 gives the matched 10-step comparison, 13.36 vs 41.07. The cross-step comparison is kept but labelled as an atlas observation."
+     },
+     {
+      "finding": "limitations presents atlas observations as the paper's limitations",
+      "action": "fixed",
+      "why": "The Church gap, CIFAR-10-only reconstruction and figure-only interpolation are not conceded in the paper, so they are now labelled as atlas notes. The paper's own concessions are unchanged."
+     },
+     {
+      "finding": "summary claims later inversion and few-step work builds on DDIM",
+      "action": "fixed",
+      "why": "The paper text does not support a downstream-influence claim, so it was replaced with what the paper shows."
+     },
+     {
+      "finding": "evidence drops the wall-clock qualifier on the 10x to 50x speedup",
+      "action": "fixed",
+      "why": "The abstract and Section 5.1 state the speedup in wall-clock time compared to DDPM, so the qualifier was restored."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "summary",
+      "problem": "Check 5/4: The draft says the paper 'leaves applications of the encodings to future work.' The paper only says the encodings 'might be useful for other downstream applications'. It does not explicitly defer that to future work. Its explicit future-work items are longer training trajectories, continuous time, the discrete multinomial variant, and multi-step ODE solvers.",
+      "suggestion": "Replace with: 'The paper suggests the x_T encodings might be useful for downstream applications but does not evaluate any.' Keep the explicit future-work items separate.",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2d: The draft omits two caveats the paper states. First, all DDIM/DDPM comparisons use the same trained model per dataset, varying only the sampling process ('we use the same model for each dataset, and only compare the performance of different generative processes'). Second, the Table 2 reconstruction errors are rounded to 10^-4, so the 0.0001 values are rounding-limited.",
+      "suggestion": "Add: 'All samplers share the same trained model per dataset, so only the generative process differs.' Add: 'Table 2 values are rounded to 10^-4.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "limitations",
+      "problem": "Check 5: The draft omits that the equivalence in Theorem 1 holds only when denoiser parameters are not shared across timesteps, and that Proposition 1 assumes the optimal denoiser. The paper states both conditions. The draft's 'marginal cost in sample quality' framing does not mention them.",
+      "suggestion": "Add: 'Theorem 1 requires that parameters are not shared across timesteps, and Proposition 1 assumes an optimal model.'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked every number in evidence, why_it_matters and limitations against Tables 1-3 and Table 2 and found no mismatches. Baselines, eta/sigma-hat variants, the CelebA self-trained caveat and the pretrained checkpoints are correct. The mechanisms (non-Markovian q_sigma, Theorem 1 with gamma, eta=0 as DDIM, Euler/ODE view, VE-SDE equivalence) match the paper. The atlas-labelled observations (Church 100-step vs 1000-step DDPM, reconstruction-only-on-CIFAR, 10-step vs 4.73) are labelled as the atlas's own and are accurate. No novelty claims appear in the draft, so Check 1 has nothing to test. There are no errors, only three nuance-level hedging or completeness points."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "summary",
+   "problem": "Check 5/4: The draft says the paper 'leaves applications of the encodings to future work.' The paper only says the encodings 'might be useful for other downstream applications'. It does not explicitly defer that to future work. Its explicit future-work items are longer training trajectories, continuous time, the discrete multinomial variant, and multi-step ODE solvers.",
+   "suggestion": "Replace with: 'The paper suggests the x_T encodings might be useful for downstream applications but does not evaluate any.' Keep the explicit future-work items separate.",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "Check 2d: The draft omits two caveats the paper states. First, all DDIM/DDPM comparisons use the same trained model per dataset, varying only the sampling process ('we use the same model for each dataset, and only compare the performance of different generative processes'). Second, the Table 2 reconstruction errors are rounded to 10^-4, so the 0.0001 values are rounding-limited.",
+   "suggestion": "Add: 'All samplers share the same trained model per dataset, so only the generative process differs.' Add: 'Table 2 values are rounded to 10^-4.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "limitations",
+   "problem": "Check 5: The draft omits that the equivalence in Theorem 1 holds only when denoiser parameters are not shared across timesteps, and that Proposition 1 assumes the optimal denoiser. The paper states both conditions. The draft's 'marginal cost in sample quality' framing does not mention them.",
+   "suggestion": "Add: 'Theorem 1 requires that parameters are not shared across timesteps, and Proposition 1 assumes an optimal model.'",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

@@ -1,7 +1,7 @@
 {
  "paper": "meanflow-2025",
  "tier": "landmark",
- "started": "2026-12-12T13:43:45+00:00",
+ "started": "2026-12-16T13:15:59+00:00",
  "revise_model": "sonnet",
  "check_model": "haiku",
  "rounds": [
@@ -13,122 +13,42 @@
      "problem": "One-step generation lacked a principled training target. Consistency models rely on constraints imposed on the network's behavior rather than on properties of the underlying ground-truth field, so training can be unstable and needs a discretization curriculum. Distillation-based few-step methods depend on a pretrained many-step teacher.",
      "idea": "Define average velocity as the displacement between two timesteps divided by the interval, in contrast to the instantaneous velocity flow matching learns. A self-contained identity relates average velocity to instantaneous velocity without requiring the integral to be computed, giving a direct regression target that supports one-step sampling.",
      "method": "MeanFlow operates in the VAE latent space used by standard latent diffusion transformers, a 32 by 32 by 4 latent for ImageNet 256x256, encoded by a pretrained tokenizer; CIFAR-10 experiments work directly in pixel space. A DiT-style network u_theta(z_t, r, t) is trained to predict the average velocity field between two arbitrary timesteps r and t, rather than the instantaneous velocity that flow matching predicts. The training target follows the MeanFlow Identity, u(z_t,r,t) = v(z_t,t) minus (t minus r) times the total derivative of u along the trajectory, where v is the ordinary instantaneous conditional velocity and the derivative term is computed with a Jacobian-vector product in a single backward pass with a stop-gradient on the target. The paper measures about 16% wall-clock training overhead over plain flow matching on the B/4 ablation model in JAX on TPU v4-8 (0.045 versus 0.052 sec/iter). At sampling, one evaluation u_theta(noise, 0, 1) maps noise directly to data in a single step, with more steps optional. Classifier-free guidance is folded into the ground-truth field the network is trained to match rather than applied at sampling time, so the model outputs an already-guided average velocity and pays no extra evaluations for guidance at inference. Training is entirely from scratch with no pretraining, distillation, or curriculum.",
-     "evidence": "On ImageNet 256x256 with guidance folded into the training target as described and 240 epochs of training, MeanFlow-XL/2 (676M params) reaches FID 3.43 at 1 NFE, versus 10.60 for Shortcut-XL/2, the prior best 1-NFE method, and 34.24 for iCT-XL/2 under the same 1-NFE budget. IMM reports 7.77 one-step, but with 2-NFE guidance (1 x 2 NFE). A longer 1000-epoch run, MeanFlow-XL/2+, reaches FID 2.20 at 2 NFE, close to SiT-XL/2 at 250 x 2 NFE with CFG, whose FID is 2.06 in Tab. 2 (the text states 2.15). Smaller MeanFlow variants at 1 NFE score FID 6.17 (MeanFlow-B/2, 131M), 5.01 (MeanFlow-M/2, 308M in Tab. 2, while Tab. 4 lists 497.8M) and 3.84 (MeanFlow-L/2, 459M). On unconditional CIFAR-10, MeanFlow reaches FID 2.92 at 1 NFE, versus prior one-step methods iCT at 2.83 and IMM at 3.20. All baselines use the EDM preconditioner while MeanFlow uses none, and the paper describes the result as competitive.",
-     "limitations": "The 2-NFE MeanFlow-XL/2+ (2.20) is slightly above SiT-XL/2 (2.06 in Tab. 2, 250 x 2 NFE), and the paper says its method largely closes the gap between one-step and many-step models. The paper leaves orthogonal improvements such as REPA for future work. The atlas notes that the model builds on a DiT backbone rather than proposing a new architecture, and that experiments are limited to class-conditional ImageNet 256 and unconditional CIFAR-10.",
+     "evidence": "On ImageNet 256x256 with guidance folded into the training target as described and 240 epochs of training, MeanFlow-XL/2 (676M params) reaches FID 3.43 at 1 NFE, versus 10.60 for Shortcut-XL/2, the prior best 1-NFE method, and 34.24 for iCT-XL/2 under the same 1-NFE budget; the iCT number is as reported by IMM (Tab. 2 dagger), not from iCT's own paper. IMM reports 7.77 one-step, but with 2-NFE guidance (1 x 2 NFE). A longer 1000-epoch run, MeanFlow-XL/2+, trained with configurations selected for longer training (Tab. 2 caption, Tab. 4), reaches FID 2.20 at 2 NFE, close to SiT-XL/2 at 250 x 2 NFE with CFG, whose FID is 2.06 in Tab. 2 (the text states 2.15). This run is therefore not matched in training budget to the 240-epoch MeanFlow models in the table, and the paper does not state the baselines' training budgets in this comparison. Smaller MeanFlow variants at 1 NFE score FID 6.17 (MeanFlow-B/2, 131M), 5.01 (MeanFlow-M/2, 308M in Tab. 2, while Tab. 4 lists 497.8M) and 3.84 (MeanFlow-L/2, 459M). On unconditional CIFAR-10, MeanFlow reaches FID 2.92 at 1 NFE (Tab. 3), behind iCT at 2.83 and ahead of ECT at 3.60, sCT at 2.97 and IMM at 3.20. All baselines use the EDM preconditioner while MeanFlow uses none, and the paper describes the result as competitive.",
+     "limitations": "The paper leaves orthogonal improvements such as REPA for future work. The atlas notes that the 2-NFE MeanFlow-XL/2+ result (2.20) is numerically above SiT-XL/2 (2.06 in Tab. 2, 250 x 2 NFE; the text states 2.15), although the paper describes it as on par. The atlas also notes that the model builds on a DiT backbone rather than proposing a new architecture, and that experiments are limited to class-conditional ImageNet 256 and unconditional CIFAR-10.",
      "why_it_matters": "Replacing heuristic consistency constraints with an identity that falls directly out of the definition of average velocity gives one-step generative modeling a principled target trainable from scratch. In this atlas, the paper is read as showing competitive 1-NFE results on ImageNet 256 and CIFAR-10 trained from scratch, without distillation or a curriculum."
     },
     "changes": [
      {
-      "finding": "before attributed pre-training and distillation to consistency models",
+      "finding": "CIFAR-10 sentence does not say MeanFlow is behind iCT",
       "action": "fixed",
-      "why": "The paper says consistency models are standalone and need no distillation; only the discretization curriculum is attributed to them. Distillation is described separately as another approach."
+      "why": "Tab. 3 has iCT 2.83 better than MeanFlow 2.92. The entry now gives the ordering (behind iCT, ahead of ECT 3.60, sCT 2.97, IMM 3.20), keeps the EDM-preconditioner caveat and the paper's word 'competitive'."
      },
      {
-      "finding": "problem's claim that every strong one-step model depended on a teacher or curriculum",
+      "finding": "MeanFlow-XL/2+ 2.20 result lacks the longer-training caveat",
       "action": "fixed",
-      "why": "The paper makes no such universal claim. It ties teachers to distillation methods and the curriculum to consistency models, so the entry now says that."
+      "why": "The Tab. 2 caption says XL/2+ is trained for more epochs with configurations selected for longer training (1000 epochs in Tab. 4). I added this and said it is not matched to the 240-epoch MeanFlow models. I did not call the baselines 240-epoch, because the paper gives no baseline training budgets there."
      },
      {
-      "finding": "summary claim that it anchors the whole few-step family that follows",
+      "finding": "iCT-XL/2 34.24 lacks provenance",
       "action": "fixed",
-      "why": "The paper has no support for this influence claim. It was replaced with the paper's own statement that it narrows the gap."
+      "why": "The Tab. 2 dagger says iCT results are reported by IMM [52]. The entry now says so."
      },
      {
-      "finding": "Shortcut called the prior best one-step method, without the IMM caveat",
+      "finding": "Limitations contains the positive 'largely closes the gap' claim and an unlabelled gap reading",
       "action": "fixed",
-      "why": "The 10.60 figure is the 1-NFE comparison. IMM's 7.77 uses 2-NFE guidance (1 x 2), and the entry now says so."
-     },
-     {
-      "finding": "SiT baseline NFE, 'own standard sampler' wording, and the 2.06 versus 2.15 conflict",
-      "action": "fixed",
-      "why": "Tab. 2 gives 250 x 2 NFE with CFG. The unsupported sampler claim was removed, and the text's 2.15 is now noted next to the table's 2.06."
-     },
-     {
-      "finding": "MeanFlow-M/2 parameter count inconsistent between tables",
-      "action": "fixed",
-      "why": "Tab. 2 gives 308M and Tab. 4 gives 497.8M. The entry reports both."
-     },
-     {
-      "finding": "16% overhead presented as general",
-      "action": "fixed",
-      "why": "The paper measured it once, on B/4 in JAX on TPU v4-8 (0.045 versus 0.052 sec/iter). The entry now says this."
-     },
-     {
-      "finding": "CIFAR-10 comparison omitted the preconditioner caveat and said 'comparable'",
-      "action": "fixed",
-      "why": "All baselines use the EDM preconditioner and MeanFlow does not. The paper's wording is 'competitive'."
-     },
-     {
-      "finding": "limitations included non-concessions and omitted the REPA future work",
-      "action": "fixed",
-      "why": "The paper has no limitations section. The entry now gives the 2.20 versus 2.06 gap and the paper's own 'largely closes' wording, and notes REPA as future work. The backbone and dataset-scope points are labelled as the atlas's observations, and the JVP overhead item is removed."
-     },
-     {
-      "finding": "why_it_matters overgeneralized that distillation is no longer a precondition",
-      "action": "fixed",
-      "why": "The claim now covers only the ImageNet 256 and CIFAR-10 results trained from scratch, and it is phrased as the atlas's view."
+      "why": "The 'largely closes the gap' sentence is a claim, not a concession, so I removed it. The REPA future-work remark stays as the paper-sourced caveat. The 2.20 versus 2.06 comparison is now labelled as the atlas's observation, noting that the paper calls the result on par."
      }
     ]
    },
    "check": {
-    "verdict": "fix",
-    "findings": [
-     {
-      "field": "limitations",
-      "problem": "The paper has no dedicated limitations section, and the draft does not say so. The first item is not a conceded limitation: the paper calls the 2-NFE XL/2+ result (2.20) 'on par' with SiT-XL/2, and 'largely closes the gap' is a positive claim. The only paper-stated open item is that orthogonal improvements such as REPA are left for future work. The draft's note that experiments cover only class-conditional ImageNet 256 and unconditional CIFAR-10 is correctly labelled as the atlas's own observation.",
-      "suggestion": "Say that the paper has no explicit limitations section. Report the paper's framing: 2-NFE MeanFlow-XL/2+ (2.20) is 'on par' with SiT-XL/2 (2.15 in the text; 2.06 in Tab. 2). Then add: 'Orthogonal improvements such as REPA are left for future work.' Keep the scope note labelled as the atlas's observation.",
-      "severity": "nuance"
-     },
-     {
-      "field": "evidence",
-      "problem": "The CIFAR-10 comparison lists iCT at 2.83 and IMM at 3.20 but does not state the ranking. The paper's Tab. 3 has iCT 2.83 and sCT 2.97 both better than MeanFlow's 2.92 on the iCT side, and ECT 3.60 worse. Presenting it as 'versus prior one-step methods' hides that MeanFlow trails iCT. The 'competitive' hedge is kept, which is correct.",
-      "suggestion": "State the full ranking from Tab. 3: MeanFlow (2.92, no preconditioner) beats sCT (2.97), IMM (3.20), and ECT (3.60), and trails iCT (2.83, EDM preconditioner). Keep the caveat that the baselines use EDM preconditioning and MeanFlow uses none.",
-      "severity": "nuance"
-     },
-     {
-      "field": "method",
-      "problem": "The draft says training is 'entirely from scratch with no pretraining,' but the method sentence says the latent comes from a pretrained tokenizer. The paper's 'no pre-training' claim applies to the generative model. The pretrained VAE is a separate component, so the two statements read as if they conflict.",
-      "suggestion": "Specify: 'The generative network is trained from scratch with no pretraining, distillation, or curriculum; it operates in the latent space of a pretrained VAE tokenizer (Sec. 5, App. A).'",
-      "severity": "nuance"
-     },
-     {
-      "field": "evidence",
-      "problem": "Table 2 states that all entries are reported with CFG 'when applicable,' and the 1-NFE MeanFlow number 3.43 is guided. The draft's comparison to Shortcut 10.60 and iCT 34.24 does not say whether those baselines use CFG. That affects how the 50–70% relative margin reads.",
-      "suggestion": "Add the paper's Table 2 note: all entries use CFG when applicable, and the guidance settings for each baseline are as reported in the source papers. Do not claim the comparison is guidance-matched.",
-      "severity": "nuance"
-     }
-    ],
-    "notes": "I checked every number in the draft against Tables 1–4 and the text. The values are correct: 3.43, 10.60, 34.24, 7.77, 2.20, 6.17, 5.01, 3.84, 2.92, 2.83, 3.20, the 131M/308M/497.8M parameter discrepancy, and the 0.045 vs 0.052 sec/iter overhead (about 16%). The draft correctly flags the 2.06 vs 2.15 SiT discrepancy and the IMM 2-NFE guidance. No novelty claims appear in the draft. The mechanisms (average velocity, MeanFlow identity, JVP with stop-gradient, latent VAE with 32x32x4, guidance folded into the target, one-step sampling u(eps,0,1)) match the paper. The idea field identifies the central contribution. No error-level findings. The findings are nuance-level hedging and completeness issues, so the verdict is fix."
+    "verdict": "pass",
+    "findings": [],
+    "notes": "I checked every number and mechanism in the draft against the paper text and found no errors.\n\nNumbers: 3.43 (XL/2, 1-NFE), 10.60 (Shortcut), 34.24 (iCT, as reported by IMM, marked with the dagger), 7.77 (IMM, with 2-NFE guidance), 2.20 (XL/2+, 1000 epochs, 2-NFE), 2.06 vs 2.15 for SiT-XL/2 (the table and text disagree, and the draft notes this), 6.17, 5.01 (308M in Tab. 2 vs 497.8M in Tab. 4, noted), 3.84, the CIFAR-10 values (2.92, iCT 2.83, ECT 3.60, sCT 2.97, IMM 3.20), and the timing 0.045 vs 0.052 sec/iter. All match. Caveats are kept: the 2-NFE and longer-training mismatch, IMM's 2-NFE guidance, the iCT numbers taken from IMM, and the EDM preconditioner difference on CIFAR-10.\n\nMechanisms: the VAE latent of 32x32x4, the JVP with stop-gradient, the single-evaluation 1-NFE sampling, and CFG folded into the target all match the paper. Idea matches the paper's central contribution.\n\nNovelty: the draft makes no \"first\" or \"only\" claims that the paper's related work contradicts.\n\nLimitations: the REPA deferral is the paper's own statement. The other points are labelled as atlas observations.\n\nNuance only, not counted as findings: the CIFAR-10 comparison uses one shared ~55M U-net across baselines, which the draft could mention to strengthen the matched-architecture framing."
    }
   }
  ],
  "depth": "full-text",
  "outcome": "written",
- "left": [
-  {
-   "field": "limitations",
-   "problem": "The paper has no dedicated limitations section, and the draft does not say so. The first item is not a conceded limitation: the paper calls the 2-NFE XL/2+ result (2.20) 'on par' with SiT-XL/2, and 'largely closes the gap' is a positive claim. The only paper-stated open item is that orthogonal improvements such as REPA are left for future work. The draft's note that experiments cover only class-conditional ImageNet 256 and unconditional CIFAR-10 is correctly labelled as the atlas's own observation.",
-   "suggestion": "Say that the paper has no explicit limitations section. Report the paper's framing: 2-NFE MeanFlow-XL/2+ (2.20) is 'on par' with SiT-XL/2 (2.15 in the text; 2.06 in Tab. 2). Then add: 'Orthogonal improvements such as REPA are left for future work.' Keep the scope note labelled as the atlas's observation.",
-   "severity": "nuance"
-  },
-  {
-   "field": "evidence",
-   "problem": "The CIFAR-10 comparison lists iCT at 2.83 and IMM at 3.20 but does not state the ranking. The paper's Tab. 3 has iCT 2.83 and sCT 2.97 both better than MeanFlow's 2.92 on the iCT side, and ECT 3.60 worse. Presenting it as 'versus prior one-step methods' hides that MeanFlow trails iCT. The 'competitive' hedge is kept, which is correct.",
-   "suggestion": "State the full ranking from Tab. 3: MeanFlow (2.92, no preconditioner) beats sCT (2.97), IMM (3.20), and ECT (3.60), and trails iCT (2.83, EDM preconditioner). Keep the caveat that the baselines use EDM preconditioning and MeanFlow uses none.",
-   "severity": "nuance"
-  },
-  {
-   "field": "method",
-   "problem": "The draft says training is 'entirely from scratch with no pretraining,' but the method sentence says the latent comes from a pretrained tokenizer. The paper's 'no pre-training' claim applies to the generative model. The pretrained VAE is a separate component, so the two statements read as if they conflict.",
-   "suggestion": "Specify: 'The generative network is trained from scratch with no pretraining, distillation, or curriculum; it operates in the latent space of a pretrained VAE tokenizer (Sec. 5, App. A).'",
-   "severity": "nuance"
-  },
-  {
-   "field": "evidence",
-   "problem": "Table 2 states that all entries are reported with CFG 'when applicable,' and the 1-NFE MeanFlow number 3.43 is guided. The draft's comparison to Shortcut 10.60 and iCT 34.24 does not say whether those baselines use CFG. That affects how the 50–70% relative margin reads.",
-   "suggestion": "Add the paper's Table 2 note: all entries use CFG when applicable, and the guidance settings for each baseline are as reported in the source papers. Do not claim the comparison is guidance-matched.",
-   "severity": "nuance"
-  }
- ],
+ "left": [],
  "written": true
 }

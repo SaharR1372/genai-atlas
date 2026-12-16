@@ -39,9 +39,9 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-12-12'
+  verified_on: '2026-12-16'
   added_on: '2026-09-10'
-  verified_by: 'audit 2026-12-12: sonnet revised from full text, haiku re-checked'
+  verified_by: 'audit 2026-12-16: sonnet revised from full text, haiku re-checked'
 summary: Introduces TarFlow, a Transformer-based block autoregressive flow made of stacked causal Transformer
   blocks on image patches, together with Gaussian noise augmentation during training, a score-based denoising
   step at sampling time, and a guidance method for both class-conditional and unconditional models. The
@@ -88,26 +88,30 @@ explained:
     the support of the training distribution. At sampling time a training-free Tweedie''s-formula denoising
     step (x = y + sigma^2 * grad_y log p_model(y)) removes this added noise from generated samples. For
     class-conditional guidance the model interpolates the predicted mu/alpha between class-conditioned
-    and null-conditioned (label dropped with probability 0.1 during training) passes, CFG-style, with
-    a preliminary linearly increasing guidance weight over sequence position i, w_i = i/(T-1) times w,
-    which the paper found to beat uniform weights on FID. For unconditional guidance, since there is no
-    label to drop, the paper instead scales the temperature of the attention softmax in a second forward
-    pass and interpolates the affine parameters between temperature 1 and temperature tau.'
+    and null-conditioned (label dropped with probability 0.1 during training) passes, CFG-style. For unconditional
+    guidance, since there is no label to drop, the paper instead scales the temperature of the attention
+    softmax in a second forward pass and interpolates the affine parameters between temperature 1 and
+    temperature tau. Appendix B also preliminarily explores, for both the conditional and unconditional
+    cases, a linearly increasing weight w_i = i/(T-1) times w over an index i, which the paper reports
+    beats uniform weights on FID. The paper defines the general weight over both flow index t and position
+    index i, and the T-1 denominator points to the flow index, so which index i denotes is unclear in
+    the paper; the optimal schedule is left as future work.'
   evidence: On unconditional ImageNet 64x64 likelihood estimation, a [patch2-ch768-8 flows-8 layers] TarFlow
     trained with dequantization noise gets 2.99 bits-per-dimension, beating the prior best (NFDM, 3.20
     BPD) by a wide margin, versus 3.69 for Flow++ and 3.81 for Glow. On class-conditional ImageNet 64x64
     FID (Table 3), TarFlow [2-768-8-8, N(0,0.05^2)] reaches 2.90 and the best configuration, [2-1024-8-8],
     reaches 2.66, versus ADM(dropout) at 2.09 and EDM at 1.55; TarFlow is better than iDDPM (2.92) but
-    behind ADM(dropout) and EDM. On unconditional ImageNet 64x64 FID, TarFlow gets 18.42, clearly behind
-    AGM (10.07) and FM (13.93) at that budget -- so the paper's own numbers show it is not yet state-of-the-art
-    unconditionally. On conditional ImageNet 128x128, a [patch4-ch1024-8-8] model with noise sigma 0.15
-    reaches 5.03 FID versus Simple Diffusion at 1.94 and ADM-G at 2.97. FIDs use 50K samples compared
-    with training-set statistics, and the guidance weight (and attention temperature in the unconditional
-    case) was chosen by search on FID, so the reported numbers are selected on the reported metric. Training
-    used 8 to 32 A100 GPUs, with epochs ranging from 60 to 4000 depending on the task (320 for conditional
-    ImageNet 64 and 128, 4000 for AFHQ 256) and batch sizes 256-768 (Table 7); jobs finished within 14
-    days. Sampling a guided batch of 32 images from the 2-768-8-8 IN64 model takes about 2 minutes on
-    a single A100 with KV-caching. The denoising step costs two forward model calls (Appendix D); the
+    behind ADM(dropout) and EDM. On unconditional ImageNet 64x64 FID, Table 6 lists TarFlow at 18.42 versus
+    AGM 10.07, MFM 11.82 and FM 13.93; the paper gives no matched-budget comparison for these baselines,
+    and its own numbers show it is not yet state-of-the-art unconditionally. On conditional ImageNet 128x128,
+    a [patch4-ch1024-8-8] model with noise sigma 0.15 reaches 5.03 FID versus Simple Diffusion at 1.94
+    and ADM-G at 2.97. FIDs use 50K samples compared with training-set statistics, and the guidance weight,
+    the attention temperature in the unconditional case, and the input noise sigma (Sec. 3) were each
+    chosen by search on the reported FID, so the reported numbers are selected on the reported metric.
+    Training used 8 to 32 A100 GPUs, with epochs ranging from 60 to 4000 depending on the task (320 for
+    conditional ImageNet 64 and 128, 4000 for AFHQ 256) and batch sizes 256-768 (Table 7); jobs finished
+    within 14 days. Sampling a guided batch of 32 images from the 2-768-8-8 IN64 model takes about 2 minutes
+    on a single A100 with KV-caching. The denoising step costs two forward model calls (Appendix D); the
     paper gives no sampling-step count for the flow itself, and sampling inverts each flow block sequentially
     over the sequence positions (one step per token, with a KV cache, Appendix D) rather than running
     an iterative denoising loop.

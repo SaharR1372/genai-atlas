@@ -40,16 +40,17 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-12-15'
+  verified_on: '2026-12-16'
   added_on: '2026-12-15'
-  verified_by: pipeline (Claude sonnet drafted, GPT via Codex checked); held, resolved and published by
-    Opus
+  verified_by: 'audit 2026-12-16: sonnet revised from full text, haiku re-checked'
 summary: Trains a 12-billion-parameter autoregressive transformer on one stream of byte-pair-encoded (BPE,
   a subword text tokenizer) text tokens and discrete-VAE (dVAE, an autoencoder that turns images into
-  discrete codes) image tokens, using 250 million internet image-text pairs. Its zero-shot FID on MS-COCO
-  (a standard captioned-image benchmark; lower is better) is within 2 points of the best prior approach,
-  but it is nearly 40 FID points behind on CUB. It uses a two-stage discrete-token recipe that the paper
-  describes as similar to Oord et al. (2017) and Razavi et al. (2019), scaled up for text-to-image generation.
+  discrete codes) image tokens, using 250 million internet image-text pairs. Without blur, its zero-shot
+  FID on MS-COCO (a standard captioned-image benchmark; lower is better) is within 2 points of the best
+  prior approach. The prior approaches are domain-specific models, while this model was never trained
+  on the MS-COCO captions. It is nearly 40 FID points behind on CUB. It uses a two-stage procedure similar
+  to Oord et al. (2017) and Razavi et al. (2019), which first learns a discrete image codebook and then
+  learns a prior over text and image tokens.
 explanation: null
 explained:
   before: Prior text-to-image work built on DRAW (a recurrent VAE), GANs such as AttnGAN, DM-GAN and DF-GAN,
@@ -62,8 +63,11 @@ explained:
     raw pixels autoregressively needs too much memory at high resolution, and likelihood objectives tend
     to prioritize short-range dependencies, so much of the capacity would go to high-frequency detail
     instead of the structure that makes objects recognizable.
-  idea: Compress each image into a grid of discrete tokens, then model the text tokens and image tokens
-    as one sequence with a single large autoregressive transformer.
+  idea: 'The bet is that scale drives generalization: a single autoregressive transformer over BPE text
+    tokens and dVAE image tokens, trained at scale (12 billion parameters, 250 million web image-text
+    pairs), can be competitive with previous domain-specific models when evaluated zero-shot. The authors
+    find that scale can lead to improved generalization, both in zero-shot performance and in the range
+    of capabilities that emerge from a single generative model.'
   method: 'Stage 1 trains a discrete VAE that maps a 256x256 RGB image to a 32x32 grid of tokens from
     an 8192-entry codebook. It uses a gumbel-softmax relaxation (a differentiable approximation to sampling
     discrete codes), a logit-Laplace reconstruction likelihood (the log density of a distribution defined
@@ -80,16 +84,18 @@ explained:
   evidence: In a best-of-five human vote against DF-GAN (a GAN-based text-to-image model) on MS-COCO captions,
     with the model evaluated zero-shot without temperature reduction (and 512-candidate reranking as the
     default), its sample was chosen as most realistic 90.0% of the time. In the same setup it was chosen
-    as the image best matching a shared caption 93.3% of the time. Zero-shot FID on MS-COCO is within
-    2 points of the best prior approach. About 21% of MS-COCO validation images were found in the training
-    data, and FID computed with and without them showed no significant change; FID uses a subset of 30,000
-    validation captions. After a Gaussian blur of radius 1, applied to both the validation images and
-    the samples from the models, the model has the best FID by a margin of about 6 points. On CUB there
-    is a nearly 40-point FID gap to the leading prior approach, with 12% overlap and no significant difference
-    after removing overlapping images. Reranking improves FID and IS (Inception Score) on MS-COCO up to
-    a sample size of 32, with diminishing returns after that. Qualitatively, with varying degrees of reliability,
-    the samples suggest a rudimentary ability to compose unusual concepts, render text, and perform some
-    zero-shot image-to-image translation.
+    as the image best matching a shared caption 93.3% of the time. Without blur, zero-shot FID on MS-COCO
+    (Figure 9a) is within 2 points of the best prior approach, even though this model was never trained
+    on the MS-COCO captions while the prior approaches are domain-specific models trained on the dataset.
+    About 21% of MS-COCO validation images were found in the training data, and FID computed with and
+    without them showed no significant change; FID uses a subset of 30,000 validation captions. Only after
+    a Gaussian blur of radius 1, applied to both the validation images and the samples from the models
+    to test the effect of the missing high-frequency detail, does the model have the best FID, by a margin
+    of about 6 points. On CUB there is a nearly 40-point FID gap to the leading prior approach, with 12%
+    overlap and no significant difference after removing overlapping images. Reranking improves FID and
+    IS (Inception Score) on MS-COCO up to a sample size of 32, with diminishing returns after that. Qualitatively,
+    with varying degrees of reliability, the samples suggest a rudimentary ability to compose unusual
+    concepts, render text, and perform some zero-shot image-to-image translation.
   limitations: 'The paper states that the heavy dVAE compression leaves the model unable to produce high-frequency
     details. It does much worse on CUB, and the authors speculate that zero-shot is less likely to compare
     favorably on specialized distributions, leaving fine-tuning to future work. Variable binding, meaning

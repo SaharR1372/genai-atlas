@@ -1,7 +1,7 @@
 {
  "paper": "diffusionnft-2025",
  "tier": "core",
- "started": "2026-12-12T19:02:27+00:00",
+ "started": "2026-12-16T13:39:12+00:00",
  "revise_model": "sonnet",
  "check_model": "haiku",
  "rounds": [
@@ -12,71 +12,26 @@
      "before": "Recent online RL methods for diffusion models, such as Flow-GRPO and DanceGRPO, discretize the reverse sampling process into a multi-step Markov decision process so GRPO-style policy gradients can be applied. This ties training to first-order SDE samplers, breaks consistency with the forward diffusion process risking degeneration into cascaded Gaussians, and forces a complicated two-model scheme when combined with classifier-free guidance.",
      "problem": "A diffusion model has a single forward (noising) process but many possible reverse (denoising) samplers. The paper asks whether diffusion RL can be performed on the forward process instead of the reverse process, avoiding the solver restrictions, forward-reverse inconsistency and likelihood estimation that reverse-process RL requires.",
      "idea": "Treat online rollouts as falling into an implicit positive subset or an implicit negative subset according to their reward. The difference between the velocity field implied by the positive subset and the velocity field implied by the negative subset defines an implicit policy-improvement direction, which can be regressed with a supervised flow-matching-style loss instead of estimated with a policy-gradient computed over the reverse trajectory.",
-     "method": "The base model is SD3.5-Medium, a flow-matching model whose pretrained objective predicts a velocity field along the noise-to-data trajectory. DiffusionNFT fine-tunes it with LoRA, rank 32 and alpha 64, on top of the frozen pretrained weights. Each sample gets a continuous optimality probability r in [0,1], computed from its group-normalized raw reward, and an implicit positive policy v_theta+ = (1-beta) v_old + beta v_theta and implicit negative policy v_theta- = (1+beta) v_old - beta v_theta are defined. The loss regresses v_theta+ and v_theta- toward the forward-process velocity target v = alpha_dot x0 + sigma_dot eps, weighted by r on the positive branch and 1-r on the negative branch, with an adaptive self-normalized x0-regression weighting in place of a fixed w(t). This is a supervised regression on the forward process rather than a GRPO-style policy gradient that needs log-probability ratios from unrolling the reverse sampler; it requires only clean images and their rewards, no sampling trajectories, importance sampling or likelihood estimates.",
-     "evidence": "On SD3.5-Medium without CFG, DiffusionNFT raises GenEval from a 0.24 baseline to 0.98 within about 1k training steps in the single-reward setting. In Table 1, one multi-reward model trained in several stages reaches 0.94 GenEval and 0.91 OCR accuracy at 1.7k iterations, against FlowGRPO's 0.95 GenEval and 0.66 OCR after more than 5k iterations. The FlowGRPO rows are official checkpoints fit to single rewards, and the paper notes its 0.95 GenEval used additional CFG. Against that same >5k FlowGRPO row in Table 1, the multi-reward model has higher PickScore (23.80 vs 22.51), HPSv2.1 (0.331 vs 0.274), Aesthetics (6.01 vs 5.32) and ImageReward (1.49 vs 1.06). In the single-reward head-to-head (Section 4.3, Figure 6), the paper reports 3x to 25x efficiency in wall-clock time versus FlowGRPO across four tasks. The paper also states that the CFG-free model outperforms CFG-based larger models such as SD3.5-Large (8B) and FLUX.1-Dev (12B); those baselines are evaluated at 1024x1024 while DiffusionNFT is evaluated at 512x512, so the comparison spans different resolutions.",
+     "method": "The base model is SD3.5-Medium, a flow-matching model whose pretrained objective predicts a velocity field along the noise-to-data trajectory. DiffusionNFT fine-tunes it with LoRA, rank 32 and alpha 64. Each sample gets a continuous optimality probability r in [0,1], computed from its group-normalized raw reward, and an implicit positive policy v_theta+ = (1-beta) v_old + beta v_theta and implicit negative policy v_theta- = (1+beta) v_old - beta v_theta are defined. The loss regresses v_theta+ and v_theta- toward the forward-process velocity target v = alpha_dot x0 + sigma_dot eps, weighted by r on the positive branch and 1-r on the negative branch, with an adaptive self-normalized x0-regression weighting in place of a fixed w(t). The data-collection policy v_old is not hard-copied each iteration but updated by a soft EMA of the training policy, theta_old <- eta_i theta_old + (1 - eta_i) theta, with eta_i = min(0.001 i, 0.5) by default in single-reward runs and eta_max = 0.999 for single-reward OCR (0.95 for OCR in multi-reward training). This is a supervised regression on the forward process rather than a GRPO-style policy gradient that needs log-probability ratios from unrolling the reverse sampler; it requires only clean images and their rewards, no sampling trajectories, importance sampling or likelihood estimates.",
+     "evidence": "On SD3.5-Medium without CFG, DiffusionNFT raises GenEval from a 0.24 baseline to 0.98 within about 1k training steps in the single-reward setting (Table 2). In Table 1, one multi-reward model trained in several stages reaches 0.94 GenEval and 0.91 OCR accuracy at 1.7k iterations, against 0.95 GenEval and 0.66 OCR for the official FlowGRPO checkpoint after more than 5k iterations. The FlowGRPO rows in Table 1 are official checkpoints fit to single rewards, and the paper notes that the 0.95 GenEval used additional CFG. The paper's own re-trained single-reward FlowGRPO reaches 0.97 GenEval at 4k iterations (Table 2). For the head-to-head comparisons, the paper fixes rollout sampling at 10 steps for fairness (Appendix C), so the 0.98 versus 0.95 contrast with the official checkpoint is not on matched settings. Against that same >5k FlowGRPO row in Table 1, the multi-reward model has higher PickScore (23.80 vs 22.51), HPSv2.1 (0.331 vs 0.274), Aesthetics (6.01 vs 5.32) and ImageReward (1.49 vs 1.06). In the single-reward head-to-head (Section 4.3, Figure 6), the paper reports 3x to 25x efficiency in wall-clock time versus FlowGRPO across four tasks. The paper also states that the CFG-free model outperforms CFG-based larger models such as SD3.5-Large (8B) and FLUX.1-Dev (12B); in Table 1, SD-XL and SD3.5-L are marked as evaluated at 1024x1024 while DiffusionNFT is evaluated at 512x512, so that comparison spans different resolutions, and the paper gives no resolution for FLUX.1-Dev.",
      "limitations": "The paper has no dedicated limitations section; the following come from its ablations and table notes. Without the negative-policy loss, rewards collapse almost instantly during online training (Section 4.4), which the paper contrasts with language models, where rejection fine-tuning remains a strong baseline. For OCR-only training, the paper reports impaired generalization to other metrics (Table 2), and CFG had to be enabled when evaluating non-OCR rewards for those models. Multi-reward training used a multi-stage schedule (800, 300, 200, 200 and 100 iterations across reward groups), with PickScore divided by 26 for normalization. The atlas notes that the ablations also show sensitivity to design choices: because online rollouts serve both for reward evaluation and as training data, sample quality is critical, and ODE samplers outperform SDE samplers, especially on PickScore; and the soft-update coefficient trades stability against speed, since fully on-policy updates converge fast but destabilize training, while overly off-policy updates converge slowly.",
      "why_it_matters": "By moving RL onto the forward process, DiffusionNFT decouples reward-driven fine-tuning from the choice of sampler and from CFG, and turns policy improvement into an off-policy supervised regression rather than an on-policy gradient estimator. The authors position this as a step toward a general, unified, off-policy RL recipe usable across modalities beyond diffusion image generation."
     },
     "changes": [
      {
-      "finding": "Summary claims 'An ICLR 2026 oral'",
+      "finding": "Evidence presents 0.95 as FlowGRPO's head-to-head figure, omits the paper's re-run (0.97 at 4k, Table 2) and the 10-step fairness setting.",
       "action": "fixed",
-      "why": "The venue and award claim does not appear in the paper text, so the sentence was removed."
+      "why": "Table 1 marks FlowGRPO rows as official checkpoints, Table 2 shows 0.97 at 4k for the paper's single-reward FlowGRPO, and Appendix C fixes rollout sampling at 10 steps for the head-to-head. The entry now says all three and notes the contrast is not matched."
      },
      {
-      "finding": "Summary calls it 'a cleaner formulation than Flow-GRPO's ODE-to-SDE conversion'",
+      "finding": "Method omits the soft EMA update of the sampling policy v_old.",
       "action": "fixed",
-      "why": "This was an editorial comparison. The paper presents a different paradigm, not a cleaner conversion, so the summary now uses the paper's framing about avoiding SDE-sampler coupling."
+      "why": "Section 3.3 and Appendix C describe theta_old <- eta_i theta_old + (1-eta_i) theta with eta_i = min(0.001 i, 0.5) and eta_max 0.999 (single-reward OCR) or 0.95 (multi-reward OCR). I added it, with the single-reward and multi-reward settings kept separate."
      },
      {
-      "finding": "Method says samples are 'split by a reward threshold' and calls r a 'mixing coefficient'",
+      "finding": "'On top of the frozen pretrained weights' is not stated in the paper.",
       "action": "fixed",
-      "why": "The paper converts group-normalized raw rewards into a continuous optimality probability r in [0,1] and weights the positive and negative losses by r and 1-r. The threshold wording was also removed from the idea field."
-     },
-     {
-      "finding": "Method describes the regression target as the base model's target velocity and omits the adaptive weighting",
-      "action": "fixed",
-      "why": "The target is the forward-process velocity v = alpha_dot x0 + sigma_dot eps. The paper also replaces w(t) with self-normalized x0-regression weighting, which is now stated."
-     },
-     {
-      "finding": "Evidence compares the multi-reward 0.94/0.91 against FlowGRPO 0.95/0.66 without caveats",
-      "action": "fixed",
-      "why": "Added that FlowGRPO rows are official checkpoints trained on single rewards, that its GenEval used CFG, and that the DiffusionNFT row is one multi-stage multi-reward model."
-     },
-     {
-      "finding": "Evidence claims DiffusionNFT exceeds SD3.5-L and FLUX.1-Dev without noting resolution",
-      "action": "fixed",
-      "why": "Table 1 evaluates the SD3.5-L baseline at 1024x1024 and Section 4.1 evaluates DiffusionNFT at 512x512. The caveat was added."
-     },
-     {
-      "finding": "Evidence mixes FlowGRPO rows and attributes Table 1 numbers to the single-reward head-to-head",
-      "action": "fixed",
-      "why": "Now uses only the FlowGRPO >5k row (PickScore 22.51, HPSv2.1 0.274, Aesthetic 5.32, ImageReward 1.06) and attributes the comparison to Table 1."
-     },
-     {
-      "finding": "Evidence says '3x to 25x lower wall-clock cost for comparable GenEval gains'",
-      "action": "fixed",
-      "why": "The paper says 3x to 25x more efficient in wall-clock time across four single-reward tasks, not specifically GenEval."
-     },
-     {
-      "finding": "Limitations presents the negative-loss ablation as a concession and adds an LLM inference",
-      "action": "fixed",
-      "why": "It is an ablation result in Section 4.4 and the paper has no limitations section. The LLM contrast is now stated as the paper's own observation about RFT."
-     },
-     {
-      "finding": "Limitations says multi-reward training needed manual reward reweighting",
-      "action": "fixed",
-      "why": "Appendix C says all rewards are equally weighted, with PickScore divided by 26 for normalization. The stage schedule is now given instead."
-     },
-     {
-      "finding": "Limitations misses the OCR-only generalization caveat from Table 2",
-      "action": "fixed",
-      "why": "Added that OCR-only training impairs generalization and that CFG was enabled when evaluating non-OCR rewards for those models."
-     },
-     {
-      "finding": "Sampler and soft-update findings are presented as limitations",
-      "action": "fixed",
-      "why": "They are ablation results, so they are now labelled as the atlas's observation about the ablations."
+      "why": "The paper says only that it fine-tunes with LoRA (alpha=64, r=32) and never says the base weights are frozen, so I removed 'frozen'."
      }
     ]
    },
@@ -84,106 +39,31 @@
     "verdict": "fix",
     "findings": [
      {
-      "field": "explained.evidence",
-      "problem": "Check 6 and check 2(d). The draft says the CFG-free model's comparison baselines, 'SD3.5-Large (8B) and FLUX.1-Dev (12B)', 'are evaluated at 1024x1024'. In Table 1 only SD-XL and SD3.5-L carry the ‡ marker ('Evaluated under 1024 x 1024 resolution'). The FLUX.1-Dev row has no ‡ marker, and the paper's text gives no resolution for FLUX. The resolution claim for FLUX is unsupported.",
-      "suggestion": "Limit the resolution note to the marked rows: 'SD-XL and SD3.5-L are marked in Table 1 as evaluated at 1024x1024, while DiffusionNFT is run at 512x512; the paper gives no resolution for FLUX.1-Dev.'",
-      "severity": "error"
-     },
-     {
-      "field": "explained.evidence",
-      "problem": "Check 2(d). Table 1 marks PickScore and HPSv2.1 as in-domain rewards for the multi-reward model (the gray columns; Sec. 4.2 says it trains on Pick-a-Pic with PickScore, ClipScore and HPSv2.1). The draft presents its PickScore and HPSv2.1 wins over FlowGRPO as general gains and does not mention that those two metrics were training rewards, while Aesthetics and ImageReward are out-of-domain.",
-      "suggestion": "State that PickScore and HPSv2.1 are in-domain (training) rewards for the multi-reward model and that only Aesthetics and ImageReward are out-of-domain in this comparison, as the paper labels them.",
-      "severity": "nuance"
-     },
-     {
-      "field": "explained.evidence",
-      "problem": "Check 2(d). The comparison of the multi-reward model (40 sampling steps, multi-stage training, ~1.7k iterations) with FlowGRPO's >5k row is not compute- or step-matched, and the paper does not state FlowGRPO's step count for that row. The draft gives no caveat about this, although the paper does fix 10 steps for the fair head-to-head and 40 steps for multi-reward training.",
-      "suggestion": "Add that the Table 1 comparison is not matched in sampling steps or training iterations: the multi-reward model uses 40 sampling steps and multi-stage training, and the head-to-head fixes 10 steps for fairness.",
-      "severity": "nuance"
-     },
-     {
-      "field": "explained.limitations",
-      "problem": "Internal inconsistency. The evidence field cites the multi-reward model at 1.7k iterations (Table 1). The limitations field lists the stages as 800, 300, 200, 200 and 100, which sum to 1,600 (Appendix C). The draft repeats both figures without noting the mismatch.",
-      "suggestion": "Either note that Table 1 reports 1.7k iterations while the Appendix C stage schedule sums to 1,600, or cite only one figure with its source.",
-      "severity": "nuance"
-     },
-     {
-      "field": "explained.method",
-      "problem": "Check 3 and check 6. 'on top of the frozen pretrained weights' is not stated in the paper. The paper says only that it finetunes with LoRA (alpha=64, r=32).",
-      "suggestion": "Drop 'frozen' or hedge it: 'fine-tuned with LoRA (alpha=64, r=32); the paper does not state the base-weight handling explicitly.'",
-      "severity": "nuance"
-     },
-     {
-      "field": "explained.method",
-      "problem": "Check 3 (stage and mechanism). The loss uses v_old, but the draft never defines it. The paper's key mechanism is that v_old is the sampling policy updated by an EMA of the training policy, theta_old <- eta_i theta_old + (1-eta_i) theta, with eta_i = min(0.001 i, 0.5) for single reward. The draft omits this soft update, which the paper treats as a core design choice.",
-      "suggestion": "Add: 'v_old is the data-collection policy, updated as an EMA of the training weights (theta_old <- eta_i theta_old + (1-eta_i) theta, eta_i = min(0.001i, 0.5) by default).'",
-      "severity": "nuance"
-     },
-     {
-      "field": "explained.idea",
-      "problem": "Check 4. The core bet includes that the positive and negative implicit policies are both parameterized by one network (v_theta), so no separate models are trained and no guided sampling is needed (Sec. 3.2, 'Implicit Guidance Integration'). The draft's idea sentence describes the contrast but omits this single-policy parameterization, which the paper says is crucial for online RL.",
-      "suggestion": "Add: 'Both implicit policies are parameterized by a single network v_theta (v+ = (1-beta) v_old + beta v_theta, v- = (1+beta) v_old - beta v_theta), so one model is trained online without a separate guidance model or CFG.'",
-      "severity": "nuance"
-     }
-    ],
-    "notes": "Checked the draft's numbers against Table 1, Table 2, Section 4 and Appendix C. The GenEval 0.24 to 0.98 at 1k, the 0.94 GenEval and 0.91 OCR at 1.7k, the FlowGRPO >5k row (0.95, 0.66, 22.51, 0.274, 5.32, 1.06), and the multi-reward row (23.80, 0.331, 6.01, 1.49) all match the paper. The LoRA settings, the 25x and 3x to 25x efficiency figures, the 800/300/200/200/100 stage schedule and the PickScore/26 normalization are also correct. No novelty or priority claims (\"first\", \"only\", \"novel\") appear in the draft, and the limitations are drawn from the paper's ablations and table notes rather than presented as conceded. The main error is the FLUX.1-Dev 1024x1024 claim, which the table does not support. The remaining items are caveats and omissions. No finding is a reject: the paper is in scope and substantive."
-   }
-  },
-  {
-   "revision": {
-    "summary": "Optimizes the forward diffusion process directly via flow matching instead of doing policy gradients through the reverse sampler, so it works with any black-box sampler and needs only clean images and rewards. The paper argues this avoids the SDE-sampler coupling of FlowGRPO and DanceGRPO.",
-    "explained": {
-     "before": "Recent online RL methods for diffusion models, such as Flow-GRPO and DanceGRPO, discretize the reverse sampling process into a multi-step Markov decision process so GRPO-style policy gradients can be applied. This ties training to first-order SDE samplers, breaks consistency with the forward diffusion process risking degeneration into cascaded Gaussians, and forces a complicated two-model scheme when combined with classifier-free guidance.",
-     "problem": "A diffusion model has a single forward (noising) process but many possible reverse (denoising) samplers. The paper asks whether diffusion RL can be performed on the forward process instead of the reverse process, avoiding the solver restrictions, forward-reverse inconsistency and likelihood estimation that reverse-process RL requires.",
-     "idea": "Treat online rollouts as falling into an implicit positive subset or an implicit negative subset according to their reward. The difference between the velocity field implied by the positive subset and the velocity field implied by the negative subset defines an implicit policy-improvement direction, which can be regressed with a supervised flow-matching-style loss instead of estimated with a policy-gradient computed over the reverse trajectory.",
-     "method": "The base model is SD3.5-Medium, a flow-matching model whose pretrained objective predicts a velocity field along the noise-to-data trajectory. DiffusionNFT fine-tunes it with LoRA, rank 32 and alpha 64, on top of the frozen pretrained weights. Each sample gets a continuous optimality probability r in [0,1], computed from its group-normalized raw reward, and an implicit positive policy v_theta+ = (1-beta) v_old + beta v_theta and implicit negative policy v_theta- = (1+beta) v_old - beta v_theta are defined. The loss regresses v_theta+ and v_theta- toward the forward-process velocity target v = alpha_dot x0 + sigma_dot eps, weighted by r on the positive branch and 1-r on the negative branch, with an adaptive self-normalized x0-regression weighting in place of a fixed w(t). This is a supervised regression on the forward process rather than a GRPO-style policy gradient that needs log-probability ratios from unrolling the reverse sampler; it requires only clean images and their rewards, no sampling trajectories, importance sampling or likelihood estimates.",
-     "evidence": "On SD3.5-Medium without CFG, DiffusionNFT raises GenEval from a 0.24 baseline to 0.98 within about 1k training steps in the single-reward setting. In Table 1, one multi-reward model trained in several stages reaches 0.94 GenEval and 0.91 OCR accuracy at 1.7k iterations, against FlowGRPO's 0.95 GenEval and 0.66 OCR after more than 5k iterations. The FlowGRPO rows are official checkpoints fit to single rewards, and the paper notes its 0.95 GenEval used additional CFG. Against that same >5k FlowGRPO row in Table 1, the multi-reward model has higher PickScore (23.80 vs 22.51), HPSv2.1 (0.331 vs 0.274), Aesthetics (6.01 vs 5.32) and ImageReward (1.49 vs 1.06). In the single-reward head-to-head (Section 4.3, Figure 6), the paper reports 3x to 25x efficiency in wall-clock time versus FlowGRPO across four tasks. The paper also states that the CFG-free model outperforms CFG-based larger models such as SD3.5-Large (8B) and FLUX.1-Dev (12B); in Table 1, SD-XL and SD3.5-L are marked as evaluated at 1024x1024 while DiffusionNFT is evaluated at 512x512, so that comparison spans different resolutions, and the paper gives no resolution for FLUX.1-Dev.",
-     "limitations": "The paper has no dedicated limitations section; the following come from its ablations and table notes. Without the negative-policy loss, rewards collapse almost instantly during online training (Section 4.4), which the paper contrasts with language models, where rejection fine-tuning remains a strong baseline. For OCR-only training, the paper reports impaired generalization to other metrics (Table 2), and CFG had to be enabled when evaluating non-OCR rewards for those models. Multi-reward training used a multi-stage schedule (800, 300, 200, 200 and 100 iterations across reward groups), with PickScore divided by 26 for normalization. The atlas notes that the ablations also show sensitivity to design choices: because online rollouts serve both for reward evaluation and as training data, sample quality is critical, and ODE samplers outperform SDE samplers, especially on PickScore; and the soft-update coefficient trades stability against speed, since fully on-policy updates converge fast but destabilize training, while overly off-policy updates converge slowly.",
-     "why_it_matters": "By moving RL onto the forward process, DiffusionNFT decouples reward-driven fine-tuning from the choice of sampler and from CFG, and turns policy improvement into an off-policy supervised regression rather than an on-policy gradient estimator. The authors position this as a step toward a general, unified, off-policy RL recipe usable across modalities beyond diffusion image generation."
-    },
-    "changes": [
-     {
-      "finding": "The evidence field said SD3.5-Large and FLUX.1-Dev baselines were both evaluated at 1024x1024, but in Table 1 only SD-XL and SD3.5-L carry the ‡ marker, and the paper gives no resolution for FLUX.1-Dev.",
-      "action": "fixed",
-      "why": "The paper supports the finding. The ‡ marker (1024x1024) is absent from the FLUX.1-Dev row. The resolution note now covers only the marked rows and says the paper gives no FLUX resolution."
-     }
-    ]
-   },
-   "check": {
-    "verdict": "fix",
-    "findings": [
-     {
-      "field": "method",
-      "problem": "Check 3 (mechanisms): the method omits the old/sampling policy's soft EMA update (theta_old <- eta_i theta_old + (1-eta_i) theta, with eta_i = min(0.001 i, 0.5) for single-reward runs). v_old is used throughout the loss but is never defined, and the paper treats the soft update as a key design choice (Section 3.3, Section 4.4, Figure 8).",
-      "suggestion": "Add: 'v_old is the data-collection policy, updated by a soft EMA of the training weights after each iteration, theta_old <- eta_i theta_old + (1-eta_i) theta; the paper reports that fully on-policy updates (eta=0) destabilize training.'",
-      "severity": "nuance"
-     },
-     {
-      "field": "method",
-      "problem": "Check 3: 'on top of the frozen pretrained weights' is an inference from LoRA fine-tuning. The paper says only 'We finetune with LoRA (alpha=64, r=32)'. It does not explicitly say the base weights are frozen.",
-      "suggestion": "Say 'LoRA fine-tuning (alpha=64, r=32)' and drop 'frozen', or keep it as a LoRA-implied description rather than a paper statement.",
-      "severity": "nuance"
-     },
-     {
-      "field": "idea",
-      "problem": "Check 3: the idea frames rollouts as falling 'into an implicit positive subset or an implicit negative subset'. The paper uses a continuous optimality probability r in [0,1] with soft weights r and 1-r (each sample contributes to both branches). It is not a hard binary split.",
-      "suggestion": "Reword to: 'each rollout is softly assigned to a positive and a negative branch with weights r and 1-r, where r is its group-normalized optimality probability.'",
+      "field": "evidence",
+      "problem": "Check 2(c)/(d). The Table 1 comparison between the multi-reward DiffusionNFT row (1.7k) and the FlowGRPO >5k row mixes in-domain and out-of-domain rewards without saying so. The paper marks in-domain rewards in gray. PickScore and HPSv2.1 were training rewards for the DiffusionNFT model, while the FlowGRPO >5k row is the GenEval-trained checkpoint, so for FlowGRPO those are out-of-domain. The draft presents the PickScore and HPSv2.1 gains as if both sides were comparable.",
+      "suggestion": "Add that PickScore and HPSv2.1 are in-domain training rewards for the multi-reward DiffusionNFT model but not for the GenEval-trained FlowGRPO checkpoint (Table 1 gray marking). Only Aesthetics and ImageReward are out-of-domain for both. Qualify the gains accordingly.",
       "severity": "nuance"
      },
      {
       "field": "evidence",
-      "problem": "Check 2d (caveats): the single-reward head-to-head is run at a fixed 10 sampling steps for fairness (Appendix C), and the 3x-25x wall-clock figures come from that setting. The draft gives the 0.98 and 3x-25x numbers without the matched-steps condition. The paper does not say whether these are single runs.",
-      "suggestion": "Add: 'Head-to-head runs fix the sampler to 10 steps for both methods (Appendix C); the paper does not report seed variance for these numbers.'",
+      "problem": "Check 2(d). The draft says the single-reward FlowGRPO at 0.97 GenEval is 'the paper's own re-trained' model. The paper's Table 2 caption only says FlowGRPO and DiffusionNFT were 'trained on single rewards, both initialized from CFG-free base model'. Calling them 're-trained' by the authors is an inference the text does not state. The draft also does not note that the 0.98 vs 0.97 GenEval gap is small, so the efficiency argument rests mainly on iteration count and wall-clock time.",
+      "suggestion": "Replace 'The paper's own re-trained single-reward FlowGRPO' with 'the single-reward FlowGRPO row in Table 2 (trained on GenEval, initialized from the CFG-free base)'. Note that 0.98 vs 0.97 is nearly tied in final score, so the 3x to 25x wall-clock efficiency claim is the main difference.",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2(d). The multi-reward results are reported without the sampling-step setting. Appendix C says the multi-reward data collection uses 40 steps, and the paper's evaluation uses a 40-step first-order ODE sampler. The 10-step setting applies only to the head-to-head and ablations. The draft notes 10 steps for the head-to-head but does not say what the Table 1 numbers used.",
+      "suggestion": "State that the Table 1 multi-reward model was trained with 40 sampling steps for data collection and evaluated with a 40-step first-order ODE sampler, which differs from the 10-step head-to-head setting.",
       "severity": "nuance"
      },
      {
       "field": "limitations",
-      "problem": "Check 5: the paper concedes in the introduction that CFG-free initialization gives 'significantly lower initialization performance', and that the CFG-free base needed a warm-up stage because 'the initial CFG-free generation is of low quality'. Neither is listed, though the multi-stage schedule is mentioned.",
-      "suggestion": "Add: 'The paper notes that the CFG-free initialization is significantly weaker (Section 1, Appendix C), which is why multi-reward training starts with a Pick-a-Pic stage.'",
+      "problem": "Check 5. The field is headed as limitations, but most of its content is ablation sensitivity (sampler choice, soft-update trade-off, and the negative-loss collapse). The draft labels only some of it as the atlas's observation. Under the rule that the paper states no limitations section, the field should make clear which items are the paper's ablation findings and which are the atlas's framing. It also omits that all experiments use one base model (SD3.5-Medium) and one resolution (512x512), which the draft does mention in evidence but not as a scope limit.",
+      "suggestion": "Split the field into 'Paper has no limitations section' followed by ablation findings, each attributed to the paper's section (e.g. Section 4.4), and an 'Atlas observation' line noting that all experiments use SD3.5-Medium at 512x512.",
       "severity": "nuance"
      }
     ],
-    "notes": "Checked every number in evidence against Tables 1 and 2 and the abstract: GenEval 0.24→0.98 at 1k, 0.94/0.91 at 1.7k, FlowGRPO 0.95/0.66 at >5k, PickScore 23.80 vs 22.51, HPSv2.1 0.331 vs 0.274, Aesthetic 6.01 vs 5.32, ImageReward 1.49 vs 1.06, 3x–25x, 8B/12B, 1024 markers on SD-XL and SD3.5-L. All match, and the FlowGRPO official-checkpoint and +CFG caveats are preserved. No novelty or priority claims appear in the draft. The LLM-vs-diffusion RFT contrast, the OCR-only generalization caveat and the multi-stage schedule in limitations are all accurate. No unsupported facts were found. The mechanisms (r-weighted positive/negative branches, implicit v+ and v- with (1±beta), the velocity target, adaptive x0-regression weighting, LoRA r=32 alpha=64) are correctly stated. Findings are nuance-level only; no errors."
+    "notes": "I checked every number in evidence against Tables 1 and 2 and the Appendix C settings. All values match: the 0.24 baseline, 0.98 at 1k, 0.94/0.91 at 1.7k, 0.95/0.66 at >5k, the PickScore/HPSv2.1/Aesthetic/ImageReward values, and 0.97 at 4k in Table 2. The LoRA settings, eta schedules, eta_max values, PickScore/26 normalization, multi-stage iteration counts and the 10-step head-to-head setting also match. The mechanism descriptions (implicit positive/negative policies, r-weighted loss, adaptive x0-regression weighting, EMA soft update, forward-process target) are correct. The novelty-type claims are narrow, and the 'idea' matches the abstract's core contribution. I found no error-severity issues; the three findings are about framing and missing caveats."
    }
   }
  ],
@@ -191,33 +71,27 @@
  "outcome": "written",
  "left": [
   {
-   "field": "method",
-   "problem": "Check 3 (mechanisms): the method omits the old/sampling policy's soft EMA update (theta_old <- eta_i theta_old + (1-eta_i) theta, with eta_i = min(0.001 i, 0.5) for single-reward runs). v_old is used throughout the loss but is never defined, and the paper treats the soft update as a key design choice (Section 3.3, Section 4.4, Figure 8).",
-   "suggestion": "Add: 'v_old is the data-collection policy, updated by a soft EMA of the training weights after each iteration, theta_old <- eta_i theta_old + (1-eta_i) theta; the paper reports that fully on-policy updates (eta=0) destabilize training.'",
-   "severity": "nuance"
-  },
-  {
-   "field": "method",
-   "problem": "Check 3: 'on top of the frozen pretrained weights' is an inference from LoRA fine-tuning. The paper says only 'We finetune with LoRA (alpha=64, r=32)'. It does not explicitly say the base weights are frozen.",
-   "suggestion": "Say 'LoRA fine-tuning (alpha=64, r=32)' and drop 'frozen', or keep it as a LoRA-implied description rather than a paper statement.",
-   "severity": "nuance"
-  },
-  {
-   "field": "idea",
-   "problem": "Check 3: the idea frames rollouts as falling 'into an implicit positive subset or an implicit negative subset'. The paper uses a continuous optimality probability r in [0,1] with soft weights r and 1-r (each sample contributes to both branches). It is not a hard binary split.",
-   "suggestion": "Reword to: 'each rollout is softly assigned to a positive and a negative branch with weights r and 1-r, where r is its group-normalized optimality probability.'",
+   "field": "evidence",
+   "problem": "Check 2(c)/(d). The Table 1 comparison between the multi-reward DiffusionNFT row (1.7k) and the FlowGRPO >5k row mixes in-domain and out-of-domain rewards without saying so. The paper marks in-domain rewards in gray. PickScore and HPSv2.1 were training rewards for the DiffusionNFT model, while the FlowGRPO >5k row is the GenEval-trained checkpoint, so for FlowGRPO those are out-of-domain. The draft presents the PickScore and HPSv2.1 gains as if both sides were comparable.",
+   "suggestion": "Add that PickScore and HPSv2.1 are in-domain training rewards for the multi-reward DiffusionNFT model but not for the GenEval-trained FlowGRPO checkpoint (Table 1 gray marking). Only Aesthetics and ImageReward are out-of-domain for both. Qualify the gains accordingly.",
    "severity": "nuance"
   },
   {
    "field": "evidence",
-   "problem": "Check 2d (caveats): the single-reward head-to-head is run at a fixed 10 sampling steps for fairness (Appendix C), and the 3x-25x wall-clock figures come from that setting. The draft gives the 0.98 and 3x-25x numbers without the matched-steps condition. The paper does not say whether these are single runs.",
-   "suggestion": "Add: 'Head-to-head runs fix the sampler to 10 steps for both methods (Appendix C); the paper does not report seed variance for these numbers.'",
+   "problem": "Check 2(d). The draft says the single-reward FlowGRPO at 0.97 GenEval is 'the paper's own re-trained' model. The paper's Table 2 caption only says FlowGRPO and DiffusionNFT were 'trained on single rewards, both initialized from CFG-free base model'. Calling them 're-trained' by the authors is an inference the text does not state. The draft also does not note that the 0.98 vs 0.97 GenEval gap is small, so the efficiency argument rests mainly on iteration count and wall-clock time.",
+   "suggestion": "Replace 'The paper's own re-trained single-reward FlowGRPO' with 'the single-reward FlowGRPO row in Table 2 (trained on GenEval, initialized from the CFG-free base)'. Note that 0.98 vs 0.97 is nearly tied in final score, so the 3x to 25x wall-clock efficiency claim is the main difference.",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "Check 2(d). The multi-reward results are reported without the sampling-step setting. Appendix C says the multi-reward data collection uses 40 steps, and the paper's evaluation uses a 40-step first-order ODE sampler. The 10-step setting applies only to the head-to-head and ablations. The draft notes 10 steps for the head-to-head but does not say what the Table 1 numbers used.",
+   "suggestion": "State that the Table 1 multi-reward model was trained with 40 sampling steps for data collection and evaluated with a 40-step first-order ODE sampler, which differs from the 10-step head-to-head setting.",
    "severity": "nuance"
   },
   {
    "field": "limitations",
-   "problem": "Check 5: the paper concedes in the introduction that CFG-free initialization gives 'significantly lower initialization performance', and that the CFG-free base needed a warm-up stage because 'the initial CFG-free generation is of low quality'. Neither is listed, though the multi-stage schedule is mentioned.",
-   "suggestion": "Add: 'The paper notes that the CFG-free initialization is significantly weaker (Section 1, Appendix C), which is why multi-reward training starts with a Pick-a-Pic stage.'",
+   "problem": "Check 5. The field is headed as limitations, but most of its content is ablation sensitivity (sampler choice, soft-update trade-off, and the negative-loss collapse). The draft labels only some of it as the atlas's observation. Under the rule that the paper states no limitations section, the field should make clear which items are the paper's ablation findings and which are the atlas's framing. It also omits that all experiments use one base model (SD3.5-Medium) and one resolution (512x512), which the draft does mention in evidence but not as a scope limit.",
+   "suggestion": "Split the field into 'Paper has no limitations section' followed by ablation findings, each attributed to the paper's section (e.g. Section 4.4), and an 'Atlas observation' line noting that all experiments use SD3.5-Medium at 512x512.",
    "severity": "nuance"
   }
  ],

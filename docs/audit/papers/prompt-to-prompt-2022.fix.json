@@ -1,7 +1,7 @@
 {
  "paper": "prompt-to-prompt-2022",
  "tier": "landmark",
- "started": "2026-12-12T13:44:13+00:00",
+ "started": "2026-12-16T13:16:13+00:00",
  "revise_model": "sonnet",
  "check_model": "haiku",
  "rounds": [
@@ -9,54 +9,44 @@
    "revision": {
     "summary": "Observes that cross-attention maps bind words to spatial regions, then edits by recording the source prompt's attention maps and injecting, swapping or reweighting them under the edited prompt. No mask, no fine-tuning, and no inversion for generated images; real-image editing still needs DDIM inversion. The paper concedes it cannot spatially move existing objects across the image.",
     "explained": {
-     "before": "Localized text-driven editing with a fixed generative model required a user-provided spatial mask, which discards whatever original structure and content was inside the mask. Methods needing only text were mostly limited to global edits, with Text2LIVE the cited exception, or relied on full re-noising and re-denoising toward a new target description, which risks changing the whole image since even a small prompt change can push the model toward a completely different output.",
+     "before": "Localized text-driven editing with a fixed generative model required a user-provided spatial mask, which discards whatever original structure and content was inside the mask. Methods needing only text were mostly limited to global edits, with Text2LIVE the cited exception, though it requires training a network for each input. A simple attempt, which the paper reports as unsuccessful, is to fix the random seed and regenerate with the edited prompt, which gives a completely different structure and composition, since even a small prompt change can push the model toward a completely different output.",
      "problem": "Edit an image by changing only its text prompt, with no user-supplied mask, while keeping the parts of the image the new prompt does not concern.",
-     "idea": "The cross-attention layers of a text-conditioned diffusion model bind words in the prompt to spatial regions of the image being generated. If those cross-attention maps from the original generation are injected into the generation of an edited prompt, the edited image keeps the original's spatial layout wherever the prompts still agree.",
-     "method": "Space: no new latent at all. This is an attention-and-feature-space method built on Imagen, a cascade of text-conditioned diffusion models (a 64x64 text-to-image model followed by two unmodified super-resolution stages); only the 64x64 base model's cross-attention is touched, and only the text-conditioned channels of its hybrid attention modules, never the self-attention channels. Three inference-time operations are defined, all as edits to the cross-attention maps of the generation process, with no training, fine-tuning, extra data, or optimization: (1) word swap injects the source prompt's attention map M_t in place of the edited prompt's map M_t* for timesteps t >= tau, a chosen timestep threshold, so early denoising steps preserve the original layout, while for t < tau the edited prompt's own map is used and later steps adapt to the new word; (2) adding a phrase uses an alignment function A between the two prompts' tokens, so for shared tokens the edited generation reuses the source attention map at the aligned index, while unaligned new tokens are left free to form their own attention; (3) attention re-weighting scales the attention values of one chosen word by a factor c in [-2, 2] to strengthen or weaken its influence without changing the prompt itself. Protection: entirely attention-based, with no user-provided mask for generated images. Fidelity to the unedited image comes only from injecting or partially reusing the source cross-attention maps for the timesteps and tokens the two prompts share; there is no explicit locality loss and no latent blending. For real images where inversion distortion is significant, the paper restores unedited regions with a mask derived from the attention maps (fig. 12); this mask is produced from the prompt, not by the user.",
+     "idea": "The cross-attention layers of a text-conditioned diffusion model bind words in the prompt to spatial regions of the image being generated. Injecting the source prompt's cross-attention maps into the generation of the edited prompt preserves the original spatial layout, including for a swapped word (for example bicycle to car). For added phrases, the shared tokens reuse the source maps while the new tokens form their own attention.",
+     "method": "Space: for generated images, no inversion or new latent is needed, only the source seed and the attention maps. This is an attention-space method built on Imagen, a cascade of text-conditioned diffusion models (a 64x64 text-to-image model followed by two unmodified super-resolution stages); only the 64x64 base model's cross-attention is touched, and only the text-conditioned channels of its hybrid attention modules, never the self-attention channels. Three inference-time operations are defined, all as edits to the cross-attention maps of the generation process, with no training, fine-tuning, extra data, or optimization: (1) word swap injects the source prompt's attention map M_t, including the replaced word's map, in place of the edited prompt's map M_t* for timesteps t >= tau, a chosen timestep threshold, so early denoising steps preserve the original layout, while for t < tau the edited prompt's own map is used and later steps adapt to the new word; (2) adding a phrase uses an alignment function A between the two prompts' tokens, so for shared tokens the edited generation reuses the source attention map at the aligned index, while unaligned new tokens (A(j)=None) are left free to form their own attention; (3) attention re-weighting scales the attention values of one chosen word by a factor c in [-2, 2] to strengthen or weaken its influence without changing the prompt itself, with no injection. Protection: entirely attention-based, with no user-provided mask for generated images. Fidelity to the unedited image comes from injecting the source cross-attention maps: the full source map for word swap, only the shared tokens for adding a phrase, and nothing but rescaling for re-weighting; there is no explicit locality loss and no latent blending. For real images, DDIM inversion supplies the starting latent, and where inversion distortion is significant the paper restores unedited regions with a mask derived from the attention maps (fig. 12); this mask is produced from the prompt, not by the user.",
      "evidence": "The paper's evaluation is qualitative. It demonstrates the method across a diverse set of generated images and prompts, including localized word-swap edits, global stylistic edits by adding a phrase, and fine-grained attribute control through the re-weighting parameter c, but reports no LPIPS, CLIP-score, or user-study numbers.",
-     "limitations": "The authors concede the method cannot spatially reposition an object already in the image, since cross-attention injection preserves layout rather than moving content. They concede the attention maps are computed at low resolution, which constrains how precisely an edit can be localized. They also concede that editing real images requires DDIM inversion first, and that this inversion introduces visible distortions in many cases and depends on having a prompt that suitably describes the real image.",
-     "why_it_matters": "It showed that a diffusion model's own cross-attention maps already encode enough of the layout-to-word binding to control an edit, with no mask, no fine-tuning, and no new latent space at all. The paper's own stated blind spots are that it cannot spatially move existing objects and that its low-resolution attention maps bound localization precision. In this atlas, MasaCtrl is read as a later method that goes beyond cross-attention injection by also injecting self-attention."
+     "limitations": "The authors concede the method cannot be used to spatially move existing objects across the image. They concede the attention maps are computed at low resolution, which constrains how precisely an edit can be localized. They also concede that the current inversion process results in visible distortion over some test images, is not sufficiently accurate in many other cases (fig. 11), and requires the user to come up with a suitable prompt.",
+     "why_it_matters": "It showed that a diffusion model's own cross-attention maps already encode enough of the layout-to-word binding to control an edit, with no mask and no fine-tuning. The paper's own stated blind spots are that it cannot spatially move existing objects and that its low-resolution attention maps bound localization precision. In this atlas, MasaCtrl is read as a later method that goes beyond cross-attention injection by also injecting self-attention."
     },
     "changes": [
      {
-      "finding": "Summary claims non-rigid pose/shape/viewpoint weakness that motivated MasaCtrl",
+      "finding": "explained.idea: 'wherever the prompts still agree' is wrong for word swap",
       "action": "fixed",
-      "why": "The paper never mentions non-rigid changes or MasaCtrl; replaced with the paper's own concession that it cannot spatially move existing objects."
+      "why": "The paper injects the source maps even for the swapped word (Fig. 3 caption, Fig. 5), so layout is preserved where prompts differ; idea now says so and notes shared-token reuse for added phrases."
      },
      {
-      "finding": "Summary says 'no inversion' despite real-image editing needing DDIM inversion",
+      "finding": "explained.method: fidelity comes only from shared tokens",
       "action": "fixed",
-      "why": "Section 4 requires inversion for real images; qualified the claim to generated images."
+      "why": "Only adding a phrase restricts injection to shared tokens via alignment A; word swap injects the full source map and re-weighting injects nothing. Method now splits by operation."
      },
      {
-      "finding": "Word swap reverses M_t and M_t* and the step range",
+      "finding": "explained.before: baseline described as full re-noising and re-denoising",
       "action": "fixed",
-      "why": "The paper's Edit function gives M_t* for t < tau and the source M_t otherwise, so the source map is injected for t >= tau (early steps)."
+      "why": "The paper's stated baseline is fixing the seed and regenerating with the edited prompt, giving a different structure (Fig. 2 bottom); the re-noising claim is unsupported."
      },
      {
-      "finding": "'Pixel-space' Imagen is not stated in the paper",
+      "finding": "'no new latent' in method and why_it_matters",
       "action": "fixed",
-      "why": "Appendix A.2 describes only three text-conditioned diffusion stages; removed 'pixel-space' and stated the two super-resolution stages."
+      "why": "Not stated in the paper and in tension with DDIM inversion for real images. Removed from why_it_matters; in method, restricted to generated images and noted that real images use DDIM inversion."
      },
      {
-      "finding": "'No spatial mask' ignores the attention-derived mask for real images",
+      "finding": "explained.limitations: causal clause and inversion framing",
       "action": "fixed",
-      "why": "Section 4 and fig. 12 use a mask extracted from the attention maps when inversion distortion is significant; added that qualification."
+      "why": "The 'since cross-attention injection preserves layout' clause was the atlas's own explanation, so it was dropped. The inversion concession now matches the paper's wording: visible distortion, inaccuracy in many cases, and need for a suitable prompt."
      },
      {
-      "finding": "Limitations overstate inversion distortion as 'many cases'",
+      "finding": "why_it_matters: MasaCtrl mention is outside the paper text",
       "action": "rejected",
-      "why": "Section 4 says the inversion 'is not sufficiently accurate in many other cases' (fig. 11). The conclusion's 'some of the test images' is a different statement, so the original wording is supported."
-     },
-     {
-      "finding": "why_it_matters claims the blind spot motivated MasaCtrl and calls it non-rigid change",
-      "action": "fixed",
-      "why": "Restated the blind spots as the paper does (no object relocation, low-resolution attention maps). The MasaCtrl link is now framed as the atlas's view, naming a paper in the atlas list, and without a claim about its motivation."
-     },
-     {
-      "finding": "'Before' overgeneralizes that editing required a mask",
-      "action": "fixed",
-      "why": "The paper says the mask requirement applies to cited localized methods, that text-only methods are mostly global, and that Text2LIVE is the exception."
+      "why": "MasaCtrl is in the atlas paper list, and the rules allow naming such papers in why_it_matters when phrased as the atlas's view, as it is here. Left unchanged."
      }
     ]
    },
@@ -64,88 +54,19 @@
     "verdict": "fix",
     "findings": [
      {
-      "field": "why_it_matters",
-      "problem": "Check 6 (unsupported facts): the sentence about how MasaCtrl is read in this atlas (a later method that also injects self-attention) is not in the provided paper text. The paper does not mention MasaCtrl.",
-      "suggestion": "Remove the MasaCtrl sentence from this paper's entry, or move it to a cross-reference note outside the paper-derived fields. If kept, label it as the atlas's own cross-reference, not a claim about this paper.",
-      "severity": "error"
-     },
-     {
-      "field": "limitations",
-      "problem": "Check 5 (limitations): the draft says the paper concedes that editing real images 'requires DDIM inversion first'. The paper uses DDIM inversion as the improved approach, but in Section 4 it says the mask-based restoration 'works well even using the naive DDPM inversion scheme'. The requirement is therefore narrower than stated.",
-      "suggestion": "Paraphrase the paper: real-image editing relies on DDIM-based inversion (the paper's 'improved inversion approach'), which can distort some test images, and the inversion depends on the user supplying a suitable prompt. Note that the mask-based fix works with DDPM inversion too.",
-      "severity": "nuance"
-     },
-     {
-      "field": "before",
-      "problem": "Check 1/2 (sourcing): the description of prior methods as 'relied on full re-noising and re-denoising toward a new target description' is not stated in the paper. The paper only says that fixing the seed and regenerating with an edited prompt yields a completely different image, and that Text2LIVE and global-only methods are the comparison points.",
-      "suggestion": "Tie the claim to the paper's text: 'a simple attempt to fix the randomness and regenerate with the edited prompt yields a completely different structure' (fig. 2). Drop or label the re-noising/re-denoising characterization as the atlas's gloss.",
-      "severity": "nuance"
-     },
-     {
-      "field": "evidence",
-      "problem": "Check 5/framing: 'reports no LPIPS, CLIP-score, or user-study numbers' is the atlas's own observation, not the paper's. It is not labelled as such.",
-      "suggestion": "Label it explicitly, e.g. 'Atlas note: the paper presents qualitative results only, with no LPIPS, CLIP-score, or user-study numbers reported.' The qualitative framing itself matches the paper.",
-      "severity": "nuance"
-     },
-     {
-      "field": "method",
-      "problem": "Check 5/framing: 'there is no explicit locality loss and no latent blending' is the atlas's observation about the method, not a statement from the paper, and it is not labelled as such.",
-      "suggestion": "Mark it as an atlas observation, or cut it. The paper describes only attention injection, the alignment function, and re-weighting, with no loss term.",
-      "severity": "nuance"
-     }
-    ],
-    "notes": "Checked the draft against the paper's method, Imagen description (A.2), limitations (Section 5), and Section 4 real-image editing. Numbers (64x64, c in [-2,2], tau direction, hybrid attention limited to text channels, Imagen cascade of three models) match the paper. The word-swap and phrase-alignment formulas match the paper's equations. The idea field correctly states the core bet. No novelty claims (\"first\", \"only\", etc.) appear in the draft that the paper contradicts. The main error is the MasaCtrl sentence, which is not supported by the paper text. The rest are framing and labelling issues."
-   }
-  },
-  {
-   "revision": {
-    "summary": "Observes that cross-attention maps bind words to spatial regions, then edits by recording the source prompt's attention maps and injecting, swapping or reweighting them under the edited prompt. No mask, no fine-tuning, and no inversion for generated images; real-image editing still needs DDIM inversion. The paper concedes it cannot spatially move existing objects across the image.",
-    "explained": {
-     "before": "Localized text-driven editing with a fixed generative model required a user-provided spatial mask, which discards whatever original structure and content was inside the mask. Methods needing only text were mostly limited to global edits, with Text2LIVE the cited exception, or relied on full re-noising and re-denoising toward a new target description, which risks changing the whole image since even a small prompt change can push the model toward a completely different output.",
-     "problem": "Edit an image by changing only its text prompt, with no user-supplied mask, while keeping the parts of the image the new prompt does not concern.",
-     "idea": "The cross-attention layers of a text-conditioned diffusion model bind words in the prompt to spatial regions of the image being generated. If those cross-attention maps from the original generation are injected into the generation of an edited prompt, the edited image keeps the original's spatial layout wherever the prompts still agree.",
-     "method": "Space: no new latent at all. This is an attention-and-feature-space method built on Imagen, a cascade of text-conditioned diffusion models (a 64x64 text-to-image model followed by two unmodified super-resolution stages); only the 64x64 base model's cross-attention is touched, and only the text-conditioned channels of its hybrid attention modules, never the self-attention channels. Three inference-time operations are defined, all as edits to the cross-attention maps of the generation process, with no training, fine-tuning, extra data, or optimization: (1) word swap injects the source prompt's attention map M_t in place of the edited prompt's map M_t* for timesteps t >= tau, a chosen timestep threshold, so early denoising steps preserve the original layout, while for t < tau the edited prompt's own map is used and later steps adapt to the new word; (2) adding a phrase uses an alignment function A between the two prompts' tokens, so for shared tokens the edited generation reuses the source attention map at the aligned index, while unaligned new tokens are left free to form their own attention; (3) attention re-weighting scales the attention values of one chosen word by a factor c in [-2, 2] to strengthen or weaken its influence without changing the prompt itself. Protection: entirely attention-based, with no user-provided mask for generated images. Fidelity to the unedited image comes only from injecting or partially reusing the source cross-attention maps for the timesteps and tokens the two prompts share; there is no explicit locality loss and no latent blending. For real images where inversion distortion is significant, the paper restores unedited regions with a mask derived from the attention maps (fig. 12); this mask is produced from the prompt, not by the user.",
-     "evidence": "The paper's evaluation is qualitative. It demonstrates the method across a diverse set of generated images and prompts, including localized word-swap edits, global stylistic edits by adding a phrase, and fine-grained attribute control through the re-weighting parameter c, but reports no LPIPS, CLIP-score, or user-study numbers.",
-     "limitations": "The authors concede the method cannot spatially reposition an object already in the image, since cross-attention injection preserves layout rather than moving content. They concede the attention maps are computed at low resolution, which constrains how precisely an edit can be localized. They also concede that editing real images requires DDIM inversion first, and that this inversion introduces visible distortions in many cases and depends on having a prompt that suitably describes the real image.",
-     "why_it_matters": "It showed that a diffusion model's own cross-attention maps already encode enough of the layout-to-word binding to control an edit, with no mask, no fine-tuning, and no new latent space at all. The paper's own stated blind spots are that it cannot spatially move existing objects and that its low-resolution attention maps bound localization precision. In this atlas, MasaCtrl is read as a later method that goes beyond cross-attention injection by also injecting self-attention."
-    },
-    "changes": [
-     {
-      "finding": "why_it_matters: the MasaCtrl sentence is not in the paper text, which never mentions MasaCtrl.",
-      "action": "rejected",
-      "why": "The sentence is an influence claim, which the rules allow only in why_it_matters. It is already phrased as the atlas's view (\"In this atlas, ...\") and names MasaCtrl, which is in the atlas paper list. It makes no claim about what this paper says, so it needs no support from the paper text. I kept it word for word."
-     }
-    ]
-   },
-   "check": {
-    "verdict": "fix",
-    "findings": [
-     {
-      "field": "method",
-      "problem": "The draft says the generated-image method has 'no latent blending', but its own real-image paragraph describes restoring unedited regions of the original image with an attention-derived mask (fig. 12). That is a form of blending. The two statements read as contradictory and should be scoped to the generated-image setting.",
-      "suggestion": "Scope the claim: 'For generated images there is no latent blending. For real images with significant inversion distortion, the unedited regions are restored with a mask extracted from the attention maps (fig. 12), which is not user-provided.'",
+      "field": "explained.method",
+      "problem": "The real-image mask restoration is described only with DDIM inversion. The paper says the mask-based restoration 'works well even using the naive DDPM inversion scheme (adding noise followed by denoising)' (fig. 12). The draft's 'DDIM inversion supplies the starting latent' omits that the mask step was also shown with DDPM inversion. Check 2(d) asks for caveats and scope to be kept.",
+      "suggestion": "Say that the paper uses DDIM-based inversion for real images, and that the attention-derived mask restoration was also shown to work with the naive DDPM inversion scheme (fig. 12), with no user-provided mask.",
       "severity": "nuance"
      },
      {
       "field": "explained.before",
-      "problem": "The claim that prior text-only methods 'relied on full re-noising and re-denoising toward a new target description, which risks changing the whole image' is not in the paper. The paper only describes a naive baseline of fixing the seed and regenerating from the edited prompt, and it does not attribute this to prior methods. This is the drafter's characterization presented as related-work fact.",
-      "suggestion": "Limit the statement to what the paper says: 'Simply regenerating with a fixed seed and an edited prompt yields a completely different structure (fig. 2). Text-only methods were mostly limited to global edits, with Text2LIVE [6] the exception.'",
-      "severity": "nuance"
-     },
-     {
-      "field": "limitations",
-      "problem": "The reason given for the reposition limitation ('since cross-attention injection preserves layout rather than moving content') is the drafter's inference. The paper only states that the method cannot spatially move existing objects and leaves this to future work.",
-      "suggestion": "Use the paper's wording: 'The authors state that the current method cannot spatially move existing objects across the image and leave this for future work.'",
-      "severity": "nuance"
-     },
-     {
-      "field": "limitations",
-      "problem": "The draft says real-image editing 'requires DDIM inversion first'. The paper's main real-image pipeline uses a DDIM-based inversion, but it also states that the mask-based restoration 'works well even using the naive DDPM inversion scheme'. The 'requires' wording overstates the dependency.",
-      "suggestion": "Say: 'The paper uses a DDIM-based inversion for real images; it notes this inversion is sometimes inaccurate, and that the mask-based restoration also works with naive DDPM inversion.'",
+      "problem": "The first sentence says localized text-driven editing 'required a user-provided spatial mask'. The paper says state-of-the-art methods require masks, and that Bar-Tal et al. [6] do localized text-based editing without any mask. The draft mentions the exception later, but the opening sentence is broader than the paper's claim.",
+      "suggestion": "Narrow it to the paper's framing: 'State-of-the-art localized editing methods require a user-provided spatial mask' (the paper's words), and keep the Text2LIVE exception stated in the same field.",
       "severity": "nuance"
      }
     ],
-    "notes": "I checked the draft against the paper for novelty claims, numbers, mechanisms, the core idea, limitations, and unsupported facts. The mechanics of the three edit operations are correct: the source map M_t is injected for t >= tau, the alignment function A is used for phrase addition, and c lies in [-2, 2]. The hybrid-attention text-channel restriction and the Imagen cascade description are also correct. The draft reports no numbers beyond the qualitative description, and the paper reports none either, so no number errors were found. I found no outright errors; all findings are hedging or framing issues. The verdict is fix, not pass, because of the unsupported characterization of prior work and the blending contradiction."
+    "notes": "I checked the draft against the paper on all six checks. I found no errors. Verified items: the word-swap edit rule (source M_t for t >= tau, edited M_t* for t < tau) matches Edit(); the adding-phrase alignment and the re-weighting range c in [-2, 2] match the equations; the Imagen setup (64x64 base adapted, super-resolution unchanged, text channels only in hybrid attention) matches sections 3.1 and A.2; the limitations listed (no object movement, low-resolution attention, inversion distortion, fig. 11, prompt requirement) all appear in section 5 or the figures. Evidence is correctly described as qualitative with no metrics in the text. The 'In this atlas' MasaCtrl sentence is the allowed cross-reference and was not reported. No novelty claims or unsupported affiliation, release, or size facts were found. The two findings are framing nuances only."
    }
   }
  ],
@@ -153,27 +74,15 @@
  "outcome": "written",
  "left": [
   {
-   "field": "method",
-   "problem": "The draft says the generated-image method has 'no latent blending', but its own real-image paragraph describes restoring unedited regions of the original image with an attention-derived mask (fig. 12). That is a form of blending. The two statements read as contradictory and should be scoped to the generated-image setting.",
-   "suggestion": "Scope the claim: 'For generated images there is no latent blending. For real images with significant inversion distortion, the unedited regions are restored with a mask extracted from the attention maps (fig. 12), which is not user-provided.'",
+   "field": "explained.method",
+   "problem": "The real-image mask restoration is described only with DDIM inversion. The paper says the mask-based restoration 'works well even using the naive DDPM inversion scheme (adding noise followed by denoising)' (fig. 12). The draft's 'DDIM inversion supplies the starting latent' omits that the mask step was also shown with DDPM inversion. Check 2(d) asks for caveats and scope to be kept.",
+   "suggestion": "Say that the paper uses DDIM-based inversion for real images, and that the attention-derived mask restoration was also shown to work with the naive DDPM inversion scheme (fig. 12), with no user-provided mask.",
    "severity": "nuance"
   },
   {
    "field": "explained.before",
-   "problem": "The claim that prior text-only methods 'relied on full re-noising and re-denoising toward a new target description, which risks changing the whole image' is not in the paper. The paper only describes a naive baseline of fixing the seed and regenerating from the edited prompt, and it does not attribute this to prior methods. This is the drafter's characterization presented as related-work fact.",
-   "suggestion": "Limit the statement to what the paper says: 'Simply regenerating with a fixed seed and an edited prompt yields a completely different structure (fig. 2). Text-only methods were mostly limited to global edits, with Text2LIVE [6] the exception.'",
-   "severity": "nuance"
-  },
-  {
-   "field": "limitations",
-   "problem": "The reason given for the reposition limitation ('since cross-attention injection preserves layout rather than moving content') is the drafter's inference. The paper only states that the method cannot spatially move existing objects and leaves this to future work.",
-   "suggestion": "Use the paper's wording: 'The authors state that the current method cannot spatially move existing objects across the image and leave this for future work.'",
-   "severity": "nuance"
-  },
-  {
-   "field": "limitations",
-   "problem": "The draft says real-image editing 'requires DDIM inversion first'. The paper's main real-image pipeline uses a DDIM-based inversion, but it also states that the mask-based restoration 'works well even using the naive DDPM inversion scheme'. The 'requires' wording overstates the dependency.",
-   "suggestion": "Say: 'The paper uses a DDIM-based inversion for real images; it notes this inversion is sometimes inaccurate, and that the mask-based restoration also works with naive DDPM inversion.'",
+   "problem": "The first sentence says localized text-driven editing 'required a user-provided spatial mask'. The paper says state-of-the-art methods require masks, and that Bar-Tal et al. [6] do localized text-based editing without any mask. The draft mentions the exception later, but the opening sentence is broader than the paper's claim.",
+   "suggestion": "Narrow it to the paper's framing: 'State-of-the-art localized editing methods require a user-provided spatial mask' (the paper's words), and keep the Text2LIVE exception stated in the same field.",
    "severity": "nuance"
   }
  ],

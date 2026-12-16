@@ -1,0 +1,80 @@
+{
+ "paper": "dmd-2023",
+ "tier": "core",
+ "started": "2026-12-16T13:40:17+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Distribution Matching Distillation (DMD) turns a pretrained diffusion model into a one-step image generator. It minimizes an approximate KL divergence whose gradient is the difference between a frozen real-data diffusion score and a continually trained fake-data diffusion score. It also adds an LPIPS regression loss to precomputed teacher outputs. It reaches 2.62 FID (lower is better) on ImageNet 64x64 in one step. It reaches 11.49 FID on zero-shot COCO-30k when distilled from a Stable Diffusion v1.5 teacher. That makes it a reference point for one-step image generation.",
+    "explained": {
+     "before": "Few-step diffusion distillation mostly trained a student to reproduce the teacher's noise-to-image mapping. Some methods regressed onto precomputed denoising trajectories. Others, such as Progressive Distillation (which halves the number of sampling steps in stages) and Consistency Models (which train a student to match its own output at different points on the sampling trajectory), shortened the trajectory. The paper says the distilled models still lagged behind the original multi-step diffusion model. GANs and moment-matching models match distributions directly, but the paper says scaling them to general text-to-image data had been challenging. Variational Score Distillation had shown that real and fake distributions can be modeled with a pretrained diffusion model, and it had shown strong results for particle-based text-conditioned 3D synthesis.",
+     "problem": "Matching a multi-step diffusion model's quality with a one-step generator had required fitting the teacher's high-dimensional noise-to-image mapping. It had also required running a full denoising trajectory for every loss computation, or shortening the trajectory in ways that left a quality gap.",
+     "idea": "Train the one-step generator so its outputs look like real images to the teacher, rather than copying the teacher's outputs one by one. The update pushes samples toward the teacher's view of real images and away from a second model's view of the generator's own outputs. A light regression loss to precomputed teacher outputs keeps the generator from dropping modes.",
+     "method": "The generator has the base denoiser's architecture without time-conditioning and is initialized from the pretrained model. The real score comes from a frozen copy of the base diffusion model. The fake score comes from a second copy, initialized from the base model and trained continually with a denoising loss on the generator's outputs. Generator outputs are noised at random timesteps before both scores are evaluated. The gradient is weighted by a factor that normalizes its magnitude across noise levels. The generator is trained on the distribution-matching gradient plus an LPIPS regression loss against precomputed noise-image pairs. Section 3.2 sets the distribution-matching timestep range to 0.02T to 0.98T, following DreamFusion, and the regression weight is 0.25 (0.5 for unconditional CIFAR-10). Appendix B.3 gives no timestep range for LAION-Aesthetic 6.25+. The paired set holds 25k pairs for ImageNet, 100k to 500k for CIFAR-10, 500k for LAION-Aesthetic 6.25+, and 12M for LAION-Aesthetic 6+ (Appendix B). The guidance-8 LAION-Aesthetic 6+ model used a changing schedule instead (Table 5). Its maximum distribution-matching timestep was 980 at first and then 500. Its regression weight moved between 0.1 and 1 and ended at 0.25. Its VAE decoder was switched from the Tiny VAE to the standard one. For text-to-image, the real score is taken from the classifier-free-guided model, and the formulation of the fake score is not modified. The generator is trained with a fixed guidance scale.",
+     "evidence": "On ImageNet 64x64 class-conditional generation, DMD (the full method) reaches 2.62 FID (lower is better) in one forward pass. Consistency Model scores 6.20, Diff-Instruct 5.57, and BigGAN-deep (a GAN image generator) 4.06 on the same benchmark. The EDM teacher (the diffusion model DMD is distilled from here) scores 2.32 using 512 forward passes. On CIFAR-10, DMD reaches 2.66 FID class-conditional and 3.77 unconditional. The EDM teacher reaches 1.84 class-conditional using 35 forward passes (Table 6). On unconditional CIFAR-10, Table 6 lists Consistency Model at 3.55 and TRACT and DFNO at 3.78, so DMD's 3.77 is not the best there. In the ablations, removing distribution matching raises ImageNet FID to 9.21 and removing the regression loss raises it to 5.61, against 2.62 for DMD. The no-regression baseline used a learning rate of 1e-5 to avoid divergence (Appendix C.2), so that comparison is not perfectly controlled. On class-conditional CIFAR-10, the two prior loss weightings the paper names (from DreamFusion and ProlificDreamer) reach 3.60 and 3.71, against 2.66 for the paper's weighting. For zero-shot text-to-image on COCO-30k at guidance scale 3, DMD reaches 11.49 FID at 0.09 seconds per image. FID is computed with GigaGAN's protocol: 30k images from random MS-COCO 2014 validation prompts, downsampled from 512 to 256 with the PIL Lanczos resizer, compared against 40,504 real validation images using clean-fid (Appendix D). The Stable Diffusion v1.5 teacher reaches 8.78 FID at 2.59 seconds per image. That teacher row is the authors' own evaluation of the released model (dagger in Table 3), while the other baselines in that table are copied from GigaGAN. InstaFlow-0.9B (a one-step text-to-image distillation baseline) scores 13.10 and UFOGen (another one-step text-to-image baseline) scores 12.78, both worse than 11.49. In that guidance-3 table, LCM-LoRA is trained with guidance 7.5 and the other methods use 3. At guidance 8, DMD reaches 14.93 FID and 0.320 CLIP score, against 13.45 and 0.322 for the teacher. In that table LCM-LoRA (a LoRA-based few-step consistency baseline) is trained with guidance 7.5 and the other methods use 8, so its rows are not guidance-matched. LCM-LoRA scores 77.90 FID at one step and 23.62 at four steps, against 14.93 for one-step DMD. The 4-step DPM++ and UniPC samplers (fast numerical solvers for diffusion models) score 22.44 and 23.30. The paper reports about 30 times faster than Stable Diffusion, measured as 2.59s against 0.09s latency at batch size 1. It also reports 20 frames per second for 512x512 images with FP16 inference. The guidance-8 model was trained over two weeks on about 80 A100 GPUs.",
+     "limitations": "The paper states that a slight quality discrepancy persists between the one-step model and finer discretizations of the diffusion sampling path, such as 100 or 1000 evaluations. It does not give an FID gap for that comparison. It also says that fine-tuning both the generator and the fake score function causes significant memory usage during training. The paper does not quantify that cost, and it suggests LoRA as a possible fix. The paper notes that the guidance-8 training schedule, constrained by time and compute, may not be the most efficient or optimal. Atlas observations, not stated by the paper: each text-to-image generator is trained at one fixed guidance scale. The regression loss needs a precomputed set of teacher noise-image pairs that grows to 12M for the largest model. Baselines in Tables 1 and 6 are taken from Song et al. and those in Table 3 from GigaGAN rather than re-run; the rows the authors evaluated themselves are the dagger-marked rows in Tables 3 and 4. The LCM-LoRA rows use a different guidance scale from the others. The paper's claim of outperforming all published few-step methods on all benchmarks is contradicted by its own unconditional CIFAR-10 result.",
+     "why_it_matters": "For the atlas, this is a reference for one-step distillation with a distribution-level objective rather than trajectory matching. It gives later one-step and few-step entries a concrete baseline: 2.62 FID on ImageNet 64x64 and 11.49 FID on COCO-30k with a Stable Diffusion v1.5 teacher. Later work should be compared on the same teacher and benchmark."
+    },
+    "changes": [
+     {
+      "finding": "Method attributed the 0.02T to 0.98T timestep range to the CIFAR-10, ImageNet and LAION-Aesthetic 6.25+ setups.",
+      "action": "fixed",
+      "why": "Section 3.2 gives the range as a general choice following DreamFusion, and Appendix B.3 states no range for 6.25+. The text now says so and keeps the regression weight statement."
+     },
+     {
+      "finding": "'One generator is trained per guidance scale' was stated as a fact of the method.",
+      "action": "fixed",
+      "why": "The paper only says it trains with a fixed guidance scale (Sec. 3.4). The method now says that. The atlas-labelled limitation already covers the per-model reading."
+     },
+     {
+      "finding": "COCO-30k FID was given without the evaluation protocol.",
+      "action": "fixed",
+      "why": "Appendix D specifies GigaGAN's code, 30k images downsampled from 512 to 256 with Lanczos, 40,504 real validation images, and clean-fid. One sentence now states this."
+     },
+     {
+      "finding": "The SD v1.5 teacher row (8.78 FID, 2.59s) was presented without noting it is the authors' own evaluation.",
+      "action": "fixed",
+      "why": "Table 3 marks it with a dagger as evaluated by the authors, while the other baselines come from GigaGAN. Evidence now says so."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "evidence",
+      "problem": "Check 2 (caveat d / table identity). The LCM-LoRA figures (77.90 at one step, 23.62 at four steps) and the DPM++ and UniPC figures (22.44, 23.30) come from Table 4, which is the guidance-8 table. The sentences sit directly after the discussion of the guidance-3 table and do not name the table or guidance scale. The numbers are correct, but a reader could take them as guidance-3 results. LCM-LoRA 4-step also appears in Table 3 at 23.62 with guidance 7.5, so the table must be named.",
+      "suggestion": "Name the table and scale. For example: 'In Table 4 (guidance 8), LCM-LoRA scores 77.90 FID at one step and 23.62 at four steps, against 14.93 for one-step DMD; DPM++ (4 step) and UniPC (4 step) score 22.44 and 23.30. LCM-LoRA is trained with guidance 7.5 and the other methods use 8, so these rows are not guidance-matched.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "summary, why_it_matters",
+      "problem": "Check 2 (caveat / condition). The 11.49 COCO-30k FID is for the guidance-3 model (Table 3, 'We use a guidance scale of 3 for all the other methods'). The guidance-8 model scores 14.93 FID with 0.320 CLIP on the same benchmark. Neither sentence states the guidance scale, so the 11.49 figure reads as a general number.",
+      "suggestion": "Add the condition. For example: 'reaches 11.49 FID on zero-shot COCO-30k at guidance scale 3 when distilled from a Stable Diffusion v1.5 teacher (14.93 at guidance 8).' The same qualifier applies in why_it_matters.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked every number in the draft against Tables 1 to 6, Appendices B to F, and the text. All of them match, including 2.62, 2.66, 3.77, 1.84, 9.21, 5.61, 3.60, 3.71, 11.49, 8.78, 13.10, 12.78, 14.93, 13.45, 22.44, 23.30, and the 2.59s and 0.09s latencies. The mechanism descriptions are also correct: the real score is frozen, the fake score is trained continually, the generator is initialized from the base model, the regression weight is 0.25 (0.5 for unconditional CIFAR-10), the timestep range is 0.02T to 0.98T, and the guidance-8 schedule matches Table 5. The limitations match the paper's Section 5 and Appendix B.4. The atlas-observation items are labelled as such, and the draft's observation that Table 6 contradicts the paper's 'all benchmarks' claim is correct, since Consistency Model scores 3.55 against DMD's 3.77. I found no novelty claims that a table or related-work section contradicts, and no unsupported facts. The only issues are two nuance items about guidance-scale labelling."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "evidence",
+   "problem": "Check 2 (caveat d / table identity). The LCM-LoRA figures (77.90 at one step, 23.62 at four steps) and the DPM++ and UniPC figures (22.44, 23.30) come from Table 4, which is the guidance-8 table. The sentences sit directly after the discussion of the guidance-3 table and do not name the table or guidance scale. The numbers are correct, but a reader could take them as guidance-3 results. LCM-LoRA 4-step also appears in Table 3 at 23.62 with guidance 7.5, so the table must be named.",
+   "suggestion": "Name the table and scale. For example: 'In Table 4 (guidance 8), LCM-LoRA scores 77.90 FID at one step and 23.62 at four steps, against 14.93 for one-step DMD; DPM++ (4 step) and UniPC (4 step) score 22.44 and 23.30. LCM-LoRA is trained with guidance 7.5 and the other methods use 8, so these rows are not guidance-matched.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "summary, why_it_matters",
+   "problem": "Check 2 (caveat / condition). The 11.49 COCO-30k FID is for the guidance-3 model (Table 3, 'We use a guidance scale of 3 for all the other methods'). The guidance-8 model scores 14.93 FID with 0.320 CLIP on the same benchmark. Neither sentence states the guidance scale, so the 11.49 figure reads as a general number.",
+   "suggestion": "Add the condition. For example: 'reaches 11.49 FID on zero-shot COCO-30k at guidance scale 3 when distilled from a Stable Diffusion v1.5 teacher (14.93 at guidance 8).' The same qualifier applies in why_it_matters.",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

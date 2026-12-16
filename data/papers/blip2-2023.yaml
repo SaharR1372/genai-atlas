@@ -33,9 +33,9 @@ status:
   code: none
   weights: none
   verified: true
-  verified_on: '2026-12-12'
+  verified_on: '2026-12-16'
   added_on: '2026-09-10'
-  verified_by: 'audit 2026-12-12: sonnet revised from full text, haiku re-checked'
+  verified_by: 'audit 2026-12-16: sonnet revised from full text, haiku re-checked'
 summary: Bridges a frozen image encoder to a frozen language model with a lightweight Q-Former whose learnable
   queries cross-attend to image features. It offers an alternative to Flamingo's in-LLM cross-attention
   for the same problem.
@@ -63,10 +63,10 @@ explained:
   problem: How to connect an already-strong frozen image encoder to an already-strong frozen language
     model, getting vision-language competence without paying to train either backbone and without eroding
     the LLM's original capabilities.
-  idea: Insert a small trainable Querying Transformer (Q-Former) as an information bottleneck between
-    a frozen image encoder and a frozen LLM. A fixed set of learnable query embeddings cross-attend to
-    the frozen image features, are first pre-trained to extract text-relevant visual representations,
-    and are then projected and prepended as soft prompts to the frozen LLM's input.
+  idea: 'Keep both the image encoder and the LLM frozen, and close the modality gap with a small Q-Former
+    that is pre-trained in two stages: first to extract text-relevant visual features, then to produce
+    soft visual prompts the frozen LLM can read. The Q-Former acts as an information bottleneck between
+    the two frozen models.'
   method: 'The Q-Former has 32 learnable queries of dimension 768, cross-attending to frozen image encoder
     features every other transformer block; it is initialized from BERT-base weights (cross-attention
     layers randomly initialized), giving it 188M parameters. Training has two pre-training stages with
@@ -75,17 +75,19 @@ explained:
     and text interact in task-specific ways. Stage 2 (generative learning) attaches the Q-Former plus
     frozen image encoder to a frozen LLM: the 32 output query embeddings are linearly projected into the
     LLM''s embedding dimension and prepended to the input text embeddings as soft visual prompts, trained
-    with a language-modeling (or prefix-LM) loss. During both pre-training stages the image encoder and
-    LLM are frozen, and only the Q-Former and the projection layer are trained. For downstream finetuning,
-    the Q-Former and image encoder are updated while the LLM stays frozen (captioning, VQA), or the image
-    encoder and Q-Former are updated without an LLM (retrieval).'
+    with a language-modeling (or prefix-LM) loss. In stage 1 the image encoder is frozen and only the
+    Q-Former is trained, with no LLM attached. In stage 2 the image encoder and LLM are frozen, and the
+    Q-Former and the fully-connected projection layer are trained. For downstream finetuning, the Q-Former
+    and image encoder are updated while the LLM stays frozen (captioning, VQA), or the image encoder and
+    Q-Former are updated without an LLM (retrieval).'
   evidence: 'Zero-shot VQAv2 (test-dev): BLIP-2 (ViT-g + FlanT5-XXL) reaches 65.0% accuracy versus Flamingo80B''s
-    56.3%, an 8.7-point gain with 54x fewer trainable parameters (188M Q-Former parameters as in Table
-    1, versus Flamingo''s 10.2B; Table 2 lists 108M trainable for this model in the VQA setting). On NoCaps
-    (validation), after finetuning on COCO and zero-shot transfer to NoCaps, BLIP-2 (ViT-g + OPT-2.7B)
-    gets overall CIDEr 119.7 / SPICE 15.4, versus BLIP''s overall 113.2 / 14.8. Flickr30K retrieval, after
-    COCO finetuning and zero-shot transfer, with ITM re-ranking of the top-128 candidates: BLIP-2 ViT-g
-    image-to-text R@1 97.6% and text-to-image R@1 89.7%, versus BLIP''s 96.7% / 86.7%.'
+    56.3%, which the paper states as outperforming Flamingo80B by 8.7% with 54x fewer trainable parameters.
+    The 54x ratio uses the 188M Q-Former count from Table 1 against Flamingo''s 10.2B; separately, Table
+    2 lists 108M trainable parameters for the ViT-g FlanT5-XXL row. On NoCaps (validation), after finetuning
+    on COCO and zero-shot transfer to NoCaps, BLIP-2 (ViT-g + OPT-2.7B) gets overall CIDEr 119.7 / SPICE
+    15.4, versus BLIP''s overall 113.2 / 14.8. Flickr30K retrieval, after COCO finetuning and zero-shot
+    transfer, with ITM re-ranking of the top-128 candidates: BLIP-2 ViT-g image-to-text R@1 97.6% and
+    text-to-image R@1 89.7%, versus BLIP''s 96.7% / 86.7%.'
   limitations: The paper's own limitations section states that in-context few-shot VQA examples did not
     improve performance, which it attributes to the pretraining data containing only single image-text
     pairs per sample rather than multi-pair sequences. It concedes BLIP-2 inherits LLM risks such as offensive

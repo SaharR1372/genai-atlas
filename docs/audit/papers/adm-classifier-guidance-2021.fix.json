@@ -1,0 +1,111 @@
+{
+ "paper": "adm-classifier-guidance-2021",
+ "tier": "landmark",
+ "started": "2026-12-16T09:10:04+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "Shows that pixel-space diffusion models can beat GANs on FID, through UNet architecture ablations (ADM, the Ablated Diffusion Model, a tuned pixel-space UNet) and classifier guidance. Guidance uses gradients from a noisy-image classifier to trade diversity for fidelity at sampling time, so the paper is a foundational precursor for the atlas's guidance and sampling line. It also combines guidance with a two-stage upsampling diffusion setup (64 to 256, 128 to 512), which further improves FID on 256x256 and 512x512 images.",
+    "explained": {
+     "before": "Diffusion models held the state of the art on CIFAR-10 but lagged behind GANs on the harder LSUN (room and animal photo) and ImageNet datasets. Earlier upsampling-stack diffusion results on ImageNet 256x256 (IDDPM 12.26, SR3 11.30 in Table 5) did not reach BigGAN-deep's 6.95. BigGAN-deep is a strong class-conditional GAN. GANs can also trade diversity for fidelity through the truncation trick, which samples the latent vector from a narrower range, and diffusion models had no equivalent.",
+     "problem": "Diffusion models trailed GANs on ImageNet FID. The authors hypothesize this is because GAN architectures have been heavily explored and refined while diffusion UNets have not, and because diffusion had no knob for trading diversity for fidelity.",
+     "idea": "Diffusion models, a likelihood-based class with a stationary training objective, can beat the best GANs on FID. A better UNet architecture, found through ablations, does this for unconditional synthesis. Classifier guidance, which uses the gradients of a classifier trained on noisy images to trade diversity for fidelity with a single scale, does it for class-conditional synthesis.",
+     "method": "The architecture changes are more attention heads (64 channels per head), attention at 32, 16 and 8 resolutions rather than only 16, BigGAN residual blocks for up and downsampling, and adaptive group normalization (AdaGN), which injects the timestep and class embeddings after each group normalization. The diffusion model uses the learned-variance hybrid objective from Nichol and Dhariwal, in which the network also predicts the reverse-process variance and is trained with a combined loss. The classifier is the downsampling trunk of the UNet with an attention pool at the 8x8 layer. It is trained on the same noising distribution as the diffusion model and used at sampling time, with the diffusion model left unchanged. Guidance is derived for stochastic sampling, where the Gaussian mean shifts by the scaled classifier gradient, and for DDIM, a faster deterministic sampler, where the noise prediction is adjusted. Multiplying the gradients by a scale s above 1 sharpens the classifier's distribution, so sampling favors high-confidence images. For higher resolutions, guidance is combined with an upsampling diffusion model (ADM-U, the upsampling stack from Nichol and Dhariwal with these architecture changes), and only the low-resolution model is guided.",
+     "evidence": "FID measures the distance between the generated and real Inception feature distributions, so it captures both fidelity and diversity (Section 2.2); lower is better. With classifier guidance (ADM-G, the ADM model plus guidance), the paper reports FID 2.97 on ImageNet 128x128, 4.59 on 256x256 and 7.72 on 512x512. BigGAN-deep, the GAN baseline compared at all three resolutions, gets 6.02, 6.95 and 8.43 at those sizes. At 128x128 the paper also lists LOGAN at 3.36, a value taken from a previous paper, which ADM-G's 2.97 also beats. With 25 DDIM steps, ADM-G gets 5.98, 5.44 and 8.41, against the same BigGAN-deep numbers. Recall is higher than BigGAN-deep's on ImageNet 128 (0.59 vs 0.35) and 256 (0.52 vs 0.28), and precision is lower (0.78 vs 0.86 and 0.82 vs 0.87). On LSUN Bedrooms, a room-image dataset, ADM (dropout) without guidance gets FID 1.90 against 2.35 for StyleGAN. On Horses it gets 2.57 (plain ADM gets 2.95) against 3.84 for StyleGAN2. On Cats it gets 5.57 against 7.25 for StyleGAN2. These LSUN numbers use 1000 sampling steps (Table 5). Combining guidance with upsampling (ADM-G, ADM-U) gives FID 3.94 on 256x256 and 3.85 on 512x512. These results use long training runs. Table 10 lists the 4360K-iteration ADM-G at 128x128 (FID 3.09) at 530 V100-days in total, and ADM-G plus ADM-U at 512x512 (FID 3.85) at 1914 V100-days, against 64-128 and 256-512 V100-days for BigGAN-deep. With fewer iterations, ADM-G at 450K iterations (63 V100-days) gets FID 5.67 at 128x128, still below BigGAN-deep's 6.02 (Table 10). In the ablations, every change except rescaling residual connections improved FID. Replacing AdaGN with addition plus group normalization raised FID from 13.06 to 15.08. In Table 4 on ImageNet 256, an unconditional model goes from FID 26.21 to 12.00 with guidance at scale 10.0. A conditional model goes from 10.94 without guidance to 4.59 at scale 1.0, and to 9.11 at scale 10.0. On ImageNet 128x128 (Figure 5), guidance is strictly better than BigGAN-deep's truncation when trading FID against Inception Score.",
+     "limitations": "The authors concede in Section 7 that diffusion models are still slower than GANs at sampling time because they need multiple forward passes. They also say classifier guidance is limited to labeled datasets, and they offer no strategy for trading diversity for fidelity on unlabeled data. Other caveats stated elsewhere in the paper: the LSUN diffusion models are sampled with 1000 steps and ImageNet models with 250 (or 25 DDIM steps), and a swept 250-step schedule only largely closed the LSUN gap (Appendix J). Guidance is a better trade-off than BigGAN truncation on precision and recall only up to a certain precision threshold, beyond which it cannot achieve better precision (Section 4). The authors also note that FID and the other metrics are imperfect proxies for sample quality (Section 2.2). Some baseline numbers are taken from earlier papers rather than recomputed in the authors' codebase.",
+     "why_it_matters": "The paper applies classifier-gradient conditioning, previously shown by Sohl-Dickstein et al. and Song et al., to large-scale ImageNet diffusion. It adds a single gradient-scale knob that trades diversity for fidelity, and it reports diffusion beating BigGAN-deep on FID at 128, 256 and 512. Earlier upsampling diffusion work (Nichol and Dhariwal; Saharia et al.) had not reached BigGAN-deep. For this atlas it is a precursor to the guidance and sampling line and a baseline for two-stage upsampling. The closing section also suggests conditioning an image generator on a text caption through a noisy version of CLIP."
+    },
+    "changes": [
+     {
+      "finding": "Evidence described FID as measuring realism only.",
+      "action": "fixed",
+      "why": "Section 2.2 says FID captures both diversity and fidelity, so the sentence now says it measures the distance between generated and real Inception feature distributions and captures both."
+     },
+     {
+      "finding": "Evidence omitted the paper's compute comparison (Table 10) for the headline results.",
+      "action": "fixed",
+      "why": "Table 10 shows ADM-G at 4360K iterations costs 530 V100-days at 128x128 (FID 3.09) and ADM-G plus ADM-U costs 1914 V100-days at 512x512, against 64-128 and 256-512 for BigGAN-deep. It also shows 450K-iteration ADM-G at FID 5.67 (63 V100-days), below BigGAN-deep's 6.02. I added these with the table reference. I used the 3.09 that Table 10 lists for the 4360K run, since the headline 2.97 comes from Table 5."
+     },
+     {
+      "finding": "Idea was written as a list of method steps instead of the paper's central claim.",
+      "action": "fixed",
+      "why": "The abstract and conclusion frame the claim as diffusion models beating GANs, using a better architecture for unconditional synthesis and classifier guidance for conditional synthesis. The idea field now states that."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "method",
+      "problem": "Check 3 (mechanism wording). The draft lists 'more attention heads (64 channels per head)' as the architecture change. The paper's ablation tested both more heads and fewer channels per head, and the final choice is a fixed 64 channels per head with multiple heads that scale with width. The phrase blends the ablation direction with the final configuration.",
+      "suggestion": "Say: 'multiple attention heads with a fixed 64 channels per head (the heads scale with width; the paper found more heads or fewer channels per head improved FID, and chose 64 channels per head).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2 (wording). 'ADM-G at 450K iterations ... gets FID 5.67 at 128x128, still below BigGAN-deep's 6.02' is numerically right, but 'still below' is ambiguous for a lower-is-better metric and reads as if ADM-G is worse.",
+      "suggestion": "Say: 'ADM-G at 450K iterations (63 V100-days) gets FID 5.67 at 128x128, which beats BigGAN-deep's 6.02 (Table 10).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "problem",
+      "problem": "Check 1/Check 4 (framing of the hypothesis). The paper says the architectures used by recent GAN literature 'have been heavily explored and refined.' The draft adds that diffusion UNets 'have not' been refined. The paper does not say this, though the architecture ablations imply it.",
+      "suggestion": "Keep the paper's wording: 'The authors hypothesize that GAN architectures have been heavily explored and refined, and that GANs can trade diversity for fidelity, which diffusion models could not.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "why_it_matters",
+      "problem": "Check 6/location. 'The closing section also suggests conditioning an image generator on a text caption through a noisy version of CLIP' places the suggestion in the closing section. The paper states it in Section 7 (Limitations and Future Work). The Conclusion (Section 8) does not mention it.",
+      "suggestion": "Say 'Section 7 (Limitations and Future Work) suggests...' instead of 'the closing section'.",
+      "severity": "nuance"
+     },
+     {
+      "field": "before",
+      "problem": "Check 6 (imprecise description). 'LSUN (room and animal photo)' loosely glosses the dataset. The paper uses three LSUN classes: bedroom, horse and cat.",
+      "suggestion": "Say 'LSUN (the bedroom, horse and cat classes used here)' so the description matches the paper's experiments.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked the novelty claims, every number in evidence/summary/method against Tables 1-10 and Appendix A (FIDs, precision/recall, V100-day totals, LSUN ADM vs StyleGAN baselines, Table 4 guidance numbers, Table 6 upsampling numbers), the mechanisms (AdaGN, learned-variance hybrid objective, classifier as UNet downsampling trunk with attention pool, guidance for stochastic and DDIM sampling, guidance on the low-res model only), the idea (architecture plus classifier guidance, matching the abstract), and the limitations (Section 7, Section 4 precision threshold, Section 2.2 metric caveats, Appendix J schedules). All numbers match the paper with their variants, baselines and caveats (dropout variants, 1000-step LSUN sampling, † values from earlier papers). I found no errors, only the wording nuances listed above. The draft needs only light hedging and clarification."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "method",
+   "problem": "Check 3 (mechanism wording). The draft lists 'more attention heads (64 channels per head)' as the architecture change. The paper's ablation tested both more heads and fewer channels per head, and the final choice is a fixed 64 channels per head with multiple heads that scale with width. The phrase blends the ablation direction with the final configuration.",
+   "suggestion": "Say: 'multiple attention heads with a fixed 64 channels per head (the heads scale with width; the paper found more heads or fewer channels per head improved FID, and chose 64 channels per head).'",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "Check 2 (wording). 'ADM-G at 450K iterations ... gets FID 5.67 at 128x128, still below BigGAN-deep's 6.02' is numerically right, but 'still below' is ambiguous for a lower-is-better metric and reads as if ADM-G is worse.",
+   "suggestion": "Say: 'ADM-G at 450K iterations (63 V100-days) gets FID 5.67 at 128x128, which beats BigGAN-deep's 6.02 (Table 10).'",
+   "severity": "nuance"
+  },
+  {
+   "field": "problem",
+   "problem": "Check 1/Check 4 (framing of the hypothesis). The paper says the architectures used by recent GAN literature 'have been heavily explored and refined.' The draft adds that diffusion UNets 'have not' been refined. The paper does not say this, though the architecture ablations imply it.",
+   "suggestion": "Keep the paper's wording: 'The authors hypothesize that GAN architectures have been heavily explored and refined, and that GANs can trade diversity for fidelity, which diffusion models could not.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "why_it_matters",
+   "problem": "Check 6/location. 'The closing section also suggests conditioning an image generator on a text caption through a noisy version of CLIP' places the suggestion in the closing section. The paper states it in Section 7 (Limitations and Future Work). The Conclusion (Section 8) does not mention it.",
+   "suggestion": "Say 'Section 7 (Limitations and Future Work) suggests...' instead of 'the closing section'.",
+   "severity": "nuance"
+  },
+  {
+   "field": "before",
+   "problem": "Check 6 (imprecise description). 'LSUN (room and animal photo)' loosely glosses the dataset. The paper uses three LSUN classes: bedroom, horse and cat.",
+   "suggestion": "Say 'LSUN (the bedroom, horse and cat classes used here)' so the description matches the paper's experiments.",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

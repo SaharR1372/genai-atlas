@@ -1,7 +1,7 @@
 {
  "paper": "tarflow-2024",
  "tier": "landmark",
- "started": "2026-12-12T13:50:31+00:00",
+ "started": "2026-12-16T13:18:24+00:00",
  "revise_model": "sonnet",
  "check_model": "haiku",
  "rounds": [
@@ -12,150 +12,31 @@
      "before": "Normalizing flows were the method of choice for density estimation for a number of years, but the paper says they have seen limited practical adoption, and their state of the art has not kept pace with diffusion models and large language models. Earlier flow designs such as Glow and Flow++ reach 3.81 and 3.69 bits per dimension on unconditional ImageNet 64x64 (Table 2). The paper describes these designs as often having several types of interleaving modules and needing carefully wired, restrictive architectures, which makes scaling model capacity hard.",
      "problem": "The paper asks whether normalizing flows are actually incapable of competitive image generation, or whether they had simply never been given a modern, scalable architecture and the right training recipe.",
      "idea": "The paper's central bet is that normalizing flows are more powerful than previously believed. A simple, modular block autoregressive flow whose blocks are causal Vision Transformers over image patches, trained end to end by maximum likelihood, is combined with noise-augmented training, a score-based denoising step, and guidance. The result is a stand-alone, exactly-invertible flow that beats prior flows on likelihood and, in the paper's words, produces samples comparable to diffusion models qualitatively, though FID gaps to strong diffusion baselines remain.",
-     "method": "The whole model (TarFlow) is trained end to end by maximum likelihood; nothing is frozen. Each of T stacked flow blocks does: permute the patch sequence (identity ordering for the first block and reverse ordering for all later blocks, which the abstract describes as alternating the autoregression direction), then apply a causal block autoregressive affine transform, in which the position-0 token passes through unchanged and each later token is shifted by mu_i and scaled by exp(-alpha_i), where a causal ViT predicts mu and alpha from only the preceding positions in the permuted order. Rather than training only on quantization-dequantization noise, the model is trained on data convolved with a larger Gaussian (sigma around 0.05-0.15 depending on task, versus uniform dequantization noise U(0, 1/128), whose bin width is about 0.008 and whose standard deviation is about 0.002) which stretches the support of the training distribution; at sampling time a training-free Tweedie's-formula denoising step (x = y + sigma^2 * grad_y log p_model(y)) removes this added noise from generated samples. For class-conditional guidance the model interpolates the predicted mu/alpha between class-conditioned and null-conditioned (label dropped with probability 0.1 during training) passes, CFG-style, with an optional linear schedule of the guidance weight across the T blocks. For unconditional guidance, since there is no label to drop, the paper instead scales the temperature of the attention softmax in a second forward pass and interpolates the affine parameters between temperature 1 and temperature tau.",
-     "evidence": "On unconditional ImageNet 64x64 likelihood estimation, a [patch2-ch768-8 flows-8 layers] TarFlow trained with dequantization noise gets 2.99 bits-per-dimension, beating the prior best (NFDM, 3.20 BPD) by a wide margin, versus 3.69 for Flow++ and 3.81 for Glow. On class-conditional ImageNet 64x64 FID (Table 3), TarFlow [2-768-8-8, N(0,0.05^2)] reaches 2.90 and the best configuration, [2-1024-8-8], reaches 2.66, versus ADM(dropout) at 2.09 and EDM at 1.55; TarFlow is better than iDDPM (2.92) but behind ADM(dropout) and EDM. On unconditional ImageNet 64x64 FID, TarFlow gets 18.42, clearly behind AGM (10.07) and FM (13.93) at that budget -- so the paper's own numbers show it is not yet state-of-the-art unconditionally. On conditional ImageNet 128x128, a [patch4-ch1024-8-8] model with noise sigma 0.15 reaches 5.03 FID versus Simple Diffusion at 1.94 and ADM-G at 2.97. FIDs use 50K samples compared with training-set statistics, and the guidance weight (and attention temperature in the unconditional case) was chosen by search on FID, so the reported numbers are selected on the reported metric. Training used 8 to 32 A100 GPUs, with epochs ranging from 60 to 4000 depending on the task (320 for conditional ImageNet 64 and 128, 4000 for AFHQ 256) and batch sizes 256-768 (Table 7); jobs finished within 14 days. Sampling a guided batch of 32 images from the 2-768-8-8 IN64 model takes about 2 minutes on a single A100 with KV-caching. No explicit denoising step count or classifier-free-guidance-interval is reported (guidance interval as a separate hyperparameter from weight is not used here); the model produces samples in a single sequential autoregressive pass per flow block rather than an iterative denoising loop, so 'step count' does not directly map onto the diffusion notion of sampling steps.",
+     "method": "The whole model (TarFlow) is trained end to end by maximum likelihood; nothing is frozen. Each of T stacked flow blocks does: permute the patch sequence (identity ordering for the first block and reverse ordering for all later blocks, which the abstract describes as alternating the autoregression direction), then apply a causal block autoregressive affine transform, in which the position-0 token passes through unchanged and each later token is shifted by mu_i and scaled by exp(-alpha_i), where a causal ViT predicts mu and alpha from only the preceding positions in the permuted order. For sample quality, the generation models are trained on data convolved with a Gaussian (sigma 0.05 to 0.15 depending on task) instead of the small uniform dequantization noise U(0, 1/128) used for the likelihood model, whose bin width is about 0.008 and whose standard deviation is about 0.002; the Gaussian stretches the support of the training distribution. At sampling time a training-free Tweedie's-formula denoising step (x = y + sigma^2 * grad_y log p_model(y)) removes this added noise from generated samples. For class-conditional guidance the model interpolates the predicted mu/alpha between class-conditioned and null-conditioned (label dropped with probability 0.1 during training) passes, CFG-style. For unconditional guidance, since there is no label to drop, the paper instead scales the temperature of the attention softmax in a second forward pass and interpolates the affine parameters between temperature 1 and temperature tau. Appendix B also preliminarily explores, for both the conditional and unconditional cases, a linearly increasing weight w_i = i/(T-1) times w over an index i, which the paper reports beats uniform weights on FID. The paper defines the general weight over both flow index t and position index i, and the T-1 denominator points to the flow index, so which index i denotes is unclear in the paper; the optimal schedule is left as future work.",
+     "evidence": "On unconditional ImageNet 64x64 likelihood estimation, a [patch2-ch768-8 flows-8 layers] TarFlow trained with dequantization noise gets 2.99 bits-per-dimension, beating the prior best (NFDM, 3.20 BPD) by a wide margin, versus 3.69 for Flow++ and 3.81 for Glow. On class-conditional ImageNet 64x64 FID (Table 3), TarFlow [2-768-8-8, N(0,0.05^2)] reaches 2.90 and the best configuration, [2-1024-8-8], reaches 2.66, versus ADM(dropout) at 2.09 and EDM at 1.55; TarFlow is better than iDDPM (2.92) but behind ADM(dropout) and EDM. On unconditional ImageNet 64x64 FID, Table 6 lists TarFlow at 18.42 versus AGM 10.07, MFM 11.82 and FM 13.93; the paper gives no matched-budget comparison for these baselines, and its own numbers show it is not yet state-of-the-art unconditionally. On conditional ImageNet 128x128, a [patch4-ch1024-8-8] model with noise sigma 0.15 reaches 5.03 FID versus Simple Diffusion at 1.94 and ADM-G at 2.97. FIDs use 50K samples compared with training-set statistics, and the guidance weight, the attention temperature in the unconditional case, and the input noise sigma (Sec. 3) were each chosen by search on the reported FID, so the reported numbers are selected on the reported metric. Training used 8 to 32 A100 GPUs, with epochs ranging from 60 to 4000 depending on the task (320 for conditional ImageNet 64 and 128, 4000 for AFHQ 256) and batch sizes 256-768 (Table 7); jobs finished within 14 days. Sampling a guided batch of 32 images from the 2-768-8-8 IN64 model takes about 2 minutes on a single A100 with KV-caching. The denoising step costs two forward model calls (Appendix D); the paper gives no sampling-step count for the flow itself, and sampling inverts each flow block sequentially over the sequence positions (one step per token, with a KV cache, Appendix D) rather than running an iterative denoising loop.",
      "limitations": "The paper concedes that reverse (sampling) is inevitably sequential along the autoregression direction, unlike training which is parallel, and states that efficient sampling was explicitly not the focus of this work, leaving room for improvement. The Tweedie denoising step is more memory-intensive than a plain flow reverse pass because it needs cached activations for backpropagation through the score. The paper notes that raw samples from noise-augmented training are noisy and less visually appealing, so the score-based denoising step is required for good quality, and it describes its guidance-schedule exploration as preliminary, limited to a linear schedule, with a thorough search left as future work. Atlas observation: parameter counts are not reported, and there is no direct wall-clock or FLOP comparison against diffusion baselines. The atlas also notes that on the unconditional ImageNet 64x64 FID metric the model still trails the diffusion baselines it compares against by a wide margin (18.42 vs 10.07), so the claim of 'comparable to diffusion' sample quality holds most clearly in the conditional and likelihood settings, not universally.",
-     "why_it_matters": "It shows that normalizing flows are more powerful than previously believed, and gives the field a stand-alone flow model with exact likelihoods, state-of-the-art likelihood on ImageNet 64x64, and conditional ImageNet FID within the range of strong baselines (2.66 to 2.90 at 64x64 versus 1.55 to 2.92 for diffusion models in Table 3, and 5.03 at 128x128 versus 1.94 to 3.52 in Table 4), with a gap that remains. In this atlas, STARFlow and STARFlow2 are read as later work that builds on the causal-Transformer autoregressive flow block introduced here."
+     "why_it_matters": "It shows that normalizing flows are more powerful than previously believed, and gives the field a stand-alone flow model with exact likelihoods, state-of-the-art likelihood on ImageNet 64x64, and a conditional ImageNet 64x64 FID of 2.66 to 2.90, inside the 1.55 to 2.92 range of the diffusion baselines in Table 3. At 128x128 its best FID, 5.03, is above every diffusion baseline in Table 4 (1.94 to 3.52), so a gap remains. In this atlas, STARFlow and STARFlow2 are read as later work that builds on the causal-Transformer autoregressive flow block introduced here."
     },
     "changes": [
      {
-      "finding": "summary / why_it_matters: STARFlow/STARFlow2 lineage and language-model fusion not in the paper; 'abandoned prematurely' framing is the atlas's",
-      "action": "fixed",
-      "why": "Removed the lineage from the summary and the unsupported language-model fusion claim. The summary now follows the paper's 'more powerful than previously believed' framing. In why_it_matters the STARFlow/STARFlow2 mention stays, rephrased as the atlas's view, since both are atlas papers."
-     },
-     {
-      "finding": "before: invertibility-constraint conclusion and 'trailed badly on sample quality' unsupported",
-      "action": "fixed",
-      "why": "Replaced with the paper's framing of limited adoption and a state of the art that has not kept pace. The quantitative gap is limited to the Table 2 BPD for Glow and Flow++, and the paper's own Related Work description of earlier architectures is added."
-     },
-     {
-      "finding": "idea: a component list rather than the central bet; 'both ways' gloss; 'competitive with diffusion' overclaims",
-      "action": "fixed",
-      "why": "The paper's central claim now comes first, the 'both ways' gloss is dropped, and the sample-quality wording is changed to qualitative comparability with the FID gaps noted (5.03 vs 1.94 at IN128)."
-     },
-     {
-      "finding": "method: 'affine coupling transform' mislabel and missing position-0 passthrough",
-      "action": "fixed",
-      "why": "Section 2.2 defines a block autoregressive flow (a generalization of MAF), not a coupling layer. The method now says the position-0 token is unchanged and later tokens are shifted by mu and scaled by exp(-alpha)."
-     },
-     {
-      "finding": "method: permutation schedule misstated as alternating identity/reverse",
-      "action": "fixed",
-      "why": "Section 2.2 sets pi^0 to identity and all other permutations to reverse. The entry now says this and notes that the abstract calls it alternating direction."
-     },
-     {
-      "finding": "method: dequantization bin 'about 0.002' conflates bin size and noise standard deviation",
-      "action": "fixed",
-      "why": "The paper gives the bin as 1/128 (about 0.008) and the standard deviation of the dequantization uniform noise as 0.002. Both are now stated correctly."
-     },
-     {
-      "finding": "evidence: 2.90 FID attributed to w=2, config unnamed, best 2.66 omitted, 'not beating strong diffusion' inaccurate",
-      "action": "fixed",
-      "why": "Table 3 gives no guidance weight, and the paper says weights were searched. The entry now names the 2-768-8-8 configuration (2.90) and the best 2-1024-8-8 (2.66), and notes that TarFlow beats iDDPM (2.92) but trails ADM(dropout) and EDM."
-     },
-     {
-      "finding": "evidence: epochs '200-320' wrong",
-      "action": "fixed",
-      "why": "Table 7 gives 60, 200, 320 and 4000 epochs depending on task. The entry now says 60 to 4000, with 320 for conditional ImageNet and 4000 for AFHQ 256. Batch sizes, GPUs and the 14-day bound are kept."
-     },
-     {
-      "finding": "evidence: missing caveats on FID protocol, search on FID, and scope of sampling time",
-      "action": "fixed",
-      "why": "Added that FID uses 50K samples against training-set statistics, that the guidance weight and temperature were searched on FID, and that the 2-minute sampling time is for 32 guided samples from the 2-768-8-8 IN64 model."
-     },
-     {
-      "finding": "limitations: atlas observations unlabelled; paper's own noise/denoising caveat missing",
-      "action": "fixed",
-      "why": "The parameter-count and compute-comparison sentence and the unconditional-FID judgement are now labelled as atlas observations. The paper's own caveat is added: raw noise-trained samples are less appealing, so denoising is required. The paper's preliminary linear guidance schedule is also kept as a paper concession."
-     },
-     {
-      "finding": "why_it_matters: 'diffusion-comparable conditional sample quality' overclaims",
-      "action": "fixed",
-      "why": "Replaced with Table 3 and Table 4 numbers: 2.66-2.90 at 64x64 vs diffusion 1.55-2.92, and 5.03 at 128x128 vs 1.94-3.52. The entry says a gap remains and drops 'architecturally stale', which is the atlas's gloss."
-     }
-    ]
-   },
-   "check": {
-    "verdict": "fix",
-    "findings": [
-     {
-      "field": "explained.evidence",
-      "problem": "Check 2/6: the draft says no denoising step count is reported. Appendix D says the score-based denoising step 'is equal to two forward model calls'. The paper does report this, so the draft's statement is contradicted by the text.",
-      "suggestion": "Replace with the paper's statement: 'The denoising step costs two forward model calls (Appendix D); the paper gives no sampling-step count for the flow itself, which is one sequential reverse pass per flow block.'",
-      "severity": "error"
-     },
-     {
-      "field": "explained.method",
-      "problem": "Check 3: the draft says the model is trained on data convolved with a larger Gaussian 'rather than' the dequantization noise. Section 3.1 says the likelihood models use uniform U(0, 1/128) dequantization noise, and the draft's own evidence says the 2.99 BPD model was trained with dequantization noise. The Gaussian noise is for the generation models only.",
-      "suggestion": "Scope the Gaussian noise to the generation experiments: 'For sample quality, the generation models are trained with Gaussian noise (sigma 0.05-0.15) instead of the small uniform dequantization noise used for likelihood evaluation.'",
-      "severity": "error"
-     },
-     {
-      "field": "explained.method",
-      "problem": "Check 3: the draft says the linear guidance-weight schedule runs 'across the T blocks'. Appendix B defines w_i = (i/(T-1))w as a function of the position index i in the sequence, not of the block index t. The paper also calls this only a preliminary exploration.",
-      "suggestion": "Say: 'a preliminary linearly increasing guidance weight over sequence position i, w_i = i/(T-1)*w, which the paper found to beat uniform weights on FID; a thorough schedule search is left to future work.'",
-      "severity": "error"
-     },
-     {
-      "field": "explained.why_it_matters",
-      "problem": "Check 6: the sentence 'In this atlas, STARFlow and STARFlow2 are read as later work that builds on...' refers to works that do not appear in the provided paper text. It is an unsupported factual claim inside the paper entry.",
-      "suggestion": "Remove it from the paper's entry, or move it to a clearly labelled atlas cross-reference outside the description of this paper's contribution.",
-      "severity": "error"
-     },
-     {
-      "field": "explained.evidence",
-      "problem": "Check 5/2d: the phrase 'clearly behind AGM (10.07) and FM (13.93) at that budget' adds a 'budget' qualifier the paper never states. The 18.42 vs 10.07 comparison in Table 6 is correct, but the paper calls its FID 'competitive' and does not concede that it is not state-of-the-art. The draft's conclusion is an unlabelled atlas inference presented as the paper's own numbers.",
-      "suggestion": "Drop 'at that budget'. Write: 'Table 6 reports 18.42 for TarFlow vs 10.07 (AGM) and 13.93 (FM). The paper itself describes its FIDs as competitive. Atlas observation: the unconditional FID trails these diffusion baselines.'",
-      "severity": "nuance"
-     },
-     {
-      "field": "explained.evidence",
-      "problem": "Check 2d: the draft says the reported numbers are 'selected on the reported metric', which is the atlas's inference. The paper says only that it searched for the best guidance weight and attention temperature. This selection caveat is not labelled as the atlas's own observation.",
-      "suggestion": "Keep the fact: 'the paper searched guidance weights (and attention temperature for unconditional) for best FID.' Label the selection-bias point as an atlas observation, not the paper's claim.",
-      "severity": "nuance"
-     },
-     {
-      "field": "explained.method",
-      "problem": "Check 3: the draft calls the guidance an 'interpolation' between conditional and null predictions. Equation 10 is (1+w)mu(c) - w mu(null), which extrapolates away from the unconditional prediction. Calling it an interpolation misstates the mechanism.",
-      "suggestion": "Say 'extrapolates away from the unconditional prediction: (1+w)*cond - w*uncond, as in CFG (Eq. 10).'",
-      "severity": "nuance"
-     }
-    ],
-    "notes": "Most numbers check out against Tables 2-4, 6 and 7: 2.99 vs NFDM 3.20 / Flow++ 3.69 / Glow 3.81; FID 2.90, 2.66, 2.09, 1.55, 2.92 at 64x64; 5.03 vs 1.94, 2.97, 3.52 at 128x128; 18.42 vs 10.07 and 13.93; 2 minutes for 32 samples; 8-32 GPUs; epochs 60-4000; batch 256-768. The mechanism descriptions for the causal affine transform, reverse-order permutation (identity for block 0), the Tweedie denoising, and the attention-temperature guidance for unconditional models are accurate. The main problems are the denoising-step claim contradicted by Appendix D, the Gaussian-vs-dequantization scoping, the guidance schedule's index, and an out-of-text reference to STARFlow. Novelty claims are not an issue here: the draft does not repeat the paper's 'first time' claims. The limitations section is mostly grounded in Section 2.5, Section 2.5/Appendix D, and Appendix B; the atlas observations are labelled as such."
-   }
-  },
-  {
-   "revision": {
-    "summary": "Introduces TarFlow, a Transformer-based block autoregressive flow made of stacked causal Transformer blocks on image patches, together with Gaussian noise augmentation during training, a score-based denoising step at sampling time, and a guidance method for both class-conditional and unconditional models. The paper argues that normalizing flows are more powerful than previously believed.",
-    "explained": {
-     "before": "Normalizing flows were the method of choice for density estimation for a number of years, but the paper says they have seen limited practical adoption, and their state of the art has not kept pace with diffusion models and large language models. Earlier flow designs such as Glow and Flow++ reach 3.81 and 3.69 bits per dimension on unconditional ImageNet 64x64 (Table 2). The paper describes these designs as often having several types of interleaving modules and needing carefully wired, restrictive architectures, which makes scaling model capacity hard.",
-     "problem": "The paper asks whether normalizing flows are actually incapable of competitive image generation, or whether they had simply never been given a modern, scalable architecture and the right training recipe.",
-     "idea": "The paper's central bet is that normalizing flows are more powerful than previously believed. A simple, modular block autoregressive flow whose blocks are causal Vision Transformers over image patches, trained end to end by maximum likelihood, is combined with noise-augmented training, a score-based denoising step, and guidance. The result is a stand-alone, exactly-invertible flow that beats prior flows on likelihood and, in the paper's words, produces samples comparable to diffusion models qualitatively, though FID gaps to strong diffusion baselines remain.",
-     "method": "The whole model (TarFlow) is trained end to end by maximum likelihood; nothing is frozen. Each of T stacked flow blocks does: permute the patch sequence (identity ordering for the first block and reverse ordering for all later blocks, which the abstract describes as alternating the autoregression direction), then apply a causal block autoregressive affine transform, in which the position-0 token passes through unchanged and each later token is shifted by mu_i and scaled by exp(-alpha_i), where a causal ViT predicts mu and alpha from only the preceding positions in the permuted order. For sample quality, the generation models are trained on data convolved with a Gaussian (sigma 0.05 to 0.15 depending on task) instead of the small uniform dequantization noise U(0, 1/128) used for the likelihood model, whose bin width is about 0.008 and whose standard deviation is about 0.002; the Gaussian stretches the support of the training distribution. At sampling time a training-free Tweedie's-formula denoising step (x = y + sigma^2 * grad_y log p_model(y)) removes this added noise from generated samples. For class-conditional guidance the model interpolates the predicted mu/alpha between class-conditioned and null-conditioned (label dropped with probability 0.1 during training) passes, CFG-style, with a preliminary linearly increasing guidance weight over sequence position i, w_i = i/(T-1) times w, which the paper found to beat uniform weights on FID. For unconditional guidance, since there is no label to drop, the paper instead scales the temperature of the attention softmax in a second forward pass and interpolates the affine parameters between temperature 1 and temperature tau.",
-     "evidence": "On unconditional ImageNet 64x64 likelihood estimation, a [patch2-ch768-8 flows-8 layers] TarFlow trained with dequantization noise gets 2.99 bits-per-dimension, beating the prior best (NFDM, 3.20 BPD) by a wide margin, versus 3.69 for Flow++ and 3.81 for Glow. On class-conditional ImageNet 64x64 FID (Table 3), TarFlow [2-768-8-8, N(0,0.05^2)] reaches 2.90 and the best configuration, [2-1024-8-8], reaches 2.66, versus ADM(dropout) at 2.09 and EDM at 1.55; TarFlow is better than iDDPM (2.92) but behind ADM(dropout) and EDM. On unconditional ImageNet 64x64 FID, TarFlow gets 18.42, clearly behind AGM (10.07) and FM (13.93) at that budget -- so the paper's own numbers show it is not yet state-of-the-art unconditionally. On conditional ImageNet 128x128, a [patch4-ch1024-8-8] model with noise sigma 0.15 reaches 5.03 FID versus Simple Diffusion at 1.94 and ADM-G at 2.97. FIDs use 50K samples compared with training-set statistics, and the guidance weight (and attention temperature in the unconditional case) was chosen by search on FID, so the reported numbers are selected on the reported metric. Training used 8 to 32 A100 GPUs, with epochs ranging from 60 to 4000 depending on the task (320 for conditional ImageNet 64 and 128, 4000 for AFHQ 256) and batch sizes 256-768 (Table 7); jobs finished within 14 days. Sampling a guided batch of 32 images from the 2-768-8-8 IN64 model takes about 2 minutes on a single A100 with KV-caching. The denoising step costs two forward model calls (Appendix D); the paper gives no sampling-step count for the flow itself, which is one sequential reverse pass per flow block rather than an iterative denoising loop.",
-     "limitations": "The paper concedes that reverse (sampling) is inevitably sequential along the autoregression direction, unlike training which is parallel, and states that efficient sampling was explicitly not the focus of this work, leaving room for improvement. The Tweedie denoising step is more memory-intensive than a plain flow reverse pass because it needs cached activations for backpropagation through the score. The paper notes that raw samples from noise-augmented training are noisy and less visually appealing, so the score-based denoising step is required for good quality, and it describes its guidance-schedule exploration as preliminary, limited to a linear schedule, with a thorough search left as future work. Atlas observation: parameter counts are not reported, and there is no direct wall-clock or FLOP comparison against diffusion baselines. The atlas also notes that on the unconditional ImageNet 64x64 FID metric the model still trails the diffusion baselines it compares against by a wide margin (18.42 vs 10.07), so the claim of 'comparable to diffusion' sample quality holds most clearly in the conditional and likelihood settings, not universally.",
-     "why_it_matters": "It shows that normalizing flows are more powerful than previously believed, and gives the field a stand-alone flow model with exact likelihoods, state-of-the-art likelihood on ImageNet 64x64, and conditional ImageNet FID within the range of strong baselines (2.66 to 2.90 at 64x64 versus 1.55 to 2.92 for diffusion models in Table 3, and 5.03 at 128x128 versus 1.94 to 3.52 in Table 4), with a gap that remains. In this atlas, STARFlow and STARFlow2 are read as later work that builds on the causal-Transformer autoregressive flow block introduced here."
-    },
-    "changes": [
-     {
-      "finding": "Evidence says no denoising step count is reported, but Appendix D gives it.",
-      "action": "fixed",
-      "why": "Appendix D says the score-based denoising step takes the time of two forward model calls. The entry now says so, and keeps the point that the flow itself has no sampling-step count (one sequential reverse pass per block)."
-     },
-     {
-      "finding": "Method says Gaussian noise replaces dequantization noise, but the likelihood model uses uniform dequantization noise.",
-      "action": "fixed",
-      "why": "Section 3.1 and Table 7 show the 2.99 BPD model used U(0,1/128). Gaussian noise (0.05 to 0.15) is used only for the generation models, so the method text now says that."
-     },
-     {
-      "finding": "Method says the linear guidance schedule runs across the T blocks, but Appendix B defines it over sequence position.",
-      "action": "fixed",
-      "why": "Appendix B defines w_i = i/(T-1) w as a function of position index i. The paper calls it preliminary and says it beat uniform weights on FID. The entry now says this."
-     },
-     {
-      "finding": "The STARFlow and STARFlow2 sentence in why_it_matters is unsupported because the paper does not mention them.",
+      "finding": "why_it_matters names STARFlow and STARFlow2, which do not appear in the paper text.",
       "action": "rejected",
-      "why": "The rules allow influence claims in why_it_matters if they are phrased as the atlas's view and name only papers from the atlas list. This sentence begins 'In this atlas,' and both papers are in that list. The paper text does not have to mention them, so the sentence stays."
+      "why": "Both are in the atlas paper list, and the sentence is already phrased as the atlas's view in why_it_matters. The rules allow influence claims there that name atlas papers, so the paper text does not need to mention them."
+     },
+     {
+      "finding": "'at that budget' adds a training-budget comparison the paper never makes, and MFM (11.82) is omitted from the Table 6 comparison.",
+      "action": "fixed",
+      "why": "Table 6 gives only FID values, with no matched budget. The sentence now cites Table 6 with AGM 10.07, MFM 11.82 and FM 13.93, and says the paper gives no matched-budget comparison."
+     },
+     {
+      "finding": "The selection caveat covers guidance weight and attention temperature but omits the input noise sigma, which Section 3 says was also searched for best sampling quality.",
+      "action": "fixed",
+      "why": "Section 3 says sigma was searched per generation task, so it was selected on the same reported FID. The caveat now lists sigma."
+     },
+     {
+      "finding": "The linear guidance schedule is attributed only to class-conditional guidance and described as over 'sequence position i', but Appendix B applies it to both cases and defines the weight over flow and position index.",
+      "action": "fixed",
+      "why": "Appendix B says the schedule covers both conditional and unconditional cases, and it calls the schedule preliminary with the optimum left as future work. The schedule now sits in its own sentence for both cases. The method field says the paper's index i is ambiguous, because the T-1 denominator points to the flow index."
      }
     ]
    },
@@ -163,60 +44,48 @@
     "verdict": "fix",
     "findings": [
      {
-      "field": "explained.why_it_matters",
-      "problem": "Check 2/Check 1: The draft says TarFlow's conditional ImageNet FID is 'within the range of strong baselines'. Its own numbers contradict this for 128x128: TarFlow reaches 5.03, while the Table 4 diffusion/flow-matching baselines span 1.94 to 3.52. The 'within the range' framing holds only for 64x64 (2.66 to 2.90 vs 1.55 to 2.92).",
-      "suggestion": "Scope the claim to 64x64: 'conditional ImageNet 64x64 FID of 2.66 to 2.90, within the 1.55 to 2.92 range of the diffusion baselines in Table 3. At 128x128 the best TarFlow FID is 5.03, above the 1.94 to 3.52 range of the diffusion baselines in Table 4.'",
-      "severity": "error"
-     },
-     {
-      "field": "explained.evidence",
-      "problem": "Check 3 (mechanism): The draft says the reverse pass is 'one sequential reverse pass per flow block'. The paper (Appendix D) says reversing each causal Transformer is sequential with respect to the sequence direction, which requires one step per token position with KV caching, not a single pass per block.",
-      "suggestion": "Replace with: 'Sampling inverts each flow block sequentially over the sequence positions (one step per token, using a KV cache), so cost scales with the number of patches times the number of blocks; the paper gives no step count.'",
-      "severity": "error"
-     },
-     {
-      "field": "explained.why_it_matters",
-      "problem": "Check 6: The reference to 'STARFlow and STARFlow2' as later work that builds on this block is not in the provided paper text. It is an atlas-internal cross-reference presented without a source.",
-      "suggestion": "Remove the sentence, or label it clearly as the atlas's own cross-reference and not a claim from the paper.",
+      "field": "evidence",
+      "problem": "The sentence 'its own numbers show it is not yet state-of-the-art unconditionally' is the atlas's inference, not the paper's statement, and it is not labelled as an atlas observation. The paper claims state-of-the-art only for NF models, and its Table 6 comparison (18.42 vs AGM 10.07, MFM 11.82, FM 13.93) is what supports the inference. The limitations field labels the same point as 'Atlas observation', so the two fields are inconsistent.",
+      "suggestion": "Label it as the atlas's reading, e.g. 'Atlas observation: Table 6 shows TarFlow at 18.42 FID, behind AGM (10.07), MFM (11.82) and FM (13.93); the paper itself claims state of the art only among NF models.' Keep the Table 6 numbers, which are correct.",
       "severity": "nuance"
      },
      {
-      "field": "explained.method",
-      "problem": "Check 3 (stage/scope): The draft presents the linearly increasing guidance weight w_i = i/(T-1)*w as part of class-conditional guidance. Appendix B presents it for both conditional and unconditional cases, and the paper calls it a preliminary exploration with the thorough search left to future work.",
-      "suggestion": "Say: 'The paper preliminarily explored a linearly increasing per-position weight w_i = i/(T-1)*w, which it found gave better FID than uniform weights, applicable to both conditional and unconditional cases; it leaves the optimal schedule to future work.'",
+      "field": "method",
+      "problem": "The Appendix B description adds unlabelled atlas speculation. The paper states the guidance weight depends on 'flow and position index t,i' and explores w_i = i/(T-1) w as a function of position i. The draft says 'which index i denotes is unclear' and infers from the T-1 denominator that i is the flow index. That inference is not in the paper, and the paper's notation does say i is the position index.",
+      "suggestion": "Quote the paper as written: 'a linearly increased w_i as a function of i, w_i = i/(T-1) w, which gave better FID than uniform weights; the optimal schedule is left as future work.' If the ambiguity is kept, mark it as the atlas's reading of the paper's formula.",
       "severity": "nuance"
      },
      {
-      "field": "explained.evidence",
-      "problem": "Check 2(d): 'beating the prior best (NFDM, 3.20 BPD) by a wide margin' overstates the paper, which says 'by a significant margin'. The gap is 0.21 BPD.",
-      "suggestion": "Use the paper's wording, or give the gap explicitly: 'beating NFDM (3.20 BPD) by 0.21 BPD, which the paper calls a significant margin.'",
-      "severity": "nuance"
-     },
-     {
-      "field": "explained.evidence",
-      "problem": "Check 6: 'clearly behind AGM (10.07) and FM (13.93) at that budget' adds 'at that budget', which the paper never states. The paper gives no compute or sample budget for the Table 6 comparison.",
-      "suggestion": "Drop 'at that budget'. Say: 'TarFlow's unconditional FID of 18.42 (Table 6) trails AGM (10.07) and FM (13.93).'",
+      "field": "evidence",
+      "problem": "The claim that the guidance weight, attention temperature and sigma were 'each chosen by search on the reported FID, so the reported numbers are selected on the reported metric' goes beyond the text. The paper says it searched for the best guidance weights, attention temperature and input noise for sampling quality, and Figure 4 plots FID against sigma. It does not state that the reported 50K-sample FID was the selection criterion.",
+      "suggestion": "Say what the paper says and label the inference: 'The paper searches guidance weight, attention temperature and input noise sigma for the best sampling quality (sweeps plotted as FID in Fig. 4 and Sec. 3.4); the reported numbers are therefore likely selected on the same FID metric (the atlas's inference).'",
       "severity": "nuance"
      }
     ],
-    "notes": "Most numbers check out against Tables 2, 3, 4, 6, 7 and Appendix D. Mechanisms for the permutation, the causal affine transform, the noise and the Tweedie denoising step are correctly described. The two errors are a why_it_matters claim contradicted by the 128x128 numbers, and a mischaracterized sampling-cost mechanism. Remaining items are wording and scope nuances."
+    "notes": "I checked every number in evidence, method and why_it_matters against Tables 2, 3, 4, 6 and 7 and Appendix D. All match: 2.99, 3.20, 3.69, 3.81, 2.90, 2.66, 2.66-2.92, 1.55, 2.09, 5.03, 1.94, 2.97, 18.42, the 14-day and 8-32 GPU figures, the 256-768 batch range, and the 2-minute sample time. I checked the mechanisms: end-to-end training with nothing frozen, the identity/reverse permutation, the affine update in Eq. 3, the Eq. 8 Tweedie denoising, CFG with label dropout at 0.1, and the Eq. 11 temperature guidance. All are correct. The novelty-type phrasing is not overclaimed: the draft does not say 'first'. The idea matches the paper's central claim. The limitations are supported by the paper's Appendix D and Section 2.5, and the atlas observations are labelled. No unsupported affiliations, release, or venue facts appear. The findings are wording and labelling issues, not factual errors."
    }
   }
  ],
  "depth": "full-text",
- "outcome": "written (Opus resolved the remaining error)",
+ "outcome": "written",
  "left": [
   {
-   "field": "explained.why_it_matters",
-   "problem": "Check 2/Check 1: The draft says TarFlow's conditional ImageNet FID is 'within the range of strong baselines'. Its own numbers contradict this for 128x128: TarFlow reaches 5.03, while the Table 4 diffusion/flow-matching baselines span 1.94 to 3.52. The 'within the range' framing holds only for 64x64 (2.66 to 2.90 vs 1.55 to 2.92).",
-   "suggestion": "Scope the claim to 64x64: 'conditional ImageNet 64x64 FID of 2.66 to 2.90, within the 1.55 to 2.92 range of the diffusion baselines in Table 3. At 128x128 the best TarFlow FID is 5.03, above the 1.94 to 3.52 range of the diffusion baselines in Table 4.'",
-   "severity": "error"
+   "field": "evidence",
+   "problem": "The sentence 'its own numbers show it is not yet state-of-the-art unconditionally' is the atlas's inference, not the paper's statement, and it is not labelled as an atlas observation. The paper claims state-of-the-art only for NF models, and its Table 6 comparison (18.42 vs AGM 10.07, MFM 11.82, FM 13.93) is what supports the inference. The limitations field labels the same point as 'Atlas observation', so the two fields are inconsistent.",
+   "suggestion": "Label it as the atlas's reading, e.g. 'Atlas observation: Table 6 shows TarFlow at 18.42 FID, behind AGM (10.07), MFM (11.82) and FM (13.93); the paper itself claims state of the art only among NF models.' Keep the Table 6 numbers, which are correct.",
+   "severity": "nuance"
   },
   {
-   "field": "explained.evidence",
-   "problem": "Check 3 (mechanism): The draft says the reverse pass is 'one sequential reverse pass per flow block'. The paper (Appendix D) says reversing each causal Transformer is sequential with respect to the sequence direction, which requires one step per token position with KV caching, not a single pass per block.",
-   "suggestion": "Replace with: 'Sampling inverts each flow block sequentially over the sequence positions (one step per token, using a KV cache), so cost scales with the number of patches times the number of blocks; the paper gives no step count.'",
-   "severity": "error"
+   "field": "method",
+   "problem": "The Appendix B description adds unlabelled atlas speculation. The paper states the guidance weight depends on 'flow and position index t,i' and explores w_i = i/(T-1) w as a function of position i. The draft says 'which index i denotes is unclear' and infers from the T-1 denominator that i is the flow index. That inference is not in the paper, and the paper's notation does say i is the position index.",
+   "suggestion": "Quote the paper as written: 'a linearly increased w_i as a function of i, w_i = i/(T-1) w, which gave better FID than uniform weights; the optimal schedule is left as future work.' If the ambiguity is kept, mark it as the atlas's reading of the paper's formula.",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "The claim that the guidance weight, attention temperature and sigma were 'each chosen by search on the reported FID, so the reported numbers are selected on the reported metric' goes beyond the text. The paper says it searched for the best guidance weights, attention temperature and input noise for sampling quality, and Figure 4 plots FID against sigma. It does not state that the reported 50K-sample FID was the selection criterion.",
+   "suggestion": "Say what the paper says and label the inference: 'The paper searches guidance weight, attention temperature and input noise sigma for the best sampling quality (sweeps plotted as FID in Fig. 4 and Sec. 3.4); the reported numbers are therefore likely selected on the same FID metric (the atlas's inference).'",
+   "severity": "nuance"
   }
  ],
  "written": true

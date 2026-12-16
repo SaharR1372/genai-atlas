@@ -1,0 +1,106 @@
+{
+ "paper": "dino-2021",
+ "tier": "core",
+ "started": "2026-12-16T13:39:50+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "DINO (self-distillation with no labels) pretrains a Vision Transformer without labels by having a student match the output of a momentum-averaged teacher with the same architecture. Centering and sharpening of the teacher output prevent collapse. The features reach 74.5% k-NN accuracy on ImageNet with a ViT-S backbone (800 epochs) and carry object layout in last-layer self-attention. For this atlas it is a route to visual features that needs neither labels nor pixel reconstruction during pretraining.",
+    "explained": {
+     "before": "Self-supervised image learning had been developed mostly on convnets, with instance-discrimination, clustering and BYOL-style methods. BYOL is a method that trains features by matching them to the output of a momentum encoder. Vision Transformers pretrained with supervision were competitive with convnets but had not shown clear benefits, and their features showed no unique properties.",
+     "problem": "Supervised Vision Transformers have not clearly beaten convnets. The authors suggest this may be due to supervised pretraining, since self-supervised pretraining was a key ingredient of Transformers in language. The authors ask whether self-supervised pretraining gives ViT features properties that supervised ViTs and convnets lack.",
+     "idea": "Self-supervised pretraining of a ViT yields features that explicitly contain scene layout and object boundaries in the last-layer self-attention and that work well with a simple k-NN classifier, properties the authors say do not emerge as clearly with supervised ViTs or convnets. DINO is the simple vehicle for showing this: a student trained with no labels matches a teacher that is a slowly updated moving average of the student itself, and centering and sharpening the teacher's outputs keeps training from collapsing, provided the teacher is a momentum teacher.",
+     "method": "Student and teacher share one architecture: a backbone (ViT or ResNet) followed by a projection head. The head is a 3-layer MLP, then l2 normalization, then a linear layer whose weight vectors are normalized, with K outputs. There is no predictor and no contrastive loss. Because ViTs do not use batch normalization by default, DINO with a ViT uses no batch normalization anywhere, including the head, making that system entirely BN-free. Multi-crop means each image is cut into several crops at different scales: two large global crops go to the teacher, and all crops, global and local, go to the student, so the loss encourages local-to-global correspondence. The student minimizes a cross-entropy between the teacher and student softmax outputs and is trained with AdamW (batch size 1024, learning-rate warmup over 10 epochs then cosine decay, weight decay on a cosine schedule from 0.04 to 0.4). The teacher is an exponential moving average of the student with momentum following a cosine schedule from 0.996 to 1. Its output is centered by a running mean over the batch and sharpened with a low temperature. Pretraining is on ImageNet without labels.",
+     "evidence": "Evaluation uses a k-NN classifier on frozen features, a linear probe on frozen features, image retrieval, copy detection, DAVIS video segmentation, attention-map segmentation on PASCAL VOC12 and fine-tuning transfer. DAVIS is a video object segmentation benchmark. PASCAL VOC12 is an image benchmark with object segmentation labels. In the main ImageNet table with a ViT-S backbone, DINO reaches 77.0% linear-probe accuracy and 74.5% k-NN accuracy. The best rerun baseline on linear is SwAV at 73.5%, so DINO is 3.5 points ahead, and on k-NN the best baseline is BYOL at 66.6%, a gap of 7.9 points. That table mixes training lengths: DINO, SwAV and MoCo-v2 are trained for 800 epochs while BYOL is reported at 300 epochs because longer training hurt it. At matched 300 epochs, DINO reaches 76.1% linear and 72.8% k-NN, against 71.4% and 66.6% for BYOL. ViT-B with 8x8 patches reaches 80.1% linear and 77.4% k-NN. With ResNet-50, DINO reaches 75.3% linear and 67.5% k-NN, equal to SwAV on linear (75.3%) and slightly above DCv2 on k-NN (67.1%). On PASCAL VOC12, masks from thresholding last-layer attention to keep 60% of the mass reach a Jaccard similarity of 45.9% for DINO ViT-S/16, against 27.3% for a supervised ViT. With ViT-S/8, DINO reaches 44.7%, against 23.7% for supervised. In ablations (ViT-S/16, 300 epochs), under ImageNet k-NN evaluation after 300 epochs, copying the student directly into the teacher, so that no momentum teacher is used, gives 0.1%, and a teacher frozen from the previous epoch gives 66.6% against 72.8% for the momentum teacher. Removing multi-crop drops linear accuracy from 76.1% to 72.5%. Replacing cross-entropy with a mean-squared-error loss drops it to 62.4%. On DAVIS 2017, DINO ViT-S/8 scores 69.9 on the combined region and contour measure, against 66.0 for a supervised ViT-S/8. For copy detection, DINO ViT-B/16 reaches 81.7% mAP against 76.4% for a supervised ViT-B/16. In fine-tuning transfer, DINO pretraining is higher than supervised pretraining on most datasets, for example iNat18 72.0% vs 70.7% for ViT-S/16 and ImageNet 82.8% vs 81.8% for ViT-B/16.",
+     "limitations": "The paper has no dedicated limitations section, so these are concessions scattered through the text. Smaller patches improve results but cost throughput and memory, for example 44 im/s at 5x5 patches versus 180 im/s at 8x8. Multi-crop also raises memory: with ten local crops peak memory is 15.4G per GPU against 9.3G with two global crops only. In the authors' experiments, strong k-NN performance appeared only when a momentum encoder and multi-crop were combined; for ViT-S/16 at 300 epochs, removing multi-crop lowers k-NN accuracy from 72.8% to 67.9%. The attention maps are smooth and not optimized to produce masks. The paper reports the mask-from-attention property as shared across self-supervised methods: in the appendix table, which thresholds attention to keep 80% of the mass, BYOL (47.8), SwAV (46.8) and MoCo-v2 (46.3) score at or above DINO (45.9) on PASCAL VOC12, with supervised at 27.3. The main text reports the same 45.9 for DINO and 27.3 for supervised ViT-S/16 at a 60% threshold. The main ImageNet table mixes training lengths, as noted above. Multi-crop did not combine well with BYOL in the authors' runs, and the cause is left for future work. Batch size 128 gives slightly lower k-NN accuracy than 1024 (57.9% vs 59.9% at 100 epochs without multi-crop), and the authors say it would need retuned hyperparameters. An appendix notes that overlapping global and local crop scale ranges could be explored, which was not tested. Centering and sharpening trade stability for less dependence on the batch; removing either causes collapse, as do a center momentum of 0.999 or a fixed teacher temperature of 0.08, while warming the temperature from 0.04 to 0.07 works. Pretraining a large ViT with DINO on random uncurated images is listed as future work. The atlas notes that in the fine-tuning transfer table (Table 6), ViT-S/16 ties supervised pretraining on CIFAR-10 at 99.0%, and ViT-B/16 is lower on iNat18 (72.6% vs 73.2%); the paper does not present these as limitations.",
+     "why_it_matters": "The paper proposes DINO, a simple self-distillation method with a momentum teacher, centering and sharpening, and argues that self-supervised pretraining could be the key to a BERT-like model based on ViT. For this atlas it documents a way to pretrain strong visual features without labels, text or pixel reconstruction. The pretraining is label-free, but the reported k-NN evaluation still uses class labels of stored training examples for voting. The resulting frozen features work with k-NN, and attention maps from the last layer expose object layout."
+    },
+    "changes": [
+     {
+      "finding": "explained.idea lists method mechanics instead of the paper's central claim about emergent properties",
+      "action": "fixed",
+      "why": "The abstract and introduction frame the contribution as emergent properties of self-supervised ViT features (scene layout and object boundaries in last-layer attention, strong k-NN), with DINO as a simple vehicle. The idea now says this and keeps the mechanics."
+     },
+     {
+      "finding": "explained.limitations mixes atlas observations with paper concessions and gives the DINO Jaccard of 45.9 under 80% without noting the 60% threshold",
+      "action": "fixed",
+      "why": "The Table 6 items (CIFAR-10 tie, iNat18 deficit) are read off the table and are not stated as limitations, so they are now labelled as atlas observations. The mask comparison now states both thresholds: 80% in the appendix table and 60% in Fig. 4, with the same 45.9 and 27.3 values."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.limitations",
+      "problem": "The mask-from-attention property being shared across self-supervised methods is presented under limitations. The paper states it as a positive observation (Appendix, 80%-mass table: BYOL 47.8, SwAV 46.8, MoCo-v2 46.3, DINO 45.9), not as a concession. Check 5 allows only concessions here.",
+      "suggestion": "Move this sentence to evidence, or label it as the atlas's observation. Suggested wording: 'The paper reports that the attention-mask property is observed across several self-supervised methods (Appendix: at an 80% mass threshold, BYOL 47.8, SwAV 46.8, MoCo-v2 46.3, DINO 45.9, supervised 27.3 on PASCAL VOC12).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence (DAVIS 2017 sentence)",
+      "problem": "The draft compares DINO ViT-S/8 (69.9) only with the supervised ViT-S/8 (66.0). Table 5 also lists STM at 81.8, a specialized tracker, and the paper calls DINO's result 'competitive' rather than superior. The omission reads as a stronger win than the paper shows.",
+      "suggestion": "Add: 'Table 5 also lists STM at 81.8 (J&F), a specialized video method, so the DINO result is competitive rather than state of the art.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence (PASCAL VOC12 Jaccard sentence)",
+      "problem": "The paper's Figure 4 caption says 'We show the best head for both models', so the 45.9% and 27.3% figures are the best attention head per model, not an average. The draft omits this selection caveat.",
+      "suggestion": "Add: 'Figure 4 reports the best attention head for each model, with masks obtained by keeping 60% of the attention mass.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.limitations (centering trade-off sentence)",
+      "problem": "The paper says that choosing centering to avoid collapse 'trades stability for less dependence over the batch' (Section 3.1). The draft generalizes this to 'centering and sharpening' as a whole, which the paper does not say.",
+      "suggestion": "Rephrase: 'The paper says that its choice of centering to avoid collapse trades some stability for less dependence on the batch.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence (copy detection sentence)",
+      "problem": "The copy-detection protocol (10k YFCC distractors, whitening learned on 20K extra YFCC images, concatenated [CLS] and GeM-pooled patch tokens giving a 1536-d descriptor) is omitted. The 81.7% vs 76.4% comparison therefore lacks the setup needed to read it.",
+      "suggestion": "Add a short clause: 'Using 10k YFCC distractors, whitened concatenated [CLS] and GeM-pooled features at 224 resolution.'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked every number in the draft against Tables 2, 4, 5, 6, 7, 8, 9, Figures 4 and 6, and the appendix tables. All match the paper, including variant, baseline, and epoch counts. No novelty or priority claims are present, and the mechanism descriptions (frozen teacher vs EMA, centering and sharpening, multi-crop roles, BN-free head, AdamW, schedules) are correct. The main ImageNet table's mixed-epoch caveat is correctly stated. The findings above are caveat and framing issues only. No factual errors were found, so none are rated error."
+   }
+  }
+ ],
+ "depth": "full-text",
+ "outcome": "written",
+ "left": [
+  {
+   "field": "explained.limitations",
+   "problem": "The mask-from-attention property being shared across self-supervised methods is presented under limitations. The paper states it as a positive observation (Appendix, 80%-mass table: BYOL 47.8, SwAV 46.8, MoCo-v2 46.3, DINO 45.9), not as a concession. Check 5 allows only concessions here.",
+   "suggestion": "Move this sentence to evidence, or label it as the atlas's observation. Suggested wording: 'The paper reports that the attention-mask property is observed across several self-supervised methods (Appendix: at an 80% mass threshold, BYOL 47.8, SwAV 46.8, MoCo-v2 46.3, DINO 45.9, supervised 27.3 on PASCAL VOC12).'",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.evidence (DAVIS 2017 sentence)",
+   "problem": "The draft compares DINO ViT-S/8 (69.9) only with the supervised ViT-S/8 (66.0). Table 5 also lists STM at 81.8, a specialized tracker, and the paper calls DINO's result 'competitive' rather than superior. The omission reads as a stronger win than the paper shows.",
+   "suggestion": "Add: 'Table 5 also lists STM at 81.8 (J&F), a specialized video method, so the DINO result is competitive rather than state of the art.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.evidence (PASCAL VOC12 Jaccard sentence)",
+   "problem": "The paper's Figure 4 caption says 'We show the best head for both models', so the 45.9% and 27.3% figures are the best attention head per model, not an average. The draft omits this selection caveat.",
+   "suggestion": "Add: 'Figure 4 reports the best attention head for each model, with masks obtained by keeping 60% of the attention mass.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.limitations (centering trade-off sentence)",
+   "problem": "The paper says that choosing centering to avoid collapse 'trades stability for less dependence over the batch' (Section 3.1). The draft generalizes this to 'centering and sharpening' as a whole, which the paper does not say.",
+   "suggestion": "Rephrase: 'The paper says that its choice of centering to avoid collapse trades some stability for less dependence on the batch.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.evidence (copy detection sentence)",
+   "problem": "The copy-detection protocol (10k YFCC distractors, whitening learned on 20K extra YFCC images, concatenated [CLS] and GeM-pooled patch tokens giving a 1536-d descriptor) is omitted. The 81.7% vs 76.4% comparison therefore lacks the setup needed to read it.",
+   "suggestion": "Add a short clause: 'Using 10k YFCC distractors, whitened concatenated [CLS] and GeM-pooled features at 224 resolution.'",
+   "severity": "nuance"
+  }
+ ],
+ "written": true
+}

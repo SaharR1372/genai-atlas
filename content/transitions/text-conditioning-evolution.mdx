@@ -27,9 +27,7 @@ implementations built on this paper) supplies keys and values. No parameters are
 processing of the image beyond the cross-attention layers themselves — the image pathway and the text
 pathway stay architecturally separate the entire time, meeting only at these dedicated junctions. That
 separation is the mechanism's whole appeal: text conditioning is modular and cheap to add to an existing
-image model, and it is exactly why the frozen-backbone design could also carry [spatial control signals](/concepts/adapter-conditioning)
-(ControlNet, T2I-Adapter) and [image prompts](/concepts/decoupled-cross-attention) (IP-Adapter) a year
-later without touching the base model's weights.
+image model, and the same freeze-the-backbone pattern let [image prompts](/concepts/decoupled-cross-attention) arrive a year later as IP-Adapter's separate cross-attention branch, without touching the base model's weights. [Spatial control](/concepts/adapter-conditioning) took a different route: ControlNet adds a trainable encoder copy whose zero-initialized outputs are added to the UNet's skip connections and middle block, with no cross-attention change.
 
 ## 2022-2023: a second, unrelated mechanism for scalar conditioning
 
@@ -37,15 +35,15 @@ When [DiT](/papers/dit-2023) replaced the UNet with a plain transformer, it need
 timestep and (for class-conditional ImageNet) the class label — conditioning that is a single vector per
 image, not a token sequence. DiT's ablation compares in-context token conditioning, cross-attention, and
 [adaLN-Zero](/concepts/adaln-modulation) for this job, and adopts adaLN-Zero: regress a per-channel
-scale, shift, and a zero-initialized gate from the fused timestep+class embedding, and apply it before
-every attention and MLP block. This is not a competitor to cross-attention for *text* conditioning — it
+scale, shift, and a zero-initialized gate from the fused timestep+class embedding, and apply it in
+every attention and MLP block, with the gate on the residual branch. This is not a competitor to cross-attention for *text* conditioning — it
 answers a different sub-problem (single global vector, not a variable-length sequence) — but the two
 mechanisms coexisted uneasily once systems needed both, which is part of what joint attention resolved.
 
 ## 2022-2025: the text-encoder-source ladder, independent of mechanism
 
-[Imagen](/papers/imagen-2022) made the source question its own axis: swapping a [frozen T5](/concepts/t5-text-encoder)
-in for CLIP's text tower, finding that "increasing the size of the language model... boosts both sample
+[Imagen](/papers/imagen-2022) made the source question its own axis: conditioning on a [frozen T5](/concepts/t5-text-encoder)
+rather than a CLIP-based encoder such as DALL-E 2's, and finding that "increasing the size of the language model... boosts both sample
 fidelity and image-text alignment much more than increasing the size of the image diffusion model." SD3
 then used *both* — two CLIP encoders and T5-XXL, concatenated — before [Qwen-Image](/papers/qwen-image-2025)
 replaced the whole stack with a single vision-language model (Qwen2.5-VL), chosen because, per its report, the language and visual spaces of Qwen2.5-VL are already aligned; the report credits its text rendering mainly to its data pipeline and curriculum. FLUX.2 is reported to use a Mistral LLM as its text encoder,
@@ -79,7 +77,7 @@ map, a face, an image prompt) to an *already-trained* model without retraining i
 [decoupled cross-attention](/concepts/decoupled-cross-attention) to identity-preserving methods. The
 challenge to this whole family arrived from inside the DiT era: [OminiControl](/papers/ominicontrol-2024)
 showed a DiT's own weights, reused (with only a small trained LoRA) for the condition image and concatenated into the same
-sequence, could match specialized adapters for about 0.1% additional parameters — the same
+sequence, could match or beat specialized adapters on most reported metrics for about 0.1% additional parameters — the same
 [sequence-concatenation](/concepts/sequence-concat) idea SD3 used for text, now applied to a reference
 image instead. [FLUX.1 Kontext](/papers/kontext-2025) scaled this specifically for editing seven months
 later, and it is now the open reference point that line documents.
@@ -109,14 +107,14 @@ independently, within weeks.
 
 ## 2025-2026: two different answers inside the RAE line, at once
 
-This is where the field's current lack of convergence is most visible. Both published text-to-image
-extensions of the frozen-foundation-encoder ("RAE-family") line picked *existing* mechanisms from
+This is where the field's current lack of convergence is most visible. The two text-to-image
+extensions of the frozen-foundation-encoder ("RAE-family") line examined here picked *existing* mechanisms from
 elsewhere in this narrative, not a new one built for the semantic latent itself — and they picked
 different ones:
 
 - **[SVG-T2I](/papers/svg-t2i-2025)** uses Lumina-Image 2.0's single-stream Unified Next-DiT: a Gemma2-2B
   text encoder, tokens concatenated with image tokens into one joint sequence, one shared set of
-  transformer weights. This is the joint-attention branch of the narrative, unmodified, transplanted
+  transformer weights. This is the joint-attention branch of the narrative, taken over from Lumina-Image 2.0 and transplanted
   onto a frozen-DINOv3-derived latent instead of a VAE latent.
 - **[Scale-RAE](/papers/scale-rae-2026)** states directly that it "adopts the MetaQuery architecture":
   256 learnable queries, a Qwen-2.5 1.5B LLM, a 2-layer MLP connector into a LightningDiT backbone. This
@@ -138,17 +136,17 @@ which this atlas records as an open problem rather than a solved one.
   which stayed the tool for *sequence-shaped* conditioning (text).
 - Cross-attention &rarr; joint/MM-DiT attention: SD3's own ablation reported joint attention
   significantly outperforming both a cross-attention and a "vanilla" variant on CC12M text-to-image — the clearest paper-internal evidence this survey found for any single mechanism transition.
-- CLIP &rarr; T5 &rarr; T5+CLIP &rarr; full VLM as the encoder: each step chased a specific measured gap
-  — Imagen found text-encoder scale mattered more than image-model scale; SD3 found combining encoders
-  measurably helped; Qwen-Image chose Qwen2.5-VL because its language and visual spaces are already aligned.
+- CLIP &rarr; T5 &rarr; T5+CLIP &rarr; full VLM as the encoder: each step answered a specific gap
+  — Imagen measured that text-encoder scale mattered more than image-model scale; SD3 measured that combining encoders
+  helped on complex prompts; Qwen-Image chose Qwen2.5-VL as a design choice, because its language and visual spaces are already aligned, not after a measured ablation.
 - Adapters &rarr; sequence concatenation: adapters need one trained module per task, and can fight a
   frozen model's existing text conditioning (the problem IP-Adapter's decoupled cross-attention was
   built specifically to solve); OminiControl showed a sufficiently capable DiT absorbs a reference image
   as plain context tokens for a small fraction of an adapter's added parameters.
-- Cross/joint attention &rarr; native-token conditioning: unified models removed the conditioning
-  pathway as a design choice at all, motivated by wanting one training loop and one set of weights that
-  transfers reasoning ability between understanding and generation, rather than by any measured
-  weakness in cross- or joint attention specifically.
+- Cross/joint attention &rarr; native-token conditioning: unified models such as Chameleon and Emu3 removed the separate conditioning
+  pathway altogether; the cited entries do not benchmark this against cross- or joint attention, so the
+  reason for dropping it is inferred from their goal of one model for understanding and generation,
+  not measured.
 - Cross/joint attention &rarr; query bridge: MetaQuery's motivation is explicit and different again — not
   "make conditioning cheaper" but "upgrade the conditioning source to a full MLLM without damaging that
   MLLM's own understanding ability," which ruling out end-to-end fine-tuning made necessary.
@@ -156,5 +154,5 @@ which this atlas records as an open problem rather than a solved one.
 The throughline is that "how text reaches the generator" has never been one design decision converging on
 one answer. By 2026 it is at least three coexisting, actively used mechanism families (joint attention,
 query bridge, native-token) sitting on top of an independently evolving source ladder (CLIP &rarr; T5
-&rarr; VLM/LLM) — and the newest representation family in this atlas, RAE-style semantic latents, has
+&rarr; VLM/LLM) — and one of the newest representation families in this atlas, RAE-style semantic latents, has
 inherited that same unresolved plurality rather than settling it.

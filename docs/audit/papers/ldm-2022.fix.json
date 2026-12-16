@@ -1,134 +1,47 @@
 {
  "paper": "ldm-2022",
  "tier": "landmark",
- "started": "2026-12-12T13:42:05+00:00",
+ "started": "2026-12-16T13:14:17+00:00",
  "revise_model": "sonnet",
  "check_model": "haiku",
  "rounds": [
   {
    "revision": {
-    "summary": "Trains diffusion models in the fixed latent space of a pretrained autoencoder instead of pixel space, and adds cross-attention conditioning so the same model can take text, layout, or class inputs. The paper reports significantly lower compute than pixel-space diffusion; for ImageNet, Table 18 lists 271 V100-days for LDM-4 against 916 for ADM.",
-    "explained": {
-     "before": "Diffusion models produced state-of-the-art image samples but operated directly on pixels. Per the paper's account of Dhariwal and Nichol's ADM, training the strongest pixel-space models took 150 to 1000 V100 GPU-days, and producing 50,000 samples took roughly 5 days on a single A100, putting them out of reach for most researchers.",
-     "problem": "Most bits in a digital image are imperceptible detail. A diffusion model trained directly on pixels still has to evaluate its network and compute gradients over all of those bits, so compute is spent on information a viewer never notices.",
-     "idea": "Separate the generative model from the pixel-level compression it does not need. First train an autoencoder that removes imperceptible high-frequency detail while preserving the true image manifold, then run the diffusion process entirely inside that compact latent space, adding cross-attention layers so the same architecture can be conditioned on text, layouts, or other signals.",
-     "method": "An encoder E downsamples an image by a factor f=2^m and a decoder D reconstructs it, trained with a perceptual loss plus a patch-based adversarial objective and either a mild KL penalty toward a standard normal (KL-regularization, close to a VAE) or a vector-quantization layer in the decoder (VQ-regularization). A time-conditional UNet then denoises latents z_t with the standard noise-prediction objective and never touches pixels directly; E and D are frozen once trained, so decoding a sample needs one forward pass through D. Conditioning enters through added cross-attention layers, where a domain-specific encoder tau_theta maps input y, such as text or a class label, to an intermediate representation that supplies the keys and values, while the UNet's own features supply the queries, so tau_theta and the UNet are trained jointly under one loss. Downsampling factor is an explicit design choice. On class-conditional ImageNet after 2M training steps (Sec. 4.1), f=1, pixel space, leaves an FID gap of 38 versus LDM-8 on the same architecture, f=4 and f=8 give the best balance of compression and fidelity, and f=32 loses too much information.",
-     "evidence": "LDM-4 reaches FID 5.11 on CelebA-HQ (500 DDIM steps; 4.98 at 200 steps), 4.98 on FFHQ (200 steps), LDM-8 (KL-regularized) 4.02 on LSUN-Churches (200 steps) and LDM-4 2.95 on LSUN-Bedrooms (200 steps), close to pixel-space ADM's 1.90 on LSUN-Bedrooms, which the paper says LDM reaches with half the parameters and four times less training resources. On MS-COCO 256x256 text-to-image, LDM-KL-8-G (1.45B parameters, 250 DDIM steps, classifier-free guidance s=1.5) reaches FID 12.63, on par with GLIDE (12.24, 6B parameters) and Make-A-Scene (11.84, 4B parameters), while the unguided LDM-KL-8 reaches 23.31, behind GLIDE. On Places inpainting at 512x512 LDM-4 (big, fine-tuned) reaches FID 9.39 against LaMa's 12.0 on the hardest 40-50% masked crops, and 1.50 against 2.21 over all samples (Table 7). In the inpainting ablation (Table 6, fixed parameter count) latent LDM-4 gives at least a 2.7x speed-up over pixel-space LDM-1 and at least 1.6x better FID.",
-     "limitations": "The authors concede that sequential sampling remains slower than GANs even in latent space. They also concede that using an autoencoder is questionable when high precision is required, since although reconstruction loss is small for their f=4 models, the autoencoder's reconstruction fidelity can become a bottleneck for tasks needing fine-grained pixel accuracy, such as super-resolution.",
-     "why_it_matters": "The paper argues that moving the expensive iterative process out of pixel space reduces compute enough to widen access to diffusion training, for example 271 V100-days for LDM-4 on ImageNet against 916 for ADM (Table 18). In this atlas, its latent-space approach is treated as a starting point for later latent diffusion papers such as DiT and SD3."
-    },
-    "changes": [
-     {
-      "finding": "Text-to-image numbers (FID 17.01, 645M, VQGAN+T, ImageBART) not in paper",
-      "action": "fixed",
-      "why": "Table 2 reports only LDM-KL-8 (23.31) and LDM-KL-8-G (12.63, 1.45B) against CogView, LAFITE, GLIDE and Make-A-Scene. Replaced with those figures and the paper's 'on par' framing."
-     },
-     {
-      "finding": "Places inpainting FID 9.39 vs 12.0 drops the subset caveat",
-      "action": "fixed",
-      "why": "Table 7 gives 9.39 vs 12.0 on the 40-50% masked column and 1.50 vs 2.21 over all samples. Both are now stated."
-     },
-     {
-      "finding": "2.7x speed-up and 1.6x FID attributed 'across tasks'",
-      "action": "fixed",
-      "why": "These come from the Table 6 inpainting efficiency comparison with fixed parameter counts. Scope narrowed to that ablation."
-     },
-     {
-      "finding": "CelebA-HQ, FFHQ and Churches FIDs lack step counts and variant",
-      "action": "fixed",
-      "why": "Table 1 marks 5.11 as the 500-step result (4.98 at 200). FFHQ and Churches are 200-step results, and Churches uses the KL-regularized LDM-8. Added."
-     },
-     {
-      "finding": "before: compute figures presented without attribution",
-      "action": "fixed",
-      "why": "The paper cites these figures to ADM [15]. Attribution added."
-     },
-     {
-      "finding": "summary: priority claim about the recipe every latent diffusion system started from",
-      "action": "fixed",
-      "why": "The paper says its two-stage split follows common practice and does not claim this. Summary narrowed to the paper's own contribution."
-     },
-     {
-      "finding": "summary: 'orders of magnitude' compute reduction",
-      "action": "fixed",
-      "why": "The paper says 'significantly reducing'. Replaced with the Table 18 ImageNet figures of 271 vs 916 V100-days."
-     },
-     {
-      "finding": "method: FID gap of 38 lacks dataset and setting",
-      "action": "fixed",
-      "why": "The gap is from the class-conditional ImageNet analysis at 2M steps in Sec. 4.1. Setting added."
-     },
-     {
-      "finding": "why_it_matters: Stable Diffusion, 'essentially every later system', DiT and SD3 claims not in paper",
-      "action": "fixed",
-      "why": "Removed the Stable Diffusion shipping claim and the 'essentially every' overclaim. Kept a hedged atlas-view mention of DiT and SD3, which are atlas papers."
-     },
-     {
-      "finding": "why_it_matters: 'within reach of ordinary university and startup compute budgets'",
-      "action": "fixed",
-      "why": "Not stated in the paper, and 271 V100-days is still in the hundreds. Replaced with the paper's accessibility argument and the Table 18 figures."
-     }
-    ]
-   },
-   "check": {
-    "verdict": "fix",
-    "findings": [
-     {
-      "field": "why_it_matters",
-      "problem": "Check 6 (unsupported facts). The claim that later papers such as DiT and SD3 treat this latent-space approach as a starting point is not in the provided paper text. The sentence is framed as the atlas's view, but it still names specific later works the paper does not support.",
-      "suggestion": "Remove the DiT and SD3 reference, or move it to a clearly labelled atlas note outside the paper-derived fields. Keep only what the paper says, e.g. 'the authors release pretrained autoencoders for reuse in other tasks (Sec. 1, contribution vi)'.",
-      "severity": "error"
-     },
-     {
-      "field": "explained.evidence",
-      "problem": "Check 2(a)/(d). The draft says the latent LDM-4 gives 'at least 1.6x better FID' than pixel LDM-1 in Table 6. The table does not support 'at least' 1.6x: LDM-1 is 24.74, and the worst latent variant (LDM-4 VQ w/o attn) is 15.95, which is 1.55x. The paper's own 'at least 1.6x' is inconsistent with its table, and the draft repeats it without checking.",
-      "suggestion": "Report the table values directly: 'FID@2k after 6 epochs drops from 24.74 (LDM-1) to 14.99-15.95 for LDM-4 variants (about 1.55-1.65x), and hours/epoch drops from 20.66 to 6.66-7.66 (at least 2.7x).'",
-      "severity": "nuance"
-     },
-     {
-      "field": "explained.problem / explained.before",
-      "problem": "Check 2(c). The draft says the LDM-1 vs LDM-8 comparison is 'on the same architecture'. Table 13 shows different channel counts (LDM-1: 192, LDM-8: 256) and channel multipliers. The paper says only that models were trained for the same number of steps and with the same number of parameters (Sec. 4.1, Model Size 396M vs 395M).",
-      "suggestion": "Replace 'on the same architecture' with 'at matched parameter count and training steps (Sec. 4.1)'.",
-      "severity": "error"
-     },
-     {
-      "field": "explained.evidence",
-      "problem": "Check 2(d). The LaMa baseline is quoted as 12.0 (40-50%) and 2.21 (all). The paper also reports a recomputed LaMa on its own test split, marked †, at 12.31 and 2.23, because the original test set was unavailable. The draft gives the reported numbers with no caveat that the comparison is across protocols.",
-      "suggestion": "Add: 'LaMa's numbers are as reported in [88]; the authors' recomputation on their test split gives 12.31 (40-50%) and 2.23 (all), so the gap is modest and the comparison is not on an identical split.'",
-      "severity": "nuance"
-     },
-     {
-      "field": "explained.before",
-      "problem": "Check 2/framing. The paper says the cost of training strong DMs is available 'only to a small fraction of the field.' The draft says training 'put[s] them out of reach for most researchers', which is a stronger claim than the paper makes.",
-      "suggestion": "Use the paper's wording: 'training such models requires massive computational resources available only to a small fraction of the field.'",
-      "severity": "nuance"
-     }
-    ],
-    "notes": "Most numbers check out: CelebA-HQ 5.11/4.98, FFHQ 4.98, LSUN-Churches 4.02 (KL, LDM-8), LSUN-Bedrooms 2.95 vs ADM 1.90, COCO 12.63/23.31 vs GLIDE 12.24 and Make-A-Scene 11.84, Table 7 inpainting numbers, Table 6 speed-up (2.7x), and Table 18 compute (271 vs 916 V100-days). Mechanisms are described correctly: the frozen/fixed autoencoder, the reweighted noise-prediction loss, cross-attention with Q from the UNet and K/V from tau(y), and joint optimization of tau and the UNet. The limitations match the paper's Sec. 5. The novelty-check terms do not appear in the draft. The main problems are the unsupported DiT/SD3 claim, the \"same architecture\" wording, and the 1.6x figure, which the table does not support."
-   }
-  },
-  {
-   "revision": {
-    "summary": "Trains diffusion models in the fixed latent space of a pretrained autoencoder instead of pixel space, and adds cross-attention conditioning so the same model can take text, layout, or class inputs. The paper reports significantly lower compute than pixel-space diffusion; for ImageNet, Table 18 lists 271 V100-days for LDM-4 against 916 for ADM.",
+    "summary": "Trains diffusion models in the fixed latent space of a pretrained autoencoder instead of pixel space, and adds cross-attention conditioning so the same model can take text, layout, or class inputs. The paper reports significantly lower compute than pixel-space diffusion; for ImageNet, Table 18 lists 271 V100-days for LDM-4 against 916 for ADM, where LDM-4's figure is converted from A100 time using an assumed 2.2x A100/V100 speedup and ADM's is as reported in its own paper.",
     "explained": {
      "before": "Diffusion models produced state-of-the-art image samples but operated directly on pixels. Per the paper's account of Dhariwal and Nichol's ADM, training the strongest pixel-space models took 150 to 1000 V100 GPU-days, and producing 50,000 samples took roughly 5 days on a single A100, putting them out of reach for most researchers.",
      "problem": "Most bits in a digital image are imperceptible detail. A diffusion model trained directly on pixels still has to evaluate its network and compute gradients over all of those bits, so compute is spent on information a viewer never notices.",
      "idea": "Separate the generative model from the pixel-level compression it does not need. First train an autoencoder that removes imperceptible high-frequency detail while preserving the true image manifold, then run the diffusion process entirely inside that compact latent space, adding cross-attention layers so the same architecture can be conditioned on text, layouts, or other signals.",
      "method": "An encoder E downsamples an image by a factor f=2^m and a decoder D reconstructs it, trained with a perceptual loss plus a patch-based adversarial objective and either a mild KL penalty toward a standard normal (KL-regularization, close to a VAE) or a vector-quantization layer in the decoder (VQ-regularization). A time-conditional UNet then denoises latents z_t with the standard noise-prediction objective and never touches pixels directly; E and D are frozen once trained, so decoding a sample needs one forward pass through D. Conditioning enters through added cross-attention layers, where a domain-specific encoder tau_theta maps input y, such as text or a class label, to an intermediate representation that supplies the keys and values, while the UNet's own features supply the queries, so tau_theta and the UNet are trained jointly under one loss. Downsampling factor is an explicit design choice. On class-conditional ImageNet after 2M training steps (Sec. 4.1), f=1, pixel space, leaves an FID gap of 38 versus LDM-8 at matched parameter count and training steps, f=4 and f=8 give the best balance of compression and fidelity, and f=32 loses too much information.",
-     "evidence": "LDM-4 reaches FID 5.11 on CelebA-HQ (500 DDIM steps; 4.98 at 200 steps), 4.98 on FFHQ (200 steps), LDM-8 (KL-regularized) 4.02 on LSUN-Churches (200 steps) and LDM-4 2.95 on LSUN-Bedrooms (200 steps), close to pixel-space ADM's 1.90 on LSUN-Bedrooms, which the paper says LDM reaches with half the parameters and four times less training resources. On MS-COCO 256x256 text-to-image, LDM-KL-8-G (1.45B parameters, 250 DDIM steps, classifier-free guidance s=1.5) reaches FID 12.63, on par with GLIDE (12.24, 6B parameters) and Make-A-Scene (11.84, 4B parameters), while the unguided LDM-KL-8 reaches 23.31, behind GLIDE. On Places inpainting at 512x512 LDM-4 (big, fine-tuned) reaches FID 9.39 against LaMa's 12.0 on the hardest 40-50% masked crops, and 1.50 against 2.21 over all samples (Table 7). In the inpainting ablation (Table 6, fixed parameter count) latent LDM-4 gives at least a 2.7x speed-up over pixel-space LDM-1 and at least 1.6x better FID.",
+     "evidence": "LDM-4 reaches FID 5.11 on CelebA-HQ (500 DDIM steps; 4.98 at 200 steps), 4.98 on FFHQ (200 steps), LDM-8 (KL-regularized) 4.02 on LSUN-Churches (200 steps) and LDM-4 2.95 on LSUN-Bedrooms (200 steps), close to pixel-space ADM's 1.90 on LSUN-Bedrooms, which the paper says uses twice the parameters and four times the training resources. On MS-COCO 256x256 text-to-image, LDM-KL-8-G (1.45B parameters, 250 DDIM steps, classifier-free guidance s=1.5) reaches FID 12.63, on par with GLIDE (12.24; 6B parameters, 277 DDIM steps, guidance s=3) and Make-A-Scene (11.84; 4B parameters, classifier-free guidance for AR models s=5), with the baseline numbers quoted from other papers as noted in Table 2, while the unguided LDM-KL-8 reaches 23.31, behind GLIDE. On Places inpainting at 512x512 LDM-4 (big, fine-tuned) reaches FID 9.39 against LaMa's 12.31 on the hardest 40-50% masked crops, and 1.50 against 2.23 over all samples (Table 7); these LaMa figures were recomputed by the authors on their own test set because the original test set was not available (Table 7 †), and the figures from the LaMa paper are 12.0 and 2.21. In the inpainting ablation (Table 6, fixed parameter count) latent LDM-4 gives at least a 2.7x speed-up over pixel-space LDM-1 and at least 1.6x better FID.",
      "limitations": "The authors concede that sequential sampling remains slower than GANs even in latent space. They also concede that using an autoencoder is questionable when high precision is required, since although reconstruction loss is small for their f=4 models, the autoencoder's reconstruction fidelity can become a bottleneck for tasks needing fine-grained pixel accuracy, such as super-resolution.",
-     "why_it_matters": "The paper argues that moving the expensive iterative process out of pixel space reduces compute enough to widen access to diffusion training, for example 271 V100-days for LDM-4 on ImageNet against 916 for ADM (Table 18). In this atlas, its latent-space approach is treated as a starting point for later latent diffusion papers such as DiT and SD3."
+     "why_it_matters": "The paper argues that moving the expensive iterative process out of pixel space reduces compute enough to widen access to diffusion training, for example 271 V100-days for LDM-4 on ImageNet against 916 for ADM (Table 18; LDM-4's figure uses the paper's assumed 2.2x A100-to-V100 conversion, ADM's is as reported in its paper). In this atlas, its latent-space approach is treated as a starting point for later latent diffusion papers such as DiT and SD3."
     },
     "changes": [
      {
-      "finding": "why_it_matters names DiT and SD3 as later work built on this approach, which the paper does not support.",
-      "action": "rejected",
-      "why": "The rules allow influence claims in why_it_matters when phrased as the atlas's view and naming only papers from the atlas list. The sentence begins 'In this atlas,' and both DiT and SD3 / MMDiT are in the atlas list, so the wording is kept."
+      "finding": "Inpainting comparison used LaMa's 12.0 and 2.21 without the paper's caveat",
+      "action": "fixed",
+      "why": "Table 7 has a separate LaMa † row (12.31 on 40-50%, 2.23 on all samples) recomputed on the authors' test set because the original test set was unavailable. The entry now uses those numbers and notes the original 12.0 and 2.21."
      },
      {
-      "finding": "The LDM-1 vs LDM-8 FID gap was described as 'on the same architecture', but Table 13 shows different channels and multipliers.",
+      "finding": "LSUN-Bedrooms sentence read as if LDM matched ADM",
       "action": "fixed",
-      "why": "Sec. 4.1 says only that models used the same number of steps and the same number of parameters (396M vs 395M). The entry now says 'at matched parameter count and training steps'. The wording was in the method field."
+      "why": "Table 1 gives LDM-4 2.95 against ADM 1.90, so ADM is better. The paper says ADM uses twice the parameters and four times the training resources. The sentence now says that."
+     },
+     {
+      "finding": "271 vs 916 V100-days presented without the conversion caveat",
+      "action": "fixed",
+      "why": "Appendix F says LDM's A100 days are converted to V100 days by assuming a 2.2x speedup, and ADM's number is taken from its own paper. I added this caveat to the summary and to why_it_matters."
+     },
+     {
+      "finding": "DiT/SD3 influence claim is not in the paper text",
+      "action": "rejected",
+      "why": "The rules allow influence claims in why_it_matters if they are phrased as the atlas's view and name only papers in the atlas list. The sentence begins 'In this atlas,' and DiT and SD3 / MMDiT are both listed, so it stays unchanged."
+     },
+     {
+      "finding": "MS-COCO comparison omitted baseline settings and that numbers are quoted from other papers",
+      "action": "fixed",
+      "why": "Table 2 lists GLIDE at 277 DDIM steps with guidance s=3 and Make-A-Scene with classifier-free guidance for AR models at s=5. It also says the baseline numbers come from [109] and [26]. I added both points."
      }
     ]
    },
@@ -136,42 +49,117 @@
     "verdict": "fix",
     "findings": [
      {
-      "field": "explained.why_it_matters",
-      "problem": "Check 6 (unsupported facts): the claim that the atlas treats this latent-space approach as a starting point for DiT and SD3 is not in the provided paper text. The paper never mentions DiT or SD3, so this lineage claim cannot be verified from the source.",
-      "suggestion": "Delete the DiT/SD3 sentence, or state it as the atlas's own observation outside the paper's claims. The paper's own framing is that the autoencoder is reusable across tasks: 'we obtain general-purpose compression models whose latent space can be used to train multiple generative models'.",
+      "field": "explained.evidence",
+      "problem": "Check 2 (number attached to the wrong dataset). The draft says LDM-4 reaches FID 5.11 on CelebA-HQ '(500 DDIM steps; 4.98 at 200 steps)'. The paper gives 5.11 for CelebA-HQ at 500 steps (Table 1, Table 18, Fig. 28 caption, which says 5.15). The 200-step value of 4.98 belongs to FFHQ (Table 18 'LDM-4 (ours, 200 steps, 635K)' under FFHQ; Fig. 29 'FID = 4.98' for FFHQ). The paper reports no 200-step CelebA-HQ result, so the draft attributes a FFHQ number to CelebA-HQ.",
+      "suggestion": "Report CelebA-HQ as 'FID 5.11 with 500 DDIM steps' and drop the '4.98 at 200 steps' parenthetical. Keep '4.98 on FFHQ (200 DDIM steps)' as the only 4.98 figure.",
       "severity": "error"
      },
      {
-      "field": "explained.evidence (Places inpainting, LaMa 12.0 and 2.21)",
-      "problem": "Check 2d (caveats): the draft uses LaMa's originally reported numbers (12.0 FID on the 40-50% crops, 2.21 on all samples). Table 7 marks these as non-comparable: the original LaMa test set was unavailable, so the paper recomputed LaMa on its own test set (LaMa† = 12.31 and 2.23). The like-for-like comparison is the recomputed row, and the draft omits that caveat.",
-      "suggestion": "Report against the recomputed baseline: 'LDM-4 big w/ ft reaches FID 9.39 vs 12.31 for LaMa recomputed on the paper's test set (12.0 as originally reported) on the 40-50% masked crops; 1.50 vs 2.23 over all samples.'",
-      "severity": "nuance"
-     },
-     {
-      "field": "explained.evidence (MS-COCO text-to-image: GLIDE 12.24, Make-A-Scene 11.84)",
-      "problem": "Check 2d (caveats): the GLIDE and Make-A-Scene numbers are not the paper's own runs. Table 2 marks them as taken from other sources (GLIDE from [59], Make-A-Scene from [26], CogView and LAFITE from [109]). The draft presents them as if compared under the same setting without saying so.",
-      "suggestion": "Add that the GLIDE and Make-A-Scene scores are as reported by their original papers, as Table 2's footnote states (†/∗ numbers from [109]/[26]), and that the paper's evaluation uses 256x256 MS-COCO validation with 30k samples.",
+      "field": "explained.evidence",
+      "problem": "Check 2(d), missing paper inconsistency. The LSUN-Churches LDM-8 result of 4.02 (Table 1, Table 18) is given as FID 4.48 for the 'best performing model LDM-8 on LSUN-Churches, 200 DDIM steps, eta=0' in the Fig. 30 caption. The paper does not reconcile the two numbers, and the draft presents 4.02 without noting this.",
+      "suggestion": "Either note that the paper's Fig. 30 caption gives FID 4.48 for the same model, or cite the Table 1 value (4.02) explicitly as the table figure.",
       "severity": "nuance"
      },
      {
       "field": "explained.method",
-      "problem": "Check 3 (mechanisms): the draft says 'E and D are frozen once trained'. The paper says the autoencoder is trained first and the diffusion models are then trained 'in a fixed space' (Sec. 4.2), but it never uses the word 'frozen'. The statement is consistent with the paper's two-phase description, but it is an inference, not a quoted fact.",
-      "suggestion": "Reword to: 'the autoencoder is trained in a first phase, and diffusion models are then trained in that fixed latent space (Sec. 1 and 4.2)'.",
+      "problem": "Check 3. The draft says 'E and D are frozen once trained'. The paper never uses the word 'frozen'. It says the DMs are trained 'in a fixed space' and that 'the forward process is fixed'. The fixed-space reading is supported, but 'frozen' is the draft's own wording.",
+      "suggestion": "Write 'the autoencoder is trained first and then fixed while the DM is trained in its latent space', which follows the paper's 'fixed space' wording.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.before",
+      "problem": "Check 2/framing. The paper says the strongest DMs need compute 'available only to a small fraction of the field', and the draft's 'out of reach for most researchers' is a paraphrase that goes beyond the text.",
+      "suggestion": "Use the paper's wording: 'training requires massive computational resources only available to a small fraction of the field'.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.limitations",
+      "problem": "Check 5. The paper says 'We assume that our superresolution models (Sec. 4.4) are already somewhat limited in this respect', as an example of the reconstruction bottleneck. The draft says the bottleneck is 'such as super-resolution', which is close but turns a hedged assumption into a plain example.",
+      "suggestion": "Write 'the authors assume their super-resolution models are already somewhat limited in this respect'.",
       "severity": "nuance"
      }
     ],
-    "notes": "Most numbers check out against Tables 1, 2, 6, 7, 18 and Fig. 28-31: CelebA-HQ 5.11/4.98, FFHQ 4.98, LSUN-Churches 4.02, LSUN-Bedrooms 2.95 vs ADM 1.90, COCO 12.63/23.31, the Table 6 speed-up (2.7x) and FID factor (1.6x), the 271 vs 916 V100-day figures, and the FID gap of 38. The method mechanisms (perceptual plus adversarial autoencoder loss, KL or VQ regularization, noise-prediction objective, cross-attention with Q from the UNet and K/V from tau(y), joint optimization of tau and epsilon) are accurate. No novelty claims (\"first\", \"only\") appear in the draft. The limitations match the paper's Sec. 5. The one error is the unsupported DiT/SD3 claim in why_it_matters. The rest are caveat and wording nuances."
+    "notes": "Most numbers check out against Tables 1, 2, 6, 7, 18 (ADM 916 and LDM-4 271 V100-days, the 2.2x conversion, the 38 FID gap, the 2.7x speed-up and 1.6x FID, the LaMa recomputed values, the GLIDE and Make-A-Scene settings). The main error is the CelebA-HQ 200-step value of 4.98, which is the FFHQ number. No novelty claims were made, and the idea, mechanisms (cross-attention with joint training, VQ and KL regularization, noise-prediction objective) and limitations are supported by the text. Cross-references to DiT and SD3 are the permitted atlas cross-reference and were not reported."
+   }
+  },
+  {
+   "revision": {
+    "summary": "Trains diffusion models in the fixed latent space of a pretrained autoencoder instead of pixel space, and adds cross-attention conditioning so the same model can take text, layout, or class inputs. The paper reports significantly lower compute than pixel-space diffusion; for ImageNet, Table 18 lists 271 V100-days for LDM-4 against 916 for ADM, where LDM-4's figure is converted from A100 time using an assumed 2.2x A100/V100 speedup and ADM's is as reported in its own paper.",
+    "explained": {
+     "before": "Diffusion models produced state-of-the-art image samples but operated directly on pixels. Per the paper's account of Dhariwal and Nichol's ADM, training the strongest pixel-space models took 150 to 1000 V100 GPU-days, and producing 50,000 samples took roughly 5 days on a single A100, putting them out of reach for most researchers.",
+     "problem": "Most bits in a digital image are imperceptible detail. A diffusion model trained directly on pixels still has to evaluate its network and compute gradients over all of those bits, so compute is spent on information a viewer never notices.",
+     "idea": "Separate the generative model from the pixel-level compression it does not need. First train an autoencoder that removes imperceptible high-frequency detail while preserving the true image manifold, then run the diffusion process entirely inside that compact latent space, adding cross-attention layers so the same architecture can be conditioned on text, layouts, or other signals.",
+     "method": "An encoder E downsamples an image by a factor f=2^m and a decoder D reconstructs it, trained with a perceptual loss plus a patch-based adversarial objective and either a mild KL penalty toward a standard normal (KL-regularization, close to a VAE) or a vector-quantization layer in the decoder (VQ-regularization). A time-conditional UNet then denoises latents z_t with the standard noise-prediction objective and never touches pixels directly; E and D are frozen once trained, so decoding a sample needs one forward pass through D. Conditioning enters through added cross-attention layers, where a domain-specific encoder tau_theta maps input y, such as text or a class label, to an intermediate representation that supplies the keys and values, while the UNet's own features supply the queries, so tau_theta and the UNet are trained jointly under one loss. Downsampling factor is an explicit design choice. On class-conditional ImageNet after 2M training steps (Sec. 4.1), f=1, pixel space, leaves an FID gap of 38 versus LDM-8 at matched parameter count and training steps, f=4 and f=8 give the best balance of compression and fidelity, and f=32 loses too much information.",
+     "evidence": "LDM-4 reaches FID 5.11 on CelebA-HQ (500 DDIM steps), 4.98 on FFHQ (200 steps), LDM-8 (KL-regularized) 4.02 on LSUN-Churches (200 steps) and LDM-4 2.95 on LSUN-Bedrooms (200 steps), close to pixel-space ADM's 1.90 on LSUN-Bedrooms, which the paper says uses twice the parameters and four times the training resources. On MS-COCO 256x256 text-to-image, LDM-KL-8-G (1.45B parameters, 250 DDIM steps, classifier-free guidance s=1.5) reaches FID 12.63, on par with GLIDE (12.24; 6B parameters, 277 DDIM steps, guidance s=3) and Make-A-Scene (11.84; 4B parameters, classifier-free guidance for AR models s=5), with the baseline numbers quoted from other papers as noted in Table 2, while the unguided LDM-KL-8 reaches 23.31, behind GLIDE. On Places inpainting at 512x512 LDM-4 (big, fine-tuned) reaches FID 9.39 against LaMa's 12.31 on the hardest 40-50% masked crops, and 1.50 against 2.23 over all samples (Table 7); these LaMa figures were recomputed by the authors on their own test set because the original test set was not available (Table 7 †), and the figures from the LaMa paper are 12.0 and 2.21. In the inpainting ablation (Table 6, fixed parameter count) latent LDM-4 gives at least a 2.7x speed-up over pixel-space LDM-1 and at least 1.6x better FID.",
+     "limitations": "The authors concede that sequential sampling remains slower than GANs even in latent space. They also concede that using an autoencoder is questionable when high precision is required, since although reconstruction loss is small for their f=4 models, the autoencoder's reconstruction fidelity can become a bottleneck for tasks needing fine-grained pixel accuracy, such as super-resolution.",
+     "why_it_matters": "The paper argues that moving the expensive iterative process out of pixel space reduces compute enough to widen access to diffusion training, for example 271 V100-days for LDM-4 on ImageNet against 916 for ADM (Table 18; LDM-4's figure uses the paper's assumed 2.2x A100-to-V100 conversion, ADM's is as reported in its paper). In this atlas, its latent-space approach is treated as a starting point for later latent diffusion papers such as DiT and SD3."
+    },
+    "changes": [
+     {
+      "finding": "The evidence field attributed the 200-step FID of 4.98 to CelebA-HQ, but that value belongs to FFHQ.",
+      "action": "fixed",
+      "why": "The paper gives CelebA-HQ 5.11 at 500 DDIM steps (Tables 1 and 18). The 200-step 4.98 is the FFHQ result (Table 18, Fig. 29), and the paper reports no 200-step CelebA-HQ figure. I removed the parenthetical and kept 4.98 only for FFHQ."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "explained.evidence",
+      "problem": "The paper is internally inconsistent on two headline FIDs that the draft reports as settled. Table 1 gives LDM-8 4.02 on LSUN-Churches and LDM-4 5.11 on CelebA-HQ, but the Figure 30 caption gives FID 4.48 for the best LSUN-Churches LDM-8 model and the Figure 28 caption gives FID 5.15 for the CelebA-HQ model. Section E.3.5 says the 5k-sample curves may differ from Tab. 1 and 10. The draft does not mention the discrepancy.",
+      "suggestion": "Keep the Table 1 values but flag them as the table values. For example: 'LDM-8 reaches FID 4.02 on LSUN-Churches (Table 1; the Fig. 30 caption reports 4.48 for the same model) and LDM-4 reaches 5.11 on CelebA-HQ (Table 1; Fig. 28 caption reports 5.15).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.before",
+      "problem": "The paper says the strongest pixel-space DMs are available 'only to a small fraction of the field'. The draft's 'out of reach for most researchers' is a looser paraphrase that goes further than the paper's wording.",
+      "suggestion": "Use the paper's framing: 'training the strongest pixel-space models took 150 to 1000 V100 GPU-days, which the paper says is available only to a small fraction of the field.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.method",
+      "problem": "The draft says 'E and D are frozen once trained'. The paper does not use the word 'frozen'. It says 'we train diffusion models in a fixed space' and that 'the forward process is fixed', which supports the claim only indirectly.",
+      "suggestion": "Say what the paper says: 'the two-phase setup trains the autoencoder first and then trains the diffusion model in that fixed latent space, so z_t can be obtained from E during training.'",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.why_it_matters",
+      "problem": "The 271 vs 916 V100-day comparison is not like-for-like in training setup. LDM-4 is trained with batch size 1200 for 178K steps, and the ADM figure is taken from the ADM paper [15] under its own setting. The draft caveats only the A100-to-V100 conversion.",
+      "suggestion": "Add that the two figures come from different training configurations (the paper states competing methods' numbers are 'taken from [15]'), so the gap is indicative and not a controlled comparison.",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "I checked the draft's numbers against Tables 1, 2, 6, 7, 18 and the text. Values match the paper: FID 5.11, 4.98, 4.02, 2.95; 12.63, 12.24, 11.84, 23.31; Places 9.39/1.50 vs LaMa† 12.31/2.23 and LaMa paper 12.0/2.21; the 2.7x and 1.6x speed-up and FID claims; 271 and 916 V100-days. The variant, step counts and parameter counts are attributed correctly, and the LaMa† recomputation caveat and the 2.2x conversion caveat are kept. The mechanisms (tau_theta and UNet jointly optimized, queries from UNet features, one-pass decoding, noise-prediction objective) match Eqs. 1-3 and Sec. 3.3. The limitations match Sec. 5. No novelty claims appear in the draft. No errors found; the findings are hedging and internal-consistency notes."
    }
   }
  ],
  "depth": "full-text",
- "outcome": "written (Opus resolved the remaining error)",
+ "outcome": "written",
  "left": [
   {
+   "field": "explained.evidence",
+   "problem": "The paper is internally inconsistent on two headline FIDs that the draft reports as settled. Table 1 gives LDM-8 4.02 on LSUN-Churches and LDM-4 5.11 on CelebA-HQ, but the Figure 30 caption gives FID 4.48 for the best LSUN-Churches LDM-8 model and the Figure 28 caption gives FID 5.15 for the CelebA-HQ model. Section E.3.5 says the 5k-sample curves may differ from Tab. 1 and 10. The draft does not mention the discrepancy.",
+   "suggestion": "Keep the Table 1 values but flag them as the table values. For example: 'LDM-8 reaches FID 4.02 on LSUN-Churches (Table 1; the Fig. 30 caption reports 4.48 for the same model) and LDM-4 reaches 5.11 on CelebA-HQ (Table 1; Fig. 28 caption reports 5.15).'",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.before",
+   "problem": "The paper says the strongest pixel-space DMs are available 'only to a small fraction of the field'. The draft's 'out of reach for most researchers' is a looser paraphrase that goes further than the paper's wording.",
+   "suggestion": "Use the paper's framing: 'training the strongest pixel-space models took 150 to 1000 V100 GPU-days, which the paper says is available only to a small fraction of the field.'",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.method",
+   "problem": "The draft says 'E and D are frozen once trained'. The paper does not use the word 'frozen'. It says 'we train diffusion models in a fixed space' and that 'the forward process is fixed', which supports the claim only indirectly.",
+   "suggestion": "Say what the paper says: 'the two-phase setup trains the autoencoder first and then trains the diffusion model in that fixed latent space, so z_t can be obtained from E during training.'",
+   "severity": "nuance"
+  },
+  {
    "field": "explained.why_it_matters",
-   "problem": "Check 6 (unsupported facts): the claim that the atlas treats this latent-space approach as a starting point for DiT and SD3 is not in the provided paper text. The paper never mentions DiT or SD3, so this lineage claim cannot be verified from the source.",
-   "suggestion": "Delete the DiT/SD3 sentence, or state it as the atlas's own observation outside the paper's claims. The paper's own framing is that the autoencoder is reusable across tasks: 'we obtain general-purpose compression models whose latent space can be used to train multiple generative models'.",
-   "severity": "error"
+   "problem": "The 271 vs 916 V100-day comparison is not like-for-like in training setup. LDM-4 is trained with batch size 1200 for 178K steps, and the ADM figure is taken from the ADM paper [15] under its own setting. The draft caveats only the A100-to-V100 conversion.",
+   "suggestion": "Add that the two figures come from different training configurations (the paper states competing methods' numbers are 'taken from [15]'), so the gap is indicative and not a controlled comparison.",
+   "severity": "nuance"
   }
  ],
  "written": true

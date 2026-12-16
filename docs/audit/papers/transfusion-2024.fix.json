@@ -1,62 +1,52 @@
 {
  "paper": "transfusion-2024",
  "tier": "landmark",
- "started": "2026-12-12T13:51:46+00:00",
+ "started": "2026-12-16T13:19:01+00:00",
  "revise_model": "sonnet",
  "check_model": "haiku",
  "rounds": [
   {
    "revision": {
-    "summary": "Runs next-token prediction for text and a diffusion objective for continuous image latents inside one transformer, with one set of weights and two losses. The cleanest demonstration that unifying understanding and generation does not require quantizing images into discrete tokens.",
+    "summary": "Runs next-token prediction for text and a diffusion objective for continuous image latents inside one transformer, with one set of weights and two losses. A controlled demonstration that a single transformer trained this way can scale better than quantizing images into discrete tokens.",
     "explained": {
      "before": "The paper describes two existing routes for joining language models to continuous media. One extends a language model to use a diffusion model as a tool, either explicitly or by grafting a pretrained diffusion model onto the language model, as in GILL and DreamLLM. The other quantizes the continuous modality and trains a standard language model over discrete tokens, which simplifies the architecture at the cost of losing information. At the time of writing, the paper calls this quantization approach the prominent open-science method for training a single mixed-modal model that generates both text and images.",
      "problem": "Whether a single transformer can match specialized diffusion models at continuous image generation while retaining full language modeling quality, without quantizing images into discrete tokens at all.",
      "idea": "Represent text as discrete tokens predicted with a language modeling loss and images as continuous latent patches denoised with a diffusion loss, inside one transformer trained end to end on both losses at once, rather than forcing the whole model to be discrete or the whole model to be continuous.",
-     "method": "One transformer processes every sequence regardless of modality, with no mixture of experts. Text uses causal attention and a next-token cross-entropy loss over a standard discrete vocabulary. Images are encoded by an 86M-parameter VAE into 8-channel continuous latents, with no vector quantization, and denoised with a DDPM MSE loss inside patches that attend to each other bidirectionally while still respecting causal order relative to surrounding text and other images. The two losses are summed as the language modeling loss plus lambda times the diffusion loss, with lambda set to 5. Lightweight modality-specific components with unshared parameters surround the shared transformer: the text embedding and output matrices, and the image encoder and decoder layers, either a simple linear projection or a 0.27B-parameter U-Net down and up block, which convert k by k patch windows of the VAE latent into and out of transformer-width vectors. Patch size involves a trade-off. In the paper's 0.76B ablation, models with U-Net encoding benefit from larger patches on image tasks, and an 8x8 patch size compresses an image to 16 patches, but text performance deteriorates with larger patches (C4 perplexity 10.3 to 11.4, Wikipedia 5.9 to 6.6, Llama-eval accuracy 51.9 to 49.2 from 2x2 to 8x8), and with linear encoding the 8x8 FID rises to 43.5.",
-     "evidence": "At matched pretraining scale, 0.5T tokens and 7B parameters, Transfusion beats a Chameleon-style discrete-token baseline on every axis tested, C4 perplexity 7.72 versus 8.41, image captioning CIDEr 27.2 versus 18.0, and text-to-image FID 16.8 versus 29.6. For FID the paper reports an estimated parity FLOP ratio of 0.029, about 34 times less compute to match Chameleon, derived from fitted scaling trendlines with theoretical FLOPs (6ND). This is a controlled setting where Chameleon uses its stability modifications, which the paper says incur an efficiency cost, and the Transfusion variant uses linear patch encoding with 2x2 patches. At full scale, 7B parameters and 2T tokens with the U-Net encoder and 2x2 patches, Transfusion reaches GenEval 0.63 and FID 6.78, beating DALL-E 2 at GenEval 0.52 and SDXL at 0.55, though trailing Stable Diffusion 3's 0.68, which the paper attributes to SD3's use of synthetic captions that Transfusion's natural-caption-only setup lacks.",
-     "limitations": "The paper concedes a real text-quality cost from adding image training. At 0.76B scale, Llama-eval accuracy drops from a 53.7% text-only baseline to 51.7% with Transfusion, though this is a smaller drop than Chameleon's fall to 48.9%. It also concedes it set lambda to 5 following preliminary experiments and left further tuning to future work, did not scale the U-Net encoder and decoder alongside the transformer, and used only 8k examples for its image-editing fine-tune experiment.",
+     "method": "One shared transformer processes every sequence regardless of modality. Text uses causal attention and a next-token cross-entropy loss over a standard discrete vocabulary. Images are encoded by an 86M-parameter VAE into 8-channel continuous latents, with no vector quantization, and denoised with a DDPM MSE loss inside patches that attend to each other bidirectionally while still respecting causal order relative to surrounding text and other images. The two losses are summed as the language modeling loss plus lambda times the diffusion loss, with lambda set to 5. Lightweight modality-specific components with unshared parameters surround the shared transformer: the text embedding and output matrices, and the image encoder and decoder layers, either a simple linear projection or a 0.27B-parameter U-Net down and up block, which convert k by k patch windows of the VAE latent into and out of transformer-width vectors. Patch size involves a trade-off. In the paper's 0.76B ablation, models with U-Net encoding benefit from larger patches on image tasks, and an 8x8 patch size compresses an image to 16 patches, but text performance deteriorates with larger patches (C4 perplexity 10.3 to 11.4, Wikipedia 5.9 to 6.6, Llama-eval accuracy 51.9 to 49.2 from 2x2 to 8x8), and with linear encoding the 8x8 FID rises to 43.5.",
+     "evidence": "At matched pretraining scale, 0.5T tokens and 7B parameters, Transfusion beats a Chameleon-style discrete-token baseline on every axis tested, C4 perplexity 7.72 versus 8.41, image captioning CIDEr 27.2 versus 18.0, and text-to-image FID 16.8 versus 29.6. For FID the paper reports an estimated parity FLOP ratio of 0.029, about 34 times less compute to match Chameleon, derived from fitted scaling trendlines with theoretical FLOPs (6ND). This is a controlled setting where Chameleon uses its stability modifications, which the paper says incur an efficiency cost, and the Transfusion variant uses linear patch encoding with 2x2 patches. Both models use a classifier-free guidance coefficient of 5 taken from Chameleon, a value the paper notes is suboptimal for Transfusion. At full scale, 7B parameters and 2T tokens with the U-Net encoder and 2x2 patches, Transfusion reaches GenEval 0.63 and COCO FID 6.78. The comparison models are taken from results reported in their own papers, not re-run under matched settings. Transfusion beats DALL-E 2 at GenEval 0.52 and SDXL at 0.55, and the paper calls it similar to DeepFloyd (GenEval 0.61, FID 6.66, slightly better than Transfusion's FID). It trails Stable Diffusion 3's 0.68, which the paper attributes to SD3's use of synthetic captions that Transfusion's natural-caption-only setup lacks.",
+     "limitations": "The paper concedes a real text-quality cost from adding image training. At 0.76B scale with linear patch encoding, Llama-eval accuracy drops from a 53.7% text-only baseline (the Llama 2 recipe) to 51.7% with Transfusion, though this is a smaller drop than Chameleon's fall to 48.9% (Table 4). It also concedes it set lambda to 5 following preliminary experiments and left further tuning to future work, did not scale the U-Net encoder and decoder alongside the transformer, and used only 8k examples for its image-editing fine-tune experiment.",
      "why_it_matters": "In this atlas, it is read as a clear demonstration that unifying understanding and generation does not require destroying image information through quantization. The paper frames its contribution as a simple, yet previously unexplored solution: train a single joint model on two objectives, tying each modality to its preferred objective."
     },
     "changes": [
      {
-      "finding": "Method says the encoder/decoder is the one place the architecture is not fully shared",
+      "finding": "Evidence omits that the controlled comparison used CFG coefficient 5, suboptimal for Transfusion.",
       "action": "fixed",
-      "why": "The paper says text embedding and output matrices are also lightweight modality-specific components with unshared parameters, so the entry now names both."
+      "why": "Section 4.1 says CFG 5 follows Chameleon and is suboptimal for Transfusion; added this caveat."
      },
      {
-      "finding": "'Without collapsing quality' omits the patch-size trade-off",
+      "finding": "Full-scale comparison omits that baselines are reported results, and omits DeepFloyd, where Transfusion's FID is worse.",
       "action": "fixed",
-      "why": "Table 6 shows text performance deteriorates at 8x8 patches with U-Net, and linear 8x8 FID is 43.5. The entry now states this trade-off with the numbers."
+      "why": "Table 9 and Section 4.4 describe reported results from other papers and similar performance to DeepFloyd (GenEval 0.61, FID 6.66 vs 0.63, 6.78); added these and labelled the FID as COCO FID."
      },
      {
-      "finding": "'7B active parameters' is not in the paper",
+      "finding": "Limitations does not name the 0.76B variant behind the text numbers.",
       "action": "fixed",
-      "why": "The paper describes a dense 7B transformer, so it now says 7B parameters."
+      "why": "The 51.7 Transfusion figure matches the linear-encoder 0.76B model (Tables 4, 5, 7); named it and cited Table 4."
      },
      {
-      "finding": "34x fewer FLOPs drops the estimation and setting caveats",
+      "finding": "Summary calls it 'the cleanest demonstration', an unsupported superlative.",
       "action": "fixed",
-      "why": "The figure is an estimated parity FLOP ratio (0.029) from fitted trendlines with theoretical 6ND FLOPs, in a setting with Chameleon's stability modifications and a linear-encoder Transfusion variant. The entry now says so."
+      "why": "The paper makes no such comparison; replaced it with a controlled-demonstration framing the paper supports."
      },
      {
-      "finding": "'Did not tune lambda beyond a coarse sweep' is unsupported",
+      "finding": "Method's 'with no mixture of experts' is a negative claim the paper does not make.",
       "action": "fixed",
-      "why": "The paper says lambda was set to 5 following preliminary experiments and further tuning is left to future work. No sweep is described."
+      "why": "The paper only says most parameters belong to a single transformer; removed the phrase and said one shared transformer processes every sequence."
      },
      {
-      "finding": "Pixel-space limitation misrepresents the paper",
-      "action": "fixed",
-      "why": "The paper presents raw-pixel use as a preliminary demonstration in a footnote, not a conceded limitation, so the clause was removed."
-     },
-     {
-      "finding": "Later-model adoption, expert-separation contrast and 'cleanest' superlative are unsupported",
-      "action": "fixed",
-      "why": "The adoption claim and expert contrast are not in the paper and were removed. The evaluation is now labelled as the atlas's view, and the paper's own framing of its contribution is added."
-     },
-     {
-      "finding": "'before' mentions a GAN decoder and Chameleon as the strongest version, neither supported",
-      "action": "fixed",
-      "why": "The text now follows the paper: tool use and grafting approaches, discrete quantization with information loss, and the 'prominent open-science method' wording."
+      "finding": "The orgs field says 'Meta AI' rather than the paper's affiliations.",
+      "action": "rejected",
+      "why": "The entry has no orgs field, so there is nothing to change. The affiliations (Meta, Waymo, University of Southern California) are not stated elsewhere in the entry."
      }
     ]
    },
@@ -64,43 +54,43 @@
     "verdict": "fix",
     "findings": [
      {
-      "field": "evidence",
-      "problem": "Check 2(d), missing caveat. The paper says the CFG coefficient of 5 used for the Chameleon comparison 'is suboptimal for Transfusion'. The draft presents the 34x FID parity ratio without this asymmetry, which cuts against Transfusion's numbers.",
-      "suggestion": "Add: 'Both models were sampled with CFG 5, which the paper notes is suboptimal for Transfusion; the paper's ablations use CFG 3.'",
-      "severity": "nuance"
-     },
-     {
-      "field": "evidence",
-      "problem": "Check 2(c), incomplete baseline. The full-scale COCO FID of 6.78 is reported without the comparison the paper actually draws. Table 9 lists DeepFloyd at 6.66, and the paper says Transfusion achieves 'similar performance' to DeepFloyd. The draft only cites GenEval wins over DALL-E 2 and SDXL.",
-      "suggestion": "Add: 'COCO FID 6.78, similar to DeepFloyd (6.66), and GenEval 0.63 versus DeepFloyd 0.61, with the paper noting its data mixture leans toward image generation (§4.4).'",
-      "severity": "nuance"
-     },
-     {
-      "field": "problem",
-      "problem": "The framing says the open question is whether one model can match diffusion 'while retaining full language modeling quality'. The paper's own Table 4 and limitations show a non-zero text cost (Llama accuracy 53.7 to 51.7, perplexity +0.3 to +0.4). The problem statement sets a bar the paper concedes it does not fully meet.",
-      "suggestion": "Reword to: 'whether one model can match diffusion models at continuous image generation while keeping text quality close to a language model, which the paper finds at a modest cost to text performance (Table 4).'",
-      "severity": "nuance"
-     },
-     {
-      "field": "method",
-      "problem": "Check 2/3, scope of a parameter count. The draft says lightweight components include 'a 0.27B-parameter U-Net down and up block'. The paper's 0.27B is the total U-Net encoder/decoder parameter count across all configurations, not a per-block size, and the 7B model's U-Net layers are only 3.8% of the total.",
-      "suggestion": "Say: 'U-Net down/up layers, adding 0.27B parameters across configurations (3.8% of the 7B model).'",
-      "severity": "nuance"
-     },
-     {
       "field": "summary",
-      "problem": "Check 1, unsupported superlative. 'The cleanest demonstration' is the atlas's editorial judgement and is not stated in the paper, which only claims a 'simple, yet previously unexplored solution'.",
-      "suggestion": "Replace with: 'A controlled demonstration, per the paper, that unifying text and image generation need not quantize images into discrete tokens.'",
+      "problem": "Says the model has 'one set of weights'. The paper's architecture section says the vast majority of parameters are in one shared transformer, but the text and image encoders/decoders use lightweight modality-specific components with unshared parameters (Sec. 3, Model Architecture). The paper's 'shared data and parameters' wording is looser than that.",
+      "suggestion": "Say 'one shared transformer, plus lightweight modality-specific embedding and patch encoder/decoder layers with unshared parameters'.",
       "severity": "nuance"
      },
      {
-      "field": "why_it_matters",
-      "problem": "Check 4 framing. The draft reads the paper as showing that 'unifying understanding and generation' is solved. The paper's full-scale result is about image generation and GenEval, with understanding measured only by a controlled CIDEr and text perplexity. The paper does not make a claim about unified understanding and generation as such.",
-      "suggestion": "Narrow to: 'The paper shows a single model can be trained end to end on both losses and generate images competitive with diffusion baselines, without quantizing images.'",
+      "field": "explained.problem",
+      "problem": "Says the goal is to retain 'full language modeling quality'. The paper reports a non-zero text cost (Sec. 4.2, Table 4: Llama-eval 53.7 -> 51.7 at 0.76B), so 'full' overstates what the paper tests.",
+      "suggestion": "Replace 'retaining full language modeling quality' with 'retaining competitive language modeling quality (with a small measured text-performance cost)'.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "The 7B GenEval 0.63 and FID 6.78 are reported without a caveat the paper attaches: for the large-scale experiment the CFG coefficient was tuned per benchmark (Sec. 4.1, Inference), unlike the fixed CFG=5 used in the Chameleon comparison.",
+      "suggestion": "Add: 'with the CFG coefficient tuned per benchmark for this large-scale run (Sec. 4.1)'.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.evidence",
+      "problem": "The SD3 attribution is stated more firmly than the paper supports. The paper says SD3 'leveraged synthetic image captions through backtranslation', which raised SD3's GenEval by 6.5 points (0.433 -> 0.498), and that this was measured at smaller scale. The draft omits that scale caveat.",
+      "suggestion": "Say: 'the paper suggests the gap may reflect SD3's synthetic captions, which the paper measured at a smaller scale to add about 6.5 GenEval points (0.433 -> 0.498)'.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.limitations",
+      "problem": "The paper has no dedicated limitations section. The concessions listed come from Sections 4.2, 4.3.3, 4.4, 4.5 and footnotes. The image-editing result is also evaluated only by manual inspection of random examples (Sec. 4.5), which the draft omits. Its 'despite the limitations of this experiment' wording is not reflected.",
+      "suggestion": "Note that the concessions come from the experiment sections, and add: 'image-editing results are based on manual examination of random EmuEdit test examples, with no quantitative metric'.",
+      "severity": "nuance"
+     },
+     {
+      "field": "explained.why_it_matters",
+      "problem": "Calls the result a 'clear demonstration' that unification 'does not require destroying image information'. The paper calls its contribution 'simple, yet previously unexplored' (Conclusion). The draft quotes this correctly but drops the paper's own hedges, such as the text-performance cost and that the mechanism for the text gain is left for future work (Sec. 4.2).",
+      "suggestion": "Soften to 'a controlled demonstration that the approach scales better than quantization, while leaving the text-gain mechanism unexplained'.",
       "severity": "nuance"
      }
     ],
-    "notes": "I checked every number in the draft against Tables 3, 4, 6, and 9 and the controlled-comparison text. All of them match: 7.72/8.41, 27.2/18.0, 16.8/29.6, the 0.029 parity ratio (~34x), 53.7/51.7/48.9, the 2x2 to 8x8 values, 86M VAE, lambda=5, 0.63/6.78 and the GenEval baselines. No factual error or mechanism error was found. The mechanisms (shared transformer, unshared embedding and patch layers, causal text with bidirectional intra-image attention, no quantization, summed losses) are correct. The idea matches the paper's core contribution. The limitations list is supported. The findings are framing and completeness issues: a missing CFG caveat, missing DeepFloyd context, a problem statement that overstates the goal, a 0.27B scope note, and one editorial superlative."
+    "notes": "Every number checked against the paper's tables (Table 3 parity ratio 0.029 / ~34x, Table 4 text drops, Table 6 U-Net patch-size values, Table 9 GenEval/FID values and competitor scores, lambda=5, 86M VAE, latent dim 8, 0.27B U-Net params) is accurate and attributed to the right variant and baseline. The Chameleon-controlled setup, linear 2x2 Transfusion variant, and Chameleon stability-modification cost are described correctly. The novelty claim in why_it_matters is a direct quote of the paper's own claim, not an atlas-introduced one. No unsupported affiliations, release, or venue facts appear. Findings are all nuance-level hedges or omitted caveats; none is a wrong number or mechanism."
    }
   }
  ],
@@ -108,39 +98,39 @@
  "outcome": "written",
  "left": [
   {
-   "field": "evidence",
-   "problem": "Check 2(d), missing caveat. The paper says the CFG coefficient of 5 used for the Chameleon comparison 'is suboptimal for Transfusion'. The draft presents the 34x FID parity ratio without this asymmetry, which cuts against Transfusion's numbers.",
-   "suggestion": "Add: 'Both models were sampled with CFG 5, which the paper notes is suboptimal for Transfusion; the paper's ablations use CFG 3.'",
-   "severity": "nuance"
-  },
-  {
-   "field": "evidence",
-   "problem": "Check 2(c), incomplete baseline. The full-scale COCO FID of 6.78 is reported without the comparison the paper actually draws. Table 9 lists DeepFloyd at 6.66, and the paper says Transfusion achieves 'similar performance' to DeepFloyd. The draft only cites GenEval wins over DALL-E 2 and SDXL.",
-   "suggestion": "Add: 'COCO FID 6.78, similar to DeepFloyd (6.66), and GenEval 0.63 versus DeepFloyd 0.61, with the paper noting its data mixture leans toward image generation (§4.4).'",
-   "severity": "nuance"
-  },
-  {
-   "field": "problem",
-   "problem": "The framing says the open question is whether one model can match diffusion 'while retaining full language modeling quality'. The paper's own Table 4 and limitations show a non-zero text cost (Llama accuracy 53.7 to 51.7, perplexity +0.3 to +0.4). The problem statement sets a bar the paper concedes it does not fully meet.",
-   "suggestion": "Reword to: 'whether one model can match diffusion models at continuous image generation while keeping text quality close to a language model, which the paper finds at a modest cost to text performance (Table 4).'",
-   "severity": "nuance"
-  },
-  {
-   "field": "method",
-   "problem": "Check 2/3, scope of a parameter count. The draft says lightweight components include 'a 0.27B-parameter U-Net down and up block'. The paper's 0.27B is the total U-Net encoder/decoder parameter count across all configurations, not a per-block size, and the 7B model's U-Net layers are only 3.8% of the total.",
-   "suggestion": "Say: 'U-Net down/up layers, adding 0.27B parameters across configurations (3.8% of the 7B model).'",
-   "severity": "nuance"
-  },
-  {
    "field": "summary",
-   "problem": "Check 1, unsupported superlative. 'The cleanest demonstration' is the atlas's editorial judgement and is not stated in the paper, which only claims a 'simple, yet previously unexplored solution'.",
-   "suggestion": "Replace with: 'A controlled demonstration, per the paper, that unifying text and image generation need not quantize images into discrete tokens.'",
+   "problem": "Says the model has 'one set of weights'. The paper's architecture section says the vast majority of parameters are in one shared transformer, but the text and image encoders/decoders use lightweight modality-specific components with unshared parameters (Sec. 3, Model Architecture). The paper's 'shared data and parameters' wording is looser than that.",
+   "suggestion": "Say 'one shared transformer, plus lightweight modality-specific embedding and patch encoder/decoder layers with unshared parameters'.",
    "severity": "nuance"
   },
   {
-   "field": "why_it_matters",
-   "problem": "Check 4 framing. The draft reads the paper as showing that 'unifying understanding and generation' is solved. The paper's full-scale result is about image generation and GenEval, with understanding measured only by a controlled CIDEr and text perplexity. The paper does not make a claim about unified understanding and generation as such.",
-   "suggestion": "Narrow to: 'The paper shows a single model can be trained end to end on both losses and generate images competitive with diffusion baselines, without quantizing images.'",
+   "field": "explained.problem",
+   "problem": "Says the goal is to retain 'full language modeling quality'. The paper reports a non-zero text cost (Sec. 4.2, Table 4: Llama-eval 53.7 -> 51.7 at 0.76B), so 'full' overstates what the paper tests.",
+   "suggestion": "Replace 'retaining full language modeling quality' with 'retaining competitive language modeling quality (with a small measured text-performance cost)'.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.evidence",
+   "problem": "The 7B GenEval 0.63 and FID 6.78 are reported without a caveat the paper attaches: for the large-scale experiment the CFG coefficient was tuned per benchmark (Sec. 4.1, Inference), unlike the fixed CFG=5 used in the Chameleon comparison.",
+   "suggestion": "Add: 'with the CFG coefficient tuned per benchmark for this large-scale run (Sec. 4.1)'.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.evidence",
+   "problem": "The SD3 attribution is stated more firmly than the paper supports. The paper says SD3 'leveraged synthetic image captions through backtranslation', which raised SD3's GenEval by 6.5 points (0.433 -> 0.498), and that this was measured at smaller scale. The draft omits that scale caveat.",
+   "suggestion": "Say: 'the paper suggests the gap may reflect SD3's synthetic captions, which the paper measured at a smaller scale to add about 6.5 GenEval points (0.433 -> 0.498)'.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.limitations",
+   "problem": "The paper has no dedicated limitations section. The concessions listed come from Sections 4.2, 4.3.3, 4.4, 4.5 and footnotes. The image-editing result is also evaluated only by manual inspection of random examples (Sec. 4.5), which the draft omits. Its 'despite the limitations of this experiment' wording is not reflected.",
+   "suggestion": "Note that the concessions come from the experiment sections, and add: 'image-editing results are based on manual examination of random EmuEdit test examples, with no quantitative metric'.",
+   "severity": "nuance"
+  },
+  {
+   "field": "explained.why_it_matters",
+   "problem": "Calls the result a 'clear demonstration' that unification 'does not require destroying image information'. The paper calls its contribution 'simple, yet previously unexplored' (Conclusion). The draft quotes this correctly but drops the paper's own hedges, such as the text-performance cost and that the mechanism for the text gain is left for future work (Sec. 4.2).",
+   "suggestion": "Soften to 'a controlled demonstration that the approach scales better than quantization, while leaving the text-gain mechanism unexplained'.",
    "severity": "nuance"
   }
  ],

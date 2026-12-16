@@ -1,92 +1,57 @@
 {
  "paper": "dit-2023",
  "tier": "landmark",
- "started": "2026-12-12T09:02:33+00:00",
+ "started": "2026-12-16T13:11:09+00:00",
  "revise_model": "sonnet",
  "check_model": "haiku",
  "rounds": [
   {
    "revision": {
-    "summary": "Replaces the UNet backbone of latent diffusion with a plain Vision Transformer operating on latent patches, showing that sample quality improves with forward-pass Gflops as the transformer is scaled. The paper suggests DiT could be explored as a drop-in backbone for text-to-image models.",
+    "summary": "Replaces the UNet backbone of latent diffusion with a ViT-based transformer with modified blocks (adaLN-Zero) operating on latent patches, showing that sample quality improves with forward-pass Gflops as the transformer is scaled. The paper suggests DiT could be explored as a drop-in backbone for text-to-image models.",
     "explained": {
      "before": "Diffusion models, from Ho et al. onward, almost universally used a convolutional U-Net as the de-facto backbone, while transformers had replaced domain-specific architectures across language, vision, reinforcement learning and meta-learning. Dhariwal and Nichol had ablated U-Net design choices, but the high-level design of the U-Net from Ho et al. had largely remained intact.",
      "problem": "It was unclear whether the UNet's convolutional inductive bias was actually necessary for diffusion models to work well, or whether it was simply the architecture nobody had gotten around to replacing.",
-     "idea": "The U-Net inductive bias is not crucial for diffusion models: a standard Vision Transformer operating on patchified latent tokens can replace it, and scaling its forward-pass compute, measured in Gflops, gives lower FID. Timestep and class conditioning are injected through adaptive layer norm.",
-     "method": "DiT operates on the latent space of a frozen, pretrained VAE, the same one used by Stable Diffusion, with 8x spatial downsampling. A 32x32x4 latent is patchified with patch size p in {2, 4, 8} into a sequence of T=(I/p)^2 tokens, then processed by a standard transformer stack. Four conditioning mechanisms were compared on DiT-XL/2 with identical training hyperparameters, in-context conditioning, cross-attention, adaptive layer norm (adaLN), and adaLN-Zero, which regresses per-block scale and shift parameters plus a residual-gating coefficient from the timestep and class embedding and initializes each block as the identity function. adaLN-Zero won and became the default block. Model size (DiT-S through DiT-XL, 12 to 28 layers) and patch size jointly control Gflops, and all 12 configurations were trained with identical hyperparameters so that Gflops, not tuning, explains differences in FID.",
-     "evidence": "On DiT-XL/2 only, without guidance and at 400K steps, adaLN-Zero reaches FID-50K 19.47 versus 25.21 for plain adaLN, 26.14 for cross-attention, and 35.24 for in-context conditioning. These runs were not at equal compute: cross-attention uses 137.6 Gflops, in-context 119.4, and adaLN and adaLN-Zero 118.6, and the block comparison was not run at other scales. The flagship DiT-XL/2 trained for 7M steps reaches FID 9.62 at 256x256 without guidance and 2.27 with classifier-free guidance at scale 1.50, with guidance applied to only the first three latent channels. At 2.35M steps the guided FID is 2.55. The 2.27 beats LDM-4-G's 3.60 at the same guidance scale and StyleGAN-XL's 2.30. At 512x512, trained for 3M steps, DiT-XL/2 reaches FID 12.03 unguided and 3.04 guided, ahead of the previous best of 3.85 from ADM-G with ADM-U, while using 524.6 Gflops against ADM-U's 2813 Gflops. At 400K steps, FID-50K shows a strong negative correlation with model Gflops across the 12 variants, but models with equal training Gflops can still differ by patch size; for example XL/4 is outperformed by XL/2 after roughly 1e10 Gflops. On 400K-step models, DiT-XL/2 sampled with 128 steps beats DiT-L/2 sampled with 1000 steps on FID-10K (23.7 vs 25.9), while using 15.2 Tflops against 80.7.",
-     "limitations": "The authors did not tune learning rates, warm-up or decay schedules, Adam betas or weight decays; the training hyperparameters were almost entirely retained from ADM and held identical across all model sizes and patch sizes. Guidance was applied to only the first three of the four latent channels. The authors found this gives similar FID to four-channel guidance with an adjusted scale, and they leave it to future work to explore this further. The experiments cover class-conditional ImageNet only, and use in text-to-image models is left to future work. The atlas notes that the paper relies on an off-the-shelf pretrained VAE and reports no wall-clock sampling speed comparison with U-Nets.",
-     "why_it_matters": "DiT shows FID improving with forward-pass Gflops, a trend the paper describes as consistent with language-model scaling, and this holds with a generic transformer and no U-Net-specific inductive bias. In this atlas, DiT is read as a starting point for later transformer-backbone diffusion work such as SiT and SD3 / MMDiT."
+     "idea": "FID improves with forward-pass compute, measured in Gflops, when the transformer is scaled, so the U-Net inductive bias is not needed for diffusion models. A ViT-based transformer with modified blocks (adaLN-Zero), operating on patchified latent tokens, can replace it.",
+     "method": "DiT operates on the latent space of a frozen, pretrained VAE, the same one used by Stable Diffusion, with 8x spatial downsampling. A 32x32x4 latent is patchified with patch size p in {2, 4, 8} into a sequence of T=(I/p)^2 tokens, then processed by a stack of transformer blocks that make small modifications to the standard ViT block to take conditioning. Timestep and class conditioning are injected through these blocks. Four conditioning mechanisms were compared on DiT-XL/2 with identical training hyperparameters, in-context conditioning, cross-attention, adaptive layer norm (adaLN), and adaLN-Zero, which regresses per-block scale and shift parameters plus a residual-gating coefficient from the timestep and class embedding and initializes each block as the identity function. adaLN-Zero won and became the default block. Model size (DiT-S through DiT-XL, 12 to 28 layers) and patch size jointly control Gflops, and all 12 configurations were trained with identical hyperparameters so that Gflops, not tuning, explains differences in FID.",
+     "evidence": "On DiT-XL/2 only, without guidance and at 400K steps, adaLN-Zero reaches FID-50K 19.47 versus 25.21 for plain adaLN, 26.14 for cross-attention, and 35.24 for in-context conditioning. Atlas note: the block comparison uses only DiT-XL/2 (Figure 5), and the variants differ in Gflops (Section 5): cross-attention uses 137.6 Gflops, in-context 119.4, and adaLN and adaLN-Zero 118.6. The flagship DiT-XL/2 trained for 7M steps reaches FID 9.62 at 256x256 without guidance (Table 4 note: ft-MSE VAE decoder) and 2.27 with classifier-free guidance at scale 1.50, with guidance applied to only the first three latent channels. The 2.27 uses the ft-EMA VAE decoder; the original LDM decoder gives 2.46 (Table 5). At 2.35M steps the guided FID is 2.55. The 2.27 beats LDM-4-G's 3.60 at the same guidance scale and StyleGAN-XL's 2.30. At 512x512, trained for 3M steps, DiT-XL/2 reaches FID 12.03 unguided and 3.04 guided, ahead of the previous best of 3.85 from ADM-G with ADM-U, while using 524.6 Gflops against ADM-U's 2813 Gflops. Gflops for the U-Net baselines count only DDPM components (Table 6), and DiT counts exclude the VAE (Table 4 note). At 400K steps, FID-50K shows a strong negative correlation with model Gflops across the 12 variants, but models with equal training Gflops can still differ by patch size; for example XL/4 is outperformed by XL/2 after roughly 1e10 Gflops. On 400K-step models, DiT-XL/2 sampled with 128 steps beats DiT-L/2 sampled with 1000 steps on FID-10K (23.7 vs 25.9), while using 15.2 Tflops against 80.7.",
+     "limitations": "The conclusion says future work should continue to scale DiTs to larger models and token counts, and that DiT could be explored as a drop-in backbone for text-to-image models, so that use is untested here. The experiments cover class-conditional ImageNet only. Guidance was applied to only the first three of the four latent channels; the authors found this gives similar FID to four-channel guidance with an adjusted scale, and they leave it to future work to explore this further. The atlas notes that the training hyperparameters were almost entirely retained from ADM, held identical across all model sizes and patch sizes, and not tuned, which is a methodology choice rather than a conceded limitation. The atlas also notes that the paper relies on an off-the-shelf pretrained VAE and reports no wall-clock sampling speed comparison with U-Nets.",
+     "why_it_matters": "DiT shows FID improving with forward-pass Gflops (Figure 8), and the paper links its training-loss trend (Figure 13) to language-model scaling; this holds with a transformer backbone and no U-Net-specific inductive bias. In this atlas, DiT is read as a starting point for later transformer-backbone diffusion work such as SiT and SD3 / MMDiT."
     },
     "changes": [
      {
-      "finding": "summary: unsupported claim DiT is the direct ancestor of every DiT/MMDiT system in the atlas",
+      "finding": "Compute comparison vs ADM-U lacks the paper's caveat",
       "action": "fixed",
-      "why": "The paper does not say this. Removed it from the summary and kept the paper's own suggestion that DiT could be a drop-in backbone for text-to-image models. I also dropped the 'just as for language modeling' wording."
+      "why": "Table 6 says U-Net Flops count only DDPM components and Table 4 says DiT counts exclude the VAE, so I added both caveats next to the 524.6 vs 2813 comparison."
      },
      {
-      "finding": "why_it_matters: 'including SiT and SD3' not in the paper",
+      "finding": "Decoder caveat missing for 2.27 and 9.62 FID",
       "action": "fixed",
-      "why": "The paper does not mention these. SiT and SD3 / MMDiT are atlas papers, so the claim is kept only as a softened atlas view ('In this atlas, ... a starting point for ...') and no longer asserts universal ancestry."
+      "why": "Table 5 shows the decoder changes FID (2.46 original vs 2.27 ft-EMA) and the Table 4 note says its numbers use ft-MSE, so I added both."
      },
      {
-      "finding": "before: absolute claims about UNets and recurrent backbones",
+      "finding": "Backbone called a standard/plain ViT; idea leads with conditioning",
       "action": "fixed",
-      "why": "Reworded to the paper's text: U-Net is the de-facto choice, transformers replaced domain-specific architectures across language, vision, RL and meta-learning, and the U-Net design 'largely remained intact'."
+      "why": "The paper says the blocks make small but important modifications to the ViT block, adaLN-Zero among them. I reworded the summary, idea and method, made the Gflops-scaling claim the idea, and moved the conditioning detail to method."
      },
      {
-      "finding": "evidence/method: conditioning comparison not at matched compute",
+      "finding": "Language-model scaling comparison attached to the FID trend",
       "action": "fixed",
-      "why": "The paper gives 137.6, 119.4 and 118.6 Gflops. Added these figures to evidence and changed 'matched settings' in method to 'identical training hyperparameters'."
+      "why": "Appendix C ties the language-model comparison to training-loss curves, not to FID versus Gflops, so I reworded it."
      },
      {
-      "finding": "evidence: 'same ranking holding across scales' unsupported",
-      "action": "fixed",
-      "why": "The block comparison was run only on DiT-XL/2. Removed the claim and stated this."
-     },
-     {
-      "finding": "evidence: 2.27 FID caveats (three-channel guidance, 7M steps, 2.55 at 2.35M)",
-      "action": "fixed",
-      "why": "The appendix says guidance was applied to the first three channels. Added the guidance caveat, the 7M-step setting, and the 2.55 at 2.35M steps. Also stated the 512 guided result uses the same three-channel guidance and labelled the baseline as ADM-G with ADM-U as in the table."
-     },
-     {
-      "finding": "evidence: Gflops correlation overstated",
-      "action": "fixed",
-      "why": "The paper reports a strong negative correlation at 400K steps and notes that XL/4 is outperformed by XL/2 at equal training Gflops. Rewrote accordingly."
-     },
-     {
-      "finding": "evidence: sampling comparison is FID-10K at 400K steps",
-      "action": "fixed",
-      "why": "The paper gives 23.7 vs 25.9 as FID-10K. Stated the metric and the 400K-step setting, with the Tflops figures."
-     },
-     {
-      "finding": "limitations: atlas observations presented as paper's limitations",
-      "action": "fixed",
-      "why": "The paper does not state the frozen VAE or the missing speed comparison as limitations. They are kept in one sentence labelled 'The atlas notes that'."
-     },
-     {
-      "finding": "limitations: 'authors note leaves room for improvement' unsupported",
-      "action": "fixed",
-      "why": "Replaced with what the paper says: hyperparameters were not tuned, were almost entirely retained from ADM, and were identical across sizes."
-     },
-     {
-      "finding": "limitations: appendix guidance sentence and scope",
-      "action": "fixed",
-      "why": "Stated the appendix finding that three-channel and four-channel guidance give similar FID after rescaling and that further study is left to future work. Added the class-conditional ImageNet scope with text-to-image left to future work."
-     },
-     {
-      "finding": "why_it_matters: 'obey the same compute-scaling relationship as language models' overstated",
-      "action": "fixed",
-      "why": "The paper only calls the trend consistent with language-model trends (Appendix C). Reworded as an analogy."
-     },
-     {
-      "finding": "idea: lists method steps and overreaches with 'rather than any architectural prior'",
-      "action": "fixed",
-      "why": "Now leads with the paper's claim that the U-Net inductive bias is not crucial and that scaling Gflops lowers FID, followed by the method step. Removed the overreaching phrase."
-     },
-     {
-      "finding": "orgs: missing Meta AI (FAIR) affiliation",
+      "finding": "SiT and SD3 / MMDiT are not mentioned in the paper",
       "action": "rejected",
-      "why": "The entry has no orgs field, and the required output schema has none. The paper's FAIR internship footnote therefore has nowhere to go, so I made no change."
+      "why": "Both are in the atlas paper list, and the rules allow naming such papers in why_it_matters when phrased as the atlas's view, which the entry already does."
+     },
+     {
+      "finding": "Limitations are methodology statements and omit the paper's stated scope",
+      "action": "fixed",
+      "why": "The paper has no limitations section. I led with the conclusion's future-work scope and the untested text-to-image use, kept the guidance-channel note the paper leaves to future work, and labelled the untuned hyperparameters and the VAE and wall-clock points as atlas observations."
+     },
+     {
+      "finding": "Block-comparison caveats are the atlas's observations but unlabelled",
+      "action": "fixed",
+      "why": "I labelled the caveat as an atlas note and cited Figure 5 and Section 5 for the Gflops differences."
      }
     ]
    },
@@ -94,49 +59,100 @@
     "verdict": "fix",
     "findings": [
      {
-      "field": "limitations",
-      "problem": "Check 5. The paper has no limitations section. The draft presents hyperparameter choices (no tuning of learning rate, warm-up, Adam betas, weight decay) as limitations. The paper states these as design choices, not concessions. The draft also omits caveats the paper does state: Gflops are a proxy and it says 'the golden complexity metric is still up for debate'; parameter counts are poor proxies; and FID is sensitive to implementation details, which is why ADM's TF evaluation suite was used.",
-      "suggestion": "Label the hyperparameter items as design choices, or move them out of 'limitations'. Add the paper's own caveats: 'the golden complexity metric is still up for debate as it frequently depends on particular application scenarios' and 'FID is known to be sensitive to small implementation details'. Mark 'no wall-clock comparison' explicitly as the atlas's observation.",
+      "field": "explained.method",
+      "problem": "Check 3 (mechanism). The draft says adaLN-Zero 'regresses per-block scale and shift parameters plus a residual-gating coefficient'. The paper says the block regresses dimension-wise parameters: 'Rather than directly learn dimension-wise scale and shift parameters γ and β, we regress them from the sum of the embedding vectors', and 'dimension-wise scaling parameters α'. 'Per-block' misstates what is regressed.",
+      "suggestion": "Say: adaLN-Zero regresses dimension-wise scale and shift (γ, β) and dimension-wise residual-scaling (α) from the summed timestep and class embedding, and initializes the MLP so α=0, making each block the identity at initialization.",
+      "severity": "error"
+     },
+     {
+      "field": "explained.idea",
+      "problem": "Check 4/2 (claim strength). The draft says 'so the U-Net inductive bias is not needed for diffusion models'. The paper says 'We show that the U-Net inductive bias is not crucial to the performance of diffusion models'. The draft's wording is stronger than the paper's claim, which is limited to the latent class-conditional ImageNet setting.",
+      "suggestion": "Use the paper's wording: 'the U-Net inductive bias is not crucial to diffusion performance; transformers can readily replace it', scoped to class-conditional ImageNet latent diffusion.",
       "severity": "nuance"
      },
      {
-      "field": "evidence",
-      "problem": "Check 5/2. 'The block comparison was not run at other scales' is an absence the atlas infers. The paper does not say this, but it is written as fact.",
-      "suggestion": "Label it as the atlas's observation, e.g. 'The paper reports the block comparison only at DiT-XL/2 (atlas observation).'",
+      "field": "explained.limitations",
+      "problem": "Check 5 (labelling). 'The experiments cover class-conditional ImageNet only' is presented as a limitation without being labelled as the atlas's observation, unlike the neighbouring sentences which are labelled. The paper does not concede it as a limitation, though it is accurate about scope.",
+      "suggestion": "Prefix with 'Atlas note:' or attribute it as scope: 'The paper's experiments are all class-conditional ImageNet (256 and 512), with no text-to-image results.'",
       "severity": "nuance"
      },
      {
-      "field": "evidence",
-      "problem": "Check 2c/d. The 512x512 guided result (FID 3.04) is at classifier-free guidance scale 1.50, which the draft omits. The 256 and 512 FIDs are both computed with 250 DDPM sampling steps, which the draft also omits. Both matter for comparability with the baselines.",
-      "suggestion": "Write 'DiT-XL/2 reaches FID 3.04 with classifier-free guidance at scale 1.50 (250 DDPM steps)'. Add the 250-step detail to the 256 result too.",
+      "field": "explained.before",
+      "problem": "Check 1 (framing). 'Almost universally used a convolutional U-Net' is close to the paper's 'de-facto choice', but the paper also notes concurrent attention-based DDPM work [24] and transformers already used in DDPMs for non-spatial data (CLIP embeddings in DALL·E 2). The draft omits these, which makes the 'no prior work' framing less precise.",
+      "suggestion": "Add: 'Concurrent work [Jabri et al.] introduced an attention-based DDPM architecture; transformers had also been used in DDPMs for non-spatial data such as CLIP image embeddings. The paper explores pure transformers for spatial image diffusion.'",
       "severity": "nuance"
      },
      {
-      "field": "why_it_matters",
-      "problem": "Check 6. SiT and SD3/MMDiT are not in the provided paper text. The 'in this atlas' framing is an atlas judgment, not a paper claim, but it is unsourced in this entry.",
-      "suggestion": "Keep it as explicitly atlas context, or drop the named follow-ups. The paper's own forward-looking statement is only that DiT 'could also be explored as a drop-in backbone for text-to-image models like DALL·E 2 and Stable Diffusion'.",
+      "field": "explained.method",
+      "problem": "Check 2d (caveat framing). 'all 12 configurations were trained with identical hyperparameters so that Gflops, not tuning, explains differences in FID' turns the paper's design choice into a causal claim. The paper says hyperparameters were identical and not tuned, and that Gflops is 'the key' based on correlation (Figure 8). It does not establish Gflops as the sole cause, and the same-Gflops, different-patch-size exception (XL/4 vs XL/2 after ~1e10 Gflops) is not mentioned here.",
+      "suggestion": "Say: 'all 12 configurations use identical hyperparameters (not tuned per model), and FID correlates strongly with Gflops; the paper notes that at equal training Gflops, configurations with different patch sizes still differ.'",
       "severity": "nuance"
-     },
+     }
+    ],
+    "notes": "Checked all numbers in evidence against Tables 2–6 and Appendix D: 19.47/25.21/26.14/35.24 block ablation, 9.62 unguided at 7M steps, 2.27 at cfg 1.50 with ft-EMA decoder, 2.46 with original decoder, 2.55 at 2.35M steps, 3.60 LDM-4-G, 12.03/3.04 at 512 vs ADM-G+ADM-U 3.85, 524.6 vs 2813 Gflops, 23.7 vs 25.9 FID-10K at 15.2 vs 80.7 Tflops. All match, and the draft carries the relevant caveats (block comparison confounded by Gflops, three-channel guidance, decoder choice, DDPM-only Gflops for U-Nets). No novelty claims in the draft are contradicted by the paper. No unsupported affiliations, release, or venue facts. The main issue is one mechanism misdescription (per-block vs dimension-wise regression) and some overstated or unlabelled phrasing. The 'In this atlas' SiT/SD3 cross-reference was not reported, per the rules."
+   }
+  },
+  {
+   "revision": {
+    "summary": "Replaces the UNet backbone of latent diffusion with a ViT-based transformer with modified blocks (adaLN-Zero) operating on latent patches, showing that sample quality improves with forward-pass Gflops as the transformer is scaled. The paper suggests DiT could be explored as a drop-in backbone for text-to-image models.",
+    "explained": {
+     "before": "Diffusion models, from Ho et al. onward, almost universally used a convolutional U-Net as the de-facto backbone, while transformers had replaced domain-specific architectures across language, vision, reinforcement learning and meta-learning. Dhariwal and Nichol had ablated U-Net design choices, but the high-level design of the U-Net from Ho et al. had largely remained intact.",
+     "problem": "It was unclear whether the UNet's convolutional inductive bias was actually necessary for diffusion models to work well, or whether it was simply the architecture nobody had gotten around to replacing.",
+     "idea": "FID improves with forward-pass compute, measured in Gflops, when the transformer is scaled, so the U-Net inductive bias is not needed for diffusion models. A ViT-based transformer with modified blocks (adaLN-Zero), operating on patchified latent tokens, can replace it.",
+     "method": "DiT operates on the latent space of a frozen, pretrained VAE, the same one used by Stable Diffusion, with 8x spatial downsampling. A 32x32x4 latent is patchified with patch size p in {2, 4, 8} into a sequence of T=(I/p)^2 tokens, then processed by a stack of transformer blocks that make small modifications to the standard ViT block to take conditioning. Timestep and class conditioning are injected through these blocks. Four conditioning mechanisms were compared on DiT-XL/2 with identical training hyperparameters, in-context conditioning, cross-attention, adaptive layer norm (adaLN), and adaLN-Zero, which regresses dimension-wise scale and shift parameters plus dimension-wise residual-scaling parameters from the sum of the timestep and class embeddings, and initializes the MLP so the residual scaling is zero, making each block the identity function at initialization. adaLN-Zero won and became the default block. Model size (DiT-S through DiT-XL, 12 to 28 layers) and patch size jointly control Gflops, and all 12 configurations were trained with identical hyperparameters so that Gflops, not tuning, explains differences in FID.",
+     "evidence": "On DiT-XL/2 only, without guidance and at 400K steps, adaLN-Zero reaches FID-50K 19.47 versus 25.21 for plain adaLN, 26.14 for cross-attention, and 35.24 for in-context conditioning. Atlas note: the block comparison uses only DiT-XL/2 (Figure 5), and the variants differ in Gflops (Section 5): cross-attention uses 137.6 Gflops, in-context 119.4, and adaLN and adaLN-Zero 118.6. The flagship DiT-XL/2 trained for 7M steps reaches FID 9.62 at 256x256 without guidance (Table 4 note: ft-MSE VAE decoder) and 2.27 with classifier-free guidance at scale 1.50, with guidance applied to only the first three latent channels. The 2.27 uses the ft-EMA VAE decoder; the original LDM decoder gives 2.46 (Table 5). At 2.35M steps the guided FID is 2.55. The 2.27 beats LDM-4-G's 3.60 at the same guidance scale and StyleGAN-XL's 2.30. At 512x512, trained for 3M steps, DiT-XL/2 reaches FID 12.03 unguided and 3.04 guided, ahead of the previous best of 3.85 from ADM-G with ADM-U, while using 524.6 Gflops against ADM-U's 2813 Gflops. Gflops for the U-Net baselines count only DDPM components (Table 6), and DiT counts exclude the VAE (Table 4 note). At 400K steps, FID-50K shows a strong negative correlation with model Gflops across the 12 variants, but models with equal training Gflops can still differ by patch size; for example XL/4 is outperformed by XL/2 after roughly 1e10 Gflops. On 400K-step models, DiT-XL/2 sampled with 128 steps beats DiT-L/2 sampled with 1000 steps on FID-10K (23.7 vs 25.9), while using 15.2 Tflops against 80.7.",
+     "limitations": "The conclusion says future work should continue to scale DiTs to larger models and token counts, and that DiT could be explored as a drop-in backbone for text-to-image models, so that use is untested here. The experiments cover class-conditional ImageNet only. Guidance was applied to only the first three of the four latent channels; the authors found this gives similar FID to four-channel guidance with an adjusted scale, and they leave it to future work to explore this further. The atlas notes that the training hyperparameters were almost entirely retained from ADM, held identical across all model sizes and patch sizes, and not tuned, which is a methodology choice rather than a conceded limitation. The atlas also notes that the paper relies on an off-the-shelf pretrained VAE and reports no wall-clock sampling speed comparison with U-Nets.",
+     "why_it_matters": "DiT shows FID improving with forward-pass Gflops (Figure 8), and the paper links its training-loss trend (Figure 13) to language-model scaling; this holds with a transformer backbone and no U-Net-specific inductive bias. In this atlas, DiT is read as a starting point for later transformer-backbone diffusion work such as SiT and SD3 / MMDiT."
+    },
+    "changes": [
      {
-      "field": "why_it_matters",
-      "problem": "Check 3. 'Holds with a generic transformer and no U-Net-specific inductive bias' overstates. DiT still uses patchify, sine-cosine positional embeddings and ViT block structure. The paper's claim is narrower: 'the U-Net inductive bias is not crucial'.",
-      "suggestion": "Replace with: 'the U-Net inductive bias is not crucial; DiT uses a standard ViT-style patch transformer with patchify and sine-cosine positional embeddings'.",
+      "finding": "explained.method: adaLN-Zero 'regresses per-block scale and shift parameters' misstates what is regressed.",
+      "action": "fixed",
+      "why": "The paper says it regresses dimension-wise scale and shift (γ, β) and dimension-wise scaling α from the sum of the timestep and class embeddings, and initializes the MLP to output zero for α so the block starts as the identity. The method now says this."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "idea",
+      "problem": "Check 2/3 (claim strength): the paper says it shows the U-Net inductive bias 'is not crucial' to diffusion performance. The draft says the bias 'is not needed'. That is a stronger claim than the paper makes.",
+      "suggestion": "Use the paper's wording: 'the paper argues the U-Net inductive bias is not crucial to diffusion performance, and a transformer can replace it.'",
       "severity": "nuance"
      },
      {
       "field": "method",
-      "problem": "Check 2/3. 'so that Gflops, not tuning, explains differences in FID' states a causal conclusion more strongly than the paper. The paper reports a strong negative correlation and notes that patch size changes FID at equal Gflops (XL/4 vs XL/2 after roughly 1e10 Gflops). The draft's own evidence section acknowledges this.",
-      "suggestion": "Use the paper's wording: 'identical hyperparameters across sizes and patch sizes; FID shows a strong negative correlation with Gflops, though patch size affects performance beyond Gflops'.",
+      "problem": "Check 4/2 (inference presented as fact): the paper says training hyperparameters are identical across sizes and patch sizes and that it did not tune them. The draft adds that this makes 'Gflops, not tuning, explains differences in FID.' That causal reading is the atlas's inference, not a stated result.",
+      "suggestion": "Say: 'All 12 configurations use identical hyperparameters (none tuned), so the paper attributes FID differences to model Gflops.' Or mark the causal reading as the atlas's interpretation.",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2(d): the 512x512 guided number 3.04 is the cfg=1.50 row of Table 3. The draft gives '3.04 guided' with no guidance scale, while the same paragraph's 256 numbers are scale-specific. Readers could take it as an arbitrary setting.",
+      "suggestion": "Write 'DiT-XL/2-G (cfg=1.50) reaches FID 3.04 at 512x512 (Table 3)'.",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2(b)/(c): the claim 'XL/4 is outperformed by XL/2 after roughly 1e10 Gflops' comes from Figure 9, which plots FID against total training compute, not from the 400K-step comparison it is placed after. The draft merges the two settings.",
+      "suggestion": "Move the 1e10 training-compute statement to a separate sentence attributed to Figure 9 (FID vs. total training compute), and keep the 400K-step correlation as its own statement.",
       "severity": "nuance"
      },
      {
       "field": "problem",
-      "problem": "Check 4/1. The framing 'or whether it was simply the architecture nobody had gotten around to replacing' is the atlas's rhetorical gloss, not the paper's stated motivation. The paper's stated aim is to 'demystify the significance of architectural choices' and show the U-Net bias is not crucial.",
-      "suggestion": "Use the paper's motivation: 'to demystify the significance of architectural choices in diffusion models and offer empirical baselines'.",
+      "problem": "Check 1/2 (framing beyond the paper): the paper says it aims to 'demystify the significance of architectural choices' and shows the U-Net bias is not crucial. The second clause in the draft, that the U-Net may have been 'simply the architecture nobody had gotten around to replacing', is the atlas's framing, not the paper's stated problem.",
+      "suggestion": "Restate the problem as the paper does: whether architectural choices, especially the U-Net's inductive bias, matter for diffusion models, given the trend toward transformers across domains.",
+      "severity": "nuance"
+     },
+     {
+      "field": "before",
+      "problem": "Check 1 (strength of wording): 'almost universally used a convolutional U-Net' is stronger than the paper's 'de-facto choice of backbone architecture'. The paper also names exceptions such as the concurrent attention-based DDPM architecture (Jabri et al.).",
+      "suggestion": "Use 'the de-facto choice' wording, and note the concurrent attention-based DDPM work [24] that the paper cites.",
       "severity": "nuance"
      }
     ],
-    "notes": "I checked every number in the draft against Tables 2, 3, 4 and 6, the Section 5.2 FID-10K and Tflops figures, and the Appendix A guidance-channel note. All match the paper, including the variant names, baselines, Gflops, and the 3-channel guidance caveat. The mechanism descriptions are correct: the VAE is frozen, the latent is 32x32x4, p is in {2,4,8}, and adaLN-Zero regresses alpha, gamma and beta and initializes to identity. No novelty claims conflict with the paper. I found no errors (severity error). The findings are caveat completeness, labeling of the atlas's own observations, and a few unsourced or overstated framings. The main fix is in the limitations field, where hyperparameter choices are presented as limitations and the paper's own complexity-metric and FID-sensitivity caveats are omitted."
+    "notes": "I checked every number in the evidence field against Tables 2, 3, 4, 5 and 6 and the text. All of them match: the 400K-step block ablation (19.47/25.21/26.14/35.24), FID 9.62 (ft-MSE), 2.27 (ft-EMA, cfg=1.5, 3-channel guidance), original decoder 2.46, 2.35M-step 2.55, LDM-4-G 3.60, StyleGAN-XL 2.30, 512 results 12.03 and 3.04 against 3.85, 524.6 vs 2813 Gflops, and FID-10K 23.7 vs 25.9 at 15.2 vs 80.7 Tflops. The mechanisms (frozen VAE, 8x downsampling, 32x32x4 latent, patch sizes, adaLN-Zero zero-init, and the default block choice) are all correct. The limitations are grounded in the conclusion and the Appendix B guidance-channel note. I found no factual errors, only overstatements and blended settings, so the verdict is fix rather than reject. The paper is in scope."
    }
   }
  ],
@@ -144,45 +160,39 @@
  "outcome": "written",
  "left": [
   {
-   "field": "limitations",
-   "problem": "Check 5. The paper has no limitations section. The draft presents hyperparameter choices (no tuning of learning rate, warm-up, Adam betas, weight decay) as limitations. The paper states these as design choices, not concessions. The draft also omits caveats the paper does state: Gflops are a proxy and it says 'the golden complexity metric is still up for debate'; parameter counts are poor proxies; and FID is sensitive to implementation details, which is why ADM's TF evaluation suite was used.",
-   "suggestion": "Label the hyperparameter items as design choices, or move them out of 'limitations'. Add the paper's own caveats: 'the golden complexity metric is still up for debate as it frequently depends on particular application scenarios' and 'FID is known to be sensitive to small implementation details'. Mark 'no wall-clock comparison' explicitly as the atlas's observation.",
-   "severity": "nuance"
-  },
-  {
-   "field": "evidence",
-   "problem": "Check 5/2. 'The block comparison was not run at other scales' is an absence the atlas infers. The paper does not say this, but it is written as fact.",
-   "suggestion": "Label it as the atlas's observation, e.g. 'The paper reports the block comparison only at DiT-XL/2 (atlas observation).'",
-   "severity": "nuance"
-  },
-  {
-   "field": "evidence",
-   "problem": "Check 2c/d. The 512x512 guided result (FID 3.04) is at classifier-free guidance scale 1.50, which the draft omits. The 256 and 512 FIDs are both computed with 250 DDPM sampling steps, which the draft also omits. Both matter for comparability with the baselines.",
-   "suggestion": "Write 'DiT-XL/2 reaches FID 3.04 with classifier-free guidance at scale 1.50 (250 DDPM steps)'. Add the 250-step detail to the 256 result too.",
-   "severity": "nuance"
-  },
-  {
-   "field": "why_it_matters",
-   "problem": "Check 6. SiT and SD3/MMDiT are not in the provided paper text. The 'in this atlas' framing is an atlas judgment, not a paper claim, but it is unsourced in this entry.",
-   "suggestion": "Keep it as explicitly atlas context, or drop the named follow-ups. The paper's own forward-looking statement is only that DiT 'could also be explored as a drop-in backbone for text-to-image models like DALL·E 2 and Stable Diffusion'.",
-   "severity": "nuance"
-  },
-  {
-   "field": "why_it_matters",
-   "problem": "Check 3. 'Holds with a generic transformer and no U-Net-specific inductive bias' overstates. DiT still uses patchify, sine-cosine positional embeddings and ViT block structure. The paper's claim is narrower: 'the U-Net inductive bias is not crucial'.",
-   "suggestion": "Replace with: 'the U-Net inductive bias is not crucial; DiT uses a standard ViT-style patch transformer with patchify and sine-cosine positional embeddings'.",
+   "field": "idea",
+   "problem": "Check 2/3 (claim strength): the paper says it shows the U-Net inductive bias 'is not crucial' to diffusion performance. The draft says the bias 'is not needed'. That is a stronger claim than the paper makes.",
+   "suggestion": "Use the paper's wording: 'the paper argues the U-Net inductive bias is not crucial to diffusion performance, and a transformer can replace it.'",
    "severity": "nuance"
   },
   {
    "field": "method",
-   "problem": "Check 2/3. 'so that Gflops, not tuning, explains differences in FID' states a causal conclusion more strongly than the paper. The paper reports a strong negative correlation and notes that patch size changes FID at equal Gflops (XL/4 vs XL/2 after roughly 1e10 Gflops). The draft's own evidence section acknowledges this.",
-   "suggestion": "Use the paper's wording: 'identical hyperparameters across sizes and patch sizes; FID shows a strong negative correlation with Gflops, though patch size affects performance beyond Gflops'.",
+   "problem": "Check 4/2 (inference presented as fact): the paper says training hyperparameters are identical across sizes and patch sizes and that it did not tune them. The draft adds that this makes 'Gflops, not tuning, explains differences in FID.' That causal reading is the atlas's inference, not a stated result.",
+   "suggestion": "Say: 'All 12 configurations use identical hyperparameters (none tuned), so the paper attributes FID differences to model Gflops.' Or mark the causal reading as the atlas's interpretation.",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "Check 2(d): the 512x512 guided number 3.04 is the cfg=1.50 row of Table 3. The draft gives '3.04 guided' with no guidance scale, while the same paragraph's 256 numbers are scale-specific. Readers could take it as an arbitrary setting.",
+   "suggestion": "Write 'DiT-XL/2-G (cfg=1.50) reaches FID 3.04 at 512x512 (Table 3)'.",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "Check 2(b)/(c): the claim 'XL/4 is outperformed by XL/2 after roughly 1e10 Gflops' comes from Figure 9, which plots FID against total training compute, not from the 400K-step comparison it is placed after. The draft merges the two settings.",
+   "suggestion": "Move the 1e10 training-compute statement to a separate sentence attributed to Figure 9 (FID vs. total training compute), and keep the 400K-step correlation as its own statement.",
    "severity": "nuance"
   },
   {
    "field": "problem",
-   "problem": "Check 4/1. The framing 'or whether it was simply the architecture nobody had gotten around to replacing' is the atlas's rhetorical gloss, not the paper's stated motivation. The paper's stated aim is to 'demystify the significance of architectural choices' and show the U-Net bias is not crucial.",
-   "suggestion": "Use the paper's motivation: 'to demystify the significance of architectural choices in diffusion models and offer empirical baselines'.",
+   "problem": "Check 1/2 (framing beyond the paper): the paper says it aims to 'demystify the significance of architectural choices' and shows the U-Net bias is not crucial. The second clause in the draft, that the U-Net may have been 'simply the architecture nobody had gotten around to replacing', is the atlas's framing, not the paper's stated problem.",
+   "suggestion": "Restate the problem as the paper does: whether architectural choices, especially the U-Net's inductive bias, matter for diffusion models, given the trend toward transformers across domains.",
+   "severity": "nuance"
+  },
+  {
+   "field": "before",
+   "problem": "Check 1 (strength of wording): 'almost universally used a convolutional U-Net' is stronger than the paper's 'de-facto choice of backbone architecture'. The paper also names exceptions such as the concurrent attention-based DDPM architecture (Jabri et al.).",
+   "suggestion": "Use 'the de-facto choice' wording, and note the concurrent attention-based DDPM work [24] that the paper cites.",
    "severity": "nuance"
   }
  ],

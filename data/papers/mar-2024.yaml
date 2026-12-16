@@ -37,9 +37,9 @@ status:
   code: released
   weights: none
   verified: true
-  verified_on: '2026-12-12'
+  verified_on: '2026-12-16'
   added_on: '2026-09-09'
-  verified_by: 'audit 2026-12-12: sonnet revised from full text, haiku re-checked'
+  verified_by: 'audit 2026-12-16: sonnet revised from full text, haiku re-checked'
 summary: 'Shows vector quantization is not required for autoregressive image generation: predict continuous
   per-token vectors and score them with a small conditional diffusion loss instead of a softmax over a
   discrete codebook, removing vector quantization so the tokenizer no longer adds quantization error,
@@ -49,10 +49,12 @@ explanation: null
 lines:
 - line-continuous-tokens
 explained:
-  before: Autoregressive image generators followed language modeling by quantizing images into discrete
-    tokens with a VQ tokenizer, scored with categorical cross-entropy over a finite vocabulary. That discrete
-    tokenizer was hard to train and reconstructed images worse than a continuous VAE, with the VQ-16 tokenizer
-    reaching reconstruction FID 5.87 against 1.43 for the continuous KL-16 tokenizer.
+  before: Most autoregressive image generators followed language modeling by quantizing images into discrete
+    tokens with a VQ tokenizer, scored with categorical cross-entropy over a finite vocabulary; earlier
+    autoregressive models operated on sequences of pixels, and GIVT had already modeled continuous tokens
+    with a Gaussian mixture head whose pre-defined number of mixtures can limit the distributions it represents.
+    The discrete tokenizer was hard to train and reconstructed images worse than a continuous VAE, with
+    the VQ-16 tokenizer reaching reconstruction FID 5.87 against 1.43 for the continuous KL-16 tokenizer.
   problem: Discreteness was treated as necessary for autoregressive modeling because categorical cross-entropy
     needs a finite vocabulary, but autoregression only requires modeling how tokens depend on each other
     in some order, not that each token's own value be categorical.
@@ -60,16 +62,21 @@ explained:
     each token's continuous distribution conditioned on the transformer's output vector. This Diffusion
     Loss lets autoregressive and masked-autoregressive transformers operate directly on continuous-valued
     tokens.
-  method: Images are encoded into continuous per-token latents by an off-the-shelf KL-16 VAE, giving a
-    16 by 16 grid of tokens for a 256px image with no vector quantization anywhere. A causal AR or bidirectional
-    MAR transformer consumes these tokens and outputs a per-position conditioning vector z; a separate
-    small denoising MLP, three residual blocks of width 1024 by default, takes z and predicts the noise
-    added to that token's clean latent under a standard epsilon-prediction diffusion loss, trained on
-    a 1000-step noise schedule with the timestep sampled four times per image. At inference each token
-    is drawn by running 100 reverse diffusion steps through this MLP conditioned on z. The MAR variant
-    predicts random subsets of masked tokens per step, generating an image in about 64 steps instead of
-    one token at a time, which the authors describe as a general form of autoregression, next set-of-tokens
-    prediction.
+  method: Images are encoded into continuous per-token latents by a KL-16 tokenizer, giving a 16 by 16
+    grid of tokens for a 256px image with no vector quantization anywhere. The LDM KL-16 tokenizer is
+    used for the Table 1 comparison, and a KL-16 tokenizer retrained by the authors on ImageNet is used
+    for the later explorations. A causal AR or bidirectional MAR transformer consumes these tokens and
+    outputs a per-position conditioning vector z; a separate small denoising MLP, three residual blocks
+    of width 1024 by default, takes z and predicts the noise added to that token's clean latent under
+    a standard epsilon-prediction diffusion loss, trained on a 1000-step noise schedule with the timestep
+    sampled four times per image. At inference each token is drawn by running 100 reverse diffusion steps
+    through this MLP conditioned on z. The MAR variant predicts random subsets of masked tokens per step,
+    generating an image in 64 autoregressive steps by default instead of one token at a time, which the
+    authors describe as a general form of autoregression, next set-of-tokens prediction. Because MAR uses
+    bidirectional attention, it cannot use the key-value cache of causal attention; Section 3.4 presents
+    this as a compromise, offset by generating multiple tokens per step. The best system-level results
+    (Table 3) use 800 epochs, 256 autoregressive steps, and a denoising MLP of 6, 8, or 12 blocks for
+    MAR-B, -L, and -H; the 1.55 FID of MAR-H comes from that setting.
   evidence: On ImageNet 256x256 at 800 epochs with classifier-free guidance, MAR-B (208M params) reaches
     FID 2.31, MAR-L (479M) reaches FID 1.78, and MAR-H (943M) reaches FID 1.55, with Inception Score up
     to 303.7 (Table 3). Without guidance the same three models score FID 3.48, 2.60, and 2.35. At 512x512,
@@ -78,17 +85,18 @@ explained:
     on the discrete VQ-16 tokenizer gives FID 8.79 without guidance, while Diffusion Loss on the continuous
     KL-16 tokenizer gives 3.50; the paper attributes this gain both to KL-16's smaller compression loss
     and to diffusion modeling distributions more effectively than categorical ones. With the same VQ-16
-    tokenizer, Diffusion Loss gives 7.82 against 8.79 (Table 2), a smaller gain. The paper reports a speed/accuracy
-    trade-off curve (Figure 7) on one A100 at batch size 256, where MAR-L is more accurate and faster
-    than DiT-XL/2; the paper states MAR generates at under 0.3 seconds per image with FID under 2.0.
+    tokenizer, Diffusion Loss gives 7.82 (Table 2) against 8.79 for cross-entropy (Table 1), a smaller
+    gain. As a baseline, an MAR model trained with L2 loss, whose only randomness is the generation order
+    so that the prediction at each location is deterministic for a given order, reaches FID above 100
+    (Appendix D.3). The paper reports a speed/accuracy trade-off curve (Figure 7) on one A100 at batch
+    size 256, where MAR-L is more accurate and faster than DiT-XL/2; the paper reports under 0.3 seconds
+    per image with FID under 2.0, which holds with classifier-free guidance (without guidance the FID
+    is 2.35 to 3.48 across sizes).
   limitations: The authors concede generation quality is bounded by the off-the-shelf tokenizer, which
     they leave unmodified, and state that pre-training better tokenizers is beyond the paper's scope.
     Generated images show noticeable artifacts, which they note is common for methods trained only on
-    ImageNet. MAR forfeits the key-value caching that speeds causal AR inference because it uses bidirectional
-    attention, compensating by predicting multiple tokens per step instead. Evaluation is limited to ImageNet
-    given compute constraints, and the authors say further validation is needed for other domains. Separately,
-    Appendix D.3 reports that an MAR model trained with L2 loss gets an FID above 100; the paper notes
-    L2 prediction is deterministic per location for a given order, so it cannot produce diverse samples.
+    ImageNet. Evaluation is limited to ImageNet given compute constraints, and the authors say further
+    validation is needed for other domains.
   why_it_matters: The paper decouples two problems that latent diffusion conflates by using autoregression
     to model how tokens depend on each other and a small diffusion head to model each token's own distribution.
     Removing the VQ tokenizer as a bottleneck opens continuous-valued autoregression as a path competitive

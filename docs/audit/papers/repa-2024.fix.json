@@ -1,72 +1,52 @@
 {
  "paper": "repa-2024",
  "tier": "landmark",
- "started": "2026-12-12T13:47:10+00:00",
+ "started": "2026-12-16T13:17:07+00:00",
  "revise_model": "sonnet",
  "check_model": "haiku",
  "rounds": [
   {
    "revision": {
-    "summary": "Adds a simple auxiliary loss that aligns a diffusion transformer's intermediate hidden states to a frozen DINOv2's patch features during training. Speeds up SiT-XL training by over 17.5x (without classifier-free guidance) and reaches FID 1.42 with classifier-free guidance and a guidance interval.",
+    "summary": "Adds a simple auxiliary loss that aligns a diffusion transformer's intermediate hidden states to a pretrained DINOv2's patch features during training. Speeds up SiT-XL training by over 17.5x (without classifier-free guidance) and reaches FID 1.42 with classifier-free guidance and a guidance interval.",
     "explained": {
      "before": "Diffusion transformers were known to develop discriminative structure inside their hidden states as a side effect of denoising, but that structure lagged well behind what dedicated self-supervised encoders like DINOv2 learn, and training relied on the model discovering it unaided.",
      "problem": "A central bottleneck in training large diffusion transformers is that they must learn good internal representations on their own, purely from the denoising objective, and this is slow and produces weaker representations than self-supervised pretraining does.",
-     "idea": "Do not make the diffusion transformer discover useful representations by itself. Align its intermediate hidden states directly to the clean-image features of a frozen, pretrained self-supervised encoder, as an auxiliary loss during ordinary diffusion training.",
-     "method": "A REPA loss maximizes patch-wise similarity between a frozen DINOv2's features on the clean image and a projected version of the diffusion transformer's hidden states at an early layer, typically the eighth of the network. The similarity is negative cosine similarity in the final setting; NT-Xent was tested in ablations. A three-layer MLP with SiLU activations projects the hidden states before comparison, and it is used only in training. This alignment loss is added to the ordinary velocity or diffusion loss with a coefficient of 0.5. The diffusion transformer and the projection head are trained; the DINOv2 encoder is frozen, and the paper does not fine-tune encoders. The transformer's architecture is otherwise unchanged.",
-     "evidence": "On SiT-XL/2 at 400K iterations without classifier-free guidance, REPA brings FID from 17.2 to 7.9. This is already better than the vanilla SiT-XL/2 at 7M iterations (FID 8.3), an over 17.5x speedup in steps. With classifier-free guidance alone, SiT-XL/2 plus REPA reaches FID 1.80 (800 epochs, w=1.35). Adding the guidance-interval schedule of Kynkäänniemi et al. gives FID 1.42, which the paper reports as state of the art and marks as using extra CFG scheduling. In a SiT-L/2, 400K-iteration ablation, DINOv2-L (FID 10.0) and SigLIP-L (10.2) are the strongest targets. CLIP-L (11.0), I-JEPA-H (11.6), DINO-B and MoCov3-L (11.9) and MAE-L (12.5) are worse. The paper notes that the DINOv2 variants differ only marginally. Aligning only the first 8 of the transformer's layers is sufficient and later layers give diminishing returns, and the loss weight is robust across 0.25 to 1.0 with saturation past 0.5.",
+     "idea": "Do not make the diffusion transformer discover useful representations by itself. Align its intermediate hidden states directly to the clean-image features of a pretrained self-supervised encoder, as an auxiliary loss during ordinary diffusion training.",
+     "method": "A REPA loss maximizes patch-wise similarity between a pretrained DINOv2's features on the clean image and a projected version of the diffusion transformer's hidden states at an early layer, typically the eighth of the network for the L and XL models (the fourth for the B/2 model, Appendix G and Table 7). The similarity is negative cosine similarity in the final setting; NT-Xent was tested in ablations. A three-layer MLP with SiLU activations projects the hidden states before comparison, and it is used only in training. This alignment loss is added to the ordinary velocity or diffusion loss with a coefficient of 0.5. The alignment loss is defined over the parameters of the diffusion transformer and the projection head, and the pretrained encoder supplies the targets. The paper does not explicitly describe the encoder as frozen, and it says it does not fine-tune encoders such as CLIP and SigLIP on ImageNet, to avoid data leakage. The default encoder for the SiT-XL/2 results is DINOv2-B (Table 7), while the component ablation uses DINOv2-L. The transformer's architecture is otherwise unchanged.",
+     "evidence": "On SiT-XL/2 with DINOv2-B targets, cosine-similarity loss, alignment at layer 8 and a coefficient of 0.5 (Table 7), at 400K iterations without classifier-free guidance, REPA brings FID from 17.2 to 7.9 (Table 3). This is already better than the vanilla SiT-XL/2 at 7M iterations (FID 8.3), an over 17.5x speedup in steps. With classifier-free guidance alone, SiT-XL/2 plus REPA reaches FID 1.80 (800 epochs, w=1.35). Adding the guidance-interval schedule of Kynkäänniemi et al. gives FID 1.42, which the paper reports as state of the art and marks as using extra CFG scheduling. In a SiT-L/2, 400K-iteration ablation, DINOv2-B (FID 9.7) and DINOv2-g (9.8) give the lowest FID, followed by DINOv2-L (10.0) and SigLIP-L (10.2). CLIP-L (11.0), I-JEPA-H (11.6), DINO-B and MoCov3-L (11.9) and MAE-L (12.5) are worse. The paper notes that the DINOv2 variants differ only marginally. Aligning only the first few layers (8, or 6 in the ablation) is sufficient, while aligning deeper layers (10 to 16) steadily worsens FID (10.5 to 12.1 versus 10.0 at layer 8). In a separate SiT-XL/2 ablation at 400K iterations (Table 5), the loss weight is robust across 0.25 to 1.0 with saturation past 0.5.",
      "limitations": "The paper's appendix lists open directions. Why applying REPA to layer 8 works better than later layers is not fully analyzed. The work focuses on latent diffusion in the image domain, and pixel-level diffusion, video and other domains are left to future work. There is no theoretical analysis of why REPA works. Time-varying REPA, which would weight the loss by the noise schedule, is unexplored. The atlas notes that the method depends on an external pretrained encoder rather than learning representations from scratch.",
      "why_it_matters": "The paper reports that aligning hidden states to DINOv2 reduces the linear-probing semantic gap and speeds up training, and it hypothesizes that having the diffusion model learn representations on its own is a bottleneck. This frames representation quality as something to supervise directly rather than a byproduct. In this atlas, VA-VAE and REPA-E are read as carrying the same alignment idea into tokenizer training."
     },
     "changes": [
      {
-      "finding": "Summary cites RAE re-reading the paper, which the paper never mentions.",
+      "finding": "orgs: Google listed, Korea University and Scaled Foundations missing",
       "action": "fixed",
-      "why": "The paper does not mention RAE; removed the clause and kept the paper's own headline results with the CFG caveat."
+      "why": "The paper lists KAIST, Korea University, Scaled Foundations and New York University. Google appears only as an acknowledged TRC compute grant. The orgs field is not part of the entry I was given or the output I return, so the corrected list is [\"KAIST\", \"Korea University\", \"Scaled Foundations\", \"NYU\"] and needs to be applied where that field lives."
      },
      {
-      "finding": "Orgs field lists Google, which is not in the paper's affiliations.",
+      "finding": "why_it_matters: VA-VAE and REPA-E claim is not in the paper",
       "action": "rejected",
-      "why": "The entry I return has no orgs field, so there is nothing to change here. The paper's affiliations are KAIST, Korea University, Scaled Foundations and NYU."
+      "why": "Influence claims are allowed in why_it_matters when phrased as the atlas's view and limited to papers in the atlas list. The sentence begins 'In this atlas,' and both VA-VAE and REPA-E are in the atlas list. It does not need to be in the paper, so I kept it word for word."
      },
      {
-      "finding": "Section tag \"rae\" is unsupported by the paper.",
-      "action": "rejected",
-      "why": "The entry has no sections field to edit; the RAE link has been removed from the summary."
-     },
-     {
-      "finding": "1.42 FID presented without the guidance-interval caveat.",
+      "finding": "method: alignment depth omits layer 4 for the base model",
       "action": "fixed",
-      "why": "Table 4 marks 1.42 as using extra CFG scheduling; added the 1.80 CFG-only result (800 epochs, w=1.35)."
+      "why": "Table 7 and Appendix G use alignment depth 4 for SiT-B and 8 for SiT-L and SiT-XL. The method text now says layer 8 for L and XL and layer 4 for B/2."
      },
      {
-      "finding": "\"Matches\" the 7M FID understates the paper's wording.",
+      "finding": "method: the paper does not state the encoder is frozen, and the encoder variant is not named",
       "action": "fixed",
-      "why": "The paper says 7.9 at 400K already exceeds vanilla SiT-XL/2 at 7M (8.3); the wording now says this."
+      "why": "The paper calls the encoder pretrained and defines the REPA loss over the transformer and projection head parameters only. It never uses the word frozen. Its no-fine-tuning remark concerns ImageNet data leakage for CLIP and SigLIP. I removed 'frozen' from the method, idea and summary and stated what the paper says. I also named DINOv2-B as the SiT-XL/2 default (Table 7) and DINOv2-L as the ablation encoder."
      },
      {
-      "finding": "Encoder ablation says \"clearly outperform\" and omits the SiT-L/2 setting.",
+      "finding": "evidence: SiT-XL/2 17.2 to 7.9 lacks encoder and setting, and the lambda sweep model is unclear",
       "action": "fixed",
-      "why": "Table 2 is SiT-L/2 at 400K with gaps of about 1 FID point, and SigLIP-L is close to DINOv2; rewrote with exact numbers and setting."
+      "why": "Table 3 gives 17.2 and 7.9 at 400K without CFG, and Table 7 gives DINOv2-B, cosine similarity, depth 8 and lambda 0.5 for SiT-XL. Table 5 is a SiT-XL/2 400K sweep. I added these settings and marked the lambda sweep as a separate SiT-XL/2 ablation."
      },
      {
-      "finding": "Limitation claims the authors concede representations stay significantly inferior to DINOv2 after alignment.",
+      "finding": "sections: tagged 'rae', which the paper never mentions",
       "action": "fixed",
-      "why": "That concession applies to the vanilla model; Figure 3(a) says REPA significantly reduces the gap. Replaced with the Appendix M limitations."
-     },
-     {
-      "finding": "Encoder dependence and lack of theory are atlas observations presented as paper concessions.",
-      "action": "fixed",
-      "why": "The paper lists lack of theory as future work, so that stays. Encoder dependence is now labelled as the atlas's observation, and the paper's own limitations were added."
-     },
-     {
-      "finding": "why_it_matters has an unsupported VA-VAE/REPA-E claim and overclaims that the gap is fixed.",
-      "action": "fixed",
-      "why": "Removed the overclaims and reworded to the paper's reported reduction and hypothesis. Kept VA-VAE and REPA-E only as an explicit atlas view, since both are atlas papers and the rules allow this in why_it_matters."
-     },
-     {
-      "finding": "Method skips the NT-Xent option and claims the encoder is discarded at inference.",
-      "action": "fixed",
-      "why": "Added that NT-Xent was tested, that the MLP is training-only, and that the encoder is frozen with no fine-tuning. Dropped the unstated inference claim and noted the projection head is also trained."
+      "why": "The paper does not discuss representation autoencoders, so the tag is unsupported. The sections field is not part of the entry I was given or the output I return, so the tag should be removed there, leaving a generation or representation-alignment tag."
      }
     ]
    },
@@ -75,108 +55,59 @@
     "findings": [
      {
       "field": "evidence",
-      "problem": "Check 2c (baseline/comparison set). The draft says DINOv2-L (FID 10.0) and SigLIP-L (10.2) are the strongest targets in the SiT-L/2 400K ablation. Table 2 shows DINOv2-B at 9.7 and DINOv2-g at 9.8, both better than DINOv2-L. The best targets are therefore DINOv2-B and DINOv2-g, and the draft omits them.",
-      "suggestion": "Replace with: in the SiT-L/2 400K ablation, DINOv2-B (FID 9.7) and DINOv2-g (9.8) give the lowest FID, followed by DINOv2-L (10.0) and SigLIP-L (10.2); CLIP-L (11.0), I-JEPA-H (11.6), DINO-B and MoCov3-L (11.9) and MAE-L (12.5) are worse. The paper says the DINOv2 variants differ only marginally.",
-      "severity": "error"
+      "problem": "Check 2c/d: the classifier-free guidance result (FID 1.80) is given with no baseline in the same setting. The paper's comparison is against vanilla SiT-XL/2 at 1400 epochs with FID 2.06 (w=1.5). The 1.42 result also omits its guidance scale (w=1.80 with interval [0, 0.7], Table 10) and its 4M-iteration training length, so the reader cannot tell what 1.42 is compared against.",
+      "suggestion": "Add the baseline: 'SiT-XL/2 at 1400 epochs reaches FID 2.06 (w=1.5); with REPA at 800 epochs, FID 1.80 at w=1.35 (Table 4).' For 1.42, state 'w=1.80 with guidance interval [0, 0.7], applied to the 4M-iteration REPA model (Table 10).'",
+      "severity": "nuance"
      },
      {
       "field": "evidence",
-      "problem": "Check 3 (mechanism direction). The draft says later layers 'give diminishing returns'. Table 2 shows FID rising as alignment moves deeper (layer 10: 10.5, 12: 11.2, 14: 11.6, 16: 12.1 vs 10.0 at layer 8). Deeper alignment makes generation worse, not merely less improved.",
-      "suggestion": "Say: aligning only the first few layers (8, or 6 in the ablation) is sufficient; aligning deeper layers (10 to 16) monotonically worsens FID (10.5 to 12.1 vs 10.0 at layer 8).",
-      "severity": "error"
-     },
-     {
-      "field": "why_it_matters",
-      "problem": "Check 6 (unsupported facts). The claim that VA-VAE and REPA-E 'carry the same alignment idea into tokenizer training' is not in the provided paper text. The paper never mentions VA-VAE or REPA-E.",
-      "suggestion": "Remove the sentence, or move it into a clearly labelled atlas cross-reference outside the paper-derived fields. Do not attribute it to the paper.",
-      "severity": "error"
+      "problem": "Check 2d: the paper says all metrics use the SDE Euler-Maruyama sampler with NFE=250 and 50,000 samples. The draft reports the 17.2 vs 7.9 and 8.3 vs 7.9 comparisons without naming this sampler setting, which is the condition under which the paper's comparisons hold.",
+      "suggestion": "Add the setting: 'All metrics use the SDE Euler-Maruyama sampler with NFE=250 and 50K samples, without classifier-free guidance (Table 2 caption, Table 3).'",
+      "severity": "nuance"
      },
      {
       "field": "summary",
-      "problem": "Check 2d (caveat). The 1.42 FID is presented without its caveats. The paper marks it with an asterisk as using extra CFG scheduling (guidance interval [0,0.7] with w=1.80), and it is reached at 4M iterations, not 800 epochs alone. The summary states it as a plain result.",
-      "suggestion": "Say: with CFG and a guidance interval (extra CFG scheduling, marked with * in the paper), FID reaches 1.42 at 4M iterations; the plain CFG result at 800 epochs is 1.80.",
+      "problem": "The summary ties the method to 'a pretrained DINOv2's patch features'. The paper's abstract and Section 4.4 present the method as general over external visual encoders, and Figure 8 shows MAE and MoCov3 targets also work. DINOv2 is the default target, not the defining one.",
+      "suggestion": "Reword to something like 'aligns... with clean-image features from a pretrained self-supervised encoder (DINOv2 by default; MAE, MoCov3 and others also tested).'",
       "severity": "nuance"
      },
      {
-      "field": "evidence",
-      "problem": "Check 2d (iteration count). The 1.80 result is cited as '800 epochs, w=1.35' without its training length. Appendix G Table 9 gives it at 4M iterations, which the draft should state so it is not confused with the 400K ablation numbers.",
-      "suggestion": "Add: FID 1.80 at 800 epochs (4M iterations), w=1.35.",
-      "severity": "nuance"
-     },
-     {
-      "field": "method",
-      "problem": "Check 3 (frozen vs trained). The paper never explicitly says the DINOv2 encoder is frozen. It says only that encoders are not fine-tuned with ImageNet and that pretrained checkpoints are used. 'Frozen' is a reasonable reading, but it is stated as the paper's fact.",
-      "suggestion": "Hedge: the pretrained encoder provides fixed targets (the paper uses its official checkpoints and does not describe fine-tuning it); the diffusion transformer and projection MLP are trained.",
+      "field": "before",
+      "problem": "The phrase 'as a side effect of denoising' is the draft's framing, not the paper's. The paper says diffusion models 'learn discriminative features in their hidden states' and cites Xiang et al. (2023), without calling it a side effect.",
+      "suggestion": "Use the paper's wording: 'Diffusion transformers learn discriminative features in their hidden states (Xiang et al., 2023), but these lag behind dedicated self-supervised encoders such as DINOv2.'",
       "severity": "nuance"
      }
     ],
-    "notes": "Most numbers check out against Tables 2, 3, 4, 5, 9 and 10: 17.2 to 7.9 at 400K, 8.3 at 7M, the 17.5x ratio, 1.80 at w=1.35, 1.42 with guidance interval, lambda=0.5, 8-layer alignment, and the 3-layer SiLU MLP used only in training. Limitations are supported by Appendix M. The main errors are the wrong 'strongest targets' in the encoder ablation (DINOv2-B and -g are best, and omitted), the wrong direction for deeper-layer alignment, and an unsupported VA-VAE/REPA-E link. No novelty claims are present in the draft to check against related work."
-   }
-  },
-  {
-   "revision": {
-    "summary": "Adds a simple auxiliary loss that aligns a diffusion transformer's intermediate hidden states to a frozen DINOv2's patch features during training. Speeds up SiT-XL training by over 17.5x (without classifier-free guidance) and reaches FID 1.42 with classifier-free guidance and a guidance interval.",
-    "explained": {
-     "before": "Diffusion transformers were known to develop discriminative structure inside their hidden states as a side effect of denoising, but that structure lagged well behind what dedicated self-supervised encoders like DINOv2 learn, and training relied on the model discovering it unaided.",
-     "problem": "A central bottleneck in training large diffusion transformers is that they must learn good internal representations on their own, purely from the denoising objective, and this is slow and produces weaker representations than self-supervised pretraining does.",
-     "idea": "Do not make the diffusion transformer discover useful representations by itself. Align its intermediate hidden states directly to the clean-image features of a frozen, pretrained self-supervised encoder, as an auxiliary loss during ordinary diffusion training.",
-     "method": "A REPA loss maximizes patch-wise similarity between a frozen DINOv2's features on the clean image and a projected version of the diffusion transformer's hidden states at an early layer, typically the eighth of the network. The similarity is negative cosine similarity in the final setting; NT-Xent was tested in ablations. A three-layer MLP with SiLU activations projects the hidden states before comparison, and it is used only in training. This alignment loss is added to the ordinary velocity or diffusion loss with a coefficient of 0.5. The diffusion transformer and the projection head are trained; the DINOv2 encoder is frozen, and the paper does not fine-tune encoders. The transformer's architecture is otherwise unchanged.",
-     "evidence": "On SiT-XL/2 at 400K iterations without classifier-free guidance, REPA brings FID from 17.2 to 7.9. This is already better than the vanilla SiT-XL/2 at 7M iterations (FID 8.3), an over 17.5x speedup in steps. With classifier-free guidance alone, SiT-XL/2 plus REPA reaches FID 1.80 (800 epochs, w=1.35). Adding the guidance-interval schedule of Kynkäänniemi et al. gives FID 1.42, which the paper reports as state of the art and marks as using extra CFG scheduling. In a SiT-L/2, 400K-iteration ablation, DINOv2-B (FID 9.7) and DINOv2-g (9.8) give the lowest FID, followed by DINOv2-L (10.0) and SigLIP-L (10.2). CLIP-L (11.0), I-JEPA-H (11.6), DINO-B and MoCov3-L (11.9) and MAE-L (12.5) are worse. The paper notes that the DINOv2 variants differ only marginally. Aligning only the first few layers (8, or 6 in the ablation) is sufficient, while aligning deeper layers (10 to 16) steadily worsens FID (10.5 to 12.1 versus 10.0 at layer 8), and the loss weight is robust across 0.25 to 1.0 with saturation past 0.5.",
-     "limitations": "The paper's appendix lists open directions. Why applying REPA to layer 8 works better than later layers is not fully analyzed. The work focuses on latent diffusion in the image domain, and pixel-level diffusion, video and other domains are left to future work. There is no theoretical analysis of why REPA works. Time-varying REPA, which would weight the loss by the noise schedule, is unexplored. The atlas notes that the method depends on an external pretrained encoder rather than learning representations from scratch.",
-     "why_it_matters": "The paper reports that aligning hidden states to DINOv2 reduces the linear-probing semantic gap and speeds up training, and it hypothesizes that having the diffusion model learn representations on its own is a bottleneck. This frames representation quality as something to supervise directly rather than a byproduct. In this atlas, VA-VAE and REPA-E are read as carrying the same alignment idea into tokenizer training."
-    },
-    "changes": [
-     {
-      "finding": "Evidence names DINOv2-L (10.0) and SigLIP-L (10.2) as strongest targets, omitting DINOv2-B and DINOv2-g.",
-      "action": "fixed",
-      "why": "Table 2 shows DINOv2-B at 9.7 and DINOv2-g at 9.8, both better than DINOv2-L at 10.0. The evidence now lists them first and keeps the other numbers."
-     },
-     {
-      "finding": "Evidence says later layers give diminishing returns.",
-      "action": "fixed",
-      "why": "Table 2 shows FID rising from 10.0 at layer 8 to 10.5, 11.2, 11.6 and 12.1 at layers 10, 12, 14 and 16. Deeper alignment hurts generation. The evidence now says so, and notes that layer 6 or 8 is best."
-     },
-     {
-      "finding": "The VA-VAE and REPA-E sentence in why_it_matters is not in the paper.",
-      "action": "rejected",
-      "why": "The sentence is already phrased as the atlas's own view (\"In this atlas, ...\") and sits in why_it_matters. Both papers are in the atlas list, so the rules allow it. The paper not mentioning them does not matter for an atlas-labelled influence claim."
-     }
-    ]
-   },
-   "check": {
-    "verdict": "fix",
-    "findings": [
-     {
-      "field": "why_it_matters",
-      "problem": "Check 6 (unsupported facts). The sentence 'In this atlas, VA-VAE and REPA-E are read as carrying the same alignment idea into tokenizer training' refers to papers that are not in the provided text. Nothing in the paper mentions VA-VAE, REPA-E, or tokenizer training, so this claim cannot be verified from the source.",
-      "suggestion": "Remove the VA-VAE/REPA-E sentence, or move it to a clearly labelled atlas cross-reference outside the paper-derived fields. Keep the paper-supported part: 'The paper reports that aligning hidden states to DINOv2 reduces the linear-probing semantic gap and speeds up training, and it hypothesizes that learning representations inside the diffusion model is a main bottleneck.'",
-      "severity": "error"
-     },
-     {
-      "field": "evidence",
-      "problem": "Check 2(d), missing caveat. The ablation numbers quoted (DINOv2-B 9.7, DINOv2-g 9.8, DINOv2-L 10.0, SigLIP-L 10.2, CLIP-L 11.0, I-JEPA-H 11.6, DINO-B and MoCov3-L 11.9, MAE-L 12.5) and the depth numbers (10.5 to 12.1) are FIDs without classifier-free guidance, measured with NFE=250, and use the NT-Xent alignment objective, not the cosine-similarity setting used for the final model. The draft gives none of these conditions.",
-      "suggestion": "Add: 'These are FID values without classifier-free guidance (SDE Euler-Maruyama, NFE=250), using the NT-Xent alignment objective and lambda=0.5, as in Table 2.' The numbers match Table 2; only the conditions are missing.",
-      "severity": "nuance"
-     },
-     {
-      "field": "method",
-      "problem": "Check 3, overgeneralized statement. The draft says 'the paper does not fine-tune encoders.' The paper's sentence ('we do not fine-tune encoders (e.g., SigLIP and CLIP) with the ImageNet dataset') is a data-leakage remark about ImageNet fine-tuning, not a general statement about encoder training. The paper treats the encoder as a fixed pretrained target, which supports 'frozen,' but the paper does not state 'frozen' explicitly.",
-      "suggestion": "Write: 'The encoder f is a pretrained target (DINOv2) and is not updated; the paper does not fine-tune encoders on ImageNet, so the gains are not from dataset leakage.' Avoid presenting this as an explicit paper statement about frozen weights.",
-      "severity": "nuance"
-     }
-    ],
-    "notes": "Checked the numbers in evidence against Tables 2, 3, 4, 5, 9 and 10: 17.2 to 7.9, 8.3 at 7M, 1.80 at w=1.35 for 800 epochs, 1.42 with the guidance interval, the encoder ablation values, the depth values (10.3 at 6, 10.5 to 12.1 at 10 to 16), and the lambda values all match. The MLP (three layers, SiLU, training only), lambda 0.5, the alignment at layer 8, and the cos-sim final setting are correct. The limitations section matches Appendix M, and the atlas-labelled observation about dependence on an external encoder is labelled as the atlas's own. No novelty claims appear in the draft fields checked, so Check 1 yields nothing. The main problem is the unsupported VA-VAE/REPA-E sentence in why_it_matters."
+    "notes": "I checked every number in the draft (17.2→7.9, 7M/400K = 17.5x, 1.80, 1.42, the Table 2 encoder and depth ablations, the Table 5 λ values, and the Appendix G/Table 7 layer depths) against the paper's tables, and all match. Mechanisms are correct: the MLP projection is used only in training, the alignment loss is added to the velocity loss with λ=0.5, the cosine-similarity setting is final, and NT-Xent appears only in ablations. The idea field matches the paper's central bet. The limitations come from Appendix M, and the one atlas-level observation is labelled as the atlas's own. I found no novelty claims, no unsupported facts, and no errors, only the nuance items above."
    }
   }
  ],
  "depth": "full-text",
- "outcome": "written (Opus resolved the remaining error)",
+ "outcome": "written",
  "left": [
   {
-   "field": "why_it_matters",
-   "problem": "Check 6 (unsupported facts). The sentence 'In this atlas, VA-VAE and REPA-E are read as carrying the same alignment idea into tokenizer training' refers to papers that are not in the provided text. Nothing in the paper mentions VA-VAE, REPA-E, or tokenizer training, so this claim cannot be verified from the source.",
-   "suggestion": "Remove the VA-VAE/REPA-E sentence, or move it to a clearly labelled atlas cross-reference outside the paper-derived fields. Keep the paper-supported part: 'The paper reports that aligning hidden states to DINOv2 reduces the linear-probing semantic gap and speeds up training, and it hypothesizes that learning representations inside the diffusion model is a main bottleneck.'",
-   "severity": "error"
+   "field": "evidence",
+   "problem": "Check 2c/d: the classifier-free guidance result (FID 1.80) is given with no baseline in the same setting. The paper's comparison is against vanilla SiT-XL/2 at 1400 epochs with FID 2.06 (w=1.5). The 1.42 result also omits its guidance scale (w=1.80 with interval [0, 0.7], Table 10) and its 4M-iteration training length, so the reader cannot tell what 1.42 is compared against.",
+   "suggestion": "Add the baseline: 'SiT-XL/2 at 1400 epochs reaches FID 2.06 (w=1.5); with REPA at 800 epochs, FID 1.80 at w=1.35 (Table 4).' For 1.42, state 'w=1.80 with guidance interval [0, 0.7], applied to the 4M-iteration REPA model (Table 10).'",
+   "severity": "nuance"
+  },
+  {
+   "field": "evidence",
+   "problem": "Check 2d: the paper says all metrics use the SDE Euler-Maruyama sampler with NFE=250 and 50,000 samples. The draft reports the 17.2 vs 7.9 and 8.3 vs 7.9 comparisons without naming this sampler setting, which is the condition under which the paper's comparisons hold.",
+   "suggestion": "Add the setting: 'All metrics use the SDE Euler-Maruyama sampler with NFE=250 and 50K samples, without classifier-free guidance (Table 2 caption, Table 3).'",
+   "severity": "nuance"
+  },
+  {
+   "field": "summary",
+   "problem": "The summary ties the method to 'a pretrained DINOv2's patch features'. The paper's abstract and Section 4.4 present the method as general over external visual encoders, and Figure 8 shows MAE and MoCov3 targets also work. DINOv2 is the default target, not the defining one.",
+   "suggestion": "Reword to something like 'aligns... with clean-image features from a pretrained self-supervised encoder (DINOv2 by default; MAE, MoCov3 and others also tested).'",
+   "severity": "nuance"
+  },
+  {
+   "field": "before",
+   "problem": "The phrase 'as a side effect of denoising' is the draft's framing, not the paper's. The paper says diffusion models 'learn discriminative features in their hidden states' and cites Xiang et al. (2023), without calling it a side effect.",
+   "suggestion": "Use the paper's wording: 'Diffusion transformers learn discriminative features in their hidden states (Xiang et al., 2023), but these lag behind dedicated self-supervised encoders such as DINOv2.'",
+   "severity": "nuance"
   }
  ],
  "written": true

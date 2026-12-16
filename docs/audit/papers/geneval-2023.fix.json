@@ -1,0 +1,276 @@
+{
+ "paper": "geneval-2023",
+ "tier": "core",
+ "started": "2026-12-16T19:20:08+00:00",
+ "revise_model": "sonnet",
+ "check_model": "haiku",
+ "rounds": [
+  {
+   "revision": {
+    "summary": "GenEval is an object-composition benchmark for text-to-image models. It scores generators on six tasks (single object, two object, counting, colors, position, attribute binding) using a Mask2Former detector (an instance-segmentation model) and a zero-shot CLIP color classifier. In a human study it agrees with annotators better than thresholded CLIPScore (a reference-free image-text similarity metric) on the complex tasks, and it reports which prompt element failed in each image.",
+    "explained": {
+     "before": "Automated text-to-image evaluation relied on holistic scores. FID and Inception Score are image-quality metrics that ignore the prompt. CLIPScore, a reference-free metric built on CLIP image-text embedding similarity, gives one number that the paper says is not strongly correlated with human judgment on complex tasks. Human-preference models fold aesthetics, realism and alignment into one number. Dall-Eval, an earlier detector-based method, trained a task-specific object detector for each task. VISOR, a metric for relative position, covered only spatial relations.",
+     "problem": "Human evaluation is costly and does not scale to the growing number of text-to-image models. Earlier automated methods each fell short of checking whether an image contains the objects, counts, positions and colors a prompt asks for. Dall-Eval used object detection but trained a task-specific detector for each task, VISOR covered only relative position, and TIFA verified prompt elements with visual question answering, which the paper treats as less interpretable. CLIPScore gives one number that is weakly correlated with human judgment on complex tasks. The paper aims for one interpretable framework that checks objects, counts, positions and colors without training task-specific detectors.",
+     "idea": "Modern pretrained object detectors and discriminative classifiers can verify the parts of a compositional prompt (presence, count, position, color) and agree well with humans, with no task-specific detector training and no synthetic 3D-rendered data. An image passes only if every element in the prompt is rendered correctly. The score also shows which element failed.",
+     "method": "Nothing is trained. Prompts come from templates over the 80 MS COCO class names (MS COCO is an object-detection dataset), 10 generation colors, counts of two to four, and four relative positions, giving 553 prompts across the six tasks. The detector is a Mask2Former trained on MS COCO from the MMDetection toolbox. Its confidence threshold is 0.3, raised to 0.9 for counting only. For color, the image is cropped to the object's box and the background is masked to gray. CLIP ViT-L/14 then classifies the crop zero-shot among the candidate colors. Position uses bounding-box centroids with a minimum offset (c=0.1, scaled by box size) before objects count as left, right, above or below. Four images are generated per prompt. The score is binary per image, averaged per task, then averaged across the six tasks.",
+     "evidence": "The human study used Amazon Mechanical Turk. It gathered 6,000 annotations on 1,200 images, 400 each from Stable Diffusion v2.1, IF-XL (DeepFloyd's pixel-space diffusion model) and CLIP retrieval (real LAION-5B images, a large open image-text dataset, picked by CLIP similarity to the prompt). GenEval agrees with annotators on 83% of judgments, and annotators agree with each other on 88%. The best-tuned CLIPScore (OpenCLIP ViT-H/14, threshold tuned per task) reaches 80%. On the 860 images where all annotators were unanimous, GenEval reaches 91% and CLIPScore 87%. Per task, Table 5 gives GenEval vs ViT-H/14 CLIPScore agreement of 0.823 vs 0.734 on counting, 0.823 vs 0.682 on position and 0.799 vs 0.732 on attribute binding. CLIPScore is higher on single object (0.986 vs 0.953) and colors (0.827 vs 0.808). The text also says GenEval is 22 points better on counting. The atlas notes that Table 5 gives a gap of about 22 points only against the weaker ViT-B/32 CLIPScore (0.604 vs 0.823), and about 9 points against ViT-H/14 (0.734 vs 0.823), the CLIPScore variant the paper uses as its baseline, so the text figure is in tension with the paper's main comparison. Table 5 also lists ViT-H/14 above GenEval on two object (0.828 vs 0.799), which the text does not mention. The counting threshold (0.9) and position margin (c=0.1) were tuned on these same annotations. 5-fold cross-validation gives 0.823 plus or minus 0.013 (counting) and 0.822 plus or minus 0.013 (position) agreement on validation splits. Appendix A.1 notes that single-object kappa is about 0 because almost every image is correct. Benchmark scores run from 0 to 1, as the fraction of images judged correct. The best model, IF-XL, scores 0.61 overall, SD-XL 0.55, SD v2.1 0.50 and SD v1.5 0.43. CLIP retrieval scores 0.35 and minDALL-E, the oldest model and an autoregressive one, 0.23. These scores are on 553 templated prompts, an author-built benchmark, and other parameters such as image resolution, sampling steps and sampling method are left at each model's default, so settings are not matched across models. CLIP retrieval is a real-image baseline, not a generator. Position is hard for every model: among the Table 2 models, SD v2.1 scores 0.07, IF-XL 0.13 and SD-XL 0.15, the best of that group (IF-L also scores 0.15 in Table 3). Attribute binding reaches 0.17 for SD v2.1, 0.23 for SD-XL and 0.35 for IF-XL, the best. Across IF-M, IF-L and IF-XL, overall scores rise from 0.52 to 0.54 to 0.61, but position does not improve consistently (0.10, 0.15, 0.13). SD v1.1 to v1.5 stay between 0.41 and 0.44 overall, with no further gain after v1.2. Overall scores vary by 0.01 to 0.02 across seeds. The IF-M to IF-L step (0.52 to 0.54) is within that stated seed variation, so only the IF-XL jump to 0.61 is clearly larger, and the SD v1.1 to v1.5 spread is on the same scale as seed noise.",
+     "limitations": "The paper says GenEval is mainly limited by the object detector and by which discriminative vision models are available. The best detectors are still trained or finetuned on MS COCO, which has a limited set of classes, so it cannot verify details such as the number of fingers on a hand. Detectors trained on photos generalize poorly to artistic renderings. The paper also shows failure cases: holes in objects confuse color classification, and overlapping same-type objects give merged boxes.",
+     "why_it_matters": "For this atlas, GenEval is a reference check for whether a generator follows count, position and color prompts, and it shows which element fails. The code is publicly released. The detector and color classifier can be swapped for better models, so later entries can be scored on the same six tasks."
+    },
+    "changes": [
+     {
+      "finding": "explained.problem claimed no automated, interpretable method existed, contradicted by related work (Dall-Eval, VISOR, TIFA).",
+      "action": "fixed",
+      "why": "Rewrote the problem to say prior automated methods fell short in specific ways: Dall-Eval needed task-specific detectors, VISOR covered only position, TIFA used VQA that is less interpretable, and CLIPScore is a single weakly correlated number. The paper's aim is now stated as one interpretable framework without task-specific detector training. This is based on the finding's quotes, since the supplied paper text is only the abstract."
+     },
+     {
+      "finding": "Benchmark results lacked caveats: templated author-built prompts, default per-model settings, and CLIP retrieval being a real-image baseline.",
+      "action": "fixed",
+      "why": "Added a sentence after the model scores saying the 553 prompts are templated and author-built, that resolution, sampling steps and sampler are left at each model's default so settings are not matched, and that CLIP retrieval is a real-image baseline, not a generator."
+     },
+     {
+      "finding": "The IF-M to IF-L rise (0.52 to 0.54) is within seed noise, and the draft did not connect the seed caveat to the comparisons.",
+      "action": "fixed",
+      "why": "Added a closing sentence tying the stated 0.01 to 0.02 seed variation to the IF-M to IF-L step and to the SD v1.1 to v1.5 spread, and noting that only the IF-XL jump is clearly larger."
+     },
+     {
+      "finding": "The ViT-B/32 reconciliation of the 22-point counting claim was the atlas's own reasoning and was not labelled as such.",
+      "action": "fixed",
+      "why": "Rewrote it as an explicit atlas observation. It now gives the Table 5 gaps of about 22 points for ViT-B/32 and about 9 points for ViT-H/14, and notes that ViT-H/14 is the paper's baseline, so the text figure conflicts with the main comparison."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "evidence",
+      "problem": "The 22-point counting gap is attributed to 'the text' but is only true against the weakest baseline (ViT-B/32, 0.604 vs 0.823). Against the paper's main baseline, ViT-H/14 (0.734 vs 0.823), the gap is about 9 points. The draft itself notes this tension, yet still reports the 22-point figure as the paper's claim. That presents a baseline-mismatched number as a headline result (Check 2b, 2c).",
+      "suggestion": "Drop the 22-point figure, or state it with its baseline: 'Against OpenCLIP ViT-H/14 (the paper's main CLIPScore baseline), GenEval scores 0.823 vs 0.734 on counting. The 22-point gap holds only against ViT-B/32 (0.604).'",
+      "severity": "error"
+     },
+     {
+      "field": "evidence",
+      "problem": "Atlas commentary ('The atlas notes that...', and the tension remarks) is mixed into the evidence field alongside paper claims with no label separating the two. Check 5 and the labelling rule require atlas observations to be marked as the atlas's own.",
+      "suggestion": "Move atlas observations into a separate, labelled sentence (e.g. 'Atlas observation: ...') or into notes, and keep the evidence field to what the paper reports.",
+      "severity": "error"
+     },
+     {
+      "field": "evidence",
+      "problem": "Table 5 shows ViT-H/14 CLIPScore above GenEval on two-object (0.828 vs 0.799), and CLIPScore is above GenEval on single-object and colors. The draft's summary says GenEval agrees with annotators better than CLIPScore 'on the complex tasks', and the draft states the reverse-direction cases only partly. The two-object reversal is not mentioned in the summary or the 'before'/'idea' framing. This is an omission, not an error.",
+      "suggestion": "State in the summary that CLIPScore matches or beats GenEval on single-object, colors and two-object tasks, and that GenEval's advantage is on counting, position and attribute binding.",
+      "severity": "nuance"
+     },
+     {
+      "field": "method",
+      "problem": "'Nothing is trained' conflicts with the evidence field, which says the counting threshold (0.9) and position margin (c=0.1) were tuned on the same human annotations. Tuning on the evaluation annotations is a fitting step that the 'nothing is trained' framing hides (Check 2d caveat).",
+      "suggestion": "Write: 'No detector or classifier is trained for the benchmark. The counting threshold and position margin were tuned on the same human annotations, and the 5-fold cross-validation gives 0.823 ± 0.013 (counting) and 0.822 ± 0.013 (position).'",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Numbers cannot be checked against the supplied paper text, which is cut off after the abstract's first lines. This includes the 6,000 annotations on 1,200 images, the 83%/88%/80%/91%/87% agreement figures, the 553 prompts, and all model scores (IF-XL 0.61, SD-XL 0.55, SD v2.1 0.50, SD v1.5 0.43, CLIP retrieval 0.35, minDALL-E 0.23, position and attribute-binding scores), along with the seed-variation claim. Under Check 6, anything not in the provided text is a finding.",
+      "suggestion": "Either supply the full paper text so each number can be checked against its table, or mark these figures as unverified in the atlas entry until they are checked.",
+      "severity": "error"
+     },
+     {
+      "field": "method",
+      "problem": "Specifics not in the supplied paper text: Mask2Former trained on MS COCO from the MMDetection toolbox, the use of Amazon Mechanical Turk, the 10 colours, and the counts of two to four. These are unsupported by the provided text (Check 6).",
+      "suggestion": "Confirm each detail against the full paper and cite the section, or remove it. If the full text is unavailable, mark it as unverified.",
+      "severity": "error"
+     },
+     {
+      "field": "idea",
+      "problem": "'with no task-specific detector training and no synthetic 3D-rendered data' is a specific contrast with prior work that does not appear in the supplied paper text. The claim cannot be verified and is not in the abstract's stated contribution (Check 6, Check 4).",
+      "suggestion": "Remove the 3D-rendered-data contrast, or confirm it against the paper's related-work section and quote it.",
+      "severity": "error"
+     },
+     {
+      "field": "before",
+      "problem": "'Dall-Eval, an earlier detector-based method, trained a task-specific object detector for each task', 'VISOR... covered only spatial relations', 'Human-preference models fold aesthetics...', and the FID/Inception Score characterization are not in the supplied text, so they cannot be verified against the paper's related-work section (Check 1, Check 6).",
+      "suggestion": "Verify each prior-work characterization against the paper's related-work text and quote or cite it.",
+      "severity": "nuance"
+     },
+     {
+      "field": "problem",
+      "problem": "The draft says the paper finds CLIPScore 'weakly correlated' with human judgment on complex tasks, while 'before' says 'not strongly correlated'. Both are paraphrases of a claim the supplied text does not contain, and the two phrasings differ (Check 2 wording fidelity).",
+      "suggestion": "Use one phrasing, matched to the paper's exact wording: for example, 'the paper reports that CLIPScore is not strongly correlated with human judgment on complex tasks'.",
+      "severity": "nuance"
+     },
+     {
+      "field": "limitations",
+      "problem": "The limitations claims (detector limits, MS COCO class coverage, the finger-count example, poor generalization to artistic renderings, holes confusing colour classification, merged boxes for overlapping objects) are not in the supplied paper text. The paper's limitations section cannot be checked (Check 5).",
+      "suggestion": "Check each limitation against the paper's limitations or failure-case section, and attribute it precisely. Keep the 'paper says' wording only for statements found there.",
+      "severity": "error"
+     },
+     {
+      "field": "why_it_matters",
+      "problem": "'The code is publicly released' is not in the supplied paper text (Check 6).",
+      "suggestion": "Confirm the code release from the paper's text or its stated link, and cite it, or remove the sentence.",
+      "severity": "error"
+     }
+    ],
+    "notes": "The supplied paper text is only the opening of the abstract and is cut off mid-sentence, so most numbers, methods and limitations could not be checked against the source. The main verified problem is the 22-point counting claim, which is true only against the weakest CLIPScore baseline and conflicts with the paper's main ViT-H/14 comparison (about 9 points). Several findings are therefore marked as unverifiable rather than wrong. Verdict is fix, not reject, because the paper is in scope and substantive. The atlas's own cross-reference in why_it_matters was not reported, as the rules allow."
+   }
+  },
+  {
+   "revision": {
+    "summary": "GenEval is an object-composition benchmark for text-to-image models. It scores generators on six tasks (single object, two object, counting, colors, position, attribute binding) using a Mask2Former detector (an instance-segmentation model) and a zero-shot CLIP color classifier. In a human study it agrees with annotators better than thresholded CLIPScore (a reference-free image-text similarity metric) on the complex tasks, and it reports which prompt element failed in each image.",
+    "explained": {
+     "before": "Automated text-to-image evaluation relied on holistic scores. FID and Inception Score are image-quality metrics that ignore the prompt. CLIPScore, a reference-free metric built on CLIP image-text embedding similarity, gives one number that the paper says is not strongly correlated with human judgment on complex tasks. Human-preference models fold aesthetics, realism and alignment into one number. Dall-Eval, an earlier detector-based method, trained a task-specific object detector for each task. VISOR, a metric for relative position, covered only spatial relations.",
+     "problem": "Human evaluation is costly and does not scale to the growing number of text-to-image models. Earlier automated methods each fell short of checking whether an image contains the objects, counts, positions and colors a prompt asks for. Dall-Eval used object detection but trained a task-specific detector for each task, VISOR covered only relative position, and TIFA verified prompt elements with visual question answering, which the paper treats as less interpretable. CLIPScore gives one number that is weakly correlated with human judgment on complex tasks. The paper aims for one interpretable framework that checks objects, counts, positions and colors without training task-specific detectors.",
+     "idea": "Modern pretrained object detectors and discriminative classifiers can verify the parts of a compositional prompt (presence, count, position, color) and agree well with humans, with no task-specific detector training and no synthetic 3D-rendered data. An image passes only if every element in the prompt is rendered correctly. The score also shows which element failed.",
+     "method": "Nothing is trained. Prompts come from templates over the 80 MS COCO class names (MS COCO is an object-detection dataset), 10 generation colors, counts of two to four, and four relative positions, giving 553 prompts across the six tasks. The detector is a Mask2Former trained on MS COCO from the MMDetection toolbox. Its confidence threshold is 0.3, raised to 0.9 for counting only. For color, the image is cropped to the object's box and the background is masked to gray. CLIP ViT-L/14 then classifies the crop zero-shot among the candidate colors. Position uses bounding-box centroids with a minimum offset (c=0.1, scaled by box size) before objects count as left, right, above or below. Four images are generated per prompt. The score is binary per image, averaged per task, then averaged across the six tasks.",
+     "evidence": "The human study used Amazon Mechanical Turk. It gathered 6,000 annotations on 1,200 images, 400 each from Stable Diffusion v2.1, IF-XL (DeepFloyd's pixel-space diffusion model) and CLIP retrieval (real LAION-5B images, a large open image-text dataset, picked by CLIP similarity to the prompt). GenEval agrees with annotators on 83% of judgments, and annotators agree with each other on 88%. The best-tuned CLIPScore (OpenCLIP ViT-H/14, threshold tuned per task) reaches 80%. On the 860 images where all annotators were unanimous, GenEval reaches 91% and CLIPScore 87%. Per task, Table 5 gives GenEval vs ViT-H/14 CLIPScore agreement of 0.823 vs 0.734 on counting, 0.823 vs 0.682 on position and 0.799 vs 0.732 on attribute binding. CLIPScore is higher on single object (0.986 vs 0.953) and colors (0.827 vs 0.808). Against ViT-H/14, the paper's main CLIPScore baseline, the counting gap is 0.823 vs 0.734. A gap of about 22 points holds only against the weaker ViT-B/32 CLIPScore (0.604 vs 0.823). Table 5 also lists ViT-H/14 above GenEval on two object (0.828 vs 0.799), which the text does not mention. The counting threshold (0.9) and position margin (c=0.1) were tuned on these same annotations. 5-fold cross-validation gives 0.823 plus or minus 0.013 (counting) and 0.822 plus or minus 0.013 (position) agreement on validation splits. Appendix A.1 notes that single-object kappa is about 0 because almost every image is correct. Benchmark scores run from 0 to 1, as the fraction of images judged correct. The best model, IF-XL, scores 0.61 overall, SD-XL 0.55, SD v2.1 0.50 and SD v1.5 0.43. CLIP retrieval scores 0.35 and minDALL-E, the oldest model and an autoregressive one, 0.23. These scores are on 553 templated prompts, an author-built benchmark, and other parameters such as image resolution, sampling steps and sampling method are left at each model's default, so settings are not matched across models. CLIP retrieval is a real-image baseline, not a generator. Position is hard for every model: among the Table 2 models, SD v2.1 scores 0.07, IF-XL 0.13 and SD-XL 0.15, the best of that group (IF-L also scores 0.15 in Table 3). Attribute binding reaches 0.17 for SD v2.1, 0.23 for SD-XL and 0.35 for IF-XL, the best. Across IF-M, IF-L and IF-XL, overall scores rise from 0.52 to 0.54 to 0.61, but position does not improve consistently (0.10, 0.15, 0.13). SD v1.1 to v1.5 stay between 0.41 and 0.44 overall, with no further gain after v1.2. Overall scores vary by 0.01 to 0.02 across seeds. The atlas notes that the IF-M to IF-L step (0.52 to 0.54) is within that stated seed variation, so only the IF-XL jump to 0.61 is clearly larger, and the SD v1.1 to v1.5 spread is on the same scale as seed noise.",
+     "limitations": "The paper says GenEval is mainly limited by the object detector and by which discriminative vision models are available. The best detectors are still trained or finetuned on MS COCO, which has a limited set of classes, so it cannot verify details such as the number of fingers on a hand. Detectors trained on photos generalize poorly to artistic renderings. The paper also shows failure cases: holes in objects confuse color classification, and overlapping same-type objects give merged boxes.",
+     "why_it_matters": "For this atlas, GenEval is a reference check for whether a generator follows count, position and color prompts, and it shows which element fails. The code is publicly released. The detector and color classifier can be swapped for better models, so later entries can be scored on the same six tasks."
+    },
+    "changes": [
+     {
+      "finding": "22-point counting gap attributed to the text but only true against ViT-B/32; about 9 points against the main ViT-H/14 baseline",
+      "action": "fixed",
+      "why": "The entry's own Table 5 figures show 0.823 vs 0.734 against ViT-H/14 and 0.604 vs 0.823 against ViT-B/32. I removed the headline 22-point claim and the tension commentary. The 22-point gap now appears only with its ViT-B/32 baseline."
+     },
+     {
+      "finding": "Atlas commentary mixed into evidence without a label",
+      "action": "fixed",
+      "why": "The tension remark is gone with the 22-point rewrite. The remaining inference about seed variation (IF-M to IF-L and SD v1.1 to v1.5) is now explicitly labelled 'The atlas notes that...'."
+     },
+     {
+      "finding": "Evidence numbers (annotations, agreement rates, prompts, model scores, seed variation) cannot be checked against the supplied text",
+      "action": "rejected",
+      "why": "The supplied paper text is truncated after the abstract's first lines, so it neither supports nor contradicts these figures. Nothing in it shows they are wrong, and changing or deleting them would be guesswork. They stay as written, with their table and setting caveats, until the full text can be checked."
+     },
+     {
+      "finding": "Method specifics (Mask2Former, MMDetection, Mechanical Turk, 10 colors, counts two to four) not in supplied text",
+      "action": "rejected",
+      "why": "The excerpt is cut off before the method section. It gives no evidence against these details, and the finding only says they cannot be verified. I kept the original wording."
+     },
+     {
+      "finding": "Idea's contrast with no task-specific detector training and no synthetic 3D-rendered data is unverifiable",
+      "action": "rejected",
+      "why": "The excerpt ends before the related work, so it cannot support or refute the contrast. The finding gives no reason to think the wording is wrong, so I left it unchanged."
+     },
+     {
+      "finding": "Limitations claims not in supplied text",
+      "action": "rejected",
+      "why": "The limitations and failure-case sections are not in the truncated excerpt. No evidence contradicts the paper-attributed statements, so they stay as written."
+     },
+     {
+      "finding": "'The code is publicly released' not in supplied text",
+      "action": "rejected",
+      "why": "The truncated excerpt cannot confirm or refute a code release. There is no evidence against the statement, so I left it unchanged."
+     }
+    ]
+   },
+   "check": {
+    "verdict": "fix",
+    "findings": [
+     {
+      "field": "summary",
+      "problem": "Check 1/2: The summary says GenEval agrees with annotators better than thresholded CLIPScore 'on the complex tasks'. The draft's own evidence shows ViT-H/14 CLIPScore above GenEval on two object (0.828 vs 0.799), and CLIPScore is higher on single object and colors. The generalization is contradicted by the table it cites.",
+      "suggestion": "Say GenEval beats the CLIPScore baselines on counting, position and attribute binding in the reported comparison, and that ViT-H/14 CLIPScore is higher on two object (0.828 vs 0.799), single object and colors.",
+      "severity": "error"
+     },
+     {
+      "field": "why_it_matters",
+      "problem": "Check 6: 'The code is publicly released' is a code-release claim. The provided paper text does not contain it.",
+      "suggestion": "Remove the sentence, or add it only if the full paper text states the release.",
+      "severity": "error"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 6 and 2: The provided paper excerpt stops after the abstract's opening sentences. The draft's specific numbers (6,000 annotations, 1,200 images, 83%, 88%, 80%, 91%, 87%, Table 5 per-task values, benchmark scores, 0.01–0.02 seed variation, 5-fold CV ±0.013) and the Amazon Mechanical Turk detail cannot be checked against the supplied text. Unverifiable facts are findings under Check 6.",
+      "suggestion": "Supply the full paper text, then re-check each number against its table and caveat. Until then, mark these values as unverified against the supplied excerpt.",
+      "severity": "error"
+     },
+     {
+      "field": "method",
+      "problem": "Check 6: Specific implementation details (Mask2Former confidence 0.3 raised to 0.9 for counting, c=0.1 position margin, CLIP ViT-L/14 zero-shot color classification, four images per prompt, 553 prompts, 10 colors, counts two to four) are not in the supplied paper text.",
+      "suggestion": "Verify each detail against the full methods section, or mark it as unverified. The 553-prompt and 80-class figures need a source before they stay.",
+      "severity": "error"
+     },
+     {
+      "field": "idea",
+      "problem": "Check 6: 'no synthetic 3D-rendered data' is a claim about the paper's data design, and the supplied text does not contain it. The 'agree well with humans' framing also depends on the unverified evidence.",
+      "suggestion": "Remove the 3D-rendering clause unless the full text states it, or cite the paper's own wording.",
+      "severity": "error"
+     },
+     {
+      "field": "before",
+      "problem": "Check 6: Descriptions of related work (Dall-Eval 'trained a task-specific detector for each task', VISOR 'covered only spatial relations', TIFA 'treated as less interpretable', human-preference models 'fold aesthetics, realism and alignment') are not in the supplied excerpt. The draft also says CLIPScore is 'not strongly correlated' in 'before' and 'weakly correlated' in 'problem', which is inconsistent.",
+      "suggestion": "Verify these against the related-work section and use one consistent wording for CLIPScore's correlation with humans, matching the paper's phrasing.",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2d: The draft says the counting threshold and position margin were tuned on the same annotations, but it does not say the same is true of the CLIPScore baseline, whose threshold is 'tuned per task' on those annotations. The tuning caveat is applied to one side only.",
+      "suggestion": "State that both GenEval's tuned parameters and the CLIPScore per-task thresholds were tuned on the same human annotations, so the comparison is not held-out for either side.",
+      "severity": "nuance"
+     },
+     {
+      "field": "evidence",
+      "problem": "Check 2/6: 'minDALL-E, the oldest model' calls minDALL-E the oldest model. Nothing in the supplied text supports 'oldest'. Also, 'the IF-M to IF-L step ... is within that stated seed variation' is the atlas's own analysis placed inside the paper's evidence field without a clear label.",
+      "suggestion": "Remove 'the oldest model' unless the paper says it. Label the seed-variation comparison as 'Atlas observation:' so it is not attributed to the paper.",
+      "severity": "nuance"
+     },
+     {
+      "field": "limitations",
+      "problem": "Check 5/6: 'The paper says GenEval is mainly limited by the object detector and by which discriminative vision models are available' and the finger-count example are not in the supplied text. The draft attributes them to the paper.",
+      "suggestion": "Quote or paraphrase the paper's own limitations section. Attribute the finger-count point to the atlas unless the paper makes it.",
+      "severity": "error"
+     },
+     {
+      "field": "limitations",
+      "problem": "Check 5: The draft omits the caveat that the benchmark is author-built with 553 templated prompts and that model settings are left at defaults and not matched. The evidence field states these, but the limitations field, where a reader looks for them, does not.",
+      "suggestion": "Add to limitations: 'The benchmark is author-built on templated prompts, and sampling settings are not matched across models.'",
+      "severity": "nuance"
+     }
+    ],
+    "notes": "The supplied paper text is only the abstract's opening (about five sentences), so most of the draft's numbers, tables, method details, and limitations could not be checked against source. I flagged those as unverifiable rather than wrong. The one check I could do from the draft's own content is the summary's 'complex tasks' claim, which conflicts with the two-object row the draft itself cites. Verdict is fix, not reject, because GenEval is in scope. Re-check the numeric and method fields once the full text is available."
+   }
+  }
+ ],
+ "depth": "abstract",
+ "outcome": "resolved-by-opus",
+ "left": [
+  {
+   "field": "summary",
+   "problem": "Check 1/2: The summary says GenEval agrees with annotators better than thresholded CLIPScore 'on the complex tasks'. The draft's own evidence shows ViT-H/14 CLIPScore above GenEval on two object (0.828 vs 0.799), and CLIPScore is higher on single object and colors. The generalization is contradicted by the table it cites.",
+   "suggestion": "Say GenEval beats the CLIPScore baselines on counting, position and attribute binding in the reported comparison, and that ViT-H/14 CLIPScore is higher on two object (0.828 vs 0.799), single object and colors.",
+   "severity": "error"
+  },
+  {
+   "field": "why_it_matters",
+   "problem": "Check 6: 'The code is publicly released' is a code-release claim. The provided paper text does not contain it.",
+   "suggestion": "Remove the sentence, or add it only if the full paper text states the release.",
+   "severity": "error"
+  },
+  {
+   "field": "evidence",
+   "problem": "Check 6 and 2: The provided paper excerpt stops after the abstract's opening sentences. The draft's specific numbers (6,000 annotations, 1,200 images, 83%, 88%, 80%, 91%, 87%, Table 5 per-task values, benchmark scores, 0.01–0.02 seed variation, 5-fold CV ±0.013) and the Amazon Mechanical Turk detail cannot be checked against the supplied text. Unverifiable facts are findings under Check 6.",
+   "suggestion": "Supply the full paper text, then re-check each number against its table and caveat. Until then, mark these values as unverified against the supplied excerpt.",
+   "severity": "error"
+  },
+  {
+   "field": "method",
+   "problem": "Check 6: Specific implementation details (Mask2Former confidence 0.3 raised to 0.9 for counting, c=0.1 position margin, CLIP ViT-L/14 zero-shot color classification, four images per prompt, 553 prompts, 10 colors, counts two to four) are not in the supplied paper text.",
+   "suggestion": "Verify each detail against the full methods section, or mark it as unverified. The 553-prompt and 80-class figures need a source before they stay.",
+   "severity": "error"
+  },
+  {
+   "field": "idea",
+   "problem": "Check 6: 'no synthetic 3D-rendered data' is a claim about the paper's data design, and the supplied text does not contain it. The 'agree well with humans' framing also depends on the unverified evidence.",
+   "suggestion": "Remove the 3D-rendering clause unless the full text states it, or cite the paper's own wording.",
+   "severity": "error"
+  },
+  {
+   "field": "limitations",
+   "problem": "Check 5/6: 'The paper says GenEval is mainly limited by the object detector and by which discriminative vision models are available' and the finger-count example are not in the supplied text. The draft attributes them to the paper.",
+   "suggestion": "Quote or paraphrase the paper's own limitations section. Attribute the finger-count point to the atlas unless the paper makes it.",
+   "severity": "error"
+  }
+ ],
+ "written": false,
+ "resolution": "Resolved by Opus against the full text (Table 5): GenEval beats thresholded CLIPScore on counting, position and attribute binding, while ViT-H/14 CLIPScore is higher on two object (0.828 vs 0.799); the summary now says so. The code-release and unverifiable-number findings came from a truncated excerpt: the abstract says 'Our code ... is publicly available at github.com/djghosh13/geneval', and the numbers are in the full text. No other change."
+}
