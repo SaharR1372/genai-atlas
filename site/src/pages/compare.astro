@@ -10,9 +10,15 @@ const lineOf = (r: any) => {
 };
 
 const imagenet = resultsForBenchmark("imagenet256-gfid");
-const guided = imagenet.filter((r) => r.data.guidance && r.data.guidance !== "none" && !r.data.nfe);
-const unguided = imagenet.filter((r) => r.data.guidance === "none");
-const fewStep = imagenet.filter((r) => r.data.nfe);
+// One- and few-step samplers (distilled or trained for <= 8 network evaluations) are a separate
+// contest; a full-length sampler's NFE (25, 50, 250 steps) is just a column.
+const FEW_STEP_MAX_NFE = 8;
+const isFew = (r: any) => r.data.nfe != null && r.data.nfe <= FEW_STEP_MAX_NFE;
+// A result whose guidance the paper does not state goes with the guided rows, where the guidance
+// column says so; only an explicit "none" counts as unguided.
+const guided = imagenet.filter((r) => r.data.guidance !== "none" && !isFew(r));
+const unguided = imagenet.filter((r) => r.data.guidance === "none" && !isFew(r));
+const fewStep = imagenet.filter(isFew);
 const rfid = resultsForBenchmark("imagenet256-rfid");
 const geneval = resultsForBenchmark("geneval");
 const dpg = resultsForBenchmark("dpg-bench");
@@ -82,7 +88,7 @@ const bench = (id: string) => nodeById(id);
     <div style="overflow-x:auto;">
       <table>
         <thead>
-          <tr><th>gFID</th><th>Paper</th><th>Line</th><th>Guidance</th><th>Budget</th><th>Params</th></tr>
+          <tr><th>gFID</th><th>Paper</th><th>Line</th><th>Guidance</th><th>Budget</th><th>Params</th><th>NFE</th></tr>
         </thead>
         <tbody>
           {guided.map((r) => {
@@ -92,9 +98,10 @@ const bench = (id: string) => nodeById(id);
                 <td style="font-family:var(--font-mono); font-weight:600;">{r.data.value}</td>
                 <td><a href={`/papers/${p?.id}`}>{p?.data.short ?? p?.label}</a></td>
                 <td style="font-size:0.82rem;">{l ? <a href={`/lines/${l.id}`}>{l.data.name}</a> : "—"}</td>
-                <td style="font-size:0.82rem; color:var(--text-muted);">{r.data.guidance}</td>
+                <td style="font-size:0.82rem; color:var(--text-muted);">{r.data.guidance ?? "not stated"}</td>
                 <td style="font-size:0.82rem; color:var(--text-muted);">{r.data.budget ?? "—"}</td>
                 <td style="font-size:0.82rem; color:var(--text-muted);">{r.data.params ?? "—"}</td>
+                <td style="font-size:0.82rem; color:var(--text-muted); font-family:var(--font-mono);">{r.data.nfe ?? "—"}</td>
               </tr>
             );
           })}

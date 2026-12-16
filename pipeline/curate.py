@@ -23,7 +23,7 @@ deleted, reason logged), `held` (still disputed after the last round; left in th
 marked, and not retried automatically). Every round is logged to
 data/monitor/curation/<candidate>.json so any entry can be audited later.
 
-    python -m pipeline.curate                # up to the daily budget (CURATE_MAX_PER_DAY, default 2)
+    python -m pipeline.curate                # up to the daily budget (CURATE_MAX_PER_DAY, default 1)
     python -m pipeline.curate --max 2        # fewer, e.g. to test
     python -m pipeline.curate --dry-run      # run the models, write nothing
     python -m pipeline.curate --requeue welm-image-2026   # re-curate a published paper
