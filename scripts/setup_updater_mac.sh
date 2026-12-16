@@ -91,8 +91,25 @@ set -euo pipefail
 UPDATER_DIR="${UPDATER_DIR:-$HOME/.local/share/genai-atlas-updater}"
 KEY="${DEPLOY_KEY:-$HOME/.ssh/genai_atlas_deploy}"
 export GIT_SSH_COMMAND="ssh -i $KEY -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
-[ -d "$UPDATER_DIR/.git" ] || git clone -q git@github.com:SaharR1372/genai-atlas.git "$UPDATER_DIR"
-git -C "$UPDATER_DIR" fetch -q origin main
+LOG_DIR="${LOG_DIR:-$HOME/.local/state/genai-atlas-updater}"
+mkdir -p "$LOG_DIR"
+# The 09:00 start often lands right after the laptop wakes, before the network is up: retry
+# for about five minutes, and if GitHub is still unreachable, record the failure where the
+# health check and the notification look, instead of exiting silently.
+fail() {
+  echo "FAILED (launcher: $1) $(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$LOG_DIR/last-status"
+  command -v osascript >/dev/null && osascript -e \
+    "display notification \"Could not start: $1\" with title \"Atlas living update\"" || true
+  exit 1
+}
+fetched=0
+for i in 1 2 3 4 5 6 7 8 9 10; do
+  if { [ -d "$UPDATER_DIR/.git" ] || git clone -q git@github.com:SaharR1372/genai-atlas.git "$UPDATER_DIR"; } \
+     && git -C "$UPDATER_DIR" fetch -q origin main; then fetched=1; break; fi
+  echo "launcher: GitHub not reachable (attempt $i of 10); retrying in 30s"
+  sleep 30
+done
+[ "$fetched" = 1 ] || fail "GitHub unreachable after 10 attempts"
 script="$(mktemp -t genai-atlas-update)"
 git -C "$UPDATER_DIR" show origin/main:scripts/living_update.sh > "$script"
 exec /bin/bash "$script" "$@"
