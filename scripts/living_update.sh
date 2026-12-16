@@ -16,6 +16,7 @@
 #   3. curate at most 2 a day: Claude drafts, GPT fact-checks, Claude revises, GPT re-checks,
 #      Claude gives final approval
 #   3b. organize: place published papers into line arcs and tag concepts (same review chain, D034)
+#   3b-2. relate: record which earlier atlas papers each paper builds on, with quote-verified evidence (D037)
 #   4. push approved papers and placements to main (which triggers the site deploy)
 #   5. push the remaining queue and the review logs to the queue branch
 set -euo pipefail
@@ -122,6 +123,11 @@ if [ "$DISCOVER" = "1" ]; then "$PY" -m pipeline.run; else echo "discovery not d
 #     ORGANIZE_MAX_PER_DAY papers (default 3); today's new paper goes first.
 "$PY" -m pipeline.organize ${ORGANIZE_ARGS:-} | tee "$LOG_DIR/organize-last.txt"
 
+# 3b-2. Paper-to-paper relations (D037): Sonnet proposes from the passages naming earlier atlas
+#       papers, a quote must appear verbatim in the fetched text, and Haiku confirms it supports the
+#       relation. A usage limit stops this step only.
+"$PY" -m pipeline.relate | tee "$LOG_DIR/relate-last.txt" || true
+
 # 3c. Weekly correctness check (D034): every line, concept, path and narrative that changed in
 #     the last 8 days (by the organizer or by hand) is fact-checked (Claude Haiku) and fixed against
 #     the papers' full texts (Claude Sonnet); a fix is kept only if a fresh check then passes.
@@ -140,11 +146,11 @@ fi
 "$PY" scripts/validate.py | tail -1
 
 # 4. Published papers and their placements go to main.
-if [ -n "$(git status --porcelain -- data/papers data/lines data/concepts data/paths data/citations.json content docs/audit/text)" ]; then
+if [ -n "$(git status --porcelain -- data/papers data/lines data/concepts data/paths data/relations data/citations.json content docs/audit/text)" ]; then
   n=$(git status --porcelain -- data/papers | grep -c '^??' || true)
   m=$(grep -c '^   applied' "$LOG_DIR/organize-last.txt" || true)
   "$PY" scripts/build_graph.py >/dev/null
-  git add data/papers data/lines data/concepts data/paths data/citations.json content docs/audit/text
+  git add data/papers data/lines data/concepts data/paths data/relations data/citations.json content docs/audit/text
   git commit -q -m "Living update: $n new papers, $m placed in the atlas structure (Claude and GPT reviewed)"
   git push -q origin main
   echo "pushed to main: $n new papers, $m placements"
