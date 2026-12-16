@@ -202,3 +202,29 @@ def test_mdx_filename_must_match_entity_id(validate_mod, sample_data_dir, tmp_pa
         data_dir=sample_data_dir, content_dir=tmp_path / "content", root=tmp_path
     )
     assert any("silently not render" in e for e in errors)
+
+
+def test_declared_line_missing_from_arc_is_flagged(validate_mod, sample_data_dir):
+    """A paper declaring a line that does not list it in its arc gets a warning (not an error:
+    a new paper declares its lines before the organizer places it)."""
+    (sample_data_dir / "lines").mkdir(exist_ok=True)
+    (sample_data_dir / "lines" / "line-test.yaml").write_text(
+        "id: line-test\ntype: line\nname: Test line\none_line: A test.\n"
+        "core_bet: Testing.\nprimary_axis: objective\nstatus: emerging\n"
+        "sections: [generation]\narc: []\n"
+    )
+    p = sample_data_dir / "papers" / "sd3-2024.yaml"
+    p.write_text(p.read_text() + "lines: [line-test]\n")
+    errors, warnings, _, _ = validate_mod.run(data_dir=sample_data_dir)
+    assert not [e for e in errors if "line-test" in e]
+    assert any("declares line 'line-test' but is not in that line's arc" in w for w in warnings)
+
+
+def test_old_emerging_paper_is_flagged(validate_mod, sample_data_dir):
+    """D009: 'emerging' is for papers under 12 months old."""
+    import re
+    p = sample_data_dir / "papers" / "sd3-2024.yaml"
+    text = re.sub(r"^tier: .*$", "tier: emerging", p.read_text(), flags=re.M)
+    p.write_text(text)
+    _, warnings, _, _ = validate_mod.run(data_dir=sample_data_dir)
+    assert any("tier 'emerging' but the paper is" in w and "sd3-2024" in w for w in warnings)

@@ -199,6 +199,28 @@ def run(data_dir: Path = DATA_DIR, content_dir: Path = CONTENT_DIR, root: Path =
                 check_id_exists(pid, f"{src} paper.problems -> '{pid}'", {"problems"})
             for lid in entity.get("lines", []):
                 check_id_exists(lid, f"{src} paper.lines -> '{lid}'", {"lines"})
+                # The other direction of the arc rule above. A warning, not an error: a newly curated
+                # paper declares its lines a day or more before the organizer places it in the arcs.
+                if lid in registry and entity_id not in [
+                    st.get("paper") for st in registry[lid]["entity"].get("arc", []) or []
+                ]:
+                    warnings.append(
+                        f"{src}: declares line '{lid}' but is not in that line's arc "
+                        f"(place it there, or drop the declaration)"
+                    )
+            # D009: 'emerging' means under 12 months old.
+            if entity.get("tier") == "emerging" and entity.get("date"):
+                try:
+                    y, m = (int(x) for x in str(entity["date"])[:7].split("-"))
+                    today = date.today()
+                    months = (today.year - y) * 12 + today.month - m
+                except ValueError:
+                    months = 0
+                if months > 12:
+                    warnings.append(
+                        f"{src}: tier 'emerging' but the paper is {months} months old; "
+                        f"D009 limits emerging to 12 months (re-tier it)"
+                    )
 
             # Coverage, tracked as warnings so the atlas reports its own gaps rather than
             # letting a landmark paper sit with nothing but a one-line summary.

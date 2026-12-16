@@ -9,7 +9,8 @@ venue:
   name: Nature Medicine
   status: journal
 orgs:
-- Google DeepMind
+- DeepMind
+- Google
 authors:
 - Ira Ktena
 - Olivia Wiles
@@ -19,6 +20,9 @@ sections:
 - medical
 lines:
 - line-medical-pixel-space
+axes:
+  representation:
+  - pixels
 links:
   code: null
   weights: null
@@ -27,27 +31,29 @@ links:
 status:
   code: none
   weights: none
-  verified: false
-  verified_on: '2026-12-14'
+  verified: true
+  verified_on: '2026-12-16'
   added_on: '2026-09-10'
-  verified_by: 'audit 2026-12-14: sonnet revised from full text, haiku re-checked'
-summary: Cascaded diffusion models run directly on images generate synthetic training data that improves
-  both in-distribution and out-of-distribution diagnostic accuracy and narrows fairness gaps, demonstrated
-  across chest X-ray, histopathology and dermatology; fairness is measured across demographic subgroups
-  in radiology (sex) and dermatology (sex, skin tone, age), and across hospitals in histopathology. The
-  paper uses DDPM-style diffusion, citing the cascaded-DDPM literature (Ho et al., 2020, 2022; Nichol
-  and Dhariwal, 2021). It does not compare against latent-space alternatives or justify the choice of
-  pixel space.
+  verified_by: opus
+summary: Diffusion models run directly on images (single-stage at 96 by 96 for histopathology, with a
+  cascaded upsampler for chest X-ray and dermatology) generate synthetic training data that improves in-distribution
+  and out-of-distribution diagnostic accuracy in histopathology and chest X-ray while for dermatology
+  Appendix G.3.1 says it improves or maintains accuracy and Sec 3.3 mentions a minor decline in the less
+  skewed setting, while narrowing fairness gaps; fairness is measured across demographic subgroups in
+  radiology (sex) and dermatology (sex, skin tone, age), and across hospitals in histopathology. The paper
+  uses DDPM-style diffusion, citing the cascaded-DDPM literature (Ho et al., 2020, 2022; Nichol and Dhariwal,
+  2021). The atlas notes that it does not compare against latent-space alternatives or justify the choice
+  of pixel space.
 explanation: null
 explained:
   before: Medical ML models degrade under distribution shift and underperform on underrepresented subgroups,
-    and prior generative-augmentation work in medicine mostly used GANs, which the paper describes as
-    often characterised by limited diversity and quality. The paper says that the issues of robustness
-    to distribution shift and statistical fairness have rarely been tackled together.
-  problem: Data acquisition and expert labeling to fix underrepresentation are often prohibitively expensive
-    or practically impossible because of the rarity of conditions or the scarcity of clinical expertise,
-    so the question is whether a generative model can produce steerable synthetic augmentations that close
-    accuracy and fairness gaps without new data collection.
+    and GANs had been employed by various studies for medical generative augmentation, which the paper
+    describes as often characterised by limited diversity and quality. The paper says that the issues
+    of robustness to distribution shift and statistical fairness have rarely been tackled together.
+  problem: Collecting more data to fix underrepresentation can be infeasible because of disease scarcity
+    or patient privacy, and expert labels can be expensive and time consuming, so the question is whether
+    a generative model can produce steerable synthetic augmentations that improve robustness and fairness
+    when labelled data is scarce, as a complement to data collection rather than a replacement for it.
   idea: Learned augmentations from a conditional diffusion model, trained on labelled and unlabelled data
     and steered by diagnostic and sensitive-attribute labels, can outperform heuristic augmentations (e.g.,
     RandAugment, colour jitter) in making classifiers more robust and statistically fair in- and out-of-distribution.
@@ -55,37 +61,77 @@ explained:
     following the cascaded-DDPM literature (Ho et al., 2020, 2022; Nichol and Dhariwal, 2021). Histopathology
     is generated directly at 96 by 96 with no upsampler. For radiology (64 to 224) and dermatology (64
     to 256), a second cascaded upsampling diffusion model is trained with the same conditioning vector,
-    either label or label and attribute. The paper does not compare against latent-space alternatives
-    or justify the choice of pixel space. Three modalities are tested, namely histopathology (CAMELYON17,
-    patch classification), chest radiology (CheXpert in-distribution, ChestX-ray14 out-of-distribution)
-    and dermatology (a US teledermatology dataset in-distribution, Australian and Colombian datasets out-of-distribution).
+    either label or label and attribute. Unlabelled images get an all-zero conditioning vector, which
+    allows classifier-free guidance. Synthetic samples keep the diagnostic-label prevalence but are drawn
+    uniformly over the sensitive attribute, and real and synthetic data are mixed with a probability alpha
+    treated as a hyperparameter. For dermatology, Appendix G.3.5 adds a filter that drops generated samples
+    of the four dominant conditions; the paper reports that this filter alone gives considerably larger
+    gains than importance-weighting the real data, and uses it in the dermatology experiments. The atlas
+    notes that the paper does not compare against latent-space alternatives or justify the choice of pixel
+    space. Three modalities are tested, namely histopathology (CAMELYON17, patch classification), chest
+    radiology (CheXpert in-distribution, ChestX-ray14 out-of-distribution) and dermatology (a US teledermatology
+    dataset in-distribution, Australian and Colombian datasets out-of-distribution).
   evidence: This is downstream clinical-task evidence, not just distribution metrics, and it includes
-    a reader study. In histopathology, color augmentation on top of synthetic data gave a 7.7 percent
-    absolute OOD accuracy gain over the baseline model on the test hospital (Sec 3.2.1), about 10 percent
-    absolute in the 1,000 to 10,000 labelled-sample regime and about 24 percent with a single labelled
-    sample (G.1.2); in distribution, synthetic data closed the best-to-worst hospital accuracy gap, with
-    no numeric value reported. In chest radiology, average AUC improved 5.2 percent out of distribution
-    and the sex fairness gap improved 44.6 percent (Sec 3.2.2); cardiomegaly AUC rose 21.1 percent for
-    the model trained purely on synthetic images. In dermatology, label-and-property conditioning gave
-    27.3 percent better high-risk sensitivity in distribution and 63.5 percent out of distribution in
-    the more skewed setting, closing the fairness gap by a factor of 7.5 out of distribution. A reader
-    study then checked the synthetic images themselves. Three dermatologists each rated 488 synthetic
-    images; top-1 accuracy was 56.0 plus or minus 11.9 percent and top-3 accuracy 67.7 plus or minus 12.5
-    percent, with 50.0 plus or minus 12.6 percent of images judged of sufficient quality for diagnosis.
-    For real images, 101 board-certified dermatologists rated 789 images, scored leave-one-out against
-    the aggregated diagnosis of the remaining raters, giving top-1 54.0 plus or minus 21.1 percent and
-    top-3 67.1 plus or minus 22.7 percent.
+    a reader study. Downstream classifiers are trained with five seeds; the figures show mean and standard
+    deviation, while the main-text headline gains are quoted without a spread. In histopathology, with
+    all in-distribution labelled examples, color augmentation on top of synthetic data gave a 7.7 percent
+    absolute OOD accuracy gain over the no-augmentation baseline on the test hospital, with the validation
+    hospital used for model selection (Sec 3.2.1), about 10 percent absolute in the 1,000 to 10,000 labelled-sample
+    regime and about 24 percent with a single labelled sample (G.1.2), where apart from the baseline and
+    colour-augmentation models the classifiers are trained purely on synthetic images; in distribution,
+    synthetic data closed the best-to-worst hospital accuracy gap, with no numeric value reported. In
+    chest radiology, average AUC over the five shared conditions improved by 5.2 percent out of distribution
+    (the text names no baseline for this figure, Figure 5 marks the JFT-pretrained model as reference,
+    and the paper does not say whether the gain is absolute or relative), with a 44.6 percent lower AUC
+    gap between male and female patients (Sec 3.2.2); cardiomegaly AUC rose 21.1 percent for the model
+    trained purely on synthetic images, a figure the text does not label as in- or out-of-distribution.
+    In dermatology, using the cascaded generator that upsamples 64 by 64 samples to 256 by 256, in the
+    more skewed setting (at most 100 training samples from the underrepresented sex group), label-and-property
+    conditioning gave, against the baseline (Figure 7 marks the JFT-pretrained model as reference; the
+    paper does not say whether the percentages are absolute or relative), 27.3 percent better high-risk
+    sensitivity in distribution and 63.5 percent out of distribution, closing the sex fairness gap by
+    a factor of 7.5 out of distribution; the paper notes that the group underrepresented in training is
+    over-represented in the OOD evaluation set. The multi-attribute sweeps in Appendix G.3.1 and the weighting
+    ablation in G.3.5 instead use a 64 by 64 generator, for faster iteration. A reader study then checked
+    the synthetic images themselves. Three dermatologists each rated 488 synthetic images; top-1 accuracy
+    was 56.0 plus or minus 11.9 percent and top-3 accuracy 67.7 plus or minus 12.5 percent, with 50.0
+    plus or minus 12.6 percent of images judged of sufficient quality for diagnosis. For real images,
+    101 board-certified dermatologists rated 789 images, scored leave-one-out against the aggregated diagnosis
+    of the remaining raters, giving top-1 54.0 plus or minus 21.1 percent and top-3 67.1 plus or minus
+    22.7 percent. Both sets cover the same eight conditions, but the two are not scored under an identical
+    protocol.
   limitations: The paper concedes it is not a substitute for genuine data collection and should only complement
     it. It concedes that a poor or biased generative model could exacerbate rather than fix subgroup disparities,
     that binary sex and sex-and-gender conflation and the Fitzpatrick skin-type scale carry their own
     known limitations, and that its conclusions are only as trustworthy as the evaluation datasets used
-    to draw them. It also concedes that memorization and privacy guarantees for rare attributes remain
-    open problems for future work. The paper notes that in dermatology real data remains more essential
-    for training the discriminative model than generated data, and that adding generated data gave a minor
-    performance decline in the less-skewed setting (Sec 3.2.3, Sec 3.3).
+    to draw them. It also names reducing memorization for rare attributes and conditions, providing privacy
+    guarantees and accounting for unobserved characteristics as open challenges. The paper notes that
+    in dermatology real data remains more essential for training the discriminative model than generated
+    data, and that adding generated data gave a minor performance decline in the less-skewed setting (Sec
+    3.3). It also warns that synthetic images look realistic to non-experts and may lead to overconfidence
+    in an AI system.
   why_it_matters: In this atlas, this is read as strong downstream clinical evidence because it combines
     accuracy gains, fairness gains, three modalities and clinician judgment of the synthetic images themselves.
     The atlas notes that the paper does not compare against latent-space alternatives or justify pixel
     space, so its strength is evidence for cascaded diffusion as published in the DDPM literature rather
     than a test of pixel space against latent space.
   depth: full-text
+abstract: 'A ubiquitous challenge in machine learning is the problem of domain generalisation. This can
+  exacerbate bias against groups or labels that are underrepresented in the datasets used for model development.
+  Model bias can lead to unintended harms, especially in safety-critical applications like healthcare.
+  Furthermore, the challenge is compounded by the difficulty of obtaining labelled data due to high cost
+  or lack of readily available domain expertise. In our work, we show that learning realistic augmentations
+  automatically from data is possible in a label-efficient manner using generative models. In particular,
+  we leverage the higher abundance of unlabelled data to capture the underlying data distribution of different
+  conditions and subgroups for an imaging modality. By conditioning generative models on appropriate labels,
+  we can steer the distribution of synthetic examples according to specific requirements. We demonstrate
+  that these learned augmentations can surpass heuristic ones by making models more robust and statistically
+  fair in- and out-of-distribution. To evaluate the generality of our approach, we study 3 distinct medical
+  imaging contexts of varying difficulty: (i) histopathology images from a publicly available generalisation
+  benchmark, (ii) chest X-rays from publicly available clinical datasets, and (iii) dermatology images
+  characterised by complex shifts and imaging conditions. Complementing real training samples with synthetic
+  ones improves the robustness of models in all three medical tasks and increases fairness by improving
+  the accuracy of diagnosis within underrepresented groups. This approach leads to stark improvements
+  OOD across modalities: 7.7% prediction accuracy improvement in histopathology, 5.2% in chest radiology
+  with 44.6% lower fairness gap and a striking 63.5% improvement in high-risk sensitivity for dermatology
+  with a 7.5x reduction in fairness gap.'

@@ -61,7 +61,8 @@ def needs(paper: dict, lines: dict) -> list[str]:
         if paper["id"] not in [s["paper"] for s in arc]:
             out.append("arc")
             break
-    if not paper.get("axes"):
+    # Metric tags (`evaluation`) come from a separate pass; a paper with only those is still untagged.
+    if not any(v for k, v in (paper.get("axes") or {}).items() if k != "evaluation"):
         out.append("axes")
     return out
 
