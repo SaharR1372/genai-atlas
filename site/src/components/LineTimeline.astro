@@ -1,0 +1,155 @@
+---
+// A research line at a glance: its papers on a time axis, one lane per role in the line's story.
+// Drawn at build time from the line's arc, so a newly placed paper appears on the next deploy.
+import { nodeById } from "../lib/graph";
+
+interface Props {
+  arc: { paper: string; role: string; note: string }[];
+}
+const { arc } = Astro.props;
+
+const ROLE_LABEL: Record<string, string> = {
+  precursor: "Before", origin: "The idea", evidence: "Evidence", improvement: "Improvement",
+  scaling: "At scale", hybrid: "Combination", challenge: "Limitation", open: "Still open",
+};
+const ROLE_ORDER = ["precursor", "origin", "evidence", "improvement", "scaling", "hybrid", "challenge", "open"];
+
+const toT = (d: string) => {
+  const [y, m] = String(d ?? "").split("-").map(Number);
+  return y ? y + ((m || 6) - 0.5) / 12 : NaN;
+};
+const hash = (s: string) => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
+
+const pts = arc
+  .map((s) => ({ s, n: nodeById(s.paper) }))
+  .filter(({ n }) => n && !Number.isNaN(toT(n.date)))
+  .map(({ s, n }) => ({
+    id: n!.id, role: s.role, note: s.note,
+    name: (n!.data.short ?? n!.label) as string,
+    date: n!.date as string, t: toT(n!.date),
+    cites: (n as any).citations as number | undefined,
+  }));
+
+const roles = ROLE_ORDER.filter((r) => pts.some((p) => p.role === r));
+const W = 1000, LEFT = 112, RIGHT = 24, TOP = 26, LANE = 52, BOTTOM = 30;
+const H = TOP + roles.length * LANE + BOTTOM;
+const t0 = Math.floor(Math.min(...pts.map((p) => p.t)));
+const t1 = Math.max(Math.ceil(Math.max(...pts.map((p) => p.t)) + 0.05), t0 + 2);
+const x = (t: number) => LEFT + ((t - t0) / (t1 - t0)) * (W - LEFT - RIGHT);
+const laneY = (r: string) => TOP + roles.indexOf(r) * LANE + LANE / 2;
+
+const maxC = Math.max(1, ...pts.map((p) => p.cites ?? 0));
+const radius = (c?: number) => (c ? 4 + 6 * Math.sqrt(Math.log10(1 + c) / Math.log10(1 + maxC)) : 6);
+
+const dots = pts
+  .map((p) => ({ ...p, cx: x(p.t), cy: laneY(p.role) + (((hash(p.id) % 5) - 2) * 1.5), r: radius(p.cites) }))
+  .sort((a, b) => a.t - b.t || a.id.localeCompare(b.id));
+// Papers from the same month in the same lane would sit on top of each other: nudge them apart.
+for (const r of roles) {
+  let prev: (typeof dots)[number] | null = null;
+  for (const d of dots.filter((d) => d.role === r)) {
+    if (prev && d.cx < prev.cx + prev.r + d.r + 3) d.cx = prev.cx + prev.r + d.r + 3;
+    prev = d;
+  }
+}
+
+// Labels: the origin always, then the most-cited first, placed only where they do not collide
+// with a label already placed in the same lane.
+const placed: Record<string, [number, number][]> = {};
+const order = [...dots].sort((a, b) =>
+  (b.role === "origin" ? 1 : 0) - (a.role === "origin" ? 1 : 0) || (b.cites ?? 0) - (a.cites ?? 0));
+const labelled = new Set<string>();
+for (const d of order) {
+  const w = d.name.length * 6.6 + 6;
+  const a = Math.max(LEFT, Math.min(d.cx - w / 2, W - RIGHT - w)), b = a + w;
+  for (const side of ["above", "below"]) {
+    const lane = (placed[`${d.role}:${side}`] ??= []);
+    if (lane.some(([l, r]) => a < r + 4 && b > l - 4)) continue;
+    lane.push([a, b]);
+    labelled.add(d.id);
+    (d as any).lx = a + w / 2;
+    (d as any).ly = side === "above" ? d.cy - d.r - 5 : d.cy + d.r + 13;
+    break;
+  }
+}
+
+const years: number[] = [];
+const step = t1 - t0 > 9 ? 2 : 1;
+for (let y = t0; y <= t1; y += step) years.push(y);
+const now = new Date();
+const tNow = now.getUTCFullYear() + now.getUTCMonth() / 12;
+const thread = dots.filter((d) => d.role !== "precursor");
+const roleClass = (r: string) => (r === "precursor" ? "pre" : r === "challenge" || r === "open" ? "con" : r === "origin" ? "ori" : "pro");
+---
+{pts.length >= 2 && (
+  <figure class="ltl">
+    <div class="ltl-scroll">
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Timeline of the ${pts.length} papers in this line, by role`}>
+        {roles.map((r, i) => (
+          <g>
+            {i % 2 === 0 && <rect x={LEFT - 8} y={TOP + i * LANE} width={W - LEFT - RIGHT + 16} height={LANE} class="band" />}
+            <text x={LEFT - 16} y={laneY(r) + 4} text-anchor="end" class="lane">{ROLE_LABEL[r] ?? r}</text>
+          </g>
+        ))}
+        {years.map((y) => (
+          <g>
+            <line x1={x(y)} x2={x(y)} y1={TOP} y2={H - BOTTOM} class="tick" />
+            <text x={x(y)} y={H - 10} text-anchor="middle" class="year">{y}</text>
+          </g>
+        ))}
+        {tNow > t0 && tNow < t1 && (
+          <g>
+            <line x1={x(tNow)} x2={x(tNow)} y1={TOP - 6} y2={H - BOTTOM} class="now" />
+            <text x={x(tNow)} y={TOP - 10} text-anchor="middle" class="now-t">now</text>
+          </g>
+        )}
+        {thread.length > 1 && (
+          <polyline class="thread" pathLength="1"
+            points={thread.map((d) => `${d.cx.toFixed(1)},${d.cy.toFixed(1)}`).join(" ")} />
+        )}
+        {dots.map((d, i) => (
+          <a href={`/papers/${d.id}/`} class={`dot ${roleClass(d.role)}`} style={`--i:${i}`}>
+            <title>{`${d.name} (${d.date}) · ${ROLE_LABEL[d.role] ?? d.role}${d.cites ? ` · ${d.cites.toLocaleString("en-US")} citations` : ""}\n${d.note}`}</title>
+            {d.role === "origin" && <circle cx={d.cx} cy={d.cy} r={d.r + 4} class="halo" />}
+            <circle cx={d.cx} cy={d.cy} r={d.r} />
+            {labelled.has(d.id) && <text x={(d as any).lx} y={(d as any).ly} text-anchor="middle">{d.name}</text>}
+          </a>
+        ))}
+      </svg>
+    </div>
+    <figcaption>
+      Each dot is a paper in this line, placed by date in the lane of the role it plays in the story.
+      Larger dots are more cited (OpenAlex). Hover for the paper and why it matters here; click to open it.
+    </figcaption>
+  </figure>
+)}
+
+<style>
+  .ltl { margin: 0 0 2.5rem; }
+  .ltl-scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-raised); padding: 0.4rem 0.2rem; }
+  .ltl svg { display: block; width: 100%; min-width: 640px; height: auto; font-family: var(--font-body); }
+  .band { fill: var(--text); opacity: 0.025; }
+  .lane { font-size: 12px; fill: var(--text-muted); font-weight: 600; letter-spacing: 0.02em; }
+  .tick { stroke: var(--border); stroke-width: 1; }
+  .year { font-size: 11px; fill: var(--text-muted); font-family: var(--font-mono); }
+  .now { stroke: var(--accent, var(--link)); stroke-dasharray: 3 4; opacity: 0.6; }
+  .now-t { font-size: 10px; fill: var(--accent, var(--link)); font-family: var(--font-mono); }
+  .thread { fill: none; stroke: var(--accent, var(--link)); stroke-width: 1.4; opacity: 0.35;
+    stroke-dasharray: 1; stroke-dashoffset: 1; animation: ltl-draw 1.6s ease-out 0.2s forwards; }
+  .dot circle { fill: var(--accent, var(--link)); stroke: var(--bg-raised); stroke-width: 1.5;
+    transition: transform 0.15s ease; transform-box: fill-box; transform-origin: center; }
+  .dot.pre circle { fill: var(--text-muted); }
+  .dot.con circle { fill: var(--section-unified); }
+  .dot .halo { fill: none; stroke: var(--accent, var(--link)); stroke-width: 1.2; opacity: 0.5; }
+  .dot text { font-size: 11px; fill: var(--text); paint-order: stroke; stroke: var(--bg-raised); stroke-width: 3px; }
+  .dot { opacity: 0; animation: ltl-in 0.4s ease-out forwards; animation-delay: calc(0.15s + var(--i) * 0.04s); }
+  .dot:hover circle:not(.halo), .dot:focus circle:not(.halo) { transform: scale(1.35); }
+  .dot:hover text { fill: var(--link); }
+  figcaption { font-size: 0.85rem; color: var(--text-muted); margin-top: 0.5rem; }
+  @keyframes ltl-draw { to { stroke-dashoffset: 0; } }
+  @keyframes ltl-in { to { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) {
+    .thread { animation: none; stroke-dashoffset: 0; }
+    .dot { animation: none; opacity: 1; }
+  }
+</style>
