@@ -195,19 +195,40 @@ if [ -n "$(git status --porcelain -- data/papers data/lines data/concepts data/p
   "$PY" scripts/build_graph.py >/dev/null
   git add data/papers data/lines data/concepts data/paths data/relations data/results data/citations.json content docs/audit/text
   git commit -q -m "$msg"
+  save_patch() {
+    CHECKS_FAILED=1
+    patch="$LOG_DIR/unpushed-$(date +%Y-%m-%d-%H%M).patch"
+    git format-patch -1 --stdout > "$patch"
+    echo "NOT pushed to main: $1. The commit is saved as $patch;"
+    echo "apply it in a working copy (git am < patch) once the problem is fixed."
+  }
+  # main can move while a run is in progress (someone pushed by hand): take those commits in,
+  # re-run the checks on the combined result, and try again. A conflict or a failed push never
+  # stops the run, so the queue below is still saved.
+  push_main() {
+    for attempt in 1 2 3; do
+      if git push -q origin main 2>/dev/null; then return 0; fi
+      echo "push rejected (attempt $attempt); taking in the newer commits on main"
+      git fetch -q origin main || return 1
+      if ! git rebase -q origin/main; then git rebase --abort || true; return 2; fi
+      "$PY" scripts/validate.py | tail -1 && site_checks || return 3
+    done
+    return 1
+  }
   if site_checks; then
     if [ "${NO_PUSH:-0}" = "1" ]; then
       echo "checks passed; NO_PUSH=1, not pushing main: $msg"
     else
-      git push -q origin main
-      echo "pushed to main: $n new papers, $m placements"
+      set +e; push_main; rc=$?; set -e
+      case "$rc" in
+        0) echo "pushed to main: $n new papers, $m placements" ;;
+        2) save_patch "it conflicts with newer commits on main" ;;
+        3) save_patch "the checks failed after taking in newer commits on main" ;;
+        *) save_patch "the push to GitHub failed" ;;
+      esac
     fi
   else
-    CHECKS_FAILED=1
-    patch="$LOG_DIR/unpushed-$(date +%Y-%m-%d-%H%M).patch"
-    git format-patch -1 --stdout > "$patch"
-    echo "NOT pushed to main: the checks above failed. The commit is saved as $patch;"
-    echo "apply it in a working copy (git am < patch) once the problem is fixed."
+    save_patch "the checks above failed"
   fi
 fi
 
@@ -221,7 +242,7 @@ fi
 if [ "${NO_PUSH:-0}" = "1" ]; then
   echo "NO_PUSH=1, not pushing $QUEUE_BRANCH"
 else
-  git push -q -f origin "$QUEUE_BRANCH"
+  git push -q -f origin "$QUEUE_BRANCH" || { echo "queue push failed"; CHECKS_FAILED=1; }
 fi
 git checkout -q main
 echo "=== done $(now) ==="
