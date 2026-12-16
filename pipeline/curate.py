@@ -292,6 +292,7 @@ def build_entry(meta: dict, draft: dict, src: sources.Source, abstract: str) -> 
         "links": {"code": None, "weights": None, "project": None, "pdf": f"https://arxiv.org/pdf/{meta['arxiv']}"},
         "status": {"code": "none", "weights": "none", "verified": True,
                    "verified_on": date.today().isoformat(),
+                   "added_on": date.today().isoformat(),
                    "verified_by": f"pipeline (Claude {CLAUDE_MODEL} drafted, GPT {os.environ.get('OPENAI_MODEL') or 'via Codex'} checked)"},
         "summary": draft["summary"].strip(),
         "explanation": None,

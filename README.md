@@ -65,7 +65,7 @@ Spotted a mistake, or a paper that belongs here?
 [Report a mistake](https://github.com/SaharR1372/genai-atlas/issues/new?template=report-mistake.yml) ·
 [Suggest a paper](https://github.com/SaharR1372/genai-atlas/issues/new?template=suggest-paper.yml).
 
-Follow new papers with the [RSS feed](https://saharr1372.github.io/genai-atlas/feed.xml). If the atlas
+Follow new papers on the [follow page](https://saharr1372.github.io/genai-atlas/follow/) or by [RSS](https://saharr1372.github.io/genai-atlas/feed.xml). If the atlas
 is useful to you, a ⭐ helps others find it.
 
 ## Repository layout

@@ -1,27 +1,29 @@
 // RSS feed of papers newly added to the atlas, newest first, by the day each entry was verified
-// (status.verified_on). Built with the site, so it updates with every deploy.
+// (status.added_on). Built with the site, so it updates with every deploy.
 import type { APIRoute } from "astro";
 import { nodesByType } from "../lib/graph";
 
+const added = (p: any) => p.data.status?.added_on ?? p.data.status?.verified_on;
+const plain = (t: string) => String(t ?? "").replace(/\$\\?alpha\$/g, "α").replace(/\$\\?Sigma\$/g, "Σ").replace(/\$/g, "");
 const esc = (s: string) =>
   String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 export const GET: APIRoute = ({ site }) => {
   const base = `${(site?.toString() ?? "").replace(/\/$/, "")}${import.meta.env.BASE_URL.replace(/\/$/, "")}`;
   const papers = nodesByType("papers")
-    .filter((p) => p.data.status?.verified_on)
-    .sort((a, b) => String(b.data.status.verified_on).localeCompare(String(a.data.status.verified_on)) ||
+    .filter((p) => p.data.status?.added_on ?? p.data.status?.verified_on)
+    .sort((a, b) => String(added(b)).localeCompare(String(added(a))) ||
       String(b.date ?? "").localeCompare(String(a.date ?? "")))
     .slice(0, 40);
   const items = papers.map((p) => {
     const url = `${base}/papers/${p.id}/`;
-    const added = new Date(`${p.data.status.verified_on}T12:00:00Z`).toUTCString();
+    const pub = new Date(`${added(p)}T12:00:00Z`).toUTCString();
     const year = String(p.date ?? "").slice(0, 4);
     return `    <item>
-      <title>${esc(`${p.data.short ?? p.label} (${year}): ${p.data.title ?? p.label}`)}</title>
+      <title>${esc(`${p.data.short ?? p.label} (${year}): ${plain(p.data.title ?? p.label)}`)}</title>
       <link>${url}</link>
       <guid isPermaLink="true">${url}</guid>
-      <pubDate>${added}</pubDate>
+      <pubDate>${pub}</pubDate>
       <category>${esc(p.tier ?? "")}</category>
       <description>${esc(String(p.data.summary ?? "").trim())}</description>
     </item>`;
