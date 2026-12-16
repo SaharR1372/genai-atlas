@@ -5,8 +5,10 @@ import "katex/dist/katex.min.css";
 interface Props {
   title: string;
   description?: string;
+  /** Section colour for this page's heading accents, e.g. "rae" -> var(--section-rae). */
+  accent?: string;
 }
-const { title, description = "A research atlas of modern generative vision, 2023-2026, with the foundational papers it builds on." } = Astro.props;
+const { title, accent, description = "A research atlas of modern generative vision, 2023-2026, with the foundational papers it builds on." } = Astro.props;
 
 // Social cards and canonical links must be absolute, and must survive being served from
 // a sub-path. Astro.site carries the deployed origin, Astro.url.pathname the base-aware path.
@@ -81,7 +83,7 @@ const ogImage = new URL(`${import.meta.env.BASE_URL.replace(/\/$/, "")}/og.png`,
         </button>
       </nav>
     </header>
-    <main class="container" style="padding-top:2rem; padding-bottom:4rem;">
+    <main class="container" style={`padding-top:2rem; padding-bottom:4rem;${accent ? ` --accent: var(--section-${accent});` : ""}`}>
       <slot />
     </main>
     <aside class="container feedback" aria-label="Feedback">
@@ -153,6 +155,53 @@ const ogImage = new URL(`${import.meta.env.BASE_URL.replace(/\/$/, "")}/og.png`,
             localStorage.setItem("theme", next);
           } catch (e) {}
         });
+      })();
+    </script>
+    <script is:inline>
+      // "On this page": a contents list for long pages, built from the section headings.
+      // Wide screens get a fixed side list; narrower ones a "Contents" button. Plus a reading bar.
+      (function () {
+        var main = document.querySelector("main");
+        if (!main || main.querySelector("[data-no-toc]")) return;
+        var hs = Array.prototype.filter.call(main.querySelectorAll("h2.sec-h, main article h2"), function (h) {
+          return h.offsetParent !== null && h.textContent.trim();
+        });
+        if (hs.length < 4) return;
+        var accent = main.style.getPropertyValue("--accent");
+        var items = hs.map(function (h, i) {
+          if (!h.id) h.id = "s-" + (h.textContent.trim().toLowerCase().replace(/\(\d+\)/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || i);
+          var t = (h.childNodes[0] && h.childNodes[0].nodeType === 3 ? h.childNodes[0].textContent : h.textContent).trim();
+          return '<li><a href="#' + h.id + '">' + t.replace(/</g, "&lt;") + "</a></li>";
+        }).join("");
+        var nav = document.createElement("nav");
+        nav.className = "toc on"; nav.setAttribute("aria-label", "On this page");
+        nav.innerHTML = '<p class="label">On this page</p><ol>' + items + '</ol><a class="top" href="#">&uarr; Back to top</a>';
+        var fab = document.createElement("button");
+        fab.className = "toc-fab on"; fab.type = "button"; fab.textContent = "Contents";
+        var pop = document.createElement("div");
+        pop.className = "toc-pop"; pop.innerHTML = '<p class="label">On this page</p><ol>' + items + '</ol><a href="#">&uarr; Back to top</a>';
+        var bar = document.createElement("div"); bar.className = "read-progress";
+        [nav, pop, bar].forEach(function (el) { if (accent) el.style.setProperty("--accent", accent); document.body.appendChild(el); });
+        document.body.appendChild(fab);
+        fab.addEventListener("click", function () { pop.classList.toggle("open"); });
+        pop.addEventListener("click", function (e) { if (e.target.tagName === "A") pop.classList.remove("open"); });
+        function place() {
+          var r = main.getBoundingClientRect();
+          nav.style.left = Math.min(r.right + 8, window.innerWidth - 220) + "px";
+        }
+        var links = nav.querySelectorAll("a[href^='#s-'], a[href^='#']");
+        function onScroll() {
+          var y = window.scrollY, h = document.documentElement.scrollHeight - window.innerHeight;
+          bar.style.width = (h > 0 ? Math.min(100, (y / h) * 100) : 0) + "%";
+          var cur = hs[0];
+          hs.forEach(function (x) { if (x.getBoundingClientRect().top < 140) cur = x; });
+          Array.prototype.forEach.call(nav.querySelectorAll("ol a"), function (a) {
+            a.classList.toggle("active", a.getAttribute("href") === "#" + cur.id);
+          });
+        }
+        place(); onScroll();
+        window.addEventListener("resize", place);
+        window.addEventListener("scroll", onScroll, { passive: true });
       })();
     </script>
   </body>

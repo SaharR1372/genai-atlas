@@ -1,7 +1,7 @@
 ---
 import Base from "../../layouts/Base.astro";
 import katex from "katex";
-import { nodesByType, nodeById, edgesFrom, edgesTo, linesOfPaper, resultsForPaper } from "../../lib/graph";
+import { nodesByType, nodeById, edgesFrom, edgesTo, linesOfPaper, resultsForPaper, problemHref } from "../../lib/graph";
 
 export function getStaticPaths() {
   return nodesByType("papers").map((p) => ({ params: { id: p.id } }));
@@ -50,8 +50,23 @@ const flowEquation = katex.renderToString(
   "x_t = (1-t)\\,x_0 + t\\,x_1, \\qquad v_\\theta(x_t, t) \\approx x_1 - x_0",
   { throwOnError: false, displayMode: true }
 );
+
+const REL: Record<string, string> = {
+  builds_on: "builds on", improves: "improves", uses_objective_from: "uses the objective of",
+  uses_architecture_from: "uses the architecture of", uses_representation_from: "uses the representation of",
+  combines: "combines", competes_with: "competes with", challenges: "challenges", replaces: "replaces",
+  enables: "enables", addresses: "addresses",
+};
+const REL_BY: Record<string, string> = {
+  builds_on: "builds on this", improves: "improves on this", uses_objective_from: "uses its objective",
+  uses_architecture_from: "uses its architecture", uses_representation_from: "uses its representation",
+  combines: "combines it", competes_with: "competes with it", challenges: "challenges it", replaces: "replaces it",
+  enables: "is enabled by it", addresses: "addresses it",
+};
+const TEX: Record<string, string> = { times: "×", alpha: "α", beta: "β", gamma: "γ", sigma: "σ", Sigma: "Σ", approx: "≈", leq: "≤", geq: "≥", sim: "~", mu: "μ", lambda: "λ" };
+const quote = (t: string) => String(t ?? "").replace(/\\([a-zA-Z]+)\s?/g, (m, w) => TEX[w] ?? "").replace(/[{}$]/g, "").replace(/\s+/g, " ").trim().replace(/^[“"]|[”"]$/g, "");
 ---
-<Base title={d.title} description={d.summary}>
+<Base title={d.title} description={d.summary} accent={sectionKey}>
   <p class="badge" style={`margin-bottom:0.75rem; border-color: var(--tier-${d.tier}); color: var(--tier-${d.tier});`}>
     {d.tier}
   </p>
@@ -63,7 +78,7 @@ const flowEquation = katex.renderToString(
   </p>
 
   <div class="card" style="margin-bottom:2rem;">
-    <h2 style="font-size:0.95rem; color:var(--text-muted); margin:0 0 0.5rem; text-transform:uppercase; letter-spacing:0.03em;">
+    <h2 class="label">
       Why it matters
     </h2>
     <p style="margin:0; font-size:1.02rem;">{d.summary}</p>
@@ -72,7 +87,7 @@ const flowEquation = katex.renderToString(
   {ex && (
     <section style="margin-bottom:2.5rem;">
       <div style="display:flex; align-items:baseline; gap:0.6rem; margin-bottom:1rem;">
-        <h2 style="font-size:1.35rem; margin:0;">What this paper does</h2>
+        <h2 class="sec-h">What this paper does</h2>
         <span class="badge" title={ex.depth === "full-text"
           ? "Written from the paper's full text"
           : "Written from the abstract only; method and ablation detail may be incomplete"}>
@@ -90,7 +105,7 @@ const flowEquation = katex.renderToString(
           ["Why it matters", ex.why_it_matters],
         ].filter(([, v]) => v).map(([k, v]) => (
           <div style="display:grid; grid-template-columns:minmax(120px,1fr) 4fr; gap:1.5rem; align-items:start;">
-            <h3 style="font-size:0.82rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.05em; margin:0.2rem 0 0; text-align:right;">
+            <h3 class="label" style="text-align:right;">
               {k}
             </h3>
             <p style="margin:0;">{v}</p>
@@ -123,7 +138,7 @@ const flowEquation = katex.renderToString(
 
   {paperLines.length > 0 && (
     <section style="margin-bottom:2rem;">
-      <h2 style="font-size:0.95rem; color:var(--text-muted); margin:0 0 0.6rem; text-transform:uppercase; letter-spacing:0.03em;">
+      <h2 class="sec-h">
         Research line{paperLines.length > 1 ? "s" : ""}
       </h2>
       <div style="display:flex; gap:0.75rem; flex-wrap:wrap;">
@@ -160,7 +175,7 @@ const flowEquation = katex.renderToString(
 
   {paperResults.length > 0 && (
     <section style="margin-bottom:2rem;">
-      <h2 style="font-size:0.95rem; color:var(--text-muted); margin:0 0 0.6rem; text-transform:uppercase; letter-spacing:0.03em;">
+      <h2 class="sec-h">
         Reported results
       </h2>
       <div style="overflow-x:auto;">
@@ -189,7 +204,7 @@ const flowEquation = katex.renderToString(
 
   {axes.length > 0 && (
     <section style="margin-bottom:2rem;">
-      <h2 style="font-size:0.95rem; color:var(--text-muted); margin:0 0 0.75rem; text-transform:uppercase; letter-spacing:0.03em;">
+      <h2 class="sec-h">
         Design-axis choices
       </h2>
       <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:0.75rem;">
@@ -207,18 +222,18 @@ const flowEquation = katex.renderToString(
 
   {problems.length > 0 && (
     <section style="margin-bottom:2rem;">
-      <h2 style="font-size:0.95rem; color:var(--text-muted); margin:0 0 0.75rem; text-transform:uppercase; letter-spacing:0.03em;">
+      <h2 class="sec-h">
         Problem
       </h2>
       <ul style="margin:0; padding-left:1.2rem;">
-        {problems.map((p: any) => <li>{p.data.statement}</li>)}
+        {problems.map((p: any) => <li style="margin-bottom:0.5rem;"><a href={problemHref(p)}><strong>{p.data.title ?? p.data.statement}</strong></a>{p.data.title && <><br /><span style="color:var(--text-muted); font-size:0.92rem;">{p.data.statement}</span></>}</li>)}
       </ul>
     </section>
   )}
 
   {isFullTemplate && (
     <section class="card" style="margin-bottom:2rem;">
-      <h2 style="font-size:0.95rem; color:var(--text-muted); margin:0 0 0.75rem; text-transform:uppercase; letter-spacing:0.03em;">
+      <h2 class="label">
         Method note — the shared flow-matching interpolation
       </h2>
       <p style="margin:0 0 0.75rem; font-size:0.92rem; color:var(--text-muted);">
@@ -231,13 +246,13 @@ const flowEquation = katex.renderToString(
 
   {buildsOn.length > 0 && (
     <section style="margin-bottom:2rem;">
-      <h2 style="font-size:0.95rem; color:var(--text-muted); margin:0 0 0.75rem; text-transform:uppercase; letter-spacing:0.03em;">
+      <h2 class="sec-h">
         Builds on
       </h2>
       <ul style="margin:0; padding-left:1.2rem;">
         {buildsOn.map((e) => {
           const target = nodeById(e.to);
-          return <li><span class="badge">{e.type}</span> <a href={target?.nodeType === "papers" ? `/papers/${e.to}` : `/axes/representation`}>{target?.label ?? e.to}</a> — {e.evidence}</li>;
+          return <li class="rel"><span class="rel-type">{REL[e.type] ?? e.type}</span> <a href={target?.nodeType === "papers" ? `/papers/${e.to}` : `/axes/representation`}><strong>{target?.label ?? e.to}</strong></a><q>{quote(e.evidence)}</q></li>;
         })}
       </ul>
     </section>
@@ -245,13 +260,13 @@ const flowEquation = katex.renderToString(
 
   {builtOnBy.length > 0 && (
     <section style="margin-bottom:2rem;">
-      <h2 style="font-size:0.95rem; color:var(--text-muted); margin:0 0 0.75rem; text-transform:uppercase; letter-spacing:0.03em;">
+      <h2 class="sec-h">
         Built on by
       </h2>
       <ul style="margin:0; padding-left:1.2rem;">
         {builtOnBy.map((e) => {
           const source = nodeById(e.from);
-          return <li><a href={`/papers/${e.from}`}>{source?.label ?? e.from}</a> <span class="badge">{e.type}</span> this — {e.evidence}</li>;
+          return <li class="rel"><a href={`/papers/${e.from}`}><strong>{source?.label ?? e.from}</strong></a> <span class="rel-type">{REL_BY[e.type] ?? e.type}</span><q>{quote(e.evidence)}</q></li>;
         })}
       </ul>
     </section>
@@ -259,13 +274,13 @@ const flowEquation = katex.renderToString(
 
   {inTension.length > 0 && (
     <section style="margin-bottom:2rem;">
-      <h2 style="font-size:0.95rem; color:var(--text-muted); margin:0 0 0.75rem; text-transform:uppercase; letter-spacing:0.03em;">
+      <h2 class="sec-h">
         Challenges / competes with
       </h2>
       <ul style="margin:0; padding-left:1.2rem;">
         {inTension.map((e) => {
           const other = e.from === paper.id ? nodeById(e.to) : nodeById(e.from);
-          return <li><span class="badge">{e.type}</span> <a href={other?.nodeType === "papers" ? `/papers/${other.id}` : "#"}>{other?.label}</a> — {e.evidence}</li>;
+          return <li class="rel"><span class="rel-type">{REL[e.type] ?? e.type}</span> <a href={other?.nodeType === "papers" ? `/papers/${other.id}` : "#"}><strong>{other?.label}</strong></a><q>{quote(e.evidence)}</q></li>;
         })}
       </ul>
     </section>
@@ -280,3 +295,10 @@ const flowEquation = katex.renderToString(
     </p>
   )}
 </Base>
+
+<style>
+  li.rel { margin-bottom: 0.9rem; }
+  .rel-type { color: var(--text-muted); font-size: 0.9rem; }
+  li.rel q { display: block; margin-top: 0.2rem; padding-left: 0.75rem; border-left: 2px solid var(--border-strong);
+    color: var(--text-muted); font-size: 0.9rem; font-style: italic; quotes: "“" "”"; }
+</style>
