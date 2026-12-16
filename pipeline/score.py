@@ -141,6 +141,13 @@ def assess(cand: Candidate, atlas: dict) -> Assessment:
         a.score += config.SCORE_WEIGHTS["has_code"]
         a.reasons.append("code or weights released")
 
+    # Peer review is the one quality signal arXiv metadata carries: the authors' own comment.
+    from .curate import entry_venue  # lazy: curate is heavier, and score must stay importable alone
+    venue = entry_venue(getattr(cand, "comment", "") or "")
+    if venue["status"] != "preprint":
+        a.score += config.SCORE_WEIGHTS["accepted_venue"]
+        a.reasons.append(f"accepted at {venue['name']}")
+
     title_l = cand.title.lower()
     if any(sig in title_l for sig in config.TITLE_SIGNALS):
         a.score += config.SCORE_WEIGHTS["title_signal"]

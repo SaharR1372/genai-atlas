@@ -7,9 +7,9 @@
 [**Open the atlas →**](https://saharr1372.github.io/genai-atlas/)
 
 [![Deploy](https://github.com/SaharR1372/genai-atlas/actions/workflows/deploy.yml/badge.svg)](https://github.com/SaharR1372/genai-atlas/actions/workflows/deploy.yml)
-![Papers](https://img.shields.io/badge/papers-240%2B-3d5a99)
-![Research lines](https://img.shields.io/badge/research%20lines-39-7a5cb8)
-![Updated](https://img.shields.io/badge/updated-daily-2f8f83)
+![Papers](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fsaharr1372.github.io%2Fgenai-atlas%2Fstats.json&query=%24.papers&label=papers&color=3d5a99)
+![Research lines](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fsaharr1372.github.io%2Fgenai-atlas%2Fstats.json&query=%24.lines&label=research%20lines&color=7a5cb8)
+![Last paper added](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fsaharr1372.github.io%2Fgenai-atlas%2Fstats.json&query=%24.last_paper_added&label=last%20paper%20added&color=2f8f83)
 
 <a href="https://saharr1372.github.io/genai-atlas/"><img src="docs/images/hero.png" alt="The atlas home page: every paper is a star placed by date and topic, joined by its research lines" width="900"></a>
 
@@ -31,8 +31,8 @@ this month.
 
 | | |
 |---|---|
-| **Research lines** | 39 design bets, each told as a story: where it came from, the evidence, the improvements, who disagrees, what is unresolved. |
-| **Papers** | 240+ entries written from each paper's full text, each with what the evidence does and does not support. |
+| **Research lines** | Design bets, each told as a story: where it came from, the evidence, the improvements, who disagrees, what is unresolved. |
+| **Papers** | Entries written from each paper's full text, each with what the evidence does and does not support. |
 | **Concepts** | A glossary grouped by design question, each with equations, what to read first, and the papers that use it. |
 | **Learning paths** | Ordered reading routes, from *start here* to the open frontier. |
 | **Open problems** | What the field has not solved, and which papers are attacking it. |
@@ -88,6 +88,20 @@ python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 .venv/bin/python -m pytest -q               # tests
 
 cd site && npm install && npm run dev       # builds the graph from data/ and serves the site
+```
+
+## How to cite
+
+If the atlas helps your work, please cite the repository:
+
+```bibtex
+@misc{genai_atlas,
+  title        = {Generative Vision Atlas},
+  author       = {SaharR1372},
+  howpublished = {\url{https://saharr1372.github.io/genai-atlas/}},
+  note         = {Living research atlas of modern generative vision},
+  year         = {2026}
+}
 ```
 
 ## License

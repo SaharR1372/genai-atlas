@@ -60,6 +60,7 @@ from .llm_cli import UsageLimit
 # Haiku) from checklists written by Opus; Opus gives the final approval.
 CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL") or "sonnet"
 FINAL_MODEL = os.environ.get("CLAUDE_FINAL_MODEL") or "opus"
+FALLBACK_LABEL = os.environ.get("REVIEW_FALLBACK_MODEL") or "opus"  # the D032 reviewer when GPT is down
 REVIEW_ROUNDS = 2
 MAX_PER_DAY = int(os.environ.get("CURATE_MAX_PER_DAY") or 1)
 FINAL_SCHEMA = {
@@ -271,7 +272,20 @@ def entry_venue(comment: str) -> dict:
     return {"name": f"{name} {m.group(2)}", "status": "journal" if name in _JOURNALS else "conference"}
 
 
-def build_entry(meta: dict, draft: dict, src: sources.Source, abstract: str) -> dict:
+def reviewer_label(models: list[str]) -> str:
+    """Name the model that actually fact-checked the draft: GPT through Codex, or the Claude
+    fallback when GPT was unavailable (D032). Mixed rounds name both."""
+    gpt = [m for m in models if not m.startswith("claude")]
+    fallback = [m for m in models if m.startswith("claude")]
+    if fallback and not gpt:
+        return f"Claude {FALLBACK_LABEL} checked (GPT unavailable)"
+    if fallback:
+        return f"GPT {os.environ.get('OPENAI_MODEL') or 'via Codex'} and Claude {FALLBACK_LABEL} checked"
+    return f"GPT {os.environ.get('OPENAI_MODEL') or 'via Codex'} checked"
+
+
+def build_entry(meta: dict, draft: dict, src: sources.Source, abstract: str,
+                reviewers: list[str] | None = None) -> dict:
     year = (meta.get("date") or "")[:4] or str(date.today().year)
     explained = {k: draft["explained"][k].strip() for k in EXPLAINED_FIELDS
                  if draft["explained"].get(k, "").strip()}
@@ -293,7 +307,7 @@ def build_entry(meta: dict, draft: dict, src: sources.Source, abstract: str) -> 
         "status": {"code": "none", "weights": "none", "verified": True,
                    "verified_on": date.today().isoformat(),
                    "added_on": date.today().isoformat(),
-                   "verified_by": f"pipeline (Claude {CLAUDE_MODEL} drafted, GPT {os.environ.get('OPENAI_MODEL') or 'via Codex'} checked)"},
+                   "verified_by": f"pipeline (Claude {CLAUDE_MODEL} drafted, {reviewer_label(reviewers or [])})"},
         "summary": draft["summary"].strip(),
         "explanation": None,
         "explained": explained,
@@ -407,7 +421,8 @@ def curate_one(path, doc, lines, schema, system, dry_run) -> dict:
             final = claude_final(system, block, draft, rev)
             log["rounds"].append({"step": "claude-final", "output": final})
             if final["decision"] == "approve":
-                outcome, reason = "approved", "approved by GPT, then by Claude at final approval"
+                who = "GPT" if not str(rev.get("model", "")).startswith("claude") else f"Claude {FALLBACK_LABEL} (GPT unavailable)"
+                outcome, reason = "approved", f"approved by {who}, then by Claude at final approval"
             elif final["decision"] == "reject":
                 outcome, reason = "rejected", f"Claude final: {final['reason']}"
             else:
@@ -427,7 +442,10 @@ def curate_one(path, doc, lines, schema, system, dry_run) -> dict:
     if replaces:
         log["replaces"] = replaces
     if outcome == "approved":
-        entry = build_entry(meta, draft, src, doc.get("summary", ""))
+        reviewers = [r["output"].get("model", "") for r in log["rounds"]
+                     if r["step"].startswith("gpt-review") and isinstance(r.get("output"), dict)]
+        log["reviewer"] = reviewer_label(reviewers)
+        entry = build_entry(meta, draft, src, doc.get("summary", ""), reviewers)
         if replaces:
             entry["id"] = replaces
         target = config.DATA / "papers" / f"{entry['id']}.yaml"

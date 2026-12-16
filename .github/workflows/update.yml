@@ -1,6 +1,6 @@
 name: Living update
 
-# The scheduled living update runs on the owner's machine (scripts/living_update.sh, cron),
+# The scheduled living update runs on the owner's machine (scripts/living_update.sh, launchd or cron),
 # because curation uses the owner's Claude and ChatGPT subscriptions through their CLIs,
 # which cannot sign in from GitHub's runners (D026). This workflow is a manual fallback
 # for discovery only: it refreshes the candidate queue without curating anything.
@@ -14,7 +14,6 @@ on:
 
 permissions:
   contents: write
-  pull-requests: write
 
 jobs:
   discover:
@@ -24,14 +23,15 @@ jobs:
         with:
           fetch-depth: 0
 
-      # Each run rebuilds the PR branch from main. Without this step, candidates still
-      # awaiting review, and the run history used to size the sweep window, were
-      # thrown away every three days.
+      # data/monitor (queue, review logs, discovery state) lives only on the queue branch; main
+      # ignores it. Without carrying it over, candidates still awaiting review and the run
+      # history used to size the sweep window would be lost.
       - name: Carry over the open review queue
         run: |
+          mkdir -p data/monitor
           if git ls-remote --exit-code --heads origin living-update/candidates >/dev/null; then
             git fetch origin living-update/candidates
-            git checkout FETCH_HEAD -- data/monitor/ || true
+            git archive FETCH_HEAD data/monitor | tar -x || true
             echo "Carried over $(ls data/monitor/candidates 2>/dev/null | wc -l) queued candidates"
           else
             echo "No open queue branch; starting from main"
@@ -60,25 +60,13 @@ jobs:
       - name: Validate again (candidates must satisfy the paper schema)
         run: python scripts/validate.py
 
-      - name: Open a pull request with the candidate queue
-        uses: peter-evans/create-pull-request@v6
-        with:
-          branch: living-update/candidates
-          title: "Living update: new candidate papers for review"
-          commit-message: "Living update: candidate papers from the scheduled sweep"
-          body: |
-            The living update's working queue. **You do not need to merge this.**
-
-            - `data/monitor/candidates/` holds papers still waiting. Each run, the top
-              ones are curated automatically: Claude drafts the entry from the full
-              text, GPT fact-checks it, Claude revises, GPT checks again. Papers both
-              approve are published straight to `main` and the site redeploys.
-            - Candidates marked `curation: status: held` were disputed or failed twice.
-              They need a person or a review session: fix and promote, or delete.
-            - `data/monitor/curation/` keeps every review round for every paper, so
-              any published entry can be audited.
-
-            Automation never assigns `landmark` or `core` and never edits a line's arc
-            (DECISIONS.md D026).
-          delete-branch: true
-
+      # The queue branch is a working area that is never merged (the owner's machine rebuilds it
+      # from main the same way on every run), so the queue is pushed to it directly.
+      - name: Push the queue to its branch
+        run: |
+          git config user.name "Atlas living update"
+          git config user.email "SaharR1372@users.noreply.github.com"
+          git checkout -B living-update/candidates
+          git add -A -f data/monitor
+          git diff --cached --quiet || git commit -q -m "Living update queue: manual discovery $(date +%F)"
+          git push -f origin living-update/candidates

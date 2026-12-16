@@ -7,25 +7,28 @@
 # within the owner's subscription limits while the backlog drains.
 # Run by hand any time; FORCE=1 forces discovery:   FORCE=1 scripts/living_update.sh
 # (the daily curation budget still applies to manual runs)
+# NO_PUSH=1 runs everything, including the pre-push checks, but pushes nothing (a dry run).
 #
 # Works in its own clone ($UPDATER_DIR), never in a working copy someone is editing. Pushes
 # with a repo-scoped deploy key ($DEPLOY_KEY) when one exists, else with normal git auth.
 # Each run:
 #   1. reset the clone to origin/main and carry over the open queue from the queue branch
 #   2. every 3 days: discover new candidates (window = time since the last run, minimum 4 days)
-#   3. curate at most 2 a day: Claude drafts, GPT fact-checks, Claude revises, GPT re-checks,
-#      Claude gives final approval
+#   3. curate at most CURATE_MAX_PER_DAY a day (default 1): Claude drafts, GPT fact-checks (Claude
+#      Opus when GPT is unavailable, D032), Claude revises, the reviewer re-checks, Claude approves
 #   3b. organize: place published papers into line arcs and tag concepts (same review chain, D034)
 #   3b-2. relate: record which earlier atlas papers each paper builds on, with quote-verified evidence (D037)
 #   3b-3. results: record a paper's own benchmark numbers for /compare, with quote-verified evidence (D038)
-#   4. push approved papers and placements to main (which triggers the site deploy)
+#   4. run the tests, build the site and check its links; only then push approved papers and
+#      placements to main (which triggers the site deploy). A failed check pushes nothing to main,
+#      saves the commit as a patch in $LOG_DIR and marks the run FAILED.
 #   5. push the remaining queue and the review logs to the queue branch
 set -euo pipefail
 
 UPDATER_DIR="${UPDATER_DIR:-$HOME/.local/share/genai-atlas-updater}"
 DEPLOY_KEY="${DEPLOY_KEY:-$HOME/.ssh/genai_atlas_deploy}"
 QUEUE_BRANCH="living-update/candidates"
-LOG_DIR="$HOME/.local/state/genai-atlas-updater"
+LOG_DIR="${LOG_DIR:-$HOME/.local/state/genai-atlas-updater}"
 MIN_HOURS="${MIN_HOURS:-70}"
 
 # launchd and cron start with a bare PATH; claude, codex and python live in user locations.
@@ -42,7 +45,9 @@ if [ -z "${PYTHON:-}" ]; then
 fi
 PY="${PYTHON:?no Python 3.10+ found; set PYTHON=/path/to/python3}"
 
-if [ -f "$DEPLOY_KEY" ]; then
+if [ -n "${REPO_URL:-}" ]; then
+  :   # an explicit REPO_URL (e.g. a local clone for a dry run) wins
+elif [ -f "$DEPLOY_KEY" ]; then
   REPO_URL="git@github.com:SaharR1372/genai-atlas.git"
   export GIT_SSH_COMMAND="ssh -i $DEPLOY_KEY -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
 else
@@ -91,13 +96,16 @@ git reset -q --hard origin/main
 git clean -qfd
 git remote set-url origin "$REPO_URL"
 git fetch -q origin
+# data/monitor (the queue, review logs, discovery state) lives only on the queue branch; main
+# ignores it. Replace it wholesale from the branch, into the working tree only, so nothing of it is
+# staged on main (a `git checkout <tree> -- dir` would stage it, and it never deletes files, which
+# once brought a published candidate back to be curated again, 2026-12-12).
+rm -rf data/monitor
 if git rev-parse -q --verify "origin/$QUEUE_BRANCH" >/dev/null; then
-  # Replace data/monitor wholesale: `git checkout <tree> -- dir` adds and updates files but never
-  # deletes them, so a candidate published (and removed) on the queue branch came back from main's
-  # copy and was curated again (2026-12-12).
-  rm -rf data/monitor
-  git checkout "origin/$QUEUE_BRANCH" -- data/monitor/ 2>/dev/null || git checkout -q HEAD -- data/monitor/
+  git archive "origin/$QUEUE_BRANCH" data/monitor 2>/dev/null | tar -x \
+    || echo "queue branch has no data/monitor; starting with an empty queue"
 fi
+mkdir -p data/monitor
 
 # Daily trigger: discovery on a 3-day cadence (MIN_HOURS since the last discovery).
 DISCOVER=1
@@ -151,23 +159,70 @@ fi
 
 "$PY" scripts/validate.py | tail -1
 
-# 4. Published papers and their placements go to main.
+# 4. Published papers and their placements go to main, but only after the same checks a person
+#    would run: the tests, a full site build, and the built site's link check.
+site_checks() {
+  "$PY" -m pytest -q >"$LOG_DIR/pytest-last.txt" 2>&1 || { echo "pytest failed:"; tail -20 "$LOG_DIR/pytest-last.txt"; return 1; }
+  (
+    cd site
+    # node_modules survives `git clean` (it is ignored); reinstall only when the lockfile changes.
+    lock_hash="$(shasum package-lock.json | cut -d' ' -f1)"
+    if [ ! -d node_modules ] || [ "$(cat node_modules/.lock-hash 2>/dev/null)" != "$lock_hash" ]; then
+      npm ci --no-audit --no-fund --loglevel=error && echo "$lock_hash" > node_modules/.lock-hash
+    fi
+    # build_graph runs with $PY directly: npm's prebuild would use whatever `python3` is on PATH.
+    npx astro build >"$LOG_DIR/build-last.txt" 2>&1 && npx pagefind --site dist >>"$LOG_DIR/build-last.txt" 2>&1
+  ) || { echo "site build failed:"; tail -20 "$LOG_DIR/build-last.txt"; return 1; }
+  "$PY" scripts/check_site.py >"$LOG_DIR/check-site-last.txt" 2>&1 \
+    || { echo "site check failed:"; head -20 "$LOG_DIR/check-site-last.txt"; return 1; }
+}
+
+CHECKS_FAILED=0
 if [ -n "$(git status --porcelain -- data/papers data/lines data/concepts data/paths data/relations data/results data/citations.json content docs/audit/text)" ]; then
   n=$(git status --porcelain -- data/papers | grep -c '^??' || true)
   m=$(grep -c '^   applied' "$LOG_DIR/organize-last.txt" || true)
+  # Say who reviewed: GPT, or the Claude fallback when GPT was unavailable (D032).
+  if grep -qh "GPT unavailable" "$LOG_DIR/curate-last.txt" "$LOG_DIR/organize-last.txt" 2>/dev/null; then
+    who="Claude reviewed; GPT unavailable"
+  else
+    who="Claude and GPT reviewed"
+  fi
+  if [ "$n" -gt 0 ] || [ "$m" -gt 0 ]; then
+    msg="Living update: $n new papers, $m placed in the atlas structure ($who)"
+  else
+    msg="Living update: relations, benchmark results and citation counts"
+  fi
   "$PY" scripts/build_graph.py >/dev/null
   git add data/papers data/lines data/concepts data/paths data/relations data/results data/citations.json content docs/audit/text
-  git commit -q -m "Living update: $n new papers, $m placed in the atlas structure (Claude and GPT reviewed)"
-  git push -q origin main
-  echo "pushed to main: $n new papers, $m placements"
+  git commit -q -m "$msg"
+  if site_checks; then
+    if [ "${NO_PUSH:-0}" = "1" ]; then
+      echo "checks passed; NO_PUSH=1, not pushing main: $msg"
+    else
+      git push -q origin main
+      echo "pushed to main: $n new papers, $m placements"
+    fi
+  else
+    CHECKS_FAILED=1
+    patch="$LOG_DIR/unpushed-$(date +%Y-%m-%d-%H%M).patch"
+    git format-patch -1 --stdout > "$patch"
+    echo "NOT pushed to main: the checks above failed. The commit is saved as $patch;"
+    echo "apply it in a working copy (git am < patch) once the problem is fixed."
+  fi
 fi
 
-# 5. The queue and review logs go to the queue branch (a working area, never merged).
+# 5. The queue and review logs go to the queue branch (a working area, never merged). main ignores
+#    data/monitor, hence -f. This runs even when the checks failed, so the queue is never lost.
 git checkout -q -B "$QUEUE_BRANCH"
-git add -A data/monitor
+git add -A -f data/monitor
 if ! git diff --cached --quiet; then
   git commit -q -m "Living update queue: $(date +%F)"
 fi
-git push -q -f origin "$QUEUE_BRANCH"
+if [ "${NO_PUSH:-0}" = "1" ]; then
+  echo "NO_PUSH=1, not pushing $QUEUE_BRANCH"
+else
+  git push -q -f origin "$QUEUE_BRANCH"
+fi
 git checkout -q main
 echo "=== done $(now) ==="
+[ "$CHECKS_FAILED" = "0" ]   # a failed pre-push check marks the run FAILED (status file + notification)

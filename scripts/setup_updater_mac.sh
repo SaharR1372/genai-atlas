@@ -3,8 +3,8 @@
 #     scripts/setup_updater_mac.sh            # check everything, install the daily job
 #     scripts/setup_updater_mac.sh --check    # check only, change nothing
 #
-# Installs a launchd agent that runs scripts/living_update.sh daily at 09:00. The script
-# itself only does work when 3 days have passed since the last run. launchd runs a
+# Installs a launchd agent that runs scripts/living_update.sh daily at 09:00. Each run curates
+# at most one paper; discovery runs only when about 3 days have passed since the last. launchd runs a
 # missed job when the Mac wakes, so a closed laptop just runs late.
 set -euo pipefail
 
@@ -117,7 +117,7 @@ cat > "$PLIST" <<EOF
 EOF
 launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
 launchctl bootstrap "gui/$(id -u)" "$PLIST"
-echo; echo "Installed $LABEL (daily 09:00; does work every 3 days). Logs: $LOG_DIR"
+echo; echo "Installed $LABEL (daily 09:00; discovery about every 3 days, at most one new paper a day). Logs: $LOG_DIR"
 echo "Run one now:   FORCE=1 $REPO/scripts/living_update.sh"
 echo "Uninstall:     launchctl bootout gui/\$(id -u)/$LABEL && rm $PLIST"
 [ "$problems" -eq 0 ] || echo "Fix the $problems TODO item(s) above first, or the runs will fail."

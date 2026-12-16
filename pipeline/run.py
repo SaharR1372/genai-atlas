@@ -1,5 +1,6 @@
 """
-Orchestrator for the living-update run. Intended to be called every 3 days.
+Discovery step of the living update. scripts/living_update.sh calls it when about three days
+(MIN_HOURS, default 70) have passed since the last discovery.
 
     python -m pipeline.run                 # discover, score, write candidate queue
                                            # (window = time since the last run, min 4 days)
@@ -7,10 +8,11 @@ Orchestrator for the living-update run. Intended to be called every 3 days.
     python -m pipeline.run --dry-run       # report only, write nothing
     python -m pipeline.run --top 40        # how many admitted candidates to keep
 
-What this does NOT do, by design (D006): decide anything. It produces
-`data/monitor/candidates/*.yaml` plus a run report. A human, or a review session
-following CLAUDE.md, reads the queue, verifies with scripts/verify_paper.py, writes a
-real entry, and deletes the candidate. Nothing reaches data/papers/ automatically.
+This step decides nothing about publication (D006): it only produces
+`data/monitor/candidates/*.yaml` plus a run report. Publishing is pipeline/curate.py's job,
+which takes the top queued candidate each day (CURATE_MAX_PER_DAY, default 1) through the review
+chain (Claude drafts, three Claude judges, GPT or the Claude fallback fact-checks, Claude approves)
+and writes approved entries to data/papers/ itself.
 """
 from __future__ import annotations
 

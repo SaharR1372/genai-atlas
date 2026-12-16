@@ -15,7 +15,7 @@ STATE_FILE = DATA / "monitor" / "state.json"
 # arXiv categories worth scanning at all.
 ARXIV_CATEGORIES = ["cs.CV", "cs.LG", "cs.AI"]
 
-# How far back a normal run looks. The cron runs every 3 days; the extra day is slack
+# How far back a normal run looks. Discovery runs about every 3 days; the extra day is slack
 # for a missed or delayed run. When state.json shows a longer gap since the last
 # successful run, the run widens itself to cover the gap, up to MAX_LOOKBACK_DAYS.
 LOOKBACK_DAYS = 4
@@ -135,6 +135,7 @@ SCORE_WEIGHTS = {
     "has_code": 2.0,
     "title_signal": 2.0,       # title contains a high-signal phrase
     "core_in_title": 4.0,      # the core image-generation topic is in the title, not just the abstract
+    "accepted_venue": 3.0,     # the arXiv comment names a main conference or journal (not a workshop)
 }
 
 # Phrases in a title that usually mark a substantive contribution rather than an
