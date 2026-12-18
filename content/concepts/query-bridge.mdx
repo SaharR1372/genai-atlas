@@ -5,11 +5,31 @@ title: Learnable query-token bridge
 
 ## Mechanism
 
-This is a mechanism for producing a conditioning *source*, not for injecting it — a distinction worth
+Two pretrained models often need to be connected without retraining either one. A query bridge does it
+with a small, fixed number of learnable vectors, the queries. They are trained to pull the needed
+information out of the first model, and a trained projection maps their outputs into the input space of
+the second model, which reads them as its conditioning. However large the first model's output is, the
+second model receives the same fixed number of tokens. The atlas has the pattern in two directions.
+
+**From an image encoder to a language model.** [BLIP-2](/papers/blip2-2023) connects a frozen image
+encoder to a frozen LLM with a Querying Transformer (Q-Former). Its input is "a set number of learnable
+query embeddings", which the paper counts as model parameters: 32 queries of dimension 768. Inside the
+Q-Former, the queries "interact with each other through self-attention layers, and interact with frozen
+image features through cross-attention layers (inserted every other transformer block)". The output $Z$
+($32\times 768$) is much smaller than the frozen image features (for example $257\times 1024$ for
+ViT-L/14), and the paper calls the Q-Former an information bottleneck between the two frozen models. A
+fully-connected layer then linearly projects $Z$ to the LLM's text-embedding dimension, and the projected
+query embeddings are prepended to the input text embeddings, where they "function as soft visual prompts
+that condition the LLM". Before this, a first training stage with the image encoder frozen teaches the
+queries to extract the visual information most relevant to text, using three objectives (image-text
+contrastive learning, image-grounded text generation, and image-text matching). Only the Q-Former and the
+projection are trained.
+
+**From a multimodal LLM to an image generator.** This is a mechanism for producing a conditioning *source*, not for injecting it — a distinction worth
 holding onto, since it is the piece of this design space most often confused with cross- or joint
 attention. A fixed-size set of learnable query tokens is fed into the model together with the prompt; a multimodal LLM (kept
-frozen in [MetaQueries](/papers/metaquery-2025), the paper that named the
-learnable-query pattern for diffusion decoders; earlier frozen-LLM generators such as GILL exist) processes text and queries
+frozen in [MetaQueries](/papers/metaquery-2025), which calls its learnable queries MetaQueries and
+notes that earlier works also used learnable queries to extract conditions for an image decoder; earlier frozen-LLM generators such as GILL exist) processes text and queries
 jointly, and the *query positions'* output embeddings — not the LLM's hidden states over the prompt
 itself — are passed through a trainable connector (a 24-layer bidirectional-attention transformer in MetaQueries) into a diffusion decoder. MetaQueries' own
 description of what happens next: the outputs "are then fed into a trainable connector to align with the input
@@ -20,8 +40,24 @@ has — is kept, though its weights may be trained along with the connector. [Sc
 a Qwen-2.5 1.5B LLM that is fine-tuned rather than frozen, a 2-layer MLP connector into a DiT) as its answer to text-to-image conditioning in
 a frozen-encoder semantic latent; [BLIP3-o](/papers/blip3o-2025) uses a related pattern with a frozen MLLM, appending "a learnable query vector" to the prompt embeddings.
 
+The two directions differ in where the queries are processed. BLIP-2's queries run through their own
+small transformer and reach the image features by cross-attention; the LLM only sees the result.
+MetaQueries has no query transformer in front of the MLLM: the queries go through the frozen MLLM itself, and what is
+trained is the queries, the connector after the MLLM (itself a transformer) and the diffusion model. [Flamingo](/papers/flamingo-2022)'s Perceiver Resampler is a related
+component: it learns "a predefined number of latent input queries which are fed to a Transformer and
+cross-attend to the visual features", producing a fixed number of visual tokens (64), but those tokens
+feed new cross-attention layers inside the language model and are not a prompt prefix.
+
 ## Trade-offs
 
+**For the Q-Former:** the bridge is cheap to train because both large models stay frozen, but the
+language model can use only what passes through the 32 query outputs, and the first training stage carries
+real weight. In BLIP-2's ablation (its Figure 5), without the representation-learning stage both types of LLM give
+substantially lower zero-shot VQA performance, and OPT suffers catastrophic forgetting as training
+proceeds. The paper also reports that giving the LLM in-context VQA examples did not improve VQA
+performance, which it attributes to its pre-training data.
+
+The remaining points concern the generator direction.
 **Parameter cost:** the query tokens are small; the real cost is carrying a full MLLM
 (often several billion parameters) as part of the conditioning pathway, whether or not it is fine-tuned.
 **Flexibility:** because the frozen MLLM can be kept exactly as it was trained, this is the

@@ -1,0 +1,34 @@
+---
+id: direct-preference-optimization
+title: Direct preference optimization (Diffusion-DPO)
+---
+
+## The idea
+
+People can rarely say what score an image deserves, but they can say which of two images they prefer. Direct preference optimization (DPO) trains a generator directly on such choices. The usual route has two steps: fit a reward model to the comparisons, then run reinforcement learning against it. DPO, introduced for language models by [Rafailov et al., 2023](https://arxiv.org/abs/2305.18290), skips the reward model. It shows that the reward can be written in terms of the model being trained and a frozen reference model, so the comparisons can be fit with a plain classification loss. [Diffusion-DPO](/papers/diffusion-dpo-2023) adapts this to diffusion models: given a preferred ("winning") image and a rejected ("losing") image for the same prompt, the model should improve at denoising the winner, relative to a frozen copy of itself, more than it improves on the loser.
+
+## How it works
+
+The starting point is the objective used when learning from a reward $r(c, x_0)$ for prompt $c$ and image $x_0$: maximize expected reward while staying close to a reference model $p_{\text{ref}}$,
+
+$$\max_{p_\theta}\; \mathbb{E}_{c,\; x_0 \sim p_\theta(x_0 \mid c)}\big[r(c, x_0)\big] \;-\; \beta\, \mathbb{D}_{\text{KL}}\big[p_\theta(x_0 \mid c)\,\|\,p_{\text{ref}}(x_0 \mid c)\big],$$
+
+where the hyperparameter $\beta$ controls the regularization. Its optimum is $p^*_\theta \propto p_{\text{ref}}\exp(r/\beta)$, so the reward can be rewritten as $r(c,x_0) = \beta \log \frac{p^*_\theta(x_0\mid c)}{p_{\text{ref}}(x_0\mid c)} + \beta \log Z(c)$, with $Z(c)$ a normalizer that depends only on the prompt. Human choices are modeled with the Bradley-Terry model, in which the probability that $x_0^w$ beats $x_0^l$ is $\sigma\big(r(c,x_0^w) - r(c,x_0^l)\big)$, with $\sigma$ the sigmoid. Substituting the rewritten reward cancels $Z(c)$ and leaves a loss on likelihood ratios alone. The reward is never modeled separately; it is implicit in the trained model.
+
+A diffusion model's likelihood $p_\theta(x_0 \mid c)$ is intractable, because it sums over every denoising path that ends in $x_0$. Diffusion-DPO defines the reward over the whole path, bounds the objective with the evidence lower bound, and approximates the reverse process with the forward noising process $q$. The result uses the notation of the [diffusion objective](/concepts/diffusion-objective):
+
+$$L(\theta) = -\,\mathbb{E}\,\log\sigma\Big(-\beta T\,\omega(\lambda_t)\big[\,(\|\epsilon^w - \epsilon_\theta(x^w_t, t)\|^2 - \|\epsilon^w - \epsilon_{\text{ref}}(x^w_t, t)\|^2) - (\|\epsilon^l - \epsilon_\theta(x^l_t, t)\|^2 - \|\epsilon^l - \epsilon_{\text{ref}}(x^l_t, t)\|^2)\,\big]\Big).$$
+
+The expectation is over pairs $(x_0^w, x_0^l)$ from a fixed dataset, a timestep $t$ drawn uniformly, and noised versions $x^*_t = \alpha_t x^*_0 + \sigma_t \epsilon^*$ with $\epsilon^* \sim \mathcal{N}(0, I)$. Here $\epsilon_\theta$ is the trained noise predictor, $\epsilon_{\text{ref}}$ the frozen reference (the model's own initialization), $\lambda_t = \alpha_t^2/\sigma_t^2$ the signal-to-noise ratio, and $\omega$ a weighting function that is constant in practice. The paper folds the constant $T$, the number of timesteps, into $\beta$. Nothing is sampled from the model during training, and no reward network is called.
+
+## Where it shows up
+
+Diffusion-DPO sits in [the RL alignment line](/lines/line-rl-alignment). It fine-tuned SD1.5 and the SDXL-1.0 base model on Pick-a-Pic v2, 851,293 human-labeled pairs over 58,960 prompts after dropping ties, with $\beta = 2000$ for SD1.5 and $5000$ for SDXL and a learning rate scaled inversely with $\beta$. Mechanical Turk raters preferred the tuned SDXL to SDXL base 70.0% of the time on PartiPrompts for general preference. A variant ranks generated pairs with a scoring network such as PickScore instead of human labels; it was run on SD1.5 only. The implicit reward can also be read out: on the Pick-a-Pic v2 validation set, DPO-SDXL's reward differences agreed with the human labels 72.0% of the time. The same table lists 64.2% for PickScore, which had seen that data, so the two are not a clean comparison.
+
+[SearchGen](/papers/searchgen-2026) (preprint) uses the loss online and on flow-matching generators. In each round the generator samples several images per prompt, a scoring protocol ranks them, and the top- and worst-scored images form the pairs. In the paper's Algorithm 1, the reference model is an exponential moving average of the trained weights (decay 0.99), not a frozen copy, and $\beta = 100$.
+
+## Trade-offs and limits
+
+Diffusion-DPO's authors call it an offline algorithm and expect online methods to drive future performance. The model can only learn what the fixed pairs express, and it can learn and propagate the biases of the labelers. The paper notes that preferences are not universal: the learned preference leans toward energetic, dramatic imagery.
+
+[Online RL](/concepts/online-rl) is the alternative on the same axis. It samples from the current model and scores the samples with a reward model, so it can optimize any black-box reward, but it inherits that reward model's flaws. The Diffusion-DPO paper argues that the frozen reference and $\beta$ give control over how far the model drifts. Its supplement contrasts this with [DDPO](/papers/ddpo-2023), which it describes as optimizing the reward without any KL regularization and using early stopping in place of distributional control. The authors also report that DDPO from public implementations gave no stable improvement on Pick-a-Pic. That is the authors' own comparison, not an independent one.

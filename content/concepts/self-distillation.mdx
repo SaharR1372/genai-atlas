@@ -1,0 +1,34 @@
+---
+id: self-distillation
+title: Self-distillation with a momentum teacher (DINO)
+---
+
+## The idea
+
+Knowledge distillation trains a small student network to copy the outputs of a trained teacher. Self-distillation, as [DINO](/papers/dino-2021) uses the term, has no trained teacher and no labels. The teacher is built from the student itself: its weights are a slowly moving average of the student's past weights. Both networks see different crops of the same image, and the student is trained to produce the same output distribution as the teacher. The obvious failure is collapse, where both networks output the same thing for every image and agree trivially. DINO avoids it with two small operations on the teacher's output, centering and sharpening. The result is a vision encoder trained on images alone, with no labels, no captions and no pixel reconstruction.
+
+## How it works
+
+In DINO's notation, a student $g_{\theta_s}$ and a teacher $g_{\theta_t}$ share one architecture (a backbone plus a projection head) but have different parameters. Each maps an image $x$ to $K$ scores, which a softmax with temperature $\tau_s$ turns into a distribution:
+
+$$P_s(x)^{(i)} = \frac{\exp\big(g_{\theta_s}(x)^{(i)}/\tau_s\big)}{\sum_{k=1}^{K}\exp\big(g_{\theta_s}(x)^{(k)}/\tau_s\big)},$$
+
+and likewise $P_t$ with temperature $\tau_t$. From each image, multi-crop makes a set $V$ of views: two large global views $x^g_1, x^g_2$ and several smaller local views. The teacher sees only the global views, the student sees all of them, and the student minimizes the cross-entropy $H(a,b) = -a\log b$ between the two outputs on different views:
+
+$$\min_{\theta_s} \sum_{x \in \{x^g_1,\, x^g_2\}}\; \sum_{x' \in V,\; x' \neq x} H\big(P_t(x),\, P_s(x')\big).$$
+
+Gradients flow only through the student. The teacher is updated as an exponential moving average (EMA), $\theta_t \leftarrow \lambda\theta_t + (1-\lambda)\theta_s$, with $\lambda$ following a cosine schedule from 0.996 to 1.
+
+Two operations shape the teacher's output. Centering subtracts a running mean $c$ of the teacher's outputs over batches, $c \leftarrow m c + (1-m)\frac{1}{B}\sum_{i=1}^{B} g_{\theta_t}(x_i)$, where $B$ is the batch size and $m$ a rate. Sharpening uses a low teacher temperature: $\tau_t$ is warmed up from 0.04 to 0.07 while $\tau_s = 0.1$. In the paper's pseudocode the teacher distribution is $\text{softmax}\big((g_{\theta_t}(x) - c)/\tau_t\big)$. The paper identifies two forms of collapse: the output is uniform over all $K$ dimensions, or one dimension dominates. Centering prevents one dimension from dominating but pushes toward the uniform output, and sharpening does the opposite. In the paper's collapse study (its Section 5.3), with either operation removed the KL divergence between teacher and student outputs converges to zero, which indicates collapse. The paper says that applying both is sufficient to avoid collapse in the presence of a momentum teacher.
+
+## Where it shows up
+
+The atlas places DINO at the origin of [the self-distillation line](/lines/line-self-distillation). DINO uses a momentum teacher but does not claim to have invented it: the paper says it takes its inspiration from BYOL, which matches the output of a momentum encoder, and differs in its matching loss and in using the exact same architecture for student and teacher, with no predictor. On ImageNet with a ViT-S backbone trained for 800 epochs, DINO reaches 77.0% with a linear probe and 74.5% with a k-NN classifier on frozen features.
+
+[DINOv2](/papers/dinov2-2023) keeps the image-level loss, a cross-entropy between student and EMA-teacher outputs on the class token, and adds a patch-level loss from iBOT: the student sees masked patches and must match the teacher's outputs for those patches. It uses separate heads for the two losses, adds a KoLeo regularizer that spreads features within a batch, and replaces DINO's running-mean centering with Sinkhorn-Knopp normalization of the teacher's outputs over the batch, following SwAV. [DINOv3](/papers/dinov3-2025) trains a 7B-parameter ViT with the same two losses, a Koleo regularizer and Sinkhorn-Knopp centering, and later adds Gram anchoring, which ties the student's patch-to-patch similarities to those of an earlier teacher checkpoint. Features from encoders such as DINOv2 are what [representation alignment](/concepts/representation-alignment) pulls generators toward.
+
+## Trade-offs and limits
+
+The collapse guard is tuned, not guaranteed. In DINO's ablations, copying the student directly into the teacher, with no momentum, gives 0.1% k-NN accuracy (ViT-S/16, 300 epochs), and a center momentum of 0.999 or a fixed teacher temperature of 0.08 also collapse. The paper describes its choice as trading stability for less dependence on the batch. A teacher frozen from the previous epoch does not collapse but is weaker: 66.6% k-NN against 72.8% for the momentum teacher. Multi-crop matters as well: removing it lowers k-NN accuracy from 72.8% to 67.9%, and with ten local crops peak memory is 15.4G per GPU against 9.3G with two global crops only.
+
+Later models do not keep the recipe fixed. DINOv2 and DINOv3 both swap the centering step for Sinkhorn-Knopp, and both produce their smaller released models by distilling from the large model used as a frozen teacher, which is ordinary distillation and not self-distillation. Not every EMA-teacher method is this one: [I-JEPA](/papers/ijepa-2023) also uses an EMA teacher, but its objective is to predict masked blocks in latent space through a predictor. The competing routes to visual features in the atlas are masked pixel reconstruction ([MAE](/papers/mae-2021)) and [the contrastive language line](/lines/line-contrastive-language), which needs paired captions; self-distilled features have no language grounding of their own.
