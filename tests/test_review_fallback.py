@@ -54,3 +54,18 @@ def test_claude_limit_too_stops_the_run(monkeypatch):
     monkeypatch.setattr(llm_cli, "claude_json", limit)
     with pytest.raises(llm_cli.UsageLimit):
         review_gpt.review("paper", {}, 1)
+
+
+def test_codex_reason_is_read_from_its_error_line(monkeypatch, tmp_path):
+    """codex echoes the prompt last; the usage-limit message is on an ERROR line before it."""
+    import subprocess
+    import types
+    stderr = ("session id: x\nERROR: You've hit your usage limit. Try again at Dec 22nd.\n"
+              "user\n" + "paper text with no marker words " * 40)
+    monkeypatch.setattr(subprocess, "run",
+                        lambda *a, **k: types.SimpleNamespace(returncode=1, stderr=stderr, stdout=""))
+    import importlib
+    fresh = importlib.reload(importlib.import_module("pipeline.llm_cli"))
+    with pytest.raises(fresh.UsageLimit) as e:
+        fresh.codex_json("instructions", "paper", {"type": "object"})
+    assert "usage limit" in str(e.value) and "paper text" not in str(e.value)

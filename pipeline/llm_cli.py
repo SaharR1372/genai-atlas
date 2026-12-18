@@ -90,7 +90,11 @@ def codex_json(instructions: str, stdin_text: str, schema: dict) -> dict:
         r = subprocess.run(cmd, input=stdin_text, capture_output=True, text=True,
                            timeout=TIMEOUT, cwd=cwd, env=_env("OPENAI_API_KEY"))
         if r.returncode != 0 or not os.path.exists(out_path):
-            tail = (r.stderr or r.stdout)[-600:]
+            # codex echoes the prompt after its own messages, so the last characters of its
+            # output are often the paper text. Its real reason is on a line starting "ERROR".
+            errors = [ln.strip() for ln in ((r.stderr or "") + "\n" + (r.stdout or "")).splitlines()
+                      if ln.startswith("ERROR")]
+            tail = errors[-1][:600] if errors else (r.stderr or r.stdout)[-600:]
             if "sign in again" in tail or "401" in tail:
                 raise CLIError("codex is signed out; run `codex login` on this machine")
             raise _fail(f"codex exited {r.returncode}: {tail}")
