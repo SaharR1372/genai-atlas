@@ -1,0 +1,336 @@
+{
+  "candidate": "language-as-a-firstclass-261202712",
+  "arxiv": "2612.02712",
+  "title": "Language as a First-Class Citizen in Multimodal Representation Learning",
+  "started": "2026-12-19T17:00:08.885073+00:00",
+  "claude_model": "sonnet",
+  "judge_model": "haiku",
+  "final_model": "opus",
+  "rounds": [
+    {
+      "step": "claude-draft",
+      "output": {
+        "decision": "include",
+        "reason": "In scope: it aligns pretrained vision encoders (DINOv3, OpenVision-2) to language models and drives frozen 1024px image generators. It also tests dense-feature preservation, RAE-style reconstruction and VLM instruction tuning. It offers a transferable alternative to per-pair projectors.",
+        "short": "Language-Native",
+        "tier": "emerging",
+        "sections": [
+          "vlm",
+          "vfm",
+          "generation",
+          "rae"
+        ],
+        "lines": [
+          "line-encoder-projector"
+        ],
+        "orgs": [
+          "Pattern Recognition Lab, Friedrich-Alexander-Universität Erlangen-Nürnberg"
+        ],
+        "summary": "Language-Native trains a learned special-orthogonal rotation that splits a pretrained encoder's tokens into a language-aligned half and a teacher-anchored private half. A closed-form Bures–Wasserstein bridge fitted only on plain text then connects the encoder to unseen frozen LLMs and frozen image generators with no paired data. It turns per-pair connector training (N×M) into an N+M interface while keeping the encoder's dense geometry.",
+        "explained": {
+          "before": "Connecting a pretrained vision encoder to a language model usually meant training a separate projector or connector for every encoder–LLM pair, which costs N×M training. Fine-tuning for language also eroded the encoder's dense spatial geometry. The cheap alternative, a passive linear map from frozen features to a frozen LLM, grounded poorly.",
+          "problem": "Make a perceptual encoder (vision, audio, video, fMRI) readable by any unseen frozen language model, and usable to steer frozen image generators, without per-pair paired training and without damaging the encoder's native fine-grained geometry.",
+          "idea": "Treat language as a native coordinate subspace of the encoder. An orthogonal rotation sends language-relevant directions into one half (H_s), aligned once to a single reference LLM, and leaves the other half (H_p) anchored to the frozen teacher. Moving to any other LLM then needs only a closed-form linear bridge fitted on plain text passed through the reference and target models.",
+          "method": "A rotation Q = exp((A−Aᵀ)/2) in SO(d) splits tokens into equal halves. The top 4 encoder blocks are unfrozen. One unit-weighted objective sums three terms. The first is a log-polar contrastive plus unbalanced Sinkhorn optimal-transport alignment of H_s to mid-layer text states of frozen Qwen3-14B (layer 13), with Llama-3.2-3B as a cross-family control. The second is a Gaussian covariance KL against the frozen teacher. The third is a scale-invariant anchoring of H_p to the teacher. A regularized CCA-whitened Bures–Wasserstein map is then solved on about 6,000 plain sentences (4,000 for generators). It takes under a minute and needs no gradient updates on the target. Transported tokens are spliced into the target's residual stream at about one-third depth. For generation, the reverse map goes either into the generator's terminal conditioning (Route 1) or into its text encoder (Route 2). The paper also gives two theorems on norm preservation, covariance recovery and the transport error decomposition.",
+          "evidence": "Zero-pair exact-match grounding on COCO and Flickr30k over six unseen LLMs, two LLM judges (GLM, DeepSeek). On OpenVision-2-L, GLM exact match rises from 15.58% (raw passive ridge) to 34.72% with the encoder frozen (k=0) and 37.61% with the top 4 blocks adapted (k=4). On DINOv3-L it rises from 10.39% to 21.14% (k=0) and 22.75% (k=4). The k=0 variant is the same as a linear readout trained under the alignment loss, and it captures most of the vision gain. Active adaptation matters more on low-SNR modalities. On 7T fMRI, k=4 reaches 3.79% GLM exact match against 0.54% for a frozen learned head (7.0×). Transfer covers 13 frozen LLMs from 3B to 284B, including Mamba-2 and Gated DeltaNet hybrids and non-autoregressive FLUNG-8B and LLaDA-8B. Bridges fitted on FineWeb or Wikipedia text retain 95–100% of grounding on Qwen3.5-27B. Against four same-scale ViT-L encoders, DINOv3-L Language-Native wins 24/24 grounding cells and 15/16 dense comparisons. SPair-71k is 56.77 vs 57.03 for unmodified DINOv3-L. COCO rFID is 9.0167 vs 9.0389. Frozen-encoder VLM tuning to 200M tokens gives net visual grounding of +17.60 pp vs +14.02 (unmodified) and +12.82 (LiT-style pre-alignment), with 94.1% of the gain from true visual grounding. Reverse synthesis into frozen Z-Image-Turbo recovers 98.6% text and 99.5% image caption-reference lift on average from six LLMs. FLUX.3 Image Klein reaches 53.0% text and 89.2% image lift from sensory tokens with direct terminal injection. Scores come from LLM judges calibrated against a single human annotator on 200 items.",
+          "limitations": "Inputs are fixed at 224px with no OCR pretraining, so text reading, charts and math diagrams are capped by resolution. Pure state-space hybrids compress early spliced tokens and give smaller margins. fMRI encoders must be aligned per subject, and cross-subject alignment is left open. Absolute fMRI grounding is low, at 30.19% groundedness and 4.68% exact match under GLM. Shallow text-encoder splicing breaks continuous sensory tokens in FLUX.3, so those need direct terminal injection. Nemotron-3-4B video alignment was flat at −0.50 pp.",
+          "why_it_matters": "It offers a way to reuse one aligned encoder across many LLMs and image generators without retraining a projector for each, and the evidence suggests this does not cost the encoder's dense or reconstruction fidelity. It bears on the encoder–projector line and on conditioning frozen generators from non-text signals. Most evidence is open-ended captioning scored by LLM judges, and the work is a single preprint from one group, so independent replication is still needed."
+        }
+      }
+    },
+    {
+      "step": "judge-correctness",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "explained.evidence (vision ladder: 'On OpenVision-2-L, GLM exact match rises from 15.58% (raw passive ridge)...')",
+            "problem": "Check 2(d). The paper says the raw passive baseline is a ridge map fitted on 6,000 paired samples, while the k=0 and k=4 bridges are trained on the 109.6k COCO split. The draft gives the baseline as 'raw passive ridge' with no data amount, so the comparison looks matched when it is not.",
+            "suggestion": "Name the baseline data amount: 'raw passive 6k-sample ridge baseline (vs. the 109.6k-image Language-Native training split)'. Keep the paper's framing that the first gain replaces small-sample ridge with L_align."
+          },
+          {
+            "field": "explained.evidence (7T fMRI: 'k=4 reaches 3.79% GLM exact match against 0.54% for a frozen learned head (7.0×)')",
+            "problem": "Check 2(b)/(d). The 3.79 / 0.54 / 7.0× figures are on the unseen Qwen3-8B target only, pooled over 2,400 rows per regime. The paper flags prompt-continuation echoes on Qwen3-8B; its clean-pair control (n=395) gives 15.0× exact match. It also reports the frozen learned head as statistically tied with linear ridge (p=.394 / .467). None of this is stated.",
+            "suggestion": "Write: 'On unseen Qwen3-8B (2,400 rows pooled over 8 subject-encoder models), k=4 reaches 3.79% GLM exact match vs 0.54% for a frozen learned head (7.0×); the frozen head is statistically tied with linear ridge, and the clean-pair control (n=395) gives 15.0×.'"
+          },
+          {
+            "field": "explained.limitations and explained.evidence (fMRI '30.19% groundedness and 4.68% exact match under GLM')",
+            "problem": "Check 2(d). The paper reports 30.19 / 4.68 as a pooled mean over three zero-refusal LLMs (Qwen3.5-27B, SmolLM3-3B, Llama-3.2-3B). OLMo3-7B and Nemotron-3-4B were excluded because they refused 50–67% of unprefilled fMRI prompts. The draft drops the LLM count and the exclusion.",
+            "suggestion": "State: 'pooled over three zero-refusal unseen LLMs (two core-panel models excluded for 50–67% refusal on unprefilled fMRI prompts): 30.19% groundedness and 4.68% exact match under GLM'."
+          },
+          {
+            "field": "explained.evidence (VLM: 'Frozen-encoder VLM tuning to 200M tokens gives net visual grounding of +17.60 pp vs +14.02 (unmodified) and +12.82 (LiT-style pre-alignment)')",
+            "problem": "Check 2(c)/(d). The encoder is V-JEPA 2.1-L, a video encoder, on a K2-Horizon-3.7B backbone; the draft does not say so. The paper states that the LiT baseline received over 14× more paired pre-alignment examples than LN L0, which the draft omits. The paper also says Δvis can rise artificially when blind accuracy drops, and audits MMStar for this. None of these caveats appears.",
+            "suggestion": "Add: 'K2-Horizon-3.7B with frozen V-JEPA 2.1-L, 200M SFT tokens. The LiT baseline had over 14× more paired pre-alignment data than LN L0. Δvis can inflate when blind accuracy drops; LN L0 blind MMStar accuracy also declines most.'"
+          },
+          {
+            "field": "explained.evidence (same-scale ViT-L: 'Against four same-scale ViT-L encoders, DINOv3-L Language-Native wins 24/24 grounding cells and 15/16 dense comparisons.')",
+            "problem": "Check 2(d). The paper states that the frontier baselines run at 448/512px and pool to 256 tokens, versus 224px and 196 tokens for DINOv3-L. This resolution and token advantage favors the baselines. The draft omits it, so the reader does not know the comparison is conservative for the Language-Native encoder.",
+            "suggestion": "Add: 'Baselines use 448/512px grids pooled to 256 tokens; DINOv3-L uses 224px and 196 tokens, which favors the baselines.'"
+          },
+          {
+            "field": "explained.evidence (FLUX.3: 'FLUX.3 Image Klein reaches 53.0% text and 89.2% image lift from sensory tokens with direct terminal injection.')",
+            "problem": "Check 2(b)/(c). The paper's 53.0% is the nine-setting mean for text lift (vision, audio, video, fMRI). The 89.2% is a five-setting mean for image lift. The draft presents them as one set of numbers over the same settings.",
+            "suggestion": "Write: 'R1-8L direct terminal injection: 53.0% mean text lift over nine sensory settings, and 89.2% mean image lift over the five settings that have image captions.'"
+          },
+          {
+            "field": "explained.summary and explained.why_it_matters ('keeping the encoder's dense geometry'; 'does not cost the encoder's dense or reconstruction fidelity')",
+            "problem": "Check 2(d)/Check 5. The paper says the representation 'retains nearly full' native geometry. It reports real drift: k=4 NYUv2 Normals goes from 19.01° to 19.54° in native coordinates (+0.53° true drift), patch MSA distortion is 0.0109, and OV2-L shows 0.0575 patch distortion. 'Keeping' and 'does not cost' overstate this.",
+            "suggestion": "Replace with: 'retains nearly the full native dense geometry, with small measured drift (e.g., +0.53° on NYUv2 Normals at k=4)' and 'with small, measured reductions in dense and geometric fidelity'."
+          }
+        ],
+        "notes": "Checked the draft's numbers against Tables 1, 2, 4, 5, 6, 7, 8 and S6, S14 and S23. The core numbers are correct: 15.58→34.72→37.61% OV2-L GLM exact match; 10.39→21.14→22.75% DINOv3-L; 3.79 vs 0.54 (7.0×); 24/24 and 15/16 wins; SPair 56.77 vs 57.03; rFID 9.0167 vs 9.0389; +17.60/+14.02/+12.82 pp and 94.1% visual share; 98.6/99.5% six-LLM reverse-synthesis mean. The mechanisms are described accurately: frozen/unfrozen blocks (k=4), SO(d) rotation, log-polar contrastive plus unbalanced Sinkhorn, Gaussian covariance KL, CCA-whitened BW map on 6k/4k sentences, splicing at about L/3, Route 1 vs Route 2. No novelty claims (\"first\", \"only\", \"no prior\") appear, so Check 1 yields nothing. The idea matches the paper's core contribution. The limitations match the paper's stated limits. Orgs match the paper. The findings are about missing caveats and scope qualifiers, not wrong headline numbers, so the verdict is fix, not reject."
+      }
+    },
+    {
+      "step": "judge-clarity",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "explained.idea",
+            "problem": "Check 1 (repeat test) fails. Sentence 2 packs four components (rotation, alignment of H_s to a reference LLM, anchoring of H_p, the reference LLM choice) and relies on H_s and H_p, which a listener cannot place without the method field.",
+            "suggestion": "Rewrite as: \"Rotate an encoder's features so that one half carries language, and align that half once to a single reference LLM. Any other LLM then connects through a closed-form linear map fitted on plain text.\""
+          },
+          {
+            "field": "summary",
+            "problem": "Check 2 (glosses). \"Bures–Wasserstein bridge\" and \"teacher-anchored private half\" are unexplained at first use.",
+            "suggestion": "Replace \"a closed-form Bures–Wasserstein bridge\" with \"a closed-form linear map that matches feature covariances (a Bures–Wasserstein bridge)\", and replace \"teacher-anchored private half\" with \"a private half kept close to the frozen original encoder\"."
+          },
+          {
+            "field": "explained.problem",
+            "problem": "Check 4 (imperative). The field opens with the imperative \"Make a perceptual encoder ... readable\" instead of stating the gap.",
+            "suggestion": "Rewrite as a statement: \"No current method makes a perceptual encoder (vision, audio, video or fMRI) readable by an unseen frozen language model, or usable to steer frozen image generators, without per-pair paired training or damage to the encoder's fine-grained geometry.\""
+          },
+          {
+            "field": "explained.problem",
+            "problem": "Check 2 (glosses). \"fMRI\" is not glossed.",
+            "suggestion": "Write \"fMRI (functional MRI brain scans)\" at first use."
+          },
+          {
+            "field": "explained.method",
+            "problem": "Check 2 (glosses). Unglossed paper-specific or non-standard terms: log-polar contrastive loss, unbalanced Sinkhorn optimal transport, scale-invariant anchoring, Gaussian covariance KL, CCA-whitened, Bures–Wasserstein map, SO(d), residual stream, terminal conditioning, Route 1, Route 2, Qwen3-14B, Llama-3.2-3B.",
+            "suggestion": "Gloss each once at first use, e.g. \"unbalanced Sinkhorn optimal transport (a soft matching between two sets of vectors)\", \"CCA (canonical correlation analysis)\", \"residual stream (the running hidden state of a transformer)\", \"Route 1 (injection into the generator's terminal conditioning)\", \"Qwen3-14B (a 14-billion-parameter open language model)\"."
+          },
+          {
+            "field": "explained.method",
+            "problem": "Check 3 and read-aloud test. The math \"Q = exp((A−Aᵀ)/2) in SO(d)\" and the labels H_s and H_p cannot be spoken clearly in a video.",
+            "suggestion": "Rewrite as: \"The rotation is the matrix exponential of a skew-symmetric matrix (A minus its transpose, halved), which gives a rotation in d dimensions. The first half of the rotated tokens is the language half and the second is the private half.\""
+          },
+          {
+            "field": "explained.method",
+            "problem": "Check 5 (vague words). \"It takes under a minute\" gives no measured figure.",
+            "suggestion": "State the measured time and hardware, e.g. \"It runs in N seconds on one GPU of type X,\" using the paper's reported number."
+          },
+          {
+            "field": "explained.before",
+            "problem": "Check 5 (vague words). \"The cheap alternative\" and \"grounded poorly\" stand in for facts the draft has available (the raw passive ridge reaches 15.58% exact match on OpenVision-2-L).",
+            "suggestion": "Rewrite the last sentence as: \"The cheap alternative, a passive linear map from frozen features to a frozen LLM, reached only 15.58% exact match on OpenVision-2-L, a vision-encoder benchmark.\" Remove the duplicate 15.58% comparison from evidence."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Check 2 (glosses). Unglossed: OpenVision-2-L, DINOv3-L, GLM and DeepSeek (judge models), \"grounding\" and \"zero-pair\" (the metric concept), Flickr30k, Mamba-2, Gated DeltaNet, FLUNG-8B, LLaDA-8B, Qwen3.5-27B, FineWeb, Z-Image-Turbo, FLUX.3 Image Klein, SPair-71k, rFID, LiT-style pre-alignment, Nemotron-3-4B, 7T fMRI, passive ridge.",
+            "suggestion": "Gloss at first use, e.g. \"OpenVision-2-L (a pretrained vision encoder)\", \"GLM (one of two LLM judges that score answers)\", \"grounding (whether the LLM's answer matches the image content)\", \"zero-pair (no paired training data)\", \"SPair-71k (a dense image-correspondence benchmark)\", \"rFID (reconstruction FID, lower is better)\", \"Z-Image-Turbo (a frozen image generator)\"."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Check 3 (numbers). Several sentences hold more than two numbers and more than one comparison: the OpenVision sentence (15.58, 34.72, 37.61, k=0, k=4), the DINOv3-L sentence, the 7T fMRI sentence, the \"Against four same-scale ViT-L encoders\" sentence, the frozen-encoder VLM sentence, the Z-Image-Turbo sentence, and the FLUX.3 sentence.",
+            "suggestion": "Split each. Example for OpenVision: \"On OpenVision-2-L, exact match from the GLM judge rises from 15.58% with a raw linear readout to 34.72% with the encoder frozen.\" Then: \"Adapting the top 4 encoder blocks raises it to 37.61%.\""
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Check 3 (numbers). Bare or unit-less figures: \"SPair-71k is 56.77 vs 57.03\" gives no metric or direction; \"COCO rFID is 9.0167 vs 9.0389\" gives no direction (lower is better) and too many decimals; \"98.6% text and 99.5% image caption-reference lift\" leaves \"lift\" undefined and the baseline missing; \"retain 95–100% of grounding\" lacks a reference point; \"+17.60 pp\" and \"−0.50 pp\" leave pp unexplained.",
+            "suggestion": "Example: \"On SPair-71k, a dense correspondence benchmark where higher is better, the Language-Native DINOv3-L scores 56.77, against 57.03 for unmodified DINOv3-L.\" For lift, write \"the gain over the caption-only baseline, in percentage points.\" For pp, write \"percentage points (pp)\" once."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Check 6 (one name). The variants \"k=0\" and \"k=4\" are never tied to Language-Native once.",
+            "suggestion": "At first use write \"Language-Native with the encoder frozen (k=0)\" and \"Language-Native with the top 4 blocks adapted (k=4)\", then use the k labels alone."
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "Check 4 (content in the wrong field). Two items are results, not concessions: \"30.19% groundedness and 4.68% exact match under GLM\" and \"Nemotron-3-4B video alignment was flat at −0.50 pp.\" The FLUX.3 clause repeats the \"direct terminal injection\" point already in evidence.",
+            "suggestion": "Rewrite as concessions: \"Absolute fMRI grounding stays low, so the fMRI result is not yet a usable readout.\" \"The video result for Nemotron-3-4B shows no gain.\" For FLUX.3, say what the limit is for the generator: \"Shallow text-encoder splicing does not work for continuous sensory tokens in FLUX.3, so generator support is not uniform.\""
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "Check 2 (glosses). \"OCR\" is not glossed.",
+            "suggestion": "Write \"no OCR (optical character recognition) pretraining\"."
+          },
+          {
+            "field": "explained.why_it_matters",
+            "problem": "Check 4 (restatement). The first sentence restates the summary's N×M to N+M reuse claim, and the \"does not cost the encoder's dense or reconstruction fidelity\" sentence restates the SPair and rFID results from evidence.",
+            "suggestion": "Replace with the atlas consequence only, e.g.: \"For the encoder–projector line, this entry is the test case for whether a connector can be fitted from text alone instead of per pair; new connectors in the line can be compared against it.\""
+          },
+          {
+            "field": "explained.why_it_matters",
+            "problem": "Check 4 (caveats in the wrong field). \"Most evidence is open-ended captioning scored by LLM judges, and the work is a single preprint from one group\" is a concession and belongs in limitations, where it is not yet stated.",
+            "suggestion": "Move this sentence into limitations as: \"Most results are open-ended captions scored by LLM judges calibrated on 200 items against one human annotator, and the work is a single preprint from one group, so independent replication is needed.\" Delete it from why_it_matters."
+          }
+        ],
+        "notes": "The draft has a clear structure and mostly separates its fields well, but it fails on several checks. The idea field fails the repeat test, the problem field opens with an imperative, and the evidence field holds dense, unit-poor numbers and many unglossed names. The limitations and why_it_matters fields swap content: results appear as limitations, and concessions appear in why_it_matters. Method and evidence need speakable math and glosses before the text can be read aloud cleanly. The one-name check passes for the main name, but the k=0 and k=4 variants need one explicit tie to Language-Native. I judged only clarity and field fit, not factual accuracy."
+      }
+    },
+    {
+      "step": "judge-placement",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "sections",
+            "problem": "The \"generation\" section is not a primary contribution. The generator steering (reverse map into a frozen generator's conditioning or text encoder) is a downstream application of the encoder-to-LLM bridge, and the paper's own framing centers on the encoder interface. Under Check 3, a component or application inside the larger system does not earn its own section.",
+            "suggestion": "Remove \"generation\". Mention frozen-generator steering in the entry's summary as a demonstration of the interface, not as a section."
+          },
+          {
+            "field": "sections",
+            "problem": "The \"rae\" section does not fit. The paper does not generate inside a representation latent, which is the bet of line-representation-latent. The COCO rFID comparison (9.0167 vs 9.0389) is a fidelity check showing the aligned encoder keeps its reconstruction quality, not a representation-autoencoder contribution.",
+            "suggestion": "Remove \"rae\". Keep the rFID result as evidence under \"vfm\", since it tests whether the encoder's native geometry survives adaptation."
+          },
+          {
+            "field": "sections",
+            "problem": "The vision-foundation-model angle is the most direct home for the paper's main result: adapting an encoder (OpenVision-2-L, DINOv3-L) by rotating its tokens and keeping dense geometry (SPair-71k, rFID). The \"vlm\" section is also supported, because the grounding and frozen-encoder VLM tuning results are central.",
+            "suggestion": "Keep \"vlm\" and \"vfm\" as the only sections."
+          },
+          {
+            "field": "lines",
+            "problem": "Uses-vs-contributes test for line-encoder-projector: PASS. The line's bet is that a small learned projection into the LLM's embedding space is enough and the LLM needs no architecture change. The paper directly tests that bet: a passive linear map grounds poorly, and encoder-side rotation plus alignment makes a closed-form linear bridge work across unseen frozen LLMs without changing them. One caveat: the paper splices transported tokens into the residual stream at about one-third depth, not as prompt tokens as in the line's one-liner. That departs from the line's mechanism but not from its core bet, so the placement holds.",
+            "suggestion": "Keep line-encoder-projector. Optionally note in the entry that injection happens at mid-depth in the residual stream rather than as prompt tokens."
+          },
+          {
+            "field": "lines",
+            "problem": "Missing-line check: no other line's one-liner plainly matches the central contribution. line-contrastive-language is a weak partial match (the alignment stage contrasts visual features against LLM text states), but the central bet is about the interface, not visual pretraining, so it should not be added.",
+            "suggestion": "No new line needed. Do not add line-contrastive-language or line-representation-latent."
+          },
+          {
+            "field": "tier",
+            "problem": "The tier \"emerging\" is appropriate. It is a single preprint from one group, the strongest numbers are author-reported, and grounding is scored by LLM judges calibrated against one human annotator on 200 items. The breadth of transfer (13 LLMs) is notable but does not yet make it a well-evidenced advance on the established line.",
+            "suggestion": "Keep tier \"emerging\"."
+          },
+          {
+            "field": "explained.problem",
+            "problem": "The problem statement lists \"audio, video, fMRI\" as perceptual encoders. Video and audio are out of scope, and the evidence is mainly vision plus fMRI. Video appears only as a flat -0.50 pp result, so the claim overreaches.",
+            "suggestion": "Narrow the scope in the problem statement to image encoders, with fMRI as a secondary case. Do not reject on scope: the core work is image-and-text, and fMRI is not in the out-of-scope list."
+          },
+          {
+            "field": "duplicates",
+            "problem": "Check 5: no paper already in line-encoder-projector is the same work. The existing entries (BLIP-2, LLaVA, InternVL3, LLaVA-OneVision) are distinct methods.",
+            "suggestion": "No duplicate. Do not reject."
+          }
+        ],
+        "notes": "Check 1 (uses vs. contributes): line-encoder-projector is kept. The paper contributes to the line's bet that a small projection into an LLM's embedding space is sufficient and the LLM needs no change. It argues the interface can be made generic (N+M instead of N×M) by making the encoder language-native, and it tests the passive linear baseline against encoder-side alignment. Check 2 (missing line): no other one-liner matches the central contribution; the closest partial overlaps (contrastive-language, representation-latent) do not hold up. Check 3 (sections): keep vlm and vfm; remove generation (downstream application of the bridge) and rae (no generation in representation space). Check 4 (tier): emerging is right, given single-preprint, author-reported, LLM-judge evidence. Check 5 (duplicate): none. Check 6 (scope): not out of scope; image-and-text is the core, with fMRI as a secondary case and video/audio overstated in the problem statement. Verdict is fix, limited to sections and the problem wording; the line and tier stand."
+      }
+    },
+    {
+      "step": "claude-revise-judges",
+      "output": {
+        "decision": "include",
+        "reason": "In scope as an encoder-to-language-model interface paper. It aligns pretrained image encoders (DINOv3-L, OpenVision-2-L) to language models, checks that dense-feature and reconstruction quality survive, and tests frozen-encoder VLM instruction tuning. The reviewers' point on sections is accepted: steering frozen image generators is a downstream demonstration of the bridge, and the reconstruction check is a fidelity test, not representation-space generation. So only vlm and vfm are kept. The line stays line-encoder-projector, because the paper tests whether a simple linear connector can work across LLMs. The tier stays emerging: it is a single preprint with author-run LLM-judge evidence.",
+        "short": "Language-Native",
+        "tier": "emerging",
+        "sections": [
+          "vlm",
+          "vfm"
+        ],
+        "lines": [
+          "line-encoder-projector"
+        ],
+        "orgs": [
+          "Pattern Recognition Lab, Friedrich-Alexander-Universität Erlangen-Nürnberg"
+        ],
+        "summary": "Language-Native trains a rotation that splits a pretrained encoder's tokens into a language half, aligned once to a single reference language model, and a private half kept close to the frozen original encoder. A closed-form linear map that matches feature covariances (a Bures–Wasserstein bridge), fitted only on plain text, then connects the encoder to unseen frozen LLMs with no paired data. The same kind of bridge, run in reverse, also drives two frozen 1024px image generators as a demonstration. It aims to turn per-pair connector training (N×M) into an N+M interface while keeping most of the encoder's dense geometry.",
+        "explained": {
+          "before": "Connecting a pretrained vision encoder to a language model usually meant training a separate projector or connector for every encoder–LLM pair, which costs N×M training runs. Fine-tuning an encoder toward language also eroded its dense spatial geometry. The cheap alternative, a passive linear (ridge) map from frozen encoder features to a frozen LLM fitted on 6,000 paired samples, reached only 15.58% exact match on OpenVision-2-L, a pretrained vision encoder.",
+          "problem": "No existing method makes a pretrained image encoder readable by an unseen frozen language model, or usable to steer frozen image generators, without per-pair paired training or damage to the encoder's fine-grained geometry. The paper also applies the same recipe to audio, video and fMRI (functional MRI brain scans) encoders, but vision carries most of the evidence.",
+          "idea": "Rotate an encoder's features so that one half carries language, and align that half once to a single reference LLM. Any other LLM then connects through a closed-form linear map fitted on plain text, with no paired images and no gradient updates on the target LLM. The other half stays anchored to the original encoder to protect its spatial detail.",
+          "method": "The encoder's top 4 blocks and final normalization are unfrozen. A learned rotation, built as the matrix exponential of a skew-symmetric matrix (A minus its transpose, halved), turns each token into two equal halves. The first half is the language half and the second is the private half. One objective with equal weights adds three terms. The first aligns the language half to mid-layer text states (layer 13) of frozen Qwen3-14B, a 14-billion-parameter open language model. It uses a log-polar contrastive loss (angle plus log-norm distance) and unbalanced Sinkhorn optimal transport, a soft matching between two sets of vectors. Llama-3.2-3B serves as a cross-family control reference. The second term is a Gaussian covariance KL that keeps the encoder's feature covariance close to that of the frozen original. The third is a scale-invariant loss that holds the private half close to the original encoder's features. To reach any other LLM, plain sentences (about 6,000, or 4,000 for generators) are passed through the reference and target models. A regularized CCA-whitened Bures–Wasserstein map is then solved in closed form. CCA is canonical correlation analysis. The paper says this solve takes under one minute on cached text activations. Encoder alignment is a separate one-time cost of 0.28 to 2.5 hours per encoder on a single H100. The mapped tokens are spliced into the target model's residual stream (its running hidden state) at about one third of its depth, not given as prompt tokens. For image generators, the reverse map goes either straight into the generator's terminal conditioning layer (Route 1) or into a shallow or mid layer of its text encoder (Route 2). The paper also gives two theorems on norm preservation, covariance recovery and a transport error bound.",
+          "evidence": "Grounding is scored by two LLM judges (GLM-5.3-Flash and DeepSeek-V4.1-Flash) on captions from COCO and Flickr30k, with no paired training data for the target LLM (zero-pair). Exact match means the judge scores the caption as an exact semantic match. Results are averaged over six unseen LLMs unless noted. On OpenVision-2-L, GLM exact match rises from 15.58% for the raw passive ridge baseline (fitted on 6,000 paired samples) to 34.72% for Language-Native with the encoder frozen (k=0). It reaches 37.61% with the top 4 blocks adapted (k=4). The k=0 and k=4 models were trained on 109.6k COCO images, against 6,000 paired samples for the ridge baseline. The paper frames the first gain as replacing small-sample ridge with the alignment loss. On DINOv3-L, a self-supervised encoder, GLM exact match goes from 10.39% to 21.14% at k=0 and 22.75% at k=4. On audio and video, adapting the encoder (k=4) beats the frozen k=0 model by +2.44 pp (audio) and +1.17 pp (video) in GLM exact match. The video gain is not consistent across LLMs: five of six LLMs gain, and Nemotron-3-4B is flat. On 7T fMRI with the unseen Qwen3-8B (2,400 rows pooled over 8 subject-encoder models), k=4 reaches 3.79% GLM exact match against 0.54% for a frozen learned head, a 7.0× ratio. The frozen head is statistically tied with linear ridge. A clean-pair control on 395 pairs, which drops prompt-continuation echoes, gives 15.0×. The paper reports fMRI grounding of 30.19% and exact match of 4.68% under GLM, pooled over three unseen LLMs that did not refuse. Two other core-panel LLMs refused 50–67% of fMRI prompts and were excluded. Transfer covers 13 frozen LLMs from 3B to 284B parameters. These include Mamba-2 (a state-space model) and Gated DeltaNet hybrids, and non-autoregressive FLUNG-8B and LLaDA-8B. Bridges fitted on FineWeb or Wikipedia text instead of COCO captions keep 95.1 to 100.0% of grounding on Qwen3.5-27B. Against four same-scale ViT-L encoders, DINOv3-L Language-Native wins 24 of 24 grounding cells and 15 of 16 dense comparisons. The baselines were given 448/512px inputs pooled to 256 tokens, against 224px and 196 tokens for DINOv3-L, which favors the baselines. On SPair-71k, a dense correspondence benchmark where higher is better, it scores 56.77 against 57.03 for unmodified DINOv3-L. On NYUv2 surface normals (error in degrees, lower is better), unrotated k=4 features give 19.54 against 19.01, a +0.53° drift. Reconstruction FID on COCO (lower is better) is 9.0167 against 9.0389. Measured Riemannian geometry distortion at k=4 is 0.0109 (patch level) on DINOv3-L and 0.0575 on OpenVision-2-L. In VLM instruction tuning, a frozen V-JEPA 2.1-L video encoder is attached to the K2-Horizon-3.7B model and trained for 200M tokens. Net visual grounding (visual accuracy minus accuracy with blank frames) is +17.60 pp for Language-Native, against +14.02 for the unmodified encoder and +12.82 for a LiT-style contrastively pre-aligned encoder. That LiT baseline received over 14× more paired pre-alignment data. Of the Language-Native gain, 94.1% is attributed to genuine visual grounding. This net-grounding measure can rise when blank-frame accuracy drops. On MMStar, blank-frame accuracy fell furthest for Language-Native (22.87%). Without MMStar, Language-Native still leads at +18.94 pp against +15.35 and +13.61. Reverse synthesis uses SigLIP-2 cosine lift (matched minus shuffled input), expressed as a percentage of the lift from the generator's own text prompt. Frozen Z-Image-Turbo recovers a six-LLM mean of 98.6% of the text lift and 99.5% of the image lift. On frozen FLUX.3 Image Klein, direct terminal injection (Route 1) gives a 53.0% mean text lift over nine sensory settings. It gives an 89.2% mean image lift over the five settings that have image captions. Judges were calibrated against a single human annotator on 200 items.",
+          "limitations": "The paper concedes that inputs are fixed at 224px with no OCR (optical character recognition) pretraining, so text reading, charts and math diagrams are capped by resolution. Pure state-space hybrids compress early spliced tokens and give smaller margins. fMRI encoders must be aligned per subject, and cross-subject alignment is still open. Absolute fMRI exact match stays in the low single digits. The video result for Nemotron-3-4B shows no gain. Shallow text-encoder splicing fails for continuous sensory tokens in FLUX.3, so generator support depends on the route used. Beyond those, the evidence is open-ended captions scored by LLM judges calibrated on 200 items against one human annotator, and the VLM tuning test uses a video encoder, not the image encoders. All results come from one group's single preprint, so independent replication is not shown.",
+          "why_it_matters": "For the encoder–projector line, this entry is a test case of whether a connector can be fitted from plain text instead of per encoder–LLM pair. The paper's own comparisons show where the gain comes from: alignment training of the encoder, not the linear map alone. It also differs from the line's usual setup in that tokens are injected at mid-depth of a frozen LLM rather than as prompt tokens. It adds a check, using correspondence, depth and reconstruction results, that language alignment can leave most of an encoder's dense geometry intact. New connector work in the line can be compared against its zero-pair LLM grounding numbers."
+        }
+      }
+    },
+    {
+      "step": "gpt-review-1",
+      "output": {
+        "verdict": "revise",
+        "in_scope": true,
+        "issues": [
+          {
+            "field": "explained.why_it_matters",
+            "problem": "This gets the paper's attribution backwards. On vision the paper says most of the gain comes at k=0, where the encoder is frozen and the model reduces to a linear readout trained with the alignment loss. Adapting the encoder (k=4) adds only about +1.6 to +2.9 pp. So 'alignment training of the encoder, not the linear map alone' is wrong for vision. The gain comes from training a linear readout with L_align on 109.6k images instead of 6k-sample ridge. Encoder adaptation matters mainly for audio, video and fMRI.",
+            "paper_says": "\"the k=0 setting reduces algebraically to a rank-≤d_s linear readout trained under contrastive optimal-transport alignment (L_align). The first transition therefore replaces small-sample passive ridge regression with L_align on the same frozen encoder, capturing most of the initial visual gain.\" ... \"active k=4 sculpting adds steady refinements on vision and becomes decisive on lower-SNR non-visual modalities\""
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "The draft says the 89.2% image lift is averaged over 'the five settings that have image captions'. That reason is not in the paper. The audio settings (AudioCaps, Clotho) do have captions; they simply have no image-lift values reported. Write 'over the five settings with an image-lift metric (vision ×3, video, fMRI)', or just 'five settings'.",
+            "paper_says": "\"Uniform direct terminal injection (R1-8L, zero text-encoder passes) wins all 9/9 settings with 53.0% nine-setting mean text lift and 89.2% five-setting image lift.\" Table S16 lists '–' for image lift on all four audio rows."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "The 24/24 grounding wins against the four ViT-L baselines are framed only as overcoming a resolution handicap. The draft leaves out that the baselines are frozen encoders mapped with the same 6,000-pair passive ridge (the same protocol as the 'Unmodified DINOv3-L (passive)' row). Language-Native's encoder was aligned on 109.6k images. So this is an aligned-vs-passive comparison, not encoder against encoder. Say so, or the entry overstates what the result shows.",
+            "paper_says": "\"On Axis X six-LLM zero-pair grounding, all four frontier baselines extract native 32×32 grids and pool to 256 tokens ... fitted on the identical 6,000-image COCO split\"; Table 6 lists Unmodified DINOv3-L (passive) at 64.44/10.39 GLM, identical to the Raw Passive 6k ridge row."
+          },
+          {
+            "field": "explained.problem",
+            "problem": "'No existing method makes a pretrained image encoder readable by an unseen frozen language model ... without per-pair paired training' states the paper's own uniqueness claim (Table S21) as fact. The paper's related work covers unpaired OT alignment (GeoWarP) and cross-LLM linear subspace methods. Attribute this to the paper ('the paper argues...') or soften it.",
+            "paper_says": "Table S21: \"Language-Native representation learning is the only framework combining zero-pair pure-text cross-backbone transport across 3B–284B and non-AR language models, bidirectional zero-decoding 1024px synthesis, ...\""
+          }
+        ],
+        "notes": "I spot-checked almost every number against the paper: the 15.58→34.72→37.61 and 10.39→21.14→22.75 ladders, audio/video +2.44/+1.17, fMRI 3.79 vs 0.54 (7.0×) and 15.0× on the clean pairs, 30.19/4.68, the bridge-corpus retention range 95.1–100.0%, SPair 56.77 vs 57.03, normals 19.54 vs 19.01, rFID 9.0167 vs 9.0389, MSA 0.0109/0.0575, the VLM SFT figures (+17.60/+14.02/+12.82, 94.1%, MMStar blind 22.87%, ex-MMStar +18.94/+15.35/+13.61), the Z-Image figures (98.6/99.5) and the 0.28–2.5 h alignment time. They all match.\n\nThings to weigh before publishing:\n(1) Sections. Section 7 and Table 8 are a full quantitative study that conditions frozen 1024px image generators (Z-Image-Turbo, FLUX.3 Klein) directly from image, video, audio and fMRI encoders, using two injection routes. That is arguably real image-generation conditioning, not a side demo, so consider adding the generation section. Also, the `reason` field mentions 'the reviewers' point on sections', but this is round 1. Make sure the rationale doesn't refer to feedback that hasn't happened yet.\n(2) 'Spliced at about one third of its depth' is the default rule. Qwen4-35B-A3B (L6/L7/L15) and LLaDA-8B (L6, 18.8%) deviate from it. That's fine as a general statement.\n(3) The 'before' figure of 15.58% is the GLM judge's score (DS gives 14.53). Consider naming the judge.\n(4) The 'Absolute fMRI exact match stays in the low single digits' line in the limitations is your inference from the data, not something the paper concedes. That's acceptable, but frame it as an observation.\n(5) Tier emerging is appropriate.",
+        "model": "claude opus (GPT unavailable: codex exited 1: ERROR: You’ve hit your usage limit. Upgrade to Pro (https://chat)"
+      }
+    },
+    {
+      "step": "claude-revise-1",
+      "output": {
+        "decision": "include",
+        "reason": "In scope as an encoder-to-language-model interface paper that also steers frozen image generators. It aligns pretrained encoders (DINOv3-L, OpenVision-2-L, plus audio, video and fMRI encoders) to a reference LLM, transfers to unseen frozen LLMs with a text-only closed-form map, checks that dense-feature and reconstruction quality survive, and tests frozen-encoder VLM instruction tuning. I added the generation section after the review: Section 7 and Table 8 are a full quantitative study that conditions two frozen 1024px generators (Z-Image-Turbo, FLUX.3 Image Klein) from LLM, image, video, audio and fMRI encoders, so it is more than a side demo. The reconstruction check is a fidelity test, not representation-space generation, so rae is not added. The line stays line-encoder-projector because the core bet is whether a simple linear connector, fitted once from plain text, can replace per-pair connector training. Tier stays emerging: a single preprint, with evidence judged by LLM judges that the authors ran.",
+        "short": "Language-Native",
+        "tier": "emerging",
+        "sections": [
+          "vlm",
+          "vfm",
+          "generation"
+        ],
+        "lines": [
+          "line-encoder-projector"
+        ],
+        "orgs": [
+          "Pattern Recognition Lab, Friedrich-Alexander-Universität Erlangen-Nürnberg"
+        ],
+        "summary": "Language-Native trains a rotation that splits a pretrained encoder's tokens into a language half, aligned once to a single reference language model, and a private half kept close to the frozen original encoder. A closed-form linear map that matches feature covariances (a Bures–Wasserstein bridge), fitted only on plain text, then connects the encoder to unseen frozen LLMs with no paired data. Run in reverse, the same kind of bridge also drives two frozen 1024px image generators. It aims to turn per-pair connector training (N×M) into an N+M interface while keeping most of the encoder's dense geometry.",
+        "explained": {
+          "before": "Connecting a pretrained vision encoder to a language model usually meant training a separate projector or connector for every encoder–LLM pair, which costs N×M training runs. Fine-tuning an encoder toward language also eroded its dense spatial geometry. The cheap alternative, a passive linear (ridge) map from frozen encoder features to a frozen LLM fitted on 6,000 paired samples, reached only 15.58% exact match under the GLM judge on OpenVision-2-L, a pretrained vision encoder.",
+          "problem": "The paper argues that passive alignment is too weak for zero-pair grounding and that per-pair connectors cost N×M training and erode encoder geometry. It claims (Table S21) that no prior framework combines zero-pair, text-only transport across many LLM architectures, steering of frozen generators and preservation of encoder geometry. Related work it cites covers unpaired optimal-transport alignment and cross-LLM linear subspace methods. The paper also applies the same recipe to audio, video and fMRI (functional MRI brain scans) encoders, but vision carries most of the evidence.",
+          "idea": "Rotate an encoder's features so that one half carries language, and align that half once to a single reference LLM. Any other LLM then connects through a closed-form linear map fitted on plain text, with no paired images and no gradient updates on the target LLM. The other half stays anchored to the original encoder to protect its spatial detail.",
+          "method": "The encoder's top 4 blocks and final normalization are unfrozen. A learned rotation, built as the matrix exponential of a skew-symmetric matrix (A minus its transpose, halved), turns each token into two equal halves. The first half is the language half and the second is the private half. One objective with equal weights adds three terms. The first aligns the language half to mid-layer text states (layer 13) of frozen Qwen3-14B, a 14-billion-parameter open language model. It uses a log-polar contrastive loss (angle plus log-norm distance) and unbalanced Sinkhorn optimal transport, a soft matching between two sets of vectors. Llama-3.2-3B serves as a cross-family control reference. The second term is a Gaussian covariance KL that keeps the encoder's feature covariance close to that of the frozen original. The third is a scale-invariant loss that holds the private half close to the original encoder's features. To reach any other LLM, plain sentences (about 6,000, or 4,000 for generators) are passed through the reference and target models. A regularized CCA-whitened Bures–Wasserstein map is then solved in closed form. CCA is canonical correlation analysis. The paper says this solve takes under one minute on cached text activations. Encoder alignment is a separate one-time cost of 0.28 to 2.5 hours per encoder on a single H100. By default the mapped tokens are spliced into the target model's residual stream (its running hidden state) at about one third of its depth, not given as prompt tokens. For image generators, the reverse map goes either straight into the generator's terminal conditioning layer (Route 1) or into a shallow or mid layer of its text encoder (Route 2). The paper also gives two theorems on norm preservation, covariance recovery and a transport error bound.",
+          "evidence": "Grounding is scored by two LLM judges (GLM-5.3-Flash and DeepSeek-V4.1-Flash) on captions from COCO and Flickr30k, with no paired training data for the target LLM (zero-pair). Exact match means the judge scores the caption as an exact semantic match. Results are averaged over six unseen LLMs unless noted. On OpenVision-2-L, GLM exact match rises from 15.58% for the raw passive ridge baseline (fitted on 6,000 paired samples) to 34.72% for Language-Native with the encoder frozen (k=0). It reaches 37.61% with the top 4 blocks adapted (k=4). The k=0 and k=4 models were trained on 109.6k COCO images, against 6,000 paired samples for the ridge baseline. The paper says k=0 reduces to a linear readout trained with the alignment loss, so the first gain comes from replacing small-sample ridge with that loss, and adapting the encoder adds a smaller step (+2.89 pp exact match on OpenVision-2-L). On DINOv3-L, a self-supervised encoder, GLM exact match goes from 10.39% to 21.14% at k=0 and 22.75% at k=4 (+1.61 pp). On audio and video, adapting the encoder (k=4) beats the frozen k=0 model by +2.44 pp (audio) and +1.17 pp (video) in GLM exact match. The video gain is not consistent across LLMs: five of six LLMs gain, and Nemotron-3-4B is flat. On 7T fMRI with the unseen Qwen3-8B (2,400 rows pooled over 8 subject-encoder models), k=4 reaches 3.79% GLM exact match against 0.54% for a frozen learned head, a 7.0× ratio. The frozen head is statistically tied with linear ridge. A clean-pair control on 395 pairs, which drops prompt-continuation echoes, gives 15.0×. The paper reports fMRI grounding of 30.19% and exact match of 4.68% under GLM, pooled over three unseen LLMs that did not refuse. Two other core-panel LLMs refused 50–67% of fMRI prompts and were excluded. Transfer covers 13 frozen LLMs from 3B to 284B parameters. These include Mamba-2 (a state-space model) and Gated DeltaNet hybrids, and non-autoregressive FLUNG-8B and LLaDA-8B. Bridges fitted on FineWeb or Wikipedia text instead of COCO captions keep 95.1 to 100.0% of grounding on Qwen3.5-27B. Against four same-scale ViT-L encoders, DINOv3-L Language-Native wins 24 of 24 grounding cells and 15 of 16 dense comparisons. The four baselines are frozen encoders mapped with the same 6,000-pair passive ridge protocol as the unmodified DINOv3-L row, while Language-Native's encoder was aligned on 109.6k images, so this is mostly an aligned-versus-passive comparison. The baselines were given 448/512px inputs pooled to 256 tokens, against 224px and 196 tokens for DINOv3-L. On SPair-71k, a dense correspondence benchmark where higher is better, it scores 56.77 against 57.03 for unmodified DINOv3-L. On NYUv2 surface normals (error in degrees, lower is better), unrotated k=4 features give 19.54 against 19.01, a +0.53° drift. Reconstruction FID on COCO (lower is better) is 9.0167 against 9.0389. Measured Riemannian geometry distortion at k=4 is 0.0109 (patch level) on DINOv3-L and 0.0575 on OpenVision-2-L. In VLM instruction tuning, a frozen V-JEPA 2.1-L video encoder is attached to the K2-Horizon-3.7B model and trained for 200M tokens. Net visual grounding (visual accuracy minus accuracy with blank frames) is +17.60 pp for Language-Native, against +14.02 for the unmodified encoder and +12.82 for a LiT-style contrastively pre-aligned encoder. That LiT baseline received over 14× more paired pre-alignment data. Of the Language-Native gain, 94.1% is attributed to genuine visual grounding. This net-grounding measure can rise when blank-frame accuracy drops. On MMStar, blank-frame accuracy fell furthest for Language-Native (22.87%). Without MMStar, Language-Native still leads at +18.94 pp against +15.35 and +13.61. Reverse synthesis uses SigLIP-2 cosine lift (matched minus shuffled input), expressed as a percentage of the lift from the generator's own text prompt. Frozen Z-Image-Turbo recovers a six-LLM mean of 98.6% of the text lift and 99.5% of the image lift. On frozen FLUX.3 Image Klein, direct terminal injection (Route 1) gives a 53.0% mean text lift over nine sensory settings. It gives an 89.2% mean image lift over the five settings that report an image-lift metric (vision, video and fMRI). Judges were calibrated against a single human annotator on 200 items.",
+          "limitations": "The paper concedes that inputs are fixed at 224px with no OCR (optical character recognition) pretraining, so text reading, charts and math diagrams are capped by resolution. Pure state-space hybrids compress early spliced tokens and give smaller margins. fMRI encoders must be aligned per subject, and cross-subject alignment is still open. The video result for Nemotron-3-4B shows no gain. Shallow text-encoder splicing fails for continuous sensory tokens in FLUX.3, so generator support depends on the route used. Not conceded by the paper but visible in its numbers: absolute fMRI exact match stays in the low single digits. The evidence is open-ended captions scored by LLM judges calibrated on 200 items against one human annotator, and the VLM tuning test uses a video encoder, not the image encoders. All results come from one group's single preprint, so independent replication is not shown.",
+          "why_it_matters": "For the encoder–projector line, this entry is a test case of whether a connector can be fitted from plain text instead of per encoder–LLM pair. By the paper's own decomposition, on vision most of the gain comes at k=0, where the model is a linear readout trained with the alignment loss on 109.6k images instead of a 6,000-sample ridge. Adapting the encoder adds only a smaller step on vision and matters mainly for audio, video and fMRI. It also differs from the line's usual setup in that tokens are injected at mid-depth of a frozen LLM rather than as prompt tokens. It adds a check, using correspondence, depth and reconstruction results, that language alignment can leave most of an encoder's dense geometry intact. New connector work in the line can be compared against its zero-pair LLM grounding numbers."
+        }
+      }
+    },
+    {
+      "step": "gpt-review-2",
+      "output": {
+        "verdict": "approve",
+        "in_scope": true,
+        "issues": [],
+        "notes": "I found no factual errors in this round-2 draft. These all match the paper:\n- **Visual ladder:** 15.58 → 34.72 → 37.61 exact match on OpenVision-2-L, and 10.39 → 21.14 → 22.75 on DINOv3-L.\n- **Audio and video, k=4 vs k=0:** +2.44 and +1.17 pp, with Nemotron-3-4B flat on video.\n- **fMRI:** 7.0× and 15.0× over the frozen head, and 30.19/4.68 pooled over three LLMs, with 50–67% refusals on two excluded LLMs.\n- **Bridge-corpus retention:** 95.1–100.0% groundedness.\n- **Pareto comparison:** 24/24 grounding cells and 15/16 dense comparisons, with 448/512px and 256 tokens for the baselines against 224px and 196 tokens.\n- **Dense and geometry checks:** SPair 56.77 vs 57.03, normals 19.54 vs 19.01 (+0.53°), rFID 9.0167 vs 9.0389, and MSA 0.0109 / 0.0575.\n- **VLM tuning:** net visual grounding +17.60 / +14.02 / +12.82, 94.1% visual share, MMStar blind accuracy 22.87%, and +18.94 / +15.35 / +13.61 without MMStar.\n- **Reverse synthesis:** Z-Image-Turbo 98.6% / 99.5%, and FLUX.3 R1-8L 53.0% over nine settings and 89.2% over five (three vision, video, fMRI).\n- **Other:** 0.28–2.5 h per encoder on one H100, and judges calibrated against one human annotator on 200 items.\n\nAdding `generation` is justified by Section 7 and Table 8. `emerging` is the right tier.\n\nOne wording point to weigh before publishing. The evidence says the four ViT-L baselines use \"the same 6,000-pair passive ridge protocol as the unmodified DINOv3-L row.\" The paper says they are frozen encoders \"fitted on the identical 6,000-image COCO split\" (Appendix B.3). It lists them next to \"Unmodified DINOv3-L (passive)\" and frames their lag as passive Hop-1 entanglement. But it never explicitly says the Axis-X mapping for these baselines is ridge regression. The only explicit ridge for them is the separate per-LLM Hop-1 diagnostic. The inference is very likely right, but the safer wording is \"frozen encoders mapped passively on the same 6,000-image COCO split, without alignment training.\" The aligned-versus-passive point still holds either way.\n\nA minor point: \"no OCR pretraining\" in limitations shortens the paper's \"no document-OCR pretraining.\" That is fine.",
+        "model": "claude opus (GPT unavailable: codex exited 1: ERROR: You’ve hit your usage limit. Upgrade to Pro (https://chat)"
+      }
+    },
+    {
+      "step": "claude-final",
+      "output": {
+        "decision": "hold",
+        "reason": "One unsupported claim to fix before publishing. In the evidence (Pareto comparison), the phrase \"frozen encoders mapped with the same 6,000-pair passive ridge protocol as the unmodified DINOv3-L row\" says the four ViT-L baselines were mapped with ridge regression. The paper does not say this. Appendix B.3 says only that the baselines were \"fitted on the identical 6,000-image COCO split\", and Table 6 lists them next to \"Unmodified DINOv3-L (passive)\". The only explicit ridge for these baselines is the separate per-LLM Hop-1 diagnostic. Replace it with: \"The four baselines are frozen encoders mapped passively on the same 6,000-image COCO split, without alignment training, while Language-Native's encoder was aligned on 109.6k images, so this is mostly an aligned-versus-passive comparison.\" Optional tidy-up: in limitations, the Nemotron-3-4B flat video result and the FLUX.3 shallow-splice failure are results the paper reports, not limitations it concedes. Its actual concessions (Sec. 10.2) are 224px inputs with no document-OCR pretraining, smaller margins on pure state-space hybrids, and per-subject fMRI alignment. Move those two items to the not-conceded part. All numbers, orgs, tier (emerging) and line assignment check out against the text."
+      }
+    }
+  ],
+  "source": "https://arxiv.org/html/2612.02712",
+  "depth": "full-text",
+  "truncated": false,
+  "outcome": "held",
+  "reason": "Claude final: One unsupported claim to fix before publishing. In the evidence (Pareto comparison), the phrase \"frozen encoders mapped with the same 6,000-pair passive ridge protocol as the unmodified DINOv3-L row\" says the four ViT-L baselines were mapped with ridge regression. The paper does not say this. Appendix B.3 says only that the baselines were \"fitted on the identical 6,000-image COCO split\", and Table 6 lists them next to \"Unmodified DINOv3-L (passive)\". The only explicit ridge for these baselines is the separate per-LLM Hop-1 diagnostic. Replace it with: \"The four baselines are frozen encoders mapped passively on the same 6,000-image COCO split, without alignment training, while Language-Native's encoder was aligned on 109.6k images, so this is mostly an aligned-versus-passive comparison.\" Optional tidy-up: in limitations, the Nemotron-3-4B flat video result and the FLUX.3 shallow-splice failure are results the paper reports, not limitations it concedes. Its actual concessions (Sec. 10.2) are 224px inputs with no document-OCR pretraining, smaller margins on pure state-space hybrids, and per-subject fMRI alignment. Move those two items to the not-conceded part. All numbers, orgs, tier (emerging) and line assignment check out against the text."
+}

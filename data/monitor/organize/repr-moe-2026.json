@@ -1,0 +1,196 @@
+{
+  "paper": "repr-moe-2026",
+  "started": "2026-12-18T17:07:38+00:00",
+  "model": "opus",
+  "needs": [
+    "arc",
+    "axes"
+  ],
+  "rounds": [
+    {
+      "step": "claude-propose",
+      "output": {
+        "placements": [
+          {
+            "line": "line-diffusion-backbones",
+            "action": "add",
+            "role": "open",
+            "note": "Replaces the dense FFN with multi-head latent experts and finds a 'Sparsity Ceiling': at fixed activated experts, adding experts stops helping unless the generator is grounded by REPA or a semantic latent (preprint).",
+            "reason": "The paper's central contribution is a backbone change (sparse MoE diffusion transformer) and a scaling diagnosis of it; recent and unreplicated, so open."
+          },
+          {
+            "line": "line-aligned-vae-latent",
+            "action": "add",
+            "role": "evidence",
+            "note": "Tests REPA on sparse MoE diffusion transformers: without it, going from 256 to 1024 experts changes unguided FID under 1%; with any of seven frozen encoders it falls 6.6–22.7% at B scale (preprint).",
+            "reason": "It tests the line's bet (alignment to a frozen encoder supplies semantic structure) in a new regime and makes REPA the causal lever for expert scaling."
+          },
+          {
+            "line": "line-representation-latent",
+            "action": "add",
+            "role": "evidence",
+            "note": "Sparse MoE generators keep improving with more experts on RAE and RAEv2 latents; on RAEv2, 816M activated of 9.18B reaches ImageNet 256 FID 1.32 unguided and 0.98 guided at 80 epochs, against dense 1.65 and 1.06 (preprint).",
+            "reason": "It generates in representation latents with no alignment loss and reports that they let sparse scaling continue, extending evidence for the line's bet to MoE generators."
+          },
+          {
+            "line": "line-pixel-space",
+            "action": "add",
+            "role": "scaling",
+            "note": "Takes pixel-space generation to sparse MoE with REPA: a PixelDiT-XL-based model (854M of 6.80B activated) reaches ImageNet guided FID 1.44 at 320 epochs, against PixelDiT-XL's 1.61; a 1.1B-of-11.2B text-to-image model scores GenEval 0.93 at 1024 px (preprint).",
+            "reason": "Both flagship systems are single-stage pixel-space models, and the paper scales total parameters in pixel space to 11.2B, which tests the line's bet at a larger sparse scale."
+          }
+        ],
+        "axes": {
+          "representation": [
+            "pixels",
+            "semantic-latent"
+          ],
+          "objective": [
+            "flow-matching"
+          ],
+          "architecture": [
+            "dit"
+          ],
+          "conditioning": [],
+          "training-signal": [
+            "representation-alignment"
+          ],
+          "inference": [
+            "cfg"
+          ],
+          "evaluation": [
+            "fid",
+            "detector-compositional-eval"
+          ]
+        },
+        "suggestions": "1) The concept list has no entry for sparse mixture-of-experts layers in generators. Consider adding a concept such as 'sparse-mixture-of-experts' on the architecture axis. It could cover multi-head latent experts with per-head top-K routing and Quantile Balancing. This is the paper's central architectural idea and currently has no tag; 'mixture-of-transformers' means something different and should not be used. 2) line-diffusion-backbones' one-line definition ('from tuned convolutional UNets to plain transformers') does not cover sparse or conditionally activated backbones. It may need widening if more MoE generators arrive. 3) Possible tension for line-pixel-space: pixelrepa-2026 reports that REPA degrades JiT at 256x256. Here REPA greatly helps a pixel-space PixelDiT (unguided FID 31.37 to 18.33 at N=256). The backbones, patching and alignment setups differ, so the script may need a framing sentence rather than a claim of contradiction. 4) Two caveats for the script: the router's share of activated parameters grows with N, up to about 43% at 1024 experts at B scale. B-scale run-to-run noise is about 1–1.5%.",
+        "reason": "Repr-MoE contributes to all four declared lines rather than only using them. It changes the backbone (sparse MoE) and diagnoses its scaling limit, which makes it an open entry for diffusion backbones. It tests REPA and semantic latents as the factor that removes that limit, which makes it evidence for the aligned-latent and representation-latent lines. Its flagship ImageNet and text-to-image systems are single-stage pixel models at up to 11.2B total parameters, which counts as scaling for pixel space. All notes use numbers and settings from the entry and are marked (preprint). The axes keep only the concepts used centrally. MoE itself has no concept, so it is flagged as a suggestion."
+      }
+    },
+    {
+      "step": "review-1",
+      "output": {
+        "verdict": "revise",
+        "in_scope": true,
+        "issues": [
+          {
+            "field": "placements[line-diffusion-backbones].note",
+            "problem": "The note says adding experts 'stops helping unless the generator is grounded', which states the finding as a general law. The entry limits it to the paper's settings. Even with grounding there is an exception: with MAE-L REPA, pixel-space FID stalls beyond 512 experts. The note also omits that the ceiling was only shown at B scale and at up to about 1.1B activated parameters. Suggested fix: add 'in the paper's settings (B-scale ImageNet sweeps)' and soften 'unless' to 'and grounding by REPA or a semantic latent removes the plateau there'.",
+            "paper_says": "Grounding the generator in a frozen vision encoder removes the plateau in the paper's settings. / With MAE-L (a masked-autoencoder encoder) the gain is smallest and pixel-space FID stalls beyond 512 experts. / It leaves open whether the Sparsity Ceiling and the benefit of grounding persist at larger scales."
+          },
+          {
+            "field": "placements[line-representation-latent].note",
+            "problem": "The note sets the sparse RAEv2 model against dense RAEv2 with no mention of the rest of the recipe. The paper's result uses MuonH and multi-head latent experts as well as sparsity. The full recipe, including MuonH, causes large FID drops on its own. A reader will credit the whole gap from 1.65 to 1.32 to sparse experts on a representation latent. The note should say the model uses the full Repr-MoE recipe (MuonH optimizer). It should also say the result is in the paper's settings. 'Keep improving with more experts' should be limited to the range tested, 256 to 1024 experts (7–12% unguided FID drop).",
+            "paper_says": "With multi-head latent experts ... and the MuonH optimizer ..., it reaches ImageNet 256 FID of 1.32 without guidance and 0.98 with guidance ... on RAEv2 latents after 80 epochs, against 1.65 and 1.06 for dense RAEv2 at the same length. / The full training recipe (MuonH, then MoE steps, with REPA) lowers unguided FID in pixel space from 46.38 to 22.14 / unguided FID falls by 7% to 12% from 256 to 1024 experts."
+          },
+          {
+            "field": "placements[line-pixel-space].note",
+            "problem": "'Takes pixel-space generation to sparse MoE' reads as a priority claim. The entry does not support it: it reports that prior image and video MoEs exist and never says this is the first pixel-space MoE. The comparison is also unclear about epochs. It should read 'against PixelDiT-XL's 1.61 at the same 320 epochs (1.54 at 800)', so 1.61 is not taken as PixelDiT's best result. '854M of 6.80B activated' is garbled; it should read '854M activated of 6.80B total'.",
+            "paper_says": "Prior image and video MoEs reported diminishing returns from extra experts and smaller compute savings. / The ImageNet pixel model reaches guided FID 1.44 after 320 epochs, against 1.61 for PixelDiT-XL at 320 epochs and 1.54 at 800."
+          },
+          {
+            "field": "axes.objective (flow-matching)",
+            "problem": "This is generic infrastructure. The paper uses a flow-matching denoiser as its substrate, and nothing in the method or findings depends on flow matching rather than another diffusion objective. It should be dropped.",
+            "paper_says": "The denoiser is a flow-matching transformer."
+          },
+          {
+            "field": "axes.inference (cfg) and axes.evaluation (detector-compositional-eval)",
+            "problem": "Both are generic infrastructure. Guidance is applied only at evaluation time to report guided FID. GenEval is one of several text-to-image benchmarks, used only to report the final system. Neither is part of the method. FID is arguably justified, because the Sparsity Ceiling is defined and measured through FID sweeps. CFG and the GenEval tag should be dropped.",
+            "paper_says": "GenEval (an object-focused text-to-image alignment benchmark) is 0.91 at 512 px and 0.93 at 1024 px. QBench ... is 49.1 at 512 px and 56.1 at 1024 px."
+          }
+        ],
+        "notes": "1) Uses-versus-contributes for line-aligned-vae-latent: the core bet is about keeping the VAE and fixing its semantics with an alignment loss. Repr-MoE uses REPA as a tool for hidden-state alignment, in pixel space and on FLUX.1 latents, and never tests whether the VAE is worth keeping. 'Evidence' is defensible only because repa-2024 is the line's origin, and this paper shows REPA has a new effect: it lets expert scaling continue. The approver should decide whether that is a contribution to this line or use of its method. If kept, the note is accurate. 2) For line-pixel-space, the 'scaling' role is weak. Pixel space is one of two substrates, and the same ceiling and fix appear in latent space. The pixel systems also depend on a frozen DINOv2 encoder through REPA, which does not directly test the bet that 'no learned latent is necessary'. The more distinctive pixel-line contribution may be the finding that REPA strongly helps PixelDiT (31.37 to 18.33 unguided FID at N=256), which sits in tension with pixelrepa-2026's challenge. Consider role 'evidence' with that framing, or keep 'scaling' and justify it by the 11.2B-total pixel text-to-image model; the entry does support that it beats the other pixel-space models on GenEval, DPG and QBench. 3) The proposed 'open' role for diffusion-backbones matches how chimera-2026 is used, but the reason ('recent and unreplicated') describes the paper's status rather than the arc relation. The paper itself leaves open whether the ceiling persists at scale, which is a better justification. 4) Prior work cited in the entry (Tong et al.: diffusion loss keeps improving with experts on RAE latents) partly anticipates the representation-latent finding. The script should not present that finding as new. 5) The concept suggestion for a sparse-MoE architecture tag is sound. Without it, the axes miss the paper's central idea.",
+        "model": "claude opus (GPT unavailable: codex exited 1: ce. All notes use numbers and settings from the entry and are ma)"
+      }
+    },
+    {
+      "step": "claude-revise-1",
+      "output": {
+        "placements": [
+          {
+            "line": "line-diffusion-backbones",
+            "action": "add",
+            "role": "open",
+            "note": "Replaces the dense FFN with multi-head latent experts and finds a 'Sparsity Ceiling' in B-scale ImageNet sweeps: adding experts stops helping, and REPA or a semantic latent removed the plateau there (preprint).",
+            "reason": "Its central contribution is a backbone change (sparse MoE diffusion transformer) and a diagnosis of that backbone's scaling limit. It is open because the paper itself leaves open whether the ceiling and the grounding fix hold beyond about 1.1B activated parameters."
+          },
+          {
+            "line": "line-aligned-vae-latent",
+            "action": "add",
+            "role": "evidence",
+            "note": "Tests REPA on sparse MoE diffusion transformers: without it, going from 256 to 1024 experts changes unguided FID under 1%; with any of seven frozen encoders it falls 6.6–22.7% at B scale (preprint).",
+            "reason": "The line's definition covers aligning the generator's hidden states (origin repa-2024), and pixelrepa-2026 already sits in the arc for testing REPA in a new regime. This paper likewise tests REPA in a new regime, sparse MoE, and finds that REPA is what lets expert scaling continue. That is a test of the line's alignment bet, not just use of it."
+          },
+          {
+            "line": "line-representation-latent",
+            "action": "add",
+            "role": "evidence",
+            "note": "On ImageNet 256, unguided FID falls 7–12% from 256 to 1024 experts on semantic latents including RAE; with its full recipe (MuonH), an RAEv2-latent MoE reaches 1.32 unguided, 0.98 guided at 80 epochs, against dense 1.65, 1.06 (preprint).",
+            "reason": "It generates in representation latents with no alignment loss and reports that they let sparse expert scaling continue over the tested range. This extends the line's evidence to MoE generators. The note credits the RAEv2 gain to the full recipe, not to sparsity alone."
+          },
+          {
+            "line": "line-pixel-space",
+            "action": "add",
+            "role": "evidence",
+            "note": "REPA helps a pixel-space MoE PixelDiT-B/16 (unguided FID 31.37 to 18.33 at 256 experts); a PixelDiT-XL-based MoE (854M activated, 6.80B total) reaches guided FID 1.44 at 320 epochs, against PixelDiT-XL's 1.61 at 320 and 1.54 at 800 (preprint).",
+            "reason": "Its flagship ImageNet and text-to-image systems are single-stage pixel models. Its clearest finding for this line is that REPA strongly helps a pixel-space PixelDiT. That is evidence about pixel-space recipes and should be read next to pixelrepa-2026, not as scaling of the no-latent bet, because the pixel systems depend on a frozen DINOv2 through REPA."
+          }
+        ],
+        "axes": {
+          "representation": [
+            "pixels",
+            "semantic-latent"
+          ],
+          "objective": [],
+          "architecture": [
+            "dit"
+          ],
+          "conditioning": [],
+          "training-signal": [
+            "representation-alignment"
+          ],
+          "inference": [],
+          "evaluation": [
+            "fid"
+          ]
+        },
+        "suggestions": "1) The concept list has no entry for sparse mixture-of-experts layers in generators, which is this paper's central architectural idea. Consider adding an architecture concept such as 'sparse-mixture-of-experts', covering multi-head latent experts with per-head top-K routing and Quantile Balancing. 'mixture-of-transformers' means something different and should not be used for this paper. 2) line-diffusion-backbones' definition ('from tuned convolutional UNets to plain transformers') does not cover sparse or conditionally activated backbones. It may need widening if more MoE generators arrive. 3) Possible tension in line-pixel-space and line-aligned-vae-latent: pixelrepa-2026 reports that REPA degrades JiT at 256x256, while here REPA greatly helps a pixel-space MoE PixelDiT (31.37 to 18.33 unguided FID at 256 experts). The backbones, patching and alignment setups differ, so the script needs a framing sentence, not a claim that one contradicts the other. 4) Script caveats. The router's share of activated parameters grows with N, up to about 43% at 1024 experts at B scale. B-scale run-to-run noise is about 1–1.5%. With MAE-L REPA, pixel-space FID stalls beyond 512 experts. Tong et al., cited by the paper, already found that diffusion loss keeps improving with experts on RAE latents, so the representation-latent finding should not be presented as new. The causal account (weak representations cause the ceiling) is argued from specialization measures and REPA interventions, not shown directly.",
+        "reason": "Revised after review.\n\nChanges:\n- The diffusion-backbones note is now limited to the paper's B-scale ImageNet sweeps and softened from 'unless' to 'removed the plateau there'. The open role is now justified by the paper's own open question about whether the ceiling holds at larger scale.\n- The representation-latent note limits the expert-scaling claim to the tested range (7–12%, 256 to 1024 experts). It credits the RAEv2 1.32 vs 1.65 result to the full recipe including MuonH, not to sparsity alone.\n- The pixel-space placement moves from scaling to evidence. It now leads with REPA's large gain on a pixel-space MoE, gives PixelDiT-XL at the same 320 epochs plus its 800-epoch 1.54, fixes the parameter phrasing and drops the wording that read as a priority claim.\n- flow-matching, cfg and detector-compositional-eval are removed as generic infrastructure. fid stays because the Sparsity Ceiling is defined through FID sweeps.\n\nKept against the reviewer's question:\n- The aligned-vae-latent placement stays as evidence. The line explicitly covers hidden-state alignment, and pixelrepa-2026 already appears in its arc for testing REPA in a new regime. This paper tests REPA in sparse MoE and shows it is the lever that lets expert scaling continue, which is a test of the line's bet, not mere use.\n\nAll notes take their numbers and settings from the entry and are marked (preprint)."
+      }
+    },
+    {
+      "step": "review-2",
+      "output": {
+        "verdict": "revise",
+        "in_scope": true,
+        "issues": [
+          {
+            "field": "placements[line-representation-latent].note",
+            "problem": "The 7–12% range comes from all four latents the paper calls semantic. Two of them, the FLUX.2 VAE and REPA-E, are not representation latents in this line's sense (a frozen foundation encoder used as the latent). REPA-E belongs to line-aligned-vae-latent. Citing the pooled range as evidence for this line's bet, with only 'including RAE' as a hedge, credits the line with results from VAEs. The note should limit the claim to RAE and RAEv2, or say plainly that the range pools VAE-type latents. The note also leaves out the setting: these sweeps are B-scale (SiT-B/2, 400K steps).",
+            "paper_says": "On four semantic latents (FLUX.2, REPA-E, RAE, RAEv2), which use no alignment loss, unguided FID falls by 7% to 12% from 256 to 1024 experts. ... The ImageNet expert sweeps and ablations use B-size models (PixelDiT-B/16 and SiT-B/2) at 400K steps."
+          },
+          {
+            "field": "placements[line-diffusion-backbones].note",
+            "problem": "The note says REPA 'removed the plateau there', but within those same B-scale ImageNet sweeps, MAE-L REPA stalls beyond 512 experts in pixel space. The removal holds for the default DINOv2 encoder, not for REPA in general. The note also drops the condition that defines the ceiling ('at a fixed number of activated experts'). Without it, 'adding experts stops helping' reads as a general claim about MoE.",
+            "paper_says": "stop improving as experts are added at a fixed number of activated experts (the paper's \"Sparsity Ceiling\") ... With MAE-L (a masked-autoencoder encoder) the gain is smallest and pixel-space FID stalls beyond 512 experts."
+          },
+          {
+            "field": "placements[line-pixel-space].note",
+            "problem": "The guided FID 1.44 result is given without its dataset or resolution (ImageNet 256), so the number lacks its full setting. The 31.37→18.33 figure also does not say it uses DINOv2 REPA (unguided, B scale).",
+            "paper_says": "The ImageNet pixel model reaches guided FID 1.44 after 320 epochs, against 1.61 for PixelDiT-XL at 320 epochs and 1.54 at 800. ... At N=256 in pixel space, unguided FID is 31.37 without REPA and 18.33 with DINOv2 REPA."
+          },
+          {
+            "field": "axes.evaluation",
+            "problem": "'fid' is a generic evaluation metric, not part of the method. The ceiling is not defined only through FID: the text-to-image study defines it by validation loss. The same rule that removed cfg and flow-matching should remove fid.",
+            "paper_says": "In text-to-image pretraining, validation loss stops improving beyond about 128 experts without REPA, and keeps improving to 512 experts at scales M to XL with REPA."
+          }
+        ],
+        "notes": "1) The 'open' role on line-diffusion-backbones rests on a limitation the paper states (scale beyond 1.1B activated parameters), not on how the paper relates to the arc. The paper contributes a new backbone variant plus a diagnosis of its scaling limit, which looks more like 'improvement' or 'scaling'. chimera-2026 is a weak precedent for 'open'. The final approver should decide. 2) The 'dit' tag is close to substrate: the paper's real architectural idea is the sparse MoE, for which no concept exists (suggestion 1 is sound). Keep 'dit' only if the atlas tags backbone families. 3) The aligned-vae-latent placement is defensible: the line covers hidden-state alignment, and latent-space REPA on FLUX.1 VAE is tested. But the paper says nothing about the 'VAE is worth keeping' half of the core bet, and its pixel-space REPA results do not bear on VAEs at all. The note pools both spaces. Consider limiting it to the latent-space (FLUX.1 VAE) results. 4) The pixel-space MoE compared with PixelDiT-XL has 6.80B total parameters. The script should not present 1.44 vs 1.61 as a like-for-like model-size comparison. 5) The tension with pixelrepa-2026 and the Tong et al. priority caveat in the suggestions should go into the script.",
+        "model": "claude opus (GPT unavailable: codex exited 1: ce. All notes use numbers and settings from the entry and are ma)"
+      }
+    }
+  ],
+  "suggestions": "1) The concept list has no entry for sparse mixture-of-experts layers in generators, which is this paper's central architectural idea. Consider adding an architecture concept such as 'sparse-mixture-of-experts', covering multi-head latent experts with per-head top-K routing and Quantile Balancing. 'mixture-of-transformers' means something different and should not be used for this paper. 2) line-diffusion-backbones' definition ('from tuned convolutional UNets to plain transformers') does not cover sparse or conditionally activated backbones. It may need widening if more MoE generators arrive. 3) Possible tension in line-pixel-space and line-aligned-vae-latent: pixelrepa-2026 reports that REPA degrades JiT at 256x256, while here REPA greatly helps a pixel-space MoE PixelDiT (31.37 to 18.33 unguided FID at 256 experts). The backbones, patching and alignment setups differ, so the script needs a framing sentence, not a claim that one contradicts the other. 4) Script caveats. The router's share of activated parameters grows with N, up to about 43% at 1024 experts at B scale. B-scale run-to-run noise is about 1–1.5%. With MAE-L REPA, pixel-space FID stalls beyond 512 experts. Tong et al., cited by the paper, already found that diffusion loss keeps improving with experts on RAE latents, so the representation-latent finding should not be presented as new. The causal account (weak representations cause the ceiling) is argued from specialization measures and REPA interventions, not shown directly.",
+  "outcome": "held",
+  "reason": "still disputed: The 7–12% range comes from all four latents the paper calls semantic. Two of them, the FLUX.2 VAE and REPA-E, are not representation latents in this line's sense (a frozen foundation encoder used as the latent). REPA-E belongs to line-aligned-vae-latent. Citing the pooled range as evidence for this line's bet, with only 'including RAE' as a hedge, credits the line with results from VAEs. The note should limit the claim to RAE and RAEv2, or say plainly that the range pools VAE-type latents. The note also leaves out the setting: these sweeps are B-scale (SiT-B/2, 400K steps).; The note says REPA 'removed the plateau there', but within those same B-scale ImageNet sweeps, MAE-L REPA stalls beyond 512 experts in pixel space. The removal holds for the default DINOv2 encoder, not for REPA in general. The note also drops the condition that defines the ceiling ('at a fixed number of activated experts'). Without it, 'adding experts stops helping' reads as a general claim about MoE.; The guided FID 1.44 result is given without its dataset or resolution (ImageNet 256), so the number lacks its full setting. The 31.37→18.33 figure also does not say it uses DINOv2 REPA (unguided, B scale)."
+}
