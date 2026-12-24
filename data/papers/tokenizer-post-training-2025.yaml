@@ -1,0 +1,111 @@
+id: tokenizer-post-training-2025
+type: paper
+title: Image Tokenizer Needs Post-Training
+short: Tokenizer Post-Training
+arxiv: '2509.12474'
+date: 2025-09
+venue:
+  name: arXiv
+  status: preprint
+orgs:
+- Carnegie Mellon University
+- Adobe Research
+- University of Michigan
+authors:
+- Kai Qiu
+- Xiang Li
+- Hao Chen
+- Jason Kuen
+- Xiaohao Xu
+- Jiuxiang Gu
+- Yinyi Luo
+- Bhiksha Raj
+- Zhe Lin
+- Marios Savvides
+tier: strong-followup
+sections:
+- rae
+- generation
+axes:
+  evaluation:
+  - fid
+lines:
+- line-discrete-tokens
+links:
+  code: https://github.com/qiuk2/RobusTok
+  weights: https://huggingface.co/qiuk6/RobusTok
+  project: null
+  pdf: null
+status:
+  code: released
+  weights: released
+  verified: true
+  verified_on: '2026-12-13'
+  added_on: '2026-09-09'
+  verified_by: 'audit 2026-12-13: sonnet revised from full text, haiku re-checked'
+summary: Image tokenizers are trained on real images, but later have to decode tokens produced by a generator,
+  which contain errors. This paper adds noise to tokens during training and then fine-tunes the decoder
+  on the generator's own outputs. With the RAR autoregressive generator on ImageNet 256, generation FID
+  improves from 1.70 to 1.36.
+explanation: null
+explained:
+  before: Tokenizers were optimized primarily for reconstruction, and their quality was judged by reconstruction
+    FID (rFID), on the assumption that better reconstruction fidelity would transfer to better downstream
+    generation quality.
+  problem: At inference a generative model's decoder must reconstruct from latents the generator itself
+    produced. These carry sampling errors and out-of-distribution token patterns never seen during tokenizer
+    training on ground-truth tokens. Reconstruction FID does not measure robustness to this mismatch,
+    and it correlates only weakly with actual generation quality.
+  idea: Close the train-test gap in two stages. During main training, perturb a fraction of tokens toward
+    their nearest codebook neighbors. This simulates the noise a generator will later introduce and produces
+    a more robust latent space. Post-training happens once the generator already exists. It fine-tunes
+    only the decoder, on a mix of real reconstructed latents and the generator's own sampled latents,
+    so the decoder adapts to what it will actually see at inference.
+  method: Main training adds a latent perturbation strategy. It is applied to a fraction beta of the images
+    in a batch, with beta equal to 0.1. In these images, a fraction alpha of the tokens is replaced, each
+    by a random one of its top-delta nearest codebook neighbors. For the perturbed samples alpha starts
+    at 1.0 and delta at 100, and the perturbation is gradually annealed to half over training (annealing
+    to 0.5 in Table 5). Post-training then freezes the encoder and quantizer and fine-tunes only the decoder.
+    A preservation ratio sigma interpolates between two token sources. At sigma equal to 1 the tokens
+    come from real reconstructed latents, and at sigma equal to 0 from the trained generator's own sampled
+    output. For diffusion-based generators sigma is set from the noise level as sigma equal to 1 minus
+    t over T. The paper also introduces pFID, the FID between images reconstructed from perturbed latents
+    and real images, as a tokenizer-only metric that tracks downstream generation quality where reconstruction
+    FID does not.
+  evidence: 'Both stages help. With the RAR generator on ImageNet 256x256, the robust main training alone
+    reaches gFID (generation FID) 1.60 against RAR''s 1.70, and adding decoder post-training improves
+    it to 1.36.
+
+
+    The method is tested on discrete tokenizers, including LlamaGen and GigaTok, with autoregressive generators,
+    and on the continuous tokenizer MAETok with a diffusion generator. Not every setting helps: some choices
+    of the real-to-generated mixing ratio make results worse.'
+  limitations: The paper notes that pFID results in the LlamaGen-L setting contain some outliers, though
+    pFID still correlates more strongly with gFID than rFID does (Appendix A.4). It reports that the benefit
+    of post-training is larger for RobusTok because its decoder is already more robust from main training.
+    The preservation ratio sigma needs per-tokenizer selection, since other tokenizers show noticeable
+    performance variation under it. Several sigma settings worsen gFID, for example LlamaGen at sigma
+    0.7 and 10 epochs goes from 3.80 to 4.60 (Table 9a). The post-training ablations use 200,000 randomly
+    selected ImageNet training images. The paper has no explicit limitations section.
+  why_it_matters: A tokenizer's evaluation and final tuning should not stop at reconstruction quality
+    but should account for what the generator actually produces at sampling time. The paper shows this
+    for discrete tokenizers with autoregressive generators and for one continuous tokenizer with a diffusion
+    generator.
+  depth: full-text
+abstract: Recent image generative models typically capture the image distribution in a pre-constructed
+  latent space, relying on a frozen image tokenizer. However, there exists a significant discrepancy between
+  the reconstruction and generation distribution, where current tokenizers only prioritize the reconstruction
+  task that happens before generative training without considering the generation errors during sampling.
+  In this paper, we comprehensively analyze the reason for this discrepancy in a discrete latent space,
+  and, from which, we propose a novel tokenizer training scheme including both main-training and post-training,
+  focusing on improving latent space construction and decoding respectively. During the main training,
+  a latent perturbation strategy is proposed to simulate sampling noises, i.e., the unexpected tokens generated
+  in generative inference. Specifically, we propose a plug-and-play tokenizer training scheme, which significantly
+  enhances the robustness of tokenizer, thus boosting the generation quality and convergence speed, and
+  a novel tokenizer evaluation metric, i.e., pFID, which successfully correlates the tokenizer performance
+  to generation quality. During post-training, we further optimize the tokenizer decoder regarding a well-trained
+  generative model to mitigate the distribution difference between generated and reconstructed tokens.
+  With a ~400M generator, a discrete tokenizer trained with our proposed main training achieves a notable
+  1.60 gFID and further obtains 1.36 gFID with the additional post-training. Further experiments are conducted
+  to broadly validate the effectiveness of our post-training strategy on off-the-shelf discrete and continuous
+  tokenizers, coupled with autoregressive and diffusion-based generators.

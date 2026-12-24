@@ -1,0 +1,112 @@
+id: flowedit-2024
+type: paper
+title: 'FlowEdit: Inversion-Free Text-Based Editing Using Pre-Trained Flow Models'
+short: FlowEdit
+arxiv: '2412.08629'
+date: 2024-12
+venue:
+  name: ICCV
+  status: conference
+  year: 2025
+orgs:
+- Technion – Israel Institute of Technology
+authors:
+- Vladimir Kulikov
+- Matan Kleiner
+- Inbar Huberman-Spiegelglas
+- Tomer Michaeli
+tier: strong-followup
+sections:
+- editing
+lines:
+- line-editing-inversion
+axes:
+  representation:
+  - vae-latent
+  objective:
+  - flow-matching
+  inference:
+  - deterministic-sampling
+links:
+  code: https://github.com/fallenshock/FlowEdit
+  weights: null
+  project: https://matankleiner.github.io/flowedit/
+  pdf: https://arxiv.org/pdf/2412.08629
+status:
+  code: released
+  weights: none
+  verified: true
+  verified_on: '2026-12-23'
+  added_on: '2026-12-23'
+  verified_by: pipeline (Claude sonnet drafted, GPT via Codex checked)
+summary: FlowEdit edits a real image with a pretrained text-to-image flow model without inversion, which means
+  recovering the noise that would generate that image. Instead, it moves the image step by step from the source
+  description toward the target description. In a test turning 1000 cat images made by Stable Diffusion 3 into
+  dogs, it stayed closer to the originals than exact inversion, with latent-space mean squared error 1376 against
+  2239 (lower is better).
+explanation: null
+explained:
+  before: A common way to edit a real image without extra training or optimization was to invert it first. The
+    model runs backward from the image to a noise map, then generates again from that noise with a new text prompt.
+    This often failed to keep the original structure. Many methods therefore also copied internal signals, such
+    as attention maps, from the inversion into the new generation. Such tricks are tied to particular model designs
+    and sampling methods.
+  problem: Editing by inversion often loses the structure of the original image. This happens even for generated
+    images, where the starting noise is known exactly, so a more accurate inversion is not enough. Fixes that
+    reuse the model's internal signals are hard to move to other model designs. What was needed was an editor
+    that keeps structure, needs no optimization and leaves the inside of the model alone.
+  idea: Skip the trip from image to noise and back. Move the image directly toward the edit, using the gap between
+    the model's predictions under the target prompt and under the source prompt. Instead of relying on the single
+    noise map from inversion, average this gap over many random noise pairings.
+  method: 'Nothing is trained, and the flow model stays frozen. At each step, fresh Gaussian noise is mixed with
+    the source image to make a noisy source. The difference between this noisy source and the clean source is
+    then added to the current edit, which gives a noisy edit. The model predicts a velocity (a direction of change)
+    for the noisy source using the source prompt, and another for the noisy edit using the target prompt. The
+    target prediction minus the source prediction moves the edit one step. Each step size must equal the gap between
+    neighbouring times in the model''s decreasing time schedule. In a test on Stable Diffusion 3 (SD3), scaling
+    the step size made results worse. Several noise draws can be averaged at each step. The main experiments use
+    one draw per step and let the noise average out across the many steps. Early steps can be skipped to weaken
+    the edit. For style changes, the last steps can switch to ordinary sampling with the target prompt. Tests
+    use two text-to-image flow models: SD3 medium with 50 scheduled steps and FLUX.1 dev (called FLUX here) with
+    28.'
+  evidence: 'FlowEdit changed images less than exact inversion in a controlled test. It turned 1000 SD3 cat images
+    into dogs, with inversion given the true noise maps. Latent-space mean squared error to the source was 1376
+    against 2239. LPIPS, a perceptual difference score, was 0.15 against 0.25. FID and KID compare the set of
+    edited dogs with a set of 1000 dog images made by SD3. FID was 51.14 against 55.88, and KID 0.017 against
+    0.023. Lower is better for all four.
+
+
+    On the authors'' own set of over 250 real text and image pairs, FlowEdit on SD3 had LPIPS 0.181 against 0.318
+    for inversion. Its CLIP text match score (higher is better) was 0.344 against 0.337. On FLUX, FlowEdit had
+    LPIPS 0.223 and CLIP 0.337. RF Edit, another flow editing method, had LPIPS 0.22 and CLIP 0.332 at injection
+    setting 5, and 0.335 and 0.344 at setting 2. Plots also show other settings for most methods.
+
+
+    Averaging more noise draws mattered mainly with few steps. On SD3 with 10 scheduled steps (7 used for editing),
+    going up to 10 draws cut LPIPS by about 0.3 and raised CLIP by 0.035. With 50 scheduled steps (33 for editing),
+    LPIPS improved only slightly and CLIP barely changed.'
+  limitations: 'The authors say FlowEdit often struggles with large changes, such as a new pose or background.
+    It may not fully follow the prompt and may lose the subject''s identity. Switching to ordinary sampling for
+    more of the last steps helps style edits, but is often still not enough for pose and background edits. With
+    little averaging, results depend on the random seed, and some seeds give failures such as a horse with more
+    than four legs. More averaging is costly for large models, because every extra noise draw repeats the velocity
+    predictions. In the steps that average, ten draws need ten times as many predictions as one. The authors also
+    call the method a heuristic that is not guaranteed to land exactly on the target image distribution. It also
+    need not match optimal transport, the pairing of source and target images with the least overall change. The
+    comparisons leave out editors built for diffusion models. They also leave out Stable Flow, a flow editor that
+    would not run on the authors'' graphics card, even with memory saving measures and smaller images. The authors
+    reimplemented one baseline, the inversion based editor RF-Inversion, themselves. Our reading: the structure
+    gain over inversion is clear, but on FLUX the method does not lead on every score.'
+  why_it_matters: Because FlowEdit only needs the model's velocity predictions and never reads or changes its
+    internals, trying it on a new text-to-image flow model should take little adaptation work. Settings such as
+    guidance strength and starting step still need to be chosen.
+  depth: full-text
+abstract: Editing real images using a pre-trained text-to-image (T2I) diffusion/flow model often involves inverting
+  the image into its corresponding noise map. However, inversion by itself is typically insufficient for obtaining
+  satisfactory results, and therefore many methods additionally intervene in the sampling process. Such methods
+  achieve improved results but are not seamlessly transferable between model architectures. Here, we introduce
+  FlowEdit, a text-based editing method for pre-trained T2I flow models, which is inversion-free, optimization-free
+  and model agnostic. Our method constructs an ODE that directly maps between the source and target distributions
+  (corresponding to the source and target text prompts) and achieves a lower transport cost than the inversion
+  approach. This leads to state-of-the-art results, as we illustrate with Stable Diffusion 3 and FLUX. Code and
+  examples are available on the project's webpage.

@@ -1,0 +1,92 @@
+---
+id: line-vae-latent
+title: VAE-latent diffusion
+---
+
+## The question
+
+A diffusion model creates an image by removing noise in many steps. If it works on pixels, every step has to
+process every pixel. Most of that information is fine detail that people hardly notice. This line asks: can we
+compress images first, generate in the compressed space, and lose nothing important?
+
+## The first idea
+
+The tool for compression came first. The [variational autoencoder](/papers/vae-aevb-sgvb-2013) (VAE) trains an
+encoder and a decoder together. The encoder turns an image into a small code, called a latent. The decoder turns
+the latent back into an image. A second loss term keeps the latents close to a simple Gaussian distribution.
+
+[Latent diffusion](/papers/ldm-2022) (LDM, the method behind Stable Diffusion) splits the work in two. An
+autoencoder is trained once and then frozen. It removes only detail that is hard to see. A diffusion model then
+learns to generate latents.
+
+The saving is large. On ImageNet at 256x256, without guidance, LDM-4 reaches FID 10.56 after about 271 GPU-days.
+The pixel model ADM reaches 10.94 after 916. (FID measures the distance between generated and real images, and
+lower is better. The 271 is converted from the time on a newer GPU.)
+
+The paper also found a limit. With little compression, training stays slow. With 32x compression per side, too
+much information is lost and quality stops improving. Factors of 4 and 8 worked best. Much of the later work
+tries to move this limit.
+
+## What changed, and why
+
+**A new network.** LDM used a convolutional UNet. [DiT](/papers/dit-2023) kept the same frozen autoencoder and put
+a transformer in place of the UNet. A small latent helps here, because the cost of
+attention grows with the square of the number of tokens. DiT showed that FID improves steadily as the
+transformer gets more compute per forward pass. The change was not obvious at the time:
+[SDXL](/papers/sdxl-2023) briefly tried transformers, saw no immediate benefit, and scaled the UNet to 2.6B
+parameters.
+
+**A richer latent.** [SD3](/papers/sd3-2024) moved large text-to-image models to transformers and
+[flow matching](/concepts/flow-matching). It also changed the latent. The decoder limits how good an image can
+be, so SD3 gave each latent position more channels. Going from 8 to 16 channels improved reconstruction FID from
+1.56 to 1.06. But a richer latent is harder to predict. In SD3's tests, small generators did worse with 16
+channels, and only larger ones caught up.
+
+**A smaller grid.** High resolution brings back the token problem. [DC-AE](/papers/dcae-2024) moves more
+compression into the autoencoder, up to 128x per side. On ImageNet 512x512 with a large generator (UViT-H),
+its 64x version processes 17.9 times more training images per second than the usual 8x autoencoder. FID with guidance improves from 3.55 to
+3.01. Without guidance it gets worse, from 11.04 to 13.96. A small generator also does worse with it. The authors
+suspect the same cause as in SD3: more channels need a larger model.
+
+**A latent with meaning.** [Qwen-Image 2.0](/papers/qwen-image-2-2026) names the conflict directly. Compression,
+reconstruction and ease of generation pull against each other. Its answer is an extra loss that aligns the latent
+with semantic features, meaning features that describe content. The idea comes from [VA-VAE](/papers/vavae-2025).
+
+| Autoencoder | Compression per side | Channels | Main reason for the choice |
+|---|---|---|---|
+| Stable Diffusion, used by DiT | 8x | 4 | Remove invisible detail, save compute |
+| SD3 | 8x | 16 | Better reconstruction |
+| DC-AE (one version) | 64x | 128 | Far fewer tokens at high resolution |
+| Qwen-Image 2.0 | 16x | 64 | Fewer tokens, with a latent that is easier to generate |
+
+## Who disagrees
+
+Two other lines question the basic choice.
+
+[Frozen-encoder latents](/lines/line-representation-latent) reject the training goal. A code trained only to
+rebuild pixels carries little meaning, they argue, so the generator has to learn that meaning by itself.
+[JUICE](/papers/juice-2026) supports this in a controlled test. The same 668M model scores 0.484 on GenEval (a
+test of following prompts) with SigLIP2 features, and 0.354 with FLUX VAE latents. The VAE reconstructs images
+better, yet generation is worse. Each setup was trained once, at 224x224.
+Another matched study finds that the choice of VAE matters: the FLUX.1 VAE is its weakest VAE, and its best VAE scores
+above every encoder latent that it tests ([arXiv 2606.24888](https://arxiv.org/abs/2606.24888)).
+
+[Pixel transformers](/lines/line-pixel-space) reject the autoencoder itself. [JiT](/papers/jit-2025) argues that a
+latent hides the difficulty of high-dimensional data and does not solve it. The evidence here is mixed. A
+[large text-to-image study](/papers/pixel-t2i-empirical-2026) kept the architecture, data and compute the same,
+and found that training in pixels converges much more slowly than training in latents. But when it converted
+trained latent models to pixels, they ran 3.18 to 4.75 times faster at the same number of sampling steps. Most of
+this gain comes from larger patches, which mean fewer tokens. One of the converted models is
+[Z-Image](/papers/z-image-2025), a 6B latent model. With 100 network calls, moving to pixels alone makes it
+about 1.10 times faster, and larger patches bring this to 4.41 times. So the latent clearly helps training, while
+its advantage at inference is now in doubt.
+
+## What is still open
+
+Better reconstruction does not guarantee better generation, and nobody has a complete rule for what makes a
+latent easy to learn. This is the
+[reconstruction and generation trade-off](/problems#reconstruction-generation-dilemma). It is also unclear how
+much meaning a VAE latent needs, and whether an extra loss is enough to add it
+([VAE latents carry little meaning](/problems#vae-latent-semantics)). As VAEs borrow features from vision
+encoders, the border between this line and its [aligned variant](/lines/line-aligned-vae-latent) is getting less
+clear.

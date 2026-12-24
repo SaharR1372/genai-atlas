@@ -1,0 +1,100 @@
+---
+id: line-guidance-sampling
+title: Guidance and sampling
+---
+
+## The question
+
+Training a large image model is expensive. Once it is trained, how much better or faster can it become if we
+change only the way we draw images from it? This line looks for gains after training. It has two threads: use
+fewer steps, and push each step in a better direction.
+
+## Thread one: fewer steps
+
+A diffusion model removes noise step by step, and the first models needed hundreds or thousands of steps.
+[DDIM](/papers/ddim-2020) showed that the sampling procedure is a separate choice. It keeps the trained network,
+removes the randomness from sampling and skips most steps. On CIFAR-10 with only 10 steps, FID falls from 41.07
+to 13.36. (FID compares generated and real images, and lower is better.)
+
+[Score SDE](/papers/score-sde-2020) explained why this is possible. The same trained model defines a random process
+and also a deterministic one, a differential equation (ODE) that leads to the same distribution. Sampling became a
+problem of solving that equation well. [EDM](/papers/edm-2022) then separated the sampler from the other design
+choices, and [DPM-Solver](/papers/dpm-solver-2022) solved the easy part of the equation exactly. It reaches FID
+2.87 on CIFAR-10 with 20 network calls.
+
+## Thread two: guidance
+
+Fewer steps save time, but do not make a model follow its condition better. [Classifier
+guidance](/papers/adm-classifier-guidance-2021) does. The gradient of an extra classifier, trained on noisy images,
+pushes each step toward the wanted class. Images get more realistic and less varied.
+
+[Classifier-free guidance](/papers/cfg-2022) (CFG) removes the classifier. One network learns to predict with and
+without the condition. At each step, sampling moves past the conditional prediction, away from the unconditional
+one. [GLIDE](/papers/glide-2021) used this for text, and human raters preferred it to guidance from CLIP, both for
+realism and for matching the caption.
+
+The original paper already shows the price. On ImageNet 128x128, light guidance improves FID from 7.27 to 2.43.
+Strong guidance worsens it to 21.53, because variety is lost. Each step also needs two network calls. Strong
+guidance can produce unnatural, very saturated colors too.
+
+## Why does guidance go wrong?
+
+Four papers from 2024 give different answers, and each answer leads to a different fix.
+
+- **Wrong time.** [Guidance interval](/papers/guidance-interval-2024) finds that guidance hurts early in sampling,
+  matters little at the end and helps only in the middle. So it is switched on only there, which also saves network
+  calls.
+- **Wrong reference.** [Autoguidance](/papers/autoguidance-2024) says the unconditional model solves a different
+  task, so the comparison mixes quality with class strength. It compares the model with a weaker version of itself.
+- **Wrong direction.** [APG](/papers/apg-2024) splits the guidance step into two parts. The part parallel to the
+  model's prediction mainly adds saturation. The other part mainly adds quality, so APG reduces only the first.
+- **Wrong update rule.** [CFG++](/papers/cfgpp-2024) says that moving past the conditional prediction pushes samples
+  away from realistic images, and it moves between the two predictions instead.
+
+One table in the autoguidance paper compares three options on the same model ([EDM2](/papers/edm2-2023)-S,
+ImageNet 512x512):
+
+| Method | FID | Extra cost |
+|---|---|---|
+| No guidance | 2.56 | None |
+| CFG | 2.23 | A second network call at each step |
+| CFG in an interval | 1.68 | A second call at some steps |
+| Autoguidance | 1.34 | A second, smaller model, trained separately |
+
+The fixes do not simply add up. The autoguidance authors tried their method together with the interval and saw no
+benefit.
+
+## The rules change with the model
+
+CFG was introduced for diffusion models. Newer models differ.
+
+**Flow models.** Models such as FLUX follow a deterministic path, so no fresh noise corrects an error.
+[Rectified-CFG++](/papers/rectified-cfg-2025) first takes a plain conditional step and then adds a correction.
+On 10,000 COCO captions, FID on Flux-dev improves from 37.86 to 32.23. On SD3.5 the change is tiny, from 20.29 to
+20.22. [GLASS Flows](/papers/glass-flows-2025) brings randomness back at low cost. Methods that steer a model
+toward a reward need it, because they compare several random continuations.
+
+**Other spaces.** Some models generate in the feature space of a [frozen vision
+encoder](/lines/line-representation-latent). There CFG can fail. [RAEv2](/papers/raev2-2026) measured the original RAE model after 20 epochs: FID 3.75 without guidance, 3.86
+with CFG and 3.31 with autoguidance. In pixel space, the weaker reference can come from inside the model.
+[Self-Sample Guidance](/papers/ssg-2026) trains a small extra head on a middle layer and guides away from its coarse
+prediction. On ImageNet 256x256, FID of JiT-H/16 improves from 1.86 to 1.67, with CFG in both cases.
+
+So the border of this line is not sharp, because some methods train something small.
+[Neon](/papers/neon-2025) even changes the weights: it trains briefly on the model's own samples, then moves the
+weights the opposite way.
+
+## How strong is the evidence?
+
+Most gains are measured by FID on ImageNet, and the settings are often chosen by searching for the best FID. The
+interval paper finds that its best interval depends on the metric. For Stable Diffusion XL, its authors chose the
+interval by eye. In GLIDE, CLIP guidance raised the CLIP score more, but people preferred CFG. So an automatic score
+alone does not show that images look better.
+
+## What is still open
+
+- Why does guidance help, and why does it fail? The papers here give several different explanations.
+- Why is CFG weak [in representation latents](/problems#guidance-in-representation-latents)?
+- Can the best settings be found without a new search for every model?
+- When is extra training the better choice? [Distillation](/lines/line-distillation) trains again to reduce the
+  number of steps.

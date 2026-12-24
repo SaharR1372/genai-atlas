@@ -1,0 +1,24 @@
+---
+id: dit-dh
+title: DiT with diffusion head (DiT-DH)
+---
+
+## The idea
+
+In the RAE paper's experiments on semantic latents, a diffusion transformer had to be at least as wide as the vectors it denoised. Semantic encoders such as DINOv2 produce high-dimensional tokens (768 numbers per token for DINOv2-B), so a standard [DiT](/concepts/dit) would need a very wide backbone, and cost grows roughly with the square of width. DiT<sup>DH</sup> sidesteps this by keeping a normal-width backbone and attaching a very wide but very shallow head at the end, so width is high exactly where it is needed and cheap everywhere else.
+
+## How it works
+
+The [RAE paper](/papers/rae-2025) (Zheng et al., 2025) gives two ingredients. First, a motivating finding: in single-image overfitting experiments, DiT-style models fit the data only once their width reaches the token dimension, and Theorem 1 gives a loss lower bound when the width is below it. Second, the design, borrowed from the DDT paper ([Wang et al., 2025](https://arxiv.org/abs/2504.05741)) but motivated differently here: a base DiT $M$ plus a shallow, wide transformer head $H$. Given a noisy input $x_t$, timestep $t$ and optional class label $y$,
+
+$$z_t = M(x_t \mid t, y), \qquad v_t = H(x_t \mid z_t, t)$$
+
+where $z_t$ is the backbone's output and $v_t$ is the predicted velocity (the model is trained with [flow matching](/concepts/flow-matching)). Papers also call $H$ the "DDT head". It is one head for the whole image, and it is unrelated to the small [per-token diffusion head](/concepts/diffusion-loss-ar) in MAR. The head has 2 layers and width 2048 in the main reported models. Because a transformer layer's cost depends on width and sequence length, two wide layers add far less compute than widening all of the backbone's layers.
+
+## Where it shows up
+
+DiT<sup>DH</sup> was introduced in [RAE](/papers/rae-2025), adapting the DDT-style head, for denoising the [semantic latents](/concepts/semantic-latent) of a [frozen encoder](/concepts/frozen-encoder); the work sits in the [representation-latent line](/lines/line-representation-latent). On ImageNet 256x256 with DINOv2-B latents, DiT<sup>DH</sup>-XL reaches gFID 1.51 without guidance and 1.13 with tuned AutoGuidance at 800 epochs. The paper's DiT baseline numbers (9.62 and 2.27) are the originally reported ones at 1400 epochs, while the RAE numbers use class-balanced sampling (about 0.1 lower FID); with random sampling the paper's own model scores 1.60 and 1.28, so this is not a like-for-like comparison. In the paper's own matched runs on RAE latents, DiT<sup>DH</sup>-XL reaches FID 2.16 at 80 epochs, nearly half that of DiT-XL, and DiT<sup>DH</sup>-B needs about 40% of the training FLOPs to beat DiT-XL.
+
+## Trade-offs and limits
+
+The paper's ablations show the head's primary strength is in this regime. On SD-VAE latents, DiT<sup>DH</sup>-XL scores worse than a standard DiT-XL (11.70 against 7.13, unguided, 80 epochs), so the head gives little benefit when the latent is low-dimensional. The head's advantage also holds across encoder sizes and grows with them: with DINOv2-L, DiT<sup>DH</sup>-XL improves FID from 6.09 to 2.73 over DiT-XL. The evidence therefore supports DiT<sup>DH</sup> as a fix for high-dimensional latents, not as a generally better backbone.

@@ -1,0 +1,116 @@
+id: dcae-2024
+type: paper
+title: Deep Compression Autoencoder for Efficient High-Resolution Diffusion Models
+short: DC-AE
+arxiv: '2410.10733'
+date: 2024-10
+venue:
+  name: ICLR
+  status: conference
+  year: 2025
+orgs:
+- MIT
+- NVIDIA
+- Tsinghua University
+authors:
+- Junyu Chen
+- Han Cai
+- Junsong Chen
+- Enze Xie
+- Shang Yang
+- Haotian Tang
+- Muyang Li
+- Yao Lu
+- Song Han
+tier: strong-followup
+sections:
+- rae
+- generation
+axes:
+  representation:
+  - deep-compression-latent
+  evaluation:
+  - fid
+  - reconstruction-metrics
+  - clip-score
+  - nfe
+links:
+  code: https://github.com/mit-han-lab/efficientvit
+  weights: https://huggingface.co/collections/mit-han-lab/dc-ae-670085b9400ad7197bb1009b
+  project: null
+  pdf: null
+status:
+  code: released
+  weights: released
+  verified: true
+  verified_on: '2026-12-12'
+  added_on: '2026-09-09'
+  verified_by: 'audit 2026-12-12: sonnet revised from full text, haiku re-checked'
+summary: DC-AE is an autoencoder that shrinks images up to 128 times per side, far more than the usual
+  8 times, while keeping reconstruction quality. Fewer latent tokens make diffusion models much faster.
+  With a large model on ImageNet 512x512, training is 17.9 times and inference 19.1 times faster than
+  with the standard SD-VAE, and guided FID is better.
+explanation: null
+lines:
+- line-vae-latent
+explained:
+  before: Standard latent diffusion autoencoders such as SD-VAE operate at a fixed 8x spatial compression.
+    Naively increasing SD-VAE's spatial compression from f8 to f64 raises rFID on ImageNet 256 from 0.90
+    to 28.3.
+  problem: Naively scaling a convolutional autoencoder from 8x to 64x spatial compression on ImageNet
+    256x256 lets reconstruction FID degrade from 0.90 to 28.3. Adding more encoder and decoder capacity
+    does not fix this when the latent size is held fixed with space-to-channel operations (which move
+    spatial positions into extra channels). The added stages simply optimize worse than a plain space-to-channel
+    operation. This points to an optimization difficulty rather than a capacity limit.
+  idea: 'Move the compression work from the diffusion transformer to the autoencoder, by making strongly
+    compressing autoencoders (32 to 128 times) reconstruct about as well as 8 times ones. Two ingredients
+    do this: residual autoencoding, where each down- or upsampling block learns only a correction on top
+    of a fixed rearrangement of pixels into channels, and a three-phase schedule for adapting to high
+    resolution.'
+  method: Residual Autoencoding adds a non-parametric shortcut alongside each downsample and upsample
+    block. A downsample block maps H by W by C to H/2 by W/2 by 2C. Its shortcut applies space-to-channel
+    to get H/2 by W/2 by 4C, then averages channels down to H/2 by W/2 by 2C. The block output is the
+    learned path added to this shortcut. Upsample mirrors this with channel-to-space plus channel duplication.
+    Decoupled High-Resolution Adaptation trains in three phases. Phase 1 trains the full autoencoder at
+    low resolution, 256x256. Phase 2 tunes the encoder's head layers and the decoder's input layers (the
+    middle layers) at 1024x1024 to adapt the latent space to high resolution. Tuning only these layers
+    cuts memory from 153.98GB to 67.81GB (assuming 1024x1024 input, batch size 12). Phase 3 fine-tunes
+    only the decoder's head layers at low resolution with an added GAN loss, since direct high-resolution
+    GAN training proved highly unstable. The reconstruction loss stays responsible for content. The GAN
+    loss handles local detail and does not change the latent space. The backbone follows the SD-VAE design
+    with EfficientViT blocks replacing transformer blocks for high-resolution efficiency, and the autoencoder
+    is deterministic rather than variational, which the authors find equally effective and simpler.
+  evidence: 'With the large UViT-H diffusion model on ImageNet 512x512 and classifier-free guidance, DC-AE-f64
+    reaches FID 3.01 against 3.55 for SD-VAE-f8 on the same schedule. It reaches 2.66 with 4x more training,
+    which the baseline does not get. Without guidance it is worse (13.96 against 11.04). Training throughput
+    is 17.9x higher and inference throughput 19.1x higher (on H100 GPUs).
+
+
+    Reconstruction stays good at strong compression. On ImageNet 512x512, DC-AE-f64 reaches reconstruction
+    FID (rFID) 0.22 against 16.84 for SD-VAE at the same compression.
+
+
+    Text-to-image and face experiments at 512x512 and 1024x1024 also favor DC-AE.'
+  limitations: The paper has no explicit limitations section. Its results note that DC-AE-f64 is worse
+    than SD-VAE-f8 on UViT-S, which the authors conjecture is because the larger latent channel count
+    needs more model capacity, so larger diffusion transformers seem to benefit more. The best UViT-H
+    FID (2.66) uses 4x training iterations, so it is not matched in training compute with the SD-VAE-f8
+    baseline. The experiments cover only visual data.
+  why_it_matters: 'It shows that latents can be compressed much further. Instead of changing what the
+    latent represents, DC-AE compresses it far harder while keeping reconstruction quality, so the diffusion
+    transformer processes far fewer tokens than with the usual 8x setting. Our reading: this is close
+    to the opposite approach to RAE''s high-dimensional, weakly compressed latents.'
+  depth: full-text
+abstract: 'We present Deep Compression Autoencoder (DC-AE), a new family of autoencoder models for accelerating
+  high-resolution diffusion models. Existing autoencoder models have demonstrated impressive results at
+  a moderate spatial compression ratio (e.g., 8x), but fail to maintain satisfactory reconstruction accuracy
+  for high spatial compression ratios (e.g., 64x). We address this challenge by introducing two key techniques:
+  (1) Residual Autoencoding, where we design our models to learn residuals based on the space-to-channel
+  transformed features to alleviate the optimization difficulty of high spatial-compression autoencoders;
+  (2) Decoupled High-Resolution Adaptation, an efficient decoupled three-phases training strategy for
+  mitigating the generalization penalty of high spatial-compression autoencoders. With these designs,
+  we improve the autoencoder''s spatial compression ratio up to 128 while maintaining the reconstruction
+  quality. Applying our DC-AE to latent diffusion models, we achieve significant speedup without accuracy
+  drop. For example, on ImageNet 512x512, our DC-AE provides 19.1x inference speedup and 17.9x training
+  speedup on H100 GPU for UViT-H while achieving a better FID, compared with the widely used SD-VAE-f8
+  autoencoder. Our code is available at https://github.com/mit-han-lab/efficientvit.'

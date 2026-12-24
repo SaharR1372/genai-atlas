@@ -1,0 +1,107 @@
+id: pixelflow-2025
+type: paper
+title: 'PixelFlow: Pixel-Space Generative Models with Flow'
+short: PixelFlow
+arxiv: '2504.07963'
+date: 2025-04
+venue:
+  name: arXiv
+  status: preprint
+orgs:
+- University of Hong Kong
+- Adobe Research
+authors:
+- Shoufa Chen
+- Chongjian Ge
+- Shilong Zhang
+- Peize Sun
+- Ping Luo
+tier: core
+sections:
+- generation
+axes:
+  representation:
+  - pixels
+  objective:
+  - flow-matching
+  evaluation:
+  - fid
+  - inception-score
+  - generative-precision-recall
+  - detector-compositional-eval
+  - vqa-alignment-score
+  architecture:
+  - position-encoding
+lines:
+- line-cascaded-pixel
+links:
+  code: https://github.com/ShoufaChen/PixelFlow
+  weights: https://huggingface.co/ShoufaChen/PixelFlow-Text2Image
+  project: null
+  pdf: null
+status:
+  code: released
+  weights: released
+  verified: true
+  verified_on: '2026-12-12'
+  added_on: '2026-09-10'
+  verified_by: 'audit 2026-12-12: sonnet revised from full text, haiku re-checked'
+summary: PixelFlow generates images directly in pixels, with no VAE. One shared network builds the image
+  from low to high resolution in stages, so no separate upsampling models are needed. On ImageNet 256x256
+  it reaches FID 1.98.
+explanation: null
+abstract: We present PixelFlow, a family of image generation models that operate directly in the raw pixel
+  space, in contrast to the predominant latent-space models. This approach simplifies the image generation
+  process by eliminating the need for a pre-trained Variational Autoencoder (VAE) and enabling the whole
+  model end-to-end trainable. Through efficient cascade flow modeling, PixelFlow achieves affordable computation
+  cost in pixel space. It achieves an FID of 1.98 on 256×256 ImageNet class-conditional image generation
+  benchmark. The qualitative text-to-image results demonstrate that PixelFlow excels in image quality,
+  artistry, and semantic control. We hope this new paradigm will inspire and open up new opportunities
+  for next-generation visual generation models. Code and models are available at https://github.com/ShoufaChen/PixelFlow.
+explained:
+  before: Pixel-space generation had typically used cascades, which first generate a low-resolution image
+    and then apply separate upsampler networks conditioned on it (for example Cascaded Diffusion Models
+    and Edify Image). The paper says this limits the benefits of end-to-end design. Other pixel-space
+    work, such as Simple Diffusion and SiD2, adjusted architectures and noise schedules for high-resolution
+    diffusion. Latent models avoid the pixel cost with a pre-trained VAE, which the paper says decouples
+    the VAE from the diffusion model. The paper cites Pyramidal Flow Matching for the rescaled timestep
+    and the renoising strategy that PixelFlow uses.
+  problem: Whether cascaded, multiscale generation directly in pixel space is compatible with a flow-matching
+    rather than diffusion training objective, at affordable computational cost, without a VAE.
+  idea: Use one shared network trained end to end in raw pixel space, with resolution-progressive flow
+    stages replacing both the VAE and the separate cascaded upsamplers. Each stage's flow runs between
+    a noisy, coarser version of the image and a noisy version at that stage's own resolution, and a single
+    velocity-prediction objective trains all stages.
+  method: PixelFlow splits generation into S stages at progressively increasing resolutions, each downsampled
+    by a factor of 2 from the next. During training, the start state of stage s is the ground-truth image
+    downsampled to 2^(s+1), upsampled back and mixed with noise (Eq. 2). The end state is the ground-truth
+    image downsampled to 2^s and mixed with noise (Eq. 3). Intermediate points are linear interpolations
+    between the two (Eq. 4), and training minimizes an MSE loss on the predicted velocity. A single shared
+    DiT-XL-based transformer with 2D-RoPE handles all resolutions. An absolute-resolution sinusoidal embedding
+    is added to the timestep embedding to distinguish stages, and mixed-resolution examples are packed
+    into one sequence. At inference, generation starts from pure Gaussian noise at the lowest resolution
+    and proceeds through the stages with either an Euler or Dopri5 ODE solver. The previous stage's output
+    is upsampled at each transition, and a renoising strategy is used there to suppress artifacts from
+    jumping between resolutions. A kickoff sequence length of 8x8 tokens was chosen in a 64x64, 2x2-patch
+    ablation (Table 1) and adopted as the default; with the default 4x4 patch at 256px this makes a 32x32-pixel
+    first stage.
+  evidence: 'On class-conditional ImageNet 256x256, PixelFlow reaches FID 1.98, using guidance that changes
+    from stage to stage. With one constant guidance value the FID is 2.43. Other metrics: Inception score
+    282.1, precision 0.81, recall 0.60. The paper does not state the training length of the 1.98 model
+    or its parameter count.
+
+
+    For 512x512 text-to-image it reports GenEval 0.60 and DPG-Bench 77.93 (GenEval 0.64 with prompt rewriting).
+    It reports no matched latent-space baseline for these.'
+  limitations: 'The authors concede that although the model avoids full-resolution computation across
+    all stages, the final stage requires full-resolution attention, which accounts for roughly 80% of
+    the total inference time. They also note that training convergence slows as the sequence length increases.
+    Our reading: the cascade does not remove the cost bottleneck; it concentrates it in the final stage.'
+  why_it_matters: It shows that one network can do multi-stage flow matching directly in pixels, end to
+    end, with competitive ImageNet quality and no VAE. The techniques for moving between resolutions come
+    from earlier work (Pyramidal Flow Matching). The final full-resolution stage still takes most of the
+    inference time, so the cost of high resolution is not solved.
+  depth: full-text
+capabilities:
+- text-to-image
+openness: open-weights

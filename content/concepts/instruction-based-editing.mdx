@@ -1,0 +1,47 @@
+---
+id: instruction-based-editing
+title: Instruction-based editing
+---
+
+## The idea
+
+"Make it snow." "Remove the car." People describe edits as orders, not as full captions of the final picture. An instruction-based editor takes an image and such an order, and returns the edited image in one generation run. It needs no mask, no caption of the original image and no tuning for each image. The difficulty is the training data. The model must learn from triplets (image before, instruction, image after), and such triplets hardly exist on the web. So most of the work goes into making them.
+
+## How it works
+
+**Making the triplets.** [InstructPix2Pix](/papers/instructpix2pix-2022) built the first large set, 454,445 examples, from two pretrained models:
+
+1. GPT-3, fine-tuned on 700 human-written examples, reads a caption and writes an instruction and the edited caption.
+2. Stable Diffusion with [Prompt-to-Prompt](/concepts/attention-control) makes a pair of similar images from the two captions. CLIP-based filters keep the pairs in which the change in the images matches the change in the text.
+
+**Training the editor.** The model is a diffusion model with two conditions, the source image $c_I$ and the instruction $c_T$. InstructPix2Pix adds input channels to the UNet for the source image, with weights that start at zero.
+
+**Two guidance scales.** At sampling, [classifier-free guidance](/concepts/cfg) is applied to each condition. With $e(\cdot)$ the noise prediction for the noisy latent $z$ and $\varnothing$ an empty condition,
+
+$$\tilde e = e(z,\varnothing,\varnothing)+s_I\big[e(z,c_I,\varnothing)-e(z,\varnothing,\varnothing)\big]+s_T\big[e(z,c_I,c_T)-e(z,c_I,\varnothing)\big].$$
+
+A larger $s_I$ keeps the result closer to the source image. A larger $s_T$ applies the instruction more strongly.
+
+**Newer designs.** Later editors put the source image's tokens in the same sequence as the image being generated ([sequence concatenation](/concepts/sequence-concat)). [FLUX.1 Kontext](/papers/kontext-2025) reports that this worked better than extra channels in its early experiments. [Step1X-Edit](/papers/step1x-edit-2025) also passes the image and the instruction through a vision-language model, so that the generator receives an interpreted request.
+
+## Where it shows up
+
+Much of the progress is in the data:
+
+| Work | Triplets | Source |
+|---|---|---|
+| [InstructPix2Pix](/papers/instructpix2pix-2022) | 454K | Synthetic: GPT-3 and Prompt-to-Prompt |
+| [MagicBrush](/papers/magicbrush-2023) | over 10K | Real images, edited by people with DALL-E 2 |
+| [Emu Edit](/papers/emu-edit-2023) | 10M | Synthetic, 16 tasks |
+| [Step1X-Edit](/papers/step1x-edit-2025) | over 1M kept of 20M | Synthetic and filtered, 11 categories |
+| [Pico-Banana-400K](/papers/pico-banana-2025) | 258K single-turn | Real photos edited by a strong model, scored by another |
+
+Emu Edit also learns a vector for each task, which tells the model what type of edit is wanted. Two research lines follow the topic: [editing in the VAE latent](/lines/line-editing-vae-latent) and [in-context editing](/lines/line-in-context-editing).
+
+## Trade-offs and limits
+
+- **The data sets the limit.** A model trained on synthetic pairs learns the mistakes of the generator that made them. The InstructPix2Pix authors list this first among their limitations.
+- **Unwanted changes.** The model redraws the whole image, so regions that were not mentioned can change too.
+- **Space and number.** InstructPix2Pix has trouble with viewpoint changes, swapping objects, and choosing one object among several.
+- **Repeated edits.** Errors add up when the output is edited again. The Kontext authors show visible artifacts after many edits in a row.
+- **Hard to score.** An edit must follow the order and also leave the rest alone. One number rarely shows both.

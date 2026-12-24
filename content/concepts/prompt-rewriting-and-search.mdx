@@ -1,0 +1,43 @@
+---
+id: prompt-rewriting-and-search
+title: Prompt rewriting, planning and search
+---
+
+## The idea
+
+People type short requests, such as "a frog playing dominoes". An image generator often needs more than that. It may work best with long descriptions, or it may not know the person, place or product that you name. One answer is to train the generator further. Another is to leave it alone and improve what it receives. A second system, usually a language model, works on the request first. It can add details, plan the picture, search for facts and example images, or look at a draft and ask for a better one.
+
+There are three reasons why a generator needs this help:
+
+- **Short prompts, long training captions.** Many generators are trained on [detailed synthetic captions](/concepts/synthetic-captions). A short prompt then looks unlike anything in training. The [DALL-E 3](https://cdn.openai.com/papers/dall-e-3.pdf) authors give this reason for expanding prompts.
+- **Missing knowledge.** Some subjects were rare or absent in the training images. [Re-Imagen](/papers/re-imagen-2022) was built for this case.
+- **Fixed weights.** What a model knows stops changing when training ends. New products and events keep appearing.
+
+## How it works
+
+**Rewriting.** A language model turns the short prompt into a detailed one. DALL-E 3 gives GPT-4 written instructions and a few examples. [Promptist](https://arxiv.org/abs/2212.09611) (2022) trains a language model for the task, with a reward for images that look good and still match the original request. The rewriter can also add knowledge. In the [Z-Image](/papers/z-image-2025) report, it reads map coordinates, works out that they point to West Lake, and describes that scene.
+
+**Planning.** The request is split into parts. In [LLM-grounded Diffusion](https://arxiv.org/abs/2305.13655) (2023), a language model writes a layout: one box and one short caption for each object. The generator then follows the boxes. [GenArtist](/papers/genartist-2024) plans a series of steps and chooses a tool for each one, such as a generator or an editing model.
+
+**Search.** The system looks for text or pictures outside the model. [Re-Imagen](/papers/re-imagen-2022) takes the closest image-text pairs from a stored collection, and the generator is trained to use them. No language model plans this search. In [Gen-Searcher](/papers/gen-searcher-2026), a trained agent searches the web in several steps. It then hands the generator a new prompt and selected reference images.
+
+**Checking and trying again.** A model that can see images compares the draft with the request. In [Idea2Img](/papers/idea2img-2023), the model first picks the best draft of round $t$. Then come two steps:
+
+$$f_t=\mathcal{M}(i_t^{*},m,x),\qquad y_{t+1}=\mathcal{M}(f_t,m,x).$$
+
+Here $\mathcal{M}$ is GPT-4V, $x$ is the user's request (text, or text with images), $i_t^{*}$ is the best draft, and $m$ is a memory of earlier prompts, drafts and feedback. The first step writes the feedback $f_t$. The second step writes the new prompts $y_{t+1}$, and the generator draws new drafts from them. (The paper's formulas also show the fixed instructions given to $\mathcal{M}$.)
+
+## Where it shows up
+
+- **In front of a generator.** Z-Image, [Seedream 4.0](/papers/seedream4-2025) and [HiDream-O1-Image](/papers/hidream-o1-2026) each describe a rewriter as part of the system. Z-Image is also fine-tuned on rewritten prompts, so that the two parts fit together.
+- **In tests of the effect.** The authors of [GenEval 2](/papers/geneval2-2025) let GPT-4o rewrite their test prompts. People then judged the images against the original prompts. The share of fully correct images rose from 26.8% to 35.8% for Qwen-Image, but only from 31.0% to 32.3% for Gemini 2.5 Flash Image.
+- **Inside one model.** [BAGEL](/papers/bagel-2025), [HunyuanImage 3.0](/papers/hunyuanimage3-2025) and [NextStep-1](/papers/nextstep1-2025) can write their own reasoning text before they draw. On WISE, a test of world knowledge, this raises BAGEL from 0.52 to 0.70.
+- **Agents and search.** [The agentic generation line](/lines/line-agentic-generation) follows Re-Imagen, Idea2Img, GenArtist, Gen-Searcher and [SearchGen](/papers/searchgen-2026).
+
+## Trade-offs and limits
+
+- **Cost and delay.** Every extra step takes time. Seedream 4.0 reports up to 1.4 seconds for a 2K image, but this does not count the rewriter. Idea2Img runs up to three rounds, with several drafts in each.
+- **The request can change.** A rewriter invents details that nobody asked for. In an example from the DALL-E 3 instructions, the frog playing dominoes gets a jacket, a forest and an elderly raccoon to play with. Our reading: this is welcome when the user has no fixed picture in mind, and a problem when the user does.
+- **Scores are not comparable.** On [GenEval](/concepts/detector-compositional-eval), BAGEL scores 0.82 with the original prompts and 0.88 with rewritten ones. Emu3 scores 0.54 and 0.66. The [GenEval table on the comparison page](/compare#geneval) shows how the prompts were handled where this is known. Compare only rows with the same handling.
+- **Search can hurt.** The SearchGen authors tested 100 prompts that need no search. Searching for every gap that the agent suspected lowered the score of Qwen-Image-2 from 70.7 to 60.4 out of 100. Their agent learns when to search and when not to.
+- **The generator still has to draw it.** The Gen-Searcher authors saw wrong images from Qwen-Image even when the agent had found the right facts. In Idea2Img's user study, the extra rounds helped a stronger generator more. The final image got 26.9 points more of the votes than the first-round image with SDXL, and 4.8 points more with Stable Diffusion 1.5.

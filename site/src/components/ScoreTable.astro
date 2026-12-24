@@ -1,0 +1,67 @@
+---
+// One benchmark table on /compare: every row carries its own setting and note.
+import { nodeById } from "../lib/graph";
+import { SPACES, spaceOfResult } from "../lib/space";
+import { plain } from "../lib/text";
+const { rows, metric, lower = true, digits = 2, cols = [], label, first = 12, space = true } = Astro.props;
+const HEAD: Record<string, string> = { guidance: "Guidance", budget: "Training", params: "Size", nfe: "Steps", protocol: "Prompts and rewards" };
+const PROTOCOL: Record<string, string> = { "benchmark-reward": "trained on this score", "rl-tuned": "after reward training", "rewritten-prompts": "rewritten prompts", "original-prompts": "original prompts", "not-stated": "not stated" };
+const cell = (r: any, c: string) => {
+  if (c === "protocol") return PROTOCOL[r.data.protocol] ?? null;
+  const v = r.data[c];
+  return v == null ? null : String(v);
+};
+---
+<div class="scroll" tabindex="0" role="region" aria-label={label}>
+  <table class="score" data-first={first}>
+    <thead><tr><th>Paper</th><th class="nowrap">{metric} <span title={lower ? "lower is better" : "higher is better"}>{lower ? "↓ lower is better" : "↑ higher is better"}</span></th>{space && <th>Generates in</th>}{cols.map((c: string) => <th>{HEAD[c]}</th>)}</tr></thead>
+    <tbody>
+      {rows.map((r: any) => {
+        const p = nodeById(r.data.paper);
+        const k = spaceOfResult(r);
+        const s = k ? SPACES[k] : null;
+        return (
+          <tr data-space={k ?? "none"}>
+            <td>
+              <a href={`/papers/${p?.id}`}><strong>{plain(p?.data.short ?? p?.label)}</strong></a>
+              <span class="set">{r.data.setting}</span>
+              {cols.includes("guidance") && <span class="g-small">Guidance: {r.data.guidance ?? "not recorded"}</span>}
+              {(r.data.caveat || r.data.source) && (
+                <details class="n"><summary>{r.data.caveat ? "Note" : "Source"}</summary><p>{r.data.caveat} {r.data.source && <span class="src">Source: {r.data.source}.</span>}</p></details>
+              )}
+            </td>
+            <td class="val">{Number(r.data.value).toFixed(digits)}</td>
+            {space && <td>{s ? <a href={`/lines/${s.line}`} style={`color:${s.color};`}>{s.label}</a> : <span class="gap">not stated</span>}</td>}
+            {cols.map((c: string) => { const v = cell(r, c); return <td>{v && !/^not stated/.test(v) ? <span class={c === "protocol" && r.data.protocol === "rewritten-prompts" ? "flag" : ""}>{v}</span> : <span class="gap">{v ? "not stated" : "not recorded"}</span>}</td>; })}
+          </tr>
+        );
+      })}
+    </tbody>
+  </table>
+</div>
+{rows.length > first && <button type="button" class="all" data-total={rows.length} hidden>Show all {rows.length} rows</button>}
+<style is:global>
+  table.score { font-size: 0.87rem; line-height: 1.45; }
+  .score td { vertical-align: top; }
+  .score td:first-child { min-width: 15rem; max-width: 24rem; }
+  .score .val { font-family: var(--font-mono); font-weight: 600; font-size: 0.95rem; }
+  .score th span { font-weight: 400; font-size: 0.78rem; }
+  .score .nowrap { white-space: nowrap; }
+  .score .set { display: block; font-size: 0.8rem; color: var(--text-muted); }
+  .score .g-small { display: none; font-size: 0.8rem; color: var(--text-muted); }
+  .score .gap { color: var(--text-muted); font-style: italic; }
+  .score .flag { color: var(--section-unified); font-weight: 600; }
+  .score .n { font-size: 0.8rem; }
+  .score .n summary { cursor: pointer; color: var(--link); }
+  .score .n p { margin: 0.2rem 0 0; }
+  .score .src { color: var(--text-muted); }
+  .score.short tbody tr.extra { display: none; }
+  button.all { font: inherit; font-size: 0.9rem; margin-top: 0.8rem; padding: 0.45rem 0.9rem; min-height: 2.4rem; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--bg-raised); color: var(--link); cursor: pointer; }
+  @media (max-width: 720px) {
+    .score td:first-child { min-width: 10rem; max-width: 10rem; overflow-wrap: anywhere; }
+    .score .set { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+    .score td:has(details[open]) .set { display: block; }
+    .score .nowrap { white-space: normal; }
+    .score .g-small { display: block; }
+  }
+</style>

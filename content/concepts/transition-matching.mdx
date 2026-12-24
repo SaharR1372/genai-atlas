@@ -1,0 +1,38 @@
+---
+id: transition-matching
+title: Transition matching
+---
+
+## The idea
+
+Flow matching generates an image by following a deterministic velocity field in many tiny steps. Autoregressive models with continuous tokens generate it piece by piece, using a small generative head to sample each piece. Transition matching treats both as the same kind of thing: a chain of a modest number of steps, where each step is a draw from a learned probability distribution that moves the current state a little closer to a finished image. If each step has only one possible result, the chain behaves like flow matching with large steps. If the distribution is rich, each step can make a more complex move, so fewer steps are needed.
+
+## How it works
+
+[Transition Matching](/papers/transition-matching-2025) (Shaul et al.) learns a Markov chain with $T$ steps, $X_0 \sim p_0$ (an easy source such as Gaussian noise) to $X_T \sim p_T$ (the data), through a learned transition kernel $p^\theta_{t+1|t}(x_{t+1}\mid x_t)$. Training uses a supervising process $(X_0,\dots,X_T)$ built from each data sample. It must start at the source distribution and end at the data distribution, and is free in between. Pairs of neighboring states $(X_t, X_{t+1})$ are drawn from it, and a loss compares the sampled $X_{t+1}$ with the model's kernel given $X_t$. The kernel can be an arbitrary distribution, in contrast to the Gaussian kernels of discrete-time diffusion and the deterministic steps of flow matching.
+
+The practical variant, Difference Transition Matching (DTM), uses the straight-line process
+
+$$X_t = \Big(1 - \tfrac{t}{T}\Big) X_0 + \tfrac{t}{T}\, X_T, \qquad Y = X_T - X_0, \qquad X_{t+1} = X_t + \tfrac{1}{T}\,Y .$$
+
+The network does not predict $Y$ directly. It learns the posterior distribution of $Y$ given $(t, X_t)$ and samples from it at each step. The sampler for $Y$ is itself a small flow-matching model, a head on top of a large backbone, which runs a few inner steps. The connection to flow matching is exact in expectation: $\mathbb{E}[Y \mid X_t = x]$ equals the flow-matching marginal velocity $u_{t/T}(x)$, so a DTM step averaged over its randomness is a flow-matching Euler step, and as $T \to \infty$ the steps become deterministic and DTM converges to flow matching.
+
+Two autoregressive variants change the supervising process and the conditioning. Autoregressive Transition Matching (ARTM) and Full History Transition Matching (FHTM) use a non-continuous process in which each intermediate state gets its own independent noise, and predict $Y = X_{t+1}$. ARTM conditions each token on the current state and earlier tokens of the next state, while FHTM conditions on the full history of states, which makes it fully causal and compatible with teacher forcing. The paper finds that the independent noise is essential for these variants.
+
+## Where it shows up
+
+[The transition matching line](/lines/line-transition-matching) holds three papers.
+
+- **[The original paper](/papers/transition-matching-2025)** tests DTM, ARTM and FHTM at 1.7B parameters, with baselines trained on the same data and architecture. With [guidance](/concepts/cfg) 6.5, DTM scores CLIPScore 26.84, PickScore 21.18 and ImageReward 0.532 with 32 passes through the backbone. A flow-matching baseline with 256 passes scores 25.97, 21.04 and 0.233.
+- **[TM-Demystify](/papers/tm-demystify-2025)** gives theory. For a target with a single Gaussian peak, transition matching has a strictly lower KL divergence than flow matching at any finite number of steps above one, if the head also takes more than one inner step. For mixtures of Gaussians the result holds only under a local condition.
+- **[The design-space study](/papers/tm-design-space-2025)** trains 56 models at 1.7B parameters and changes only the head. Its best setup is an MLP head with a tuned stochastic sampler, at 256x256.
+
+The autoregressive variants are related to [continuous tokens](/concepts/continuous-tokens) and to the [diffusion-loss head](/concepts/diffusion-loss-ar).
+
+## Trade-offs and limits
+
+- **Tokens are drawn independently.** In each DTM step the head generates all tokens separately. The authors say that this limits what one step can express.
+- **The autoregressive variants are slow.** They need many more backbone passes, for example $3\times256$ against 32 for DTM. FHTM's results against flow matching are mixed across the reported metrics.
+- **The theory is narrow.** It covers Gaussian targets and mixtures of them. The authors treat the link to real images as a hypothesis.
+- **Open questions.** The design-space study uses 256x256 images only, and it cannot explain its result on MLP against transformer heads. Whether the idea brings practical gains, or mainly a clearer framework, is still open.
+- **More parts than flow matching.** A fixed step is replaced by a learned distribution, which needs a more complex head and sampler. Compare [flow matching](/concepts/flow-matching).

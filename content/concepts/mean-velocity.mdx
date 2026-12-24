@@ -1,0 +1,44 @@
+---
+id: mean-velocity
+title: Average (mean) velocity
+---
+
+## The idea
+
+A flow-matching network predicts the instantaneous velocity at a point, which is the direction the path is heading right now. Following that direction for a large step goes wrong whenever the path curves, which is why flow models need many small steps. Average-velocity methods change what the network predicts. The network predicts the average velocity over a whole time interval. Multiplied by the length of the interval, this is exactly the displacement needed to jump across it. If the network can do this for the full interval from noise to data, one evaluation produces an image. The difficulty is training: the true average velocity is an integral that is not known.
+
+## How it works
+
+[MeanFlow](/papers/meanflow-2025) uses the path $z_t = (1-t)\,x + t\,\epsilon$, so data is at $t=0$ and noise at $t=1$, and the velocity along the path of one pair $(x,\epsilon)$ is the *conditional* velocity $v_t = \epsilon - x$. Many pairs pass through the same point $z_t$. Averaging $\epsilon - x$ over them gives the *marginal* velocity $v(z_t, t)$, whose paths generally curve. The integral below uses this marginal velocity. MeanFlow defines the average velocity between times $r$ and $t$ as
+
+$$u(z_t, r, t) = \frac{1}{t-r}\int_r^t v(z_\tau, \tau)\, d\tau .$$
+
+Differentiating $(t-r)\,u$ with respect to $t$ gives the MeanFlow identity, which relates average and instantaneous velocity without the integral:
+
+$$u(z_t, r, t) = v(z_t, t) - (t-r)\,\frac{d}{dt}\,u(z_t, r, t),$$
+
+where the total derivative is a Jacobian-vector product of $u$ along the tangent $(v, 0, 1)$. A Jacobian-vector product measures how the network's output changes when its inputs move a little in one given direction, here the tangent. Automatic differentiation computes it without building the full matrix of derivatives. A network $u_\theta(z_t, r, t)$ is trained to satisfy it by regressing onto a target built from itself:
+
+$$\mathcal{L}(\theta) = \mathbb{E}\,\big\| u_\theta(z_t, r, t) - \text{sg}(u_{\text{tgt}}) \big\|^2, \quad u_{\text{tgt}} = v_t - (t-r)\big(v_t\,\partial_z u_\theta + \partial_t u_\theta\big),$$
+
+with $\text{sg}$ a stop-gradient, so no second-order backpropagation is needed. The marginal velocity in the identity is unknown, so training replaces it with the conditional velocity $v_t$, as in flow matching. This is the only ground-truth signal. When $r = t$ the correction term vanishes and the loss is the ordinary [flow matching](/concepts/flow-matching) loss. Sampling replaces the integral by the learned average: $z_r = z_t - (t-r)\,u_\theta(z_t, r, t)$, and one-step generation is $z_0 = z_1 - u_\theta(z_1, 0, 1)$.
+
+[Shortcut models](/papers/shortcut-2024) reach a related object from a different direction. They condition the network on the step size $d$ and output a "shortcut" direction $s(x_t, t, d)$ such that $x_{t+d} = x_t + s\,d$, which is the average velocity over the step. Their notation has data at $t=1$ and noise at $t=0$. Training combines flow matching at the smallest step with a self-consistency target for step $2d$: one large shortcut should equal the average of two consecutive half-size shortcuts, $s(x_t,t,2d) = \tfrac12 s(x_t,t,d) + \tfrac12 s(x_{t+d}',t+d,d)$, using the model's own stop-gradient prediction.
+
+## Where it shows up
+
+These methods are in [the natively few-step line](/lines/line-one-step-objectives). All numbers are for ImageNet 256x256.
+
+- **[MeanFlow](/papers/meanflow-2025)** reports [FID](/concepts/fid) 3.43 with one evaluation, trained for 240 epochs with no distillation. With two evaluations and 1000 epochs it reports 2.20. In the same table, with 250 steps and guidance, DiT-XL has 2.27 and SiT-XL has 2.06. The training compute is not matched.
+- **[Shortcut models](/papers/shortcut-2024)** with a DiT-XL in a latent space reach FID 10.6 in one step and 3.8 in 128 steps. They use classifier-free guidance only at the smallest step size. The training setup differs from MeanFlow's, so 10.6 against 3.43 is not a controlled comparison.
+- **[IMM](/papers/imm-2025)** takes another route. It matches the distributions at different times with a moment-matching loss. With a single particle and one choice of kernel, this becomes the [consistency model](/concepts/consistency-models) loss. It reports FID 1.99 in 8 steps with DiT-XL/2 and guidance 1.5.
+
+## Trade-offs and limits
+
+- **The target needs an extra derivative.** MeanFlow computes a Jacobian-vector product through the network, at a cost similar to one backward pass. The target also moves during training, because the network supplies its own derivatives.
+- **The mix of intervals matters.** Training only on $r=t$, which is plain flow matching, gives no usable one-step results in MeanFlow's ablation.
+- **Guidance is fixed early.** MeanFlow builds guidance into the learned field, so one-step sampling needs no second evaluation. Shortcut models must fix the guidance scale before training.
+- **A gap remains.** The shortcut authors say that one-step quality is still below many-step quality.
+- **Limited evidence.** The results here are on class-conditional ImageNet, or on faces (CelebA-HQ) in the shortcut paper, not on text-to-image. Small one-step text-to-image models trained from scratch appeared in late 2026, with related objectives (see [the line's story](/lines/line-one-step-objectives)). Whether this scales to large models is open.
+
+A [consistency model](/concepts/consistency-models) predicts where a path ends. An average velocity is defined for any pair of times, and the MeanFlow identity follows from its definition with no added constraint. [Drifting](/concepts/drifting) is a different route to one-step generation.

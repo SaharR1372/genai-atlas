@@ -1,0 +1,104 @@
+id: siglip-2023
+type: paper
+title: Sigmoid Loss for Language Image Pre-Training
+short: SigLIP
+arxiv: '2303.15343'
+date: 2023-03
+venue:
+  name: ICCV
+  status: conference
+  year: 2023
+orgs:
+- Google DeepMind
+authors:
+- Xiaohua Zhai
+- Basil Mustafa
+- Alexander Kolesnikov
+- Lucas Beyer
+tier: core
+sections:
+- vfm
+axes:
+  training-signal:
+  - contrastive-pretraining
+lines:
+- line-contrastive-language
+links:
+  code: https://github.com/google-research/big_vision
+  weights: https://huggingface.co/google/siglip-so400m-patch14-384
+  project: null
+  pdf: null
+status:
+  code: released
+  weights: released
+  verified: true
+  verified_on: '2026-12-12'
+  added_on: '2026-09-10'
+  verified_by: 'audit 2026-12-12: sonnet revised from full text, haiku re-checked'
+summary: SigLIP replaces CLIP's softmax contrastive loss with a sigmoid loss that judges each image-text
+  pair on its own. The loss needs no normalization over the whole batch, so it beats softmax at batch
+  sizes below 16k and uses less memory. This makes language-image pretraining practical on modest compute.
+explanation: null
+explained:
+  before: CLIP's contrastive pretraining used a softmax-normalized loss that required a global view of
+    every pairwise image-text similarity in the batch to compute the per-example normalization. Computing
+    that normalization meant an expensive all-gather across devices and materializing a batch-by-batch
+    similarity matrix, which tied training efficiency directly to batch size.
+  problem: Remove the need for batch-wide normalization in language-image contrastive pretraining so that
+    large-batch training becomes cheaper to run and, separately, so that pretraining becomes practical
+    at much smaller batch sizes than softmax-based CLIP requires.
+  idea: Treat every image-text pair in the batch, matched or not, as an independent binary classification
+    problem and train with a sigmoid loss instead of a softmax over the batch. Because each pair's loss
+    term no longer depends on normalizing against every other pair, the loss conceptually decouples batch
+    size from the definition of the task.
+  method: The sigmoid loss is -1/|B| times the sum over all image-text pairs of log(1/(1 + exp(z_ij(-t
+    * x_i * y_j + b)))). Here z_ij is +1 for a matched pair and -1 otherwise. The temperature t and the
+    bias b are both learned, jointly. The image and text embeddings are x_i and y_j. The starting values
+    are 10 for t and -10 for b, to offset the initial imbalance of negatives. Two training regimes are
+    tested. SigLIP trains both towers from scratch, or starts from a pretrained, unlocked ViT-AugReg-B/16
+    image tower with a 0.1 learning rate multiplier and no weight decay on the pretrained weights. SigLiT
+    (Locked-image Tuning) freezes a pretrained image tower (ViT-g/14) and trains only the text tower contrastively
+    against it. This is contrastive language-image pretraining, the same supervision family as CLIP; the
+    core change is the pairwise sigmoid loss, with a learnable bias initialized at -10 and temperature
+    at log 10. The recipe also includes beta2 = 0.95 for Adam and AdaFactor, no weight decay on pretrained
+    weights in the fine-tuning setting, and the chunked loss implementation. There is no self-distillation,
+    masked reconstruction, or autoregressive component. The paper does not discuss using the resulting
+    encoder for image generation, diffusion training, or as a representation-alignment target for a generative
+    model. It is presented and evaluated purely as a zero-shot classification and retrieval encoder.
+  evidence: 'The sigmoid loss beats softmax by a large margin at batch sizes below 16k. At 16k the gap
+    is small, for example 72.3 against 71.7, and performance saturates at about 32k for both.
+
+
+    Strong results are possible on modest hardware. With a frozen ViT-g/14 image encoder and only the
+    text side trained (SigLiT), it reaches 84.5% zero-shot ImageNet accuracy after two days on 4 TPUv4
+    chips. Training both sides from scratch with a B/16 encoder reaches 73.4% after 5 days on 32 chips.
+
+
+    The best SigLiT model with a B-sized text encoder peaks at a 256k batch size (84.7%), close to the
+    85.2% that the earlier LiT paper reported with a 10x larger text encoder.'
+  limitations: 'Section 3.2 notes that the many negative pairs dominate the loss at initialization, which
+    leads to large early optimization steps. The learnable bias is added to address this. Section 4.8
+    finds that the imbalance does not seem to be a major reason for concern. Section 3 states that, for
+    practical purposes, it is assumed that unmatched image-text pairs are unrelated, and that this assumption
+    is usually noisy and imperfect. Large-batch training with transformers becomes increasingly unstable
+    because of gradient-norm spikes, and lowering the Adam and AdaFactor beta2 to 0.95 stabilizes it,
+    though occasional spikes still happen (Section 4.7). Fine-tuning a pretrained image tower did not
+    perform well out of the box. This is consistent with prior work where fine-tuning degraded visual
+    representation quality. Only disabling weight decay on the pretrained weights fixed this (Section
+    4.5). The paper also finds that performance saturates with growing batch size and that very large
+    batches hurt. Our reading: these diminishing returns weaken the case for pushing batch size further.'
+  why_it_matters: Beating softmax at small batch sizes and using less memory lets larger batches fit on
+    fixed hardware, which makes contrastive language-image pretraining practical on small compute. It
+    changes only the loss of the CLIP recipe. The paper does not discuss generative use.
+  depth: full-text
+abstract: We propose a simple pairwise Sigmoid loss for Language-Image Pre-training (SigLIP). Unlike standard
+  contrastive learning with softmax normalization, the sigmoid loss operates solely on image-text pairs
+  and does not require a global view of the pairwise similarities for normalization. The sigmoid loss
+  simultaneously allows further scaling up the batch size, while also performing better at smaller batch
+  sizes. Combined with Locked-image Tuning, with only four TPUv4 chips, we train a SigLiT model that achieves
+  84.5% ImageNet zero-shot accuracy in two days. The disentanglement of the batch size from the loss further
+  allows us to study the impact of examples vs pairs and negative to positive ratio. Finally, we push
+  the batch size to the extreme, up to one million, and find that the benefits of growing batch size quickly
+  diminish, with a more reasonable batch size of 32k being sufficient. We release our models at https://github.com/google-research/big_vision
+  and hope our research motivates further explorations in improving the quality and efficiency of language-image
+  pre-training.

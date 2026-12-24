@@ -1,0 +1,37 @@
+---
+id: synthetic-captions
+title: Synthetic captions (recaptioning)
+---
+
+## The idea
+
+A text-to-image model learns from pairs of images and captions. Captions taken from the web are often poor. They may name a person or a product and say nothing about the colors, the background or the position of things. A model trained on them has little reason to follow a detailed prompt closely. Recaptioning repairs the text and leaves the images alone. A vision-language model describes every training image in detail, and the generator is trained on these new captions.
+
+## How it works
+
+The method has three steps, as described in [RECAP](https://arxiv.org/abs/2310.16656) (2023):
+
+1. **Prepare a captioner.** Take a pretrained image captioning model and tune it to write the kind of caption you want. RECAP used 100 images with captions written by people. Some systems use a general vision-language model without tuning.
+2. **Relabel the data.** Run the captioner over the whole training set.
+3. **Train the generator** on the new captions. RECAP used only new captions, half of them short and half long. DALL-E 3 and SD3 keep some of the original ones.
+
+**The mix.** For each training image, the synthetic caption is used with probability $p$ and the original caption otherwise. [DALL-E 3](https://cdn.openai.com/papers/dall-e-3.pdf) uses $p=0.95$, and [SD3](/papers/sd3-2024) uses $p=0.5$. There are two reasons to keep some original captions. A captioner has habits, such as a fixed length or a fixed first word, and the generator can overfit to them. It also has gaps in its knowledge, so the generator could forget concepts that the captioner never names.
+
+**Why it helps.** The RECAP authors tested two explanations and found support for both. The new captions are closer to the prompts that people write. They also say more about each image, so the model learns more from each training step.
+
+**Longer prompts at generation time.** A model trained on long captions works best with long prompts, but people often type short ones. DALL-E 3 therefore lets a language model expand the user's prompt before the image is made. See [prompt rewriting, planning and search](/concepts/prompt-rewriting-and-search).
+
+## Where it shows up
+
+- **[DALL-E 3](https://cdn.openai.com/papers/dall-e-3.pdf)** (2023) trained its own captioner. In its tests of 80%, 90% and 95% synthetic captions, a higher share always gave a better CLIP score.
+- **[RECAP](https://arxiv.org/abs/2310.16656)** fine-tuned Stable Diffusion 1.4 on relabeled images. On MS-COCO prompts, people judged that 48.1% of its images followed the prompt fully, against 29.3% before. The same fine-tuning with the original captions reached only 33.4%, so most of the gain comes from the text.
+- **[PixArt-α](/papers/pixart-2023)** (2023) labeled its images with the vision-language model LLaVA. In its analysis of the LAION dataset, relabeling raised the average number of nouns per image from 6.4 to 20.9.
+- **[SD3](/papers/sd3-2024)** (2024) compared two models that differ only in their captions. The [GenEval](/concepts/detector-compositional-eval) score was 43.3% with original captions and 49.8% with the 50/50 mix.
+- **[Lumina-Image 2.0](/papers/lumina2-2025)** (2025) built a captioner made for text-to-image data.
+
+## Trade-offs and limits
+
+- **The captioner's mistakes become training data.** The DALL-E 3 authors report that their captioner invents details, such as the species of a plant, and is unreliable about where objects are. The generator then has the same weaknesses.
+- **Not every skill improves.** In SD3's test, position rose from 6.5% to 18.0%, but naming the right color of an object fell from 71.5% to 68.1%.
+- **The text encoder can be the limit.** [CLIP](/concepts/clip-text-encoder) reads at most 77 tokens, so RECAP asked for captions of one or two sentences. PixArt-α uses [T5](/concepts/t5-text-encoder) and extends the text to 120 tokens.
+- **The gain is hard to isolate in full systems.** DALL-E 3 changed other things as well. Its authors warn that their comparison with older models does not measure the effect of captions alone.

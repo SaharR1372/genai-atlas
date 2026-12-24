@@ -1,0 +1,42 @@
+---
+id: attention-control
+title: Attention control for editing
+---
+
+## The idea
+
+Change one word in a prompt, keep the same random seed, and a diffusion model often draws a completely different picture. Yet the layout of the first picture is still available: it is in the attention maps and features computed while that picture was made. Attention control saves these and puts them into the second run. The new image then keeps the old layout while its content follows the new prompt. Nothing is trained, and the user does not need to draw a mask.
+
+## How it works
+
+Run the model twice, once for the source image and once for the edited one. During the second run, replace some internal values with the values from the first. Methods differ in what they replace. Recall that attention computes $M V$, where the map $M=\mathrm{softmax}(QK^\top/\sqrt d)$ comes from queries $Q$ and keys $K$, and $V$ are the values.
+
+**Cross-attention maps.** In [cross-attention](/concepts/cross-attention), $M$ records which image position reads which word, so it holds the layout. [Prompt-to-Prompt](/papers/prompt-to-prompt-2022) reuses it. Let $M_t$ be the source map at step $t$, and $M^*_t$ the map of the edited run. Sampling counts $t$ down from high noise to zero. When a word is swapped, the edited run uses
+
+$$\widehat M_t=\begin{cases}M_t & \text{if } t\ge\tau,\\ M^*_t & \text{if } t<\tau.\end{cases}$$
+
+The source layout is imposed in the early steps, and the new prompt decides the rest. The threshold $\tau$ sets how much freedom the edit has. For a longer prompt, only the maps of the shared words are copied. Multiplying the map of one word makes its effect stronger or weaker.
+
+**Features and self-attention maps.** [Plug-and-Play](/papers/plug-and-play-2022) copies the features of one decoder layer and the self-attention maps of the decoder layers, which show the parts that belong together. It keeps the structure of a real photo while its look changes.
+
+**Self-attention keys and values.** [MasaCtrl](/papers/masactrl-2023) does the opposite. It keeps the new queries $Q$ but takes $K_s$ and $V_s$ from the source:
+
+$$\mathrm{softmax}\!\Big(\frac{QK_s^\top}{\sqrt d}\Big)V_s .$$
+
+The new image has its own layout and collects its appearance from the source. This allows changes of pose, such as making a sitting dog stand.
+
+**Transformers.** Diffusion transformers have no separate decoder, so methods must find the right layers. [Stable Flow](/papers/stable-flow-2024) skips each layer in turn, measures how much the image changes, and injects only in the layers that matter. [RF-Edit](/papers/rf-solver-2024) reuses the source values $V$ in the last blocks. [KV-Edit](/papers/kv-edit-2025) stores the keys and values of the background and generates only the foreground tokens.
+
+To edit a real photo, the source run must first be recovered by [inversion](/concepts/inversion).
+
+## Where it shows up
+
+These methods form [the attention-editing line](/lines/line-editing-attention). Prompt-to-Prompt also had a second role: it produced the image pairs that trained InstructPix2Pix, the start of [instruction-based editing](/concepts/instruction-based-editing).
+
+## Trade-offs and limits
+
+- **No training, but more tuning.** The right step and layer depend on the image and on the edit. Too much injection blocks the edit, and too little loses the source.
+- **Bound by the inversion.** With a real photo, errors in the inversion appear in the result.
+- **Bound by the base model.** Stable Flow's authors report failures in style changes, in moving an object to a given place, and in full background replacement.
+- **Tied to the architecture.** Rules found for one network, such as "layer 4 of the UNet decoder", mean nothing in another.
+- **A strong alternative.** Trained editors take an order and an image directly, with no inversion and no per-image settings.

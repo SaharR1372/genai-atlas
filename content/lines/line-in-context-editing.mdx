@@ -1,0 +1,130 @@
+---
+id: line-in-context-editing
+title: In-context editing
+---
+
+## The question
+
+You give a model a photo and one sentence: "make the jacket red". The model must do two things at once. It must
+change the jacket, and it must leave everything else alone. For this it has to see the photo. This line asks: what is
+the simplest way to show an image to an image generator?
+
+## Before
+
+Three answers were common.
+
+- **Extra input channels.** [InstructPix2Pix](/papers/instructpix2pix-2022) stacks the source image on the noisy image,
+  like extra color layers, and trains the model on pairs of images. [Emu Edit](/papers/emu-edit-2023) does the same with
+  10 million examples.
+- **A side network.** [ControlNet](/papers/controlnet-2023) freezes the generator and trains a copy of its encoder to
+  read an edge map or a pose. See [adapters](/lines/line-adapter-conditioning).
+- **No training.** [Inversion](/concepts/inversion) finds the noise that would produce the photo, and then generates
+  again with a new prompt. This is cheap, but the authors of ICEdit, below, find such methods weak at understanding
+  instructions.
+
+Then generators became transformers. A transformer cuts its input into small pieces, called *tokens*, and every token
+can look at every other token through *attention*. This made a simpler answer possible.
+
+## The first idea
+
+Treat the photo as more tokens. Put them in the same sequence as the text and the image being generated, and let
+attention decide what to copy and what to change. The photo is now *context*, as an earlier sentence is context for a
+language model.
+
+[OmniGen](/papers/omnigen-2024) (September 2024) built one model this way for generation, editing and other tasks. Its
+authors wanted to remove the extra networks that each task needed. They also met the main danger. In an edit, input and
+output are almost the same, so the model can get a low training loss by copying the input. OmniGen therefore gives the
+changed regions more weight in the loss.
+
+[OminiControl](/papers/ominicontrol-2024) (November 2024) showed that an existing generator can learn the trick cheaply.
+It adds the condition image to the sequence of FLUX.1, a model with 12B parameters, and trains only 14.5M new ones,
+about 0.1%. It also found that position matters. For an edge map, each condition token shares the position of the output
+token it controls. For a subject that may appear anywhere, the positions are moved so that they do not overlap.
+
+## What each next step solved
+
+**Less data.** [ICEdit](/papers/icedit-2025) asks an inpainting model, which fills in missing parts, to complete a
+picture with two panels. The left panel is the photo, and the right one is "the same, but" with the edit. The model
+could already relate two panels, so 50,000 training examples were enough. On the Emu Edit test, a GPT-4o judge gives
+it 0.68, against 0.72 for Emu Edit.
+
+**One model for generation and editing.** [FLUX.1 Kontext](/papers/kontext-2025) (June 2025) fine-tunes a full
+text-to-image model on both tasks. All tokens of the photo get a shift on an extra position axis, like a different moment
+in time. So the model knows which image is the source, and each image keeps its own layout.
+
+**Understanding the instruction.** The photo's tokens come from an [autoencoder](/concepts/vae-latent), a network that
+compresses images. They show how the photo looks, not what it means. [Step1X-Edit](/papers/step1x-edit-2025) and
+[Qwen-Image](/papers/qwen-image-2025) therefore show the photo twice. A vision-language model reads it together with the
+instruction, and the autoencoder tokens carry the exact appearance. The Qwen-Image authors report that the first view
+helps to follow instructions, and the second helps to keep details. [OmniGen2](/papers/omnigen2-2025) and
+[Z-Image](/papers/z-image-2025) also use two views.
+
+**Several images.** A sequence can simply grow. But each image adds tokens, and the cost of attention grows faster than
+the length. The [WeLM-Image](/papers/welm-image-2026) paper (November 2026) measures the time for one 1024x1024 output
+on one H20 GPU:
+
+| Model | 1 input image | 4 input images |
+|---|---|---|
+| Qwen-Image-Edit-2511, 40 steps | 133 s | 511 s |
+| WeLM-Image, 50 steps | 68 s | 100 s |
+| WeLM-Image-Turbo, 8 steps | 6.8 s | 13.2 s |
+
+The models differ in size and settings, so this compares products, not designs. It does show that extra images are not
+free.
+
+## What the evidence shows, and what it does not
+
+Many large systems now work this way, from Qwen-Image and Z-Image in 2025 to [Qwen-Image
+2.0](/papers/qwen-image-2-2026) and WeLM-Image in 2026. For other systems we often cannot know. The [Seedream
+4.0](/papers/seedream4-2025) paper reports first place in a public editing ranking, but does not describe in detail
+how the photo enters the model.
+
+Clean comparisons of the mechanism are rare. Kontext says that stacking channels worked worse, but only "in initial
+experiments", without numbers. Our reading: the success of these models also comes from strong base generators, better
+data and later training, and no paper here separates these causes.
+
+Scores need care too. On GEdit-Bench, a common test, a language model gives the scores, not people.
+
+## Who disagrees
+
+**Channels are not finished.** [ACE++](/papers/acepp-2025) goes the other way. Its authors argue that a longer sequence
+disturbs what the generator learned and makes training more expensive. They stack the image to be edited as channels, and
+use the sequence only for extra reference images. They give no numbers for this claim.
+
+**Attention gives no guarantee.** Nothing in this design forces the untouched region to stay the same. If the region to
+edit is known, a method can simply not regenerate the rest. [PITA](https://arxiv.org/abs/2612.30448) (December 2026)
+works directly on pixels and keeps every patch outside the given mask exactly. A free instruction such as "make it
+look older" has no such mask.
+
+## What is still open: many edits in a row
+
+One good edit is not enough for real work. Kontext reports less change in faces than its competitors over several edits,
+but also shows visible damage after too many.
+
+Work from late 2026 names a cause. In training, the editor sees clean photos. In use, from the second edit on, it sees
+its own output, with small errors that it never learned to handle. Three papers train the editor on such imperfect
+inputs:
+
+- [ACEdit](https://arxiv.org/abs/2610.22328) lowers the change in the background after ten edits from 0.351 to 0.254 with
+  FLUX.2 klein 9B. (The measure is LPIPS, a distance between images. Lower is better.)
+- [ReCAST](https://arxiv.org/abs/2612.14085) lowers it from 0.423 to 0.223 after twenty edits with FLUX 3 Image Klein (base).
+  Still, only 19.4% of its chains finish with at most two failed edits.
+- [Drift Rehearsal](https://arxiv.org/abs/2612.17123) had people judge 30 chains of twelve edits. All twelve steps passed
+  in 17 chains, against 7 for the Qwen-Image-Edit model it started from.
+
+The tests differ, so these numbers cannot be compared with each other. The papers also disagree on one choice: should the
+editor see the original photo again at every step? ReCAST shows it, and works better with it than without it. ACEdit
+tested this in its own method and found that the images stayed more consistent, but earlier edits were undone.
+
+See the open problems on [unedited regions](/problems#edit-region-preservation) and
+[many edits](/problems#identity-over-many-edits).
+
+## When to choose this approach
+
+Our reading:
+
+- **Choose it** for free instructions, for edits that change the whole image, and for one or a few reference images. It
+  is the usual design of the open editors in this atlas, so you can start from a trained model.
+- **Add a mask, or copy the old pixels back,** when the rest must be exactly the same, as with a logo or a medical image.
+- **Start again from the original photo** when you can, with all changes in one instruction, instead of a long chain.
+- **Consider [personalization](/lines/line-personalization)** when you have many photos of one subject and time to train.

@@ -1,0 +1,46 @@
+---
+id: vae-latent
+title: VAE latent
+---
+
+## The idea
+
+A 256x256 color image has nearly 200,000 numbers, and most of them encode detail a viewer never notices. A diffusion model trained directly on pixels has to run its network over all of those numbers at every denoising step. The latent-diffusion move is to split the work in two. First, train an autoencoder (an encoder that squeezes an image into a small grid of numbers, the *latent*, and a decoder that rebuilds the image from it) to throw away imperceptible detail. Then train the diffusion model only on that small grid, and call the decoder once at the end to get pixels. The "VAE" in the name refers to a mild variational-autoencoder-style penalty that keeps the latent well behaved.
+
+## How it works
+
+Following [Rombach et al., 2022](/papers/ldm-2022) (the LDM paper), an image $x \in \mathbb{R}^{H\times W\times 3}$ is encoded to $z = \mathcal{E}(x) \in \mathbb{R}^{h\times w\times c}$ and decoded as $\tilde{x} = \mathcal{D}(z)$. The **downsampling factor** is $f = H/h = W/w$, chosen as a power of two, and $c$ is the **channel count**. Each latent position is then a $c$-dimensional vector summarizing an $f\times f$ patch of pixels.
+
+The autoencoder is trained with a perceptual loss (distance in the feature space of a pretrained network, which avoids the blur that plain $L_1$ or $L_2$ pixel losses produce) plus a patch-based adversarial loss (a discriminator that judges local image patches as real or reconstructed; see [GAN](/concepts/gan)). To stop the latent from having arbitrarily large variance, LDM adds one of two regularizers. The one that gives the concept its name is a slight KL penalty toward a standard normal, as in the [variational autoencoder of Kingma and Welling](/papers/vae-aevb-sgvb-2013) (2013). The alternative is a vector-quantization layer inside the decoder (see [VQ-VAE / VQGAN](/concepts/vqvae)).
+
+### The variational autoencoder and its bound
+
+A variational autoencoder is a generative model in its own right. Its encoder does not return one latent $z$. It returns a distribution $q_\phi(z\mid x)$, usually a Gaussian with a mean and a variance for each number, and $z$ is drawn from it. The decoder defines $p_\theta(x\mid z)$, how likely the image $x$ is given $z$. A simple prior $p(z)$, a standard normal, says how latents should be spread overall.
+
+We would like to maximize $\log p_\theta(x)$, the likelihood of each training image. That needs an integral over all possible latents, which in general cannot be computed. Training maximizes a lower bound instead, the *evidence lower bound* (ELBO), also called the variational bound:
+
+$$\log p_\theta(x)\;\ge\;\underbrace{\mathbb E_{q_\phi(z\mid x)}\big[\log p_\theta(x\mid z)\big]}_{\text{rebuild the image}}\;-\;\underbrace{D_{KL}\big(q_\phi(z\mid x)\,\|\,p(z)\big)}_{\text{stay close to the prior}} .$$
+
+The KL divergence $D_{KL}$ measures how different two distributions are, and it is zero when they are equal. To send gradients through the random draw, the encoder's output is written as $z=\mu+\sigma\odot\epsilon$ with $\epsilon\sim\mathcal N(0,I)$. This is the reparameterization trick.
+
+The KL version of LDM's autoencoder keeps the two parts but changes the balance. The rebuilding term becomes the perceptual and adversarial losses above, and the KL term gets a weight of only about $10^{-6}$. Our reading: the loss is then no longer a bound on the likelihood. The autoencoder is used as a compressor more than as a generator, and the diffusion model supplies the generation.
+
+### Diffusion on the latent
+
+Once the autoencoder is trained it is frozen. The diffusion model then uses the usual noise-prediction loss, but on latents:
+
+$$L_{LDM} = \mathbb{E}_{\mathcal{E}(x),\,\epsilon\sim\mathcal{N}(0,1),\,t}\Big[\|\epsilon - \epsilon_\theta(z_t, t)\|_2^2\Big]$$
+
+where $z_t$ is the latent noised to step $t$ and $\epsilon_\theta$ is the denoising network. Sampling runs entirely in latent space and ends with one decoder pass.
+
+## Where it shows up
+
+[LDM](/papers/ldm-2022) introduced the recipe and starts [the VAE-latent line](/lines/line-vae-latent). The paper reports 271 V100-days for LDM-4 against 916 for pixel-space ADM on ImageNet (Table 18). [DiT](/papers/dit-2023) kept the same kind of VAE latent and changed only the backbone (a 256x256 image becomes a 32x32x4 latent). [SDXL](/papers/sdxl-2023) retrained the autoencoder from scratch with the Stable Diffusion architecture. Later models use more channels. [SD3](/papers/sd3-2024) found that at $f=8$ an autoencoder with 16 channels reconstructs better than one with 4 (PSNR 28.62 against 25.12), and that a diffusion model needs more capacity to benefit from the extra channels. [FLUX.1](/papers/kontext-2025) also uses 16. [DC-AE](/papers/dcae-2024) pushed the compression factor much higher (see [deep-compression latents](/concepts/deep-compression-latent)).
+
+## Trade-offs and limits
+
+**Compression versus fidelity.** LDM's ImageNet study (same parameters and 2M steps) found that $f=1$ (pixels) trains slowly, leaving an FID gap of 38 against LDM-8, while $f=32$ discards too much information; $f=4$ to $8$ balanced the two. The authors also concede the autoencoder can become a bottleneck for tasks needing fine pixel accuracy.
+
+**The reconstruction-generation tension.** A latent trained only to reconstruct pixels is not necessarily easy to generate in. [VA-VAE](/papers/vavae-2025) reports that raising per-token channels improves reconstruction but degrades generation once a diffusion transformer is trained on the latent. These latents also carry little semantic structure, which motivates [representation alignment](/concepts/representation-alignment) and [semantic latents](/concepts/semantic-latent). The first repairs the VAE latent; the second replaces it with a foundation encoder's feature space. See [the transition narrative](/transitions/pixels-to-representation-latents).
+
+**Alternative.** The [pixels](/concepts/pixels) concept covers the opposite bet, that no autoencoder is needed.

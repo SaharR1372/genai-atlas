@@ -1,0 +1,128 @@
+id: rae-2025
+type: paper
+title: Diffusion Transformers with Representation Autoencoders
+short: RAE
+arxiv: '2510.11690'
+date: 2025-10
+venue:
+  name: ICLR
+  status: conference
+  year: 2026
+orgs:
+- New York University
+authors:
+- Boyang Zheng
+- Nanye Ma
+- Shengbang Tong
+- Saining Xie
+tier: landmark
+sections:
+- rae
+- generation
+axes:
+  representation:
+  - semantic-latent
+  - frozen-encoder
+  objective:
+  - flow-matching
+  - timestep-shift
+  architecture:
+  - dit
+  - dit-dh
+  evaluation:
+  - fid
+  - reconstruction-metrics
+problems:
+- vae-latent-semantics
+- reconstruction-generation-dilemma
+- high-dim-latent-diffusion
+links:
+  code: https://github.com/bytetriper/RAE
+  weights: https://huggingface.co/nyu-visionx/RAE-collections
+  project: null
+  pdf: null
+status:
+  code: released
+  weights: released
+  verified: true
+  verified_on: '2026-12-16'
+  added_on: '2026-09-09'
+  verified_by: 'audit 2026-12-16: sonnet revised from full text, haiku re-checked'
+summary: RAE replaces the usual VAE with a frozen pretrained image encoder (DINO, SigLIP or MAE) plus
+  a trained decoder, so diffusion happens in a rich, high-dimensional feature space. Making this train
+  well needs a few changes, including a wider prediction head. On ImageNet 256x256 it reaches FID 1.13
+  with guidance.
+explanation: null
+lines:
+- line-representation-latent
+explained:
+  before: Most diffusion transformers continue to rely on the original VAE encoder (SD-VAE, Rombach et
+    al., 2022), and the autoencoder defining the latent space remains largely unchanged even as diffusion
+    backbones have progressed.
+  problem: That autoencoder compresses a 256-pixel image to a 32 by 32 grid of 4 channels using a reconstruction-only
+    objective on a legacy convolutional design. The result captures local appearance but carries little
+    global semantic structure, and costs roughly six times more encoding FLOPs than the alternative.
+  idea: Stop training an encoder. Take a pretrained representation model, freeze it, treat its features
+    as the generative latent, and train only a decoder back to pixels.
+  method: 'DINOv2-B, SigLIP2-B or MAE-B is the frozen encoder, and a ViT-XL decoder is trained with pixel,
+    perceptual and adversarial losses. Unlike a VAE, this keeps about 256 tokens per image with 768 channels
+    each. Three obstacles had to be solved.
+
+
+    First, a transformer narrower than the token size cannot fit the data (a lower bound on the loss,
+    confirmed on single-image tests), so its width must be at least 768.
+
+
+    Second, noise schedules made for pixels and VAE latents ignore the token size; shifting the schedule
+    according to dimension lowers generation FID (gFID) from 23.08 to 4.81.
+
+
+    Third, the decoder is trained on clean latents but must decode slightly noisy diffusion output. Adding
+    noise while training it lowers gFID from 4.81 to 4.28 but raises reconstruction FID (rFID) from 0.49
+    to 0.57.
+
+
+    To get the required width without quadratic cost, DiT^DH adds a shallow, wide two-layer head (width
+    2048) to a standard transformer.'
+  evidence: 'RAE gives strong generation and reconstruction. On ImageNet 256x256, DiT^DH-XL on DINOv2-B
+    reaches generation FID 1.51 without guidance and 1.13 with AutoGuidance (guidance from a weaker model)
+    at 800 epochs, and 2.16 unguided after only 80 epochs. DiT reports 9.62 and 2.27 at 1400 epochs.
+
+
+    The comparison is not like for like: RAE uses AutoGuidance and class-balanced sampling, which the
+    paper says lowers FID by about 0.1. With random sampling its scores are 1.60 unguided and 1.28 guided.
+
+
+    Reconstruction FID is 0.49, against 0.62 for the standard VAE (SD-VAE).'
+  limitations: 'The paper''s ablations show where the recipe applies. High dimension alone is not enough:
+    diffusing raw pixels with the same token size gives much worse FID (51.09 with DiT-XL, 30.56 with
+    DiT^DH-XL) than RAE. On low-dimensional VAE latents the new head does worse than a standard DiT (11.70
+    against 7.13).
+
+
+    Our reading: the architecture is specific to high-dimensional latents rather than better in general.'
+  why_it_matters: 'Our reading: it reverses the relation between reconstruction and generation. With a VAE,
+    the latent is built to be decodable and generation has to live with it. Here the latent is chosen because
+    it is meaningful, and decoding becomes the decoder''s problem. The three fixes needed suggest that high-dimensional
+    semantic latents behave differently from VAE latents and are not a simple drop-in swap, although the authors
+    present RAE as a new default.'
+  depth: full-text
+abstract: 'Latent generative modeling, where a pretrained autoencoder maps pixels into a latent space
+  for the diffusion process, has become the standard strategy for Diffusion Transformers (DiT); however,
+  the autoencoder component has barely evolved. Most DiTs continue to rely on the original VAE encoder,
+  which introduces several limitations: outdated backbones that compromise architectural simplicity, low-dimensional
+  latent spaces that restrict information capacity, and weak representations that result from purely reconstruction-based
+  training and ultimately limit generative quality. In this work, we explore replacing the VAE with pretrained
+  representation encoders (e.g., DINO, SigLIP, MAE) paired with trained decoders, forming what we term
+  Representation Autoencoders (RAEs). These models provide both high-quality reconstructions and semantically
+  rich latent spaces, while allowing for a scalable transformer-based architecture. Since these latent
+  spaces are typically high-dimensional, a key challenge is enabling diffusion transformers to operate
+  effectively within them. We analyze the sources of this difficulty, propose theoretically motivated
+  solutions, and validate them empirically. Our approach achieves faster convergence without auxiliary
+  representation alignment losses. Using a DiT variant equipped with a lightweight, wide DDT head, we
+  achieve strong image generation results on ImageNet: 1.51 FID at 256x256 (no guidance) and 1.13 at both
+  256x256 and 512x512 (with guidance). RAE offers clear advantages and should be the new default for diffusion
+  transformer training.'
+capabilities:
+- reconstruction
+openness: open-weights

@@ -1,0 +1,27 @@
+---
+id: linear-probe
+title: Linear probing of frozen features
+---
+
+## The idea
+
+How do you grade an image encoder that was trained without labels? Give it a labeled task while allowing as little extra learning as possible. Linear probing freezes the encoder, extracts one feature vector per image, and trains only a linear classifier on top. If a single linear layer can classify ImageNet well from those features, the encoder has already organized images by category. The usual number is top-1 accuracy on the ImageNet validation set.
+
+## How it works
+
+For an encoder $E$ with frozen weights and a labeled dataset $\{(x,y)\}$, a linear probe learns only a weight matrix $W$ and bias $b$ so that $\operatorname{softmax}(W\,E(x)+b)$ predicts $y$, trained with cross-entropy. Two related protocols appear next to it:
+
+- **$k$-NN classification** uses no training at all. Each validation image takes the label of its nearest neighbors among the training features. [DINO](/papers/dino-2021) reports both: 74.5% $k$-NN accuracy with ViT-S, and 80.1% top-1 in linear evaluation with ViT-B/8.
+- **Fine-tuning** updates the whole encoder on the labeled task. [MAE](/papers/mae-2021) evaluates its representations both ways and reports top-1 accuracy on a single 224×224 crop.
+
+[CLIP](/papers/clip-2021) uses linear probes across many datasets as a point of comparison for its zero-shot classifier. It finds that zero-shot CLIP matches the average performance of a 4-shot linear classifier on the same features.
+
+## Where it shows up
+
+Linear-probe accuracy is a headline metric of [the self-distillation line](/lines/line-self-distillation) ([DINOv2](/papers/dinov2-2023), [DINOv3](/papers/dinov3-2025)), and is reported for encoders such as [I-JEPA](/papers/ijepa-2023), [Perception Encoder](/papers/perception-encoder-2025) and [Web-SSL](/papers/webssl-2025). It matters for generation because alignment methods such as [REPA](/papers/repa-2024) use a pretrained encoder's features as an auxiliary training target, while representation-latent models such as [RAE](/papers/rae-2025) use a frozen encoder's features as the latent itself. Both must choose an encoder, and global ImageNet accuracy was commonly assumed to be what makes an encoder a good choice. Which property actually matters is an [open problem](/problems).
+
+## Trade-offs and limits
+
+- **Linear and fine-tuned rankings can disagree.** MAE reports that its features are less linearly separable than MoCo v3's (75.8% against 77.6% linear-probe accuracy for ViT-L), but better once non-linear layers are tuned.
+- **Global, not spatial.** A probe on a pooled feature tests class-level information. [DINOv3](/papers/dinov3-2025) was built around a failure that global accuracy hides: dense, patch-level feature quality degraded during long training while global performance kept improving.
+- **A weak predictor of generation quality.** Across 27 encoders used for REPA alignment, the [REPA spatial-structure study](/papers/repa-spatial-2025) found that linear-probe accuracy correlates weakly with gFID (absolute Pearson $r$ of 0.26, or below 0.38 without the outlier encoders MoCoV3-L and MAE-L), while measures of patch-level spatial structure correlate strongly (absolute $r$ around 0.85 to 0.89). In that setting (SiT-XL/2 with REPA on ImageNet 256), linear-probe accuracy alone was a poor guide to which encoder helps generation. The evidence is correlational.

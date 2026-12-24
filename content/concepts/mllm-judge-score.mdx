@@ -1,0 +1,34 @@
+---
+id: mllm-judge-score
+title: Multimodal LLM judges (VIEScore and editing benchmarks)
+---
+
+## The idea
+
+An image edit is right when it does what the instruction asked, leaves everything else alone, and still looks natural. Pixel metrics ([PSNR, LPIPS](/concepts/reconstruction-metrics)) see only the preservation part. [CLIP similarity](/concepts/clip-score) sees only a rough semantic match. A multimodal large language model (MLLM) can read the instruction, look at the source and result images, and answer the questions a human rater would. Asked to give scores on fixed criteria, it becomes a scalable stand-in for human raters. Knowledge-heavy generation benchmarks use the same approach.
+
+## How it works
+
+**VIEScore** ([Ku et al., 2024](https://arxiv.org/abs/2312.14867)) asks the MLLM for sub-scores on two axes, each on a 0 to 10 scale. Semantic consistency (SC) covers whether the image follows the instruction. For editing, as EditScore frames it, that includes leaving untouched regions unchanged. Perceptual quality (PQ) covers artifacts, distortion and unnatural lighting. With $\alpha_i$ the SC sub-scores and $\beta_i$ the PQ sub-scores, the overall score is
+
+$$O=\Big[\min_i \alpha_i\cdot\min_i \beta_i\Big]^{1/2}.$$
+
+The minimum means an image must satisfy every criterion. The geometric mean means that failing either axis pulls the total down.
+
+Several benchmarks build on this pattern:
+
+- **GEdit-Bench**, from [Step1X-Edit](/papers/step1x-edit-2025), has 606 real-world user instructions in 11 categories, scored with VIEScore by an OpenAI model. The paper's text names GPT-4o, while its tables label the scores as GPT-4.1.
+- **ImgEdit-Bench**, from [ImgEdit](/papers/imgedit-2025), scores instruction adherence, editing quality and detail preservation over basic, hard single-turn and multi-turn suites. The paper trains its own evaluator, ImgEdit-Judge, which it reports aligns closely with human judgments.
+- **[WISE](https://arxiv.org/abs/2503.07265)** (2025) tests world knowledge in text-to-image with 1,000 prompts in 25 subdomains. GPT-4o-2024-05-13 rates consistency, realism and aesthetic quality from 0 to 2 each, and the WiScore is $(0.7\,\text{Consistency}+0.2\,\text{Realism}+0.1\,\text{Aesthetic})/2$.
+- **[RISEBench](/papers/risebench-2025)** and **[KRIS-Bench](/papers/krisbench-2025)** score edits that need reasoning or knowledge on several axes at once. RISEBench checks whether the implied reasoning was followed and whether untouched regions stayed consistent. KRIS-Bench adds a separate knowledge-plausibility axis. In RISEBench's Table 1 the strongest model tested, GPT-4o-Image, reached 28.9% overall (the abstract says 28.8%).
+
+## Where it shows up
+
+Many claims in [the unified-editing line](/lines/line-editing-unified) and [the evaluation line](/lines/line-evaluation) rest on these scores. Editors such as [Qwen-Image](/papers/qwen-image-2025), [BAGEL](/papers/bagel-2025) and [OmniGen2](/papers/omnigen2-2025) report GEdit-Bench or ImgEdit-Bench. [EditScore](/papers/editscore-2025) trains open reward models that score an edit as the geometric mean of semantic consistency and perceptual quality, then uses them as rewards for online RL.
+
+## Trade-offs and limits
+
+- **Judges make mistakes.** EditScore reports that Qwen2.5-VL-72B reaches only 0.621 overall accuracy on its expert-labeled preference benchmark and does worse than chance (0.435) on consistency judgments. In the [ConceptMix benchmark](https://arxiv.org/abs/2408.14339), GPT-4o's answers agree with the majority of human raters in 90.86% of cases for objects, but in only 73.33% for spatial relations. People disagree too: over all cases GPT-4o agrees with the majority in 81%, and two human raters agree with each other in 85% on average.
+- **A moving instrument.** A proprietary judge can change between versions, and each benchmark fixes its own prompt template and scale. WISE, for example, names a dated GPT-4o snapshot. [Qwen-Image](/papers/qwen-image-2025) reports its GEdit-Bench and ImgEdit scores as judged by GPT-4.1, and even Step1X-Edit names two different judges for its own benchmark. Scores are comparable only with the same judge, prompt and version.
+- **Cost.** Calling a proprietary judge on every sample is expensive at RL scale. That is EditScore's reason for training a dedicated open model.
+- **Hard to explain failures.** A sub-score says that something failed, but not reliably what. Judges are themselves validated against human ratings, which remain the reference.

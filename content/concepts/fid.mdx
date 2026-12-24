@@ -1,0 +1,36 @@
+---
+id: fid
+title: Fréchet Inception Distance (FID, gFID, rFID)
+---
+
+## The idea
+
+A generator is good when its images look as if they came from the same distribution as real images. Distributions of raw pixels are hard to compare directly, so FID compares them in the feature space of a pretrained image classifier. Run many real images and many generated images through the Inception-v3 network, keep one feature vector per image, summarize each set by its mean and covariance, and measure how far apart the two summaries are. Lower is better, and 0 would mean the two summaries match. One number covers both whether images look right and whether they vary as much as real images do, which is why FID became the default yardstick for image generators.
+
+## How it works
+
+[Heusel et al.](/papers/ttur-2017) take features from Inception-v3's last pooling layer and treat each set of features as a multivariate Gaussian. Let $(m, C)$ be the mean and covariance of the generated-image features and $(m_w, C_w)$ those of the real images. FID is the squared Fréchet distance between the two Gaussians (also called the squared Wasserstein-2 distance):
+
+$$d^2\big((m,C),(m_w,C_w)\big)=\lVert m-m_w\rVert_2^2+\operatorname{Tr}\big(C+C_w-2\,(C\,C_w)^{1/2}\big).$$
+
+The first term compares the average features. The trace term compares their spread and correlations. The paper estimated the generated-image statistics from 50,000 samples. It showed that FID rises steadily as real CelebA images are corrupted by Gaussian noise, blur, black rectangles, swirls, or salt-and-pepper noise, or are mixed with ImageNet images.
+
+Several named variants are in use:
+
+- **gFID** is FID computed on a generative model's samples. On class-conditional ImageNet 256×256 it is usually computed from 50,000 samples (gFID-50K). [ADM](/papers/adm-classifier-guidance-2021) writes that comparing against arbitrary training subsets and small implementation differences both change FID, so it uses the whole training set as its reference batch and computes its own numbers in one codebase.
+- **rFID** applies the same formula to an autoencoder's reconstructions of real images. No generative model is involved, so rFID measures how much image detail the latent keeps.
+- **sFID** ([Nash et al., 2021](https://arxiv.org/abs/2103.03841)) uses intermediate spatial Inception features instead of the pooled ones. ADM describes it, following Nash et al., as better at capturing spatial structure.
+- **FD-DINOv2** ([Stein et al., 2023](https://arxiv.org/abs/2306.04675)) keeps the Fréchet distance but replaces Inception-v3 with DINOv2 ViT-L/14 features.
+- **KID** ([Bińkowski et al., 2018](https://arxiv.org/abs/1801.01401)) replaces the Gaussian fit with a squared maximum mean discrepancy under a cubic polynomial kernel, so it assumes no particular distribution.
+
+## Where it shows up
+
+FID is the headline number in most generation papers, from [DDPM](/papers/ddpm-2020) and [ADM](/papers/adm-classifier-guidance-2021) to [DiT](/papers/dit-2023) and [the representation-latent line](/lines/line-representation-latent). Latent-design papers report both variants. [VA-VAE](/papers/vavae-2025), for example, gives rFID for its tokenizer and gFID for the diffusion model trained on it, and [RAE](/papers/rae-2025) reports how gFID changes with each fix it ablates. The [comparison page](/compare) keeps the rFID and gFID tables apart because better reconstruction often fails to give better generation. [Autoguidance](/papers/autoguidance-2024) reports FD-DINOv2 next to FID. In medical imaging, [FRD](/papers/frd-2024) keeps the Fréchet distance but swaps the ImageNet features for radiomic ones. See also [the evaluation line](/lines/line-evaluation).
+
+## Trade-offs and limits
+
+- **Very low values say little.** On ImageNet 256, real validation images do not score zero, because they are compared with the training images. They score 1.78 in the [VAR](/papers/var-2024) paper and 1.68 in [a 2026 study](https://arxiv.org/abs/2604.28190). Several models now score below that, such as [RAEv2](/papers/raev2-2026) at 1.06 with guidance. The 2026 study notes that generated images can still be told apart from real ones, and takes this as a sign that FID has saturated: it no longer shows real differences in quality.
+- **Not comparable across setups.** Bińkowski et al. show that FID computed from a finite sample is a biased estimate whose expected value depends on the number of samples, and that no unbiased estimator of FID exists. KID was designed as a related distance that does have an unbiased estimator. So compare FID values only at the same sample count, reference statistics and code. gFID also depends on guidance, training budget and sampler. In [RAEv2](/papers/raev2-2026)'s guidance ablation on ImageNet 256 (DiT<sup>DH</sup>-XL, K=7), the same model scores gFID 1.65 with no guidance, 1.49 with CFG, 1.14 with AutoGuidance and 1.06 with its REPA-derived guidance.
+- **One number for two properties.** FID mixes fidelity and diversity, so it cannot say which one failed. [Precision and recall](/concepts/generative-precision-recall) separate them.
+- **Inception features.** In a large human study, Stein et al. found that the perceptual realism of diffusion models as judged by humans is not reflected in FID. One cause they identify is the reliance on Inception-v3, which is why they propose DINOv2 features. FRD makes the same argument for medical scans.
+- **Blind to the prompt.** FID never sees the text, so it cannot tell whether an image follows its prompt. Text-to-image papers add [CLIPScore](/concepts/clip-score) or [GenEval-style checks](/concepts/detector-compositional-eval).

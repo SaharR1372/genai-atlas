@@ -1,0 +1,136 @@
+id: pixeldit-2026
+type: paper
+title: 'PixelDiT: Pixel Diffusion Transformers for Image Generation'
+short: PixelDiT
+arxiv: '2511.20645'
+date: 2025-11
+venue:
+  name: CVPR
+  status: conference
+  year: 2026
+orgs:
+- NVIDIA
+- University of Rochester
+authors:
+- Yongsheng Yu
+- Wei Xiong
+- Weili Nie
+- Yichen Sheng
+- Shiqiu Liu
+- Jiebo Luo
+tier: strong-followup
+sections:
+- generation
+axes:
+  representation:
+  - pixels
+  architecture:
+  - dit
+  evaluation:
+  - fid
+  - inception-score
+  - detector-compositional-eval
+  - vqa-alignment-score
+  objective:
+  - flow-matching
+  conditioning:
+  - adaln-modulation
+lines:
+- line-pixel-space
+links:
+  code: https://github.com/NVlabs/PixelDiT
+  weights: https://huggingface.co/nvidia/PixelDiT-1300M-1024px
+  project: null
+  pdf: null
+status:
+  code: released
+  weights: released
+  verified: true
+  verified_on: '2026-12-12'
+  added_on: '2026-09-10'
+  verified_by: 'audit 2026-12-12: sonnet revised from full text, haiku re-checked'
+summary: 'PixelDiT generates images directly in pixels, without a VAE. Its transformer has two parts:
+  one works on 16x16 patches for overall content, the other refines individual pixels for texture. On
+  ImageNet 256x256 it reaches FID 1.61 with 797M parameters, ahead of the other pixel-space models
+  in the paper''s main table, such as EPG (1.81). It is also extended to text-to-image at 1024 pixels.'
+explanation: null
+abstract: 'Latent-space modeling has been the standard for Diffusion Transformers (DiTs). However, it
+  relies on a two-stage pipeline where the pretrained autoencoder introduces lossy reconstruction, leading
+  to error accumulation while hindering joint optimization. To address these issues, we propose PixelDiT,
+  a single-stage, end-to-end model that eliminates the need for the autoencoder and learns the diffusion
+  process directly in the pixel space. PixelDiT adopts a fully transformer-based architecture shaped by
+  a dual-level design: a patch-level DiT that captures global semantics and a pixel-level DiT that refines
+  texture details, enabling efficient training of a pixel-space diffusion model while preserving fine
+  details. PixelDiT achieves 1.61 FID on ImageNet 256 and 1.81 FID on ImageNet 512, surpassing existing
+  pixel generative models. We further extend PixelDiT to text-to-image generation and pretrain it at the
+  10242resolution in pixel space. It achieves 0.74 on GenEval and 83.5 on DPG-bench, approaching the best
+  latent diffusion models. Code: https://github.com/NVlabs/PixelDiT'
+explained:
+  before: 'Latent diffusion models first compress the image with an autoencoder, which saves much computation.
+    The price is lossy reconstruction, extra decoding time, and a mismatch between what the autoencoder
+    is trained for and what generation needs. That mismatch can show up as smoothed textures or shifted
+    colors.
+
+
+    Pixel-space models such as ADM, Simple Diffusion and PixNerd work without an autoencoder but face
+    a trade-off. Large patches keep attention affordable but model individual pixels poorly. Very small
+    patches keep detail, but attention must then run over very long sequences, and its cost grows quadratically
+    with their length.'
+  problem: How can one transformer, trained end to end on pixels, capture both the overall content of
+    an image and the texture of single pixels, without paying for attention over every pixel?
+  idea: Split the work between two connected transformers. One looks at coarse 16x16 patches and works
+    out the overall content cheaply. The other works on individual pixels, guided by the first, and adds
+    texture. The paper's central claim is that modeling pixels efficiently is the key to practical pixel-space
+    diffusion.
+  method: 'The patch-level part is a diffusion transformer (DiT) with ordinary attention over the 16x16
+    patches. The pixel-level part keeps one small token per pixel, only 16 numbers wide, and relies on
+    two techniques.
+
+
+    The first is pixel token compaction. Before attention, the 256 pixel tokens of a patch are compressed
+    into one token, and they are expanded again afterwards, so attention runs over patches instead of
+    pixels. The second is pixel-wise AdaLN (adaptive layer normalization). Each pixel gets its own scale,
+    shift and gate values, computed from the patch-level output, instead of sharing one set with its whole
+    patch.
+
+
+    Both parts are trained together with a flow-matching loss (rectified flow). An extra loss keeps patch-level
+    features close to those of a frozen DINOv2 encoder; it is switched off when the text-to-image model
+    is fine-tuned at 1024 pixels. That model has 1,311M parameters, reads prompts through a frozen Gemma-2
+    text encoder, and is trained on about 26M image-text pairs.'
+  evidence: 'On ImageNet 256x256, PixelDiT-XL (797M parameters, 320 epochs) reaches generation FID 1.61
+    and Inception score 292.7 with 100 sampling steps and guidance scale 2.75, applied over part of the
+    noise range. Recent pixel-space models in the same table are behind, for example EPG at 1.81. The
+    paper leaves the pixel model SiD2 (reported FID 1.38) out of this table because its size and training
+    length are unknown. The best latent model listed, RAE, reaches 1.13.
+
+
+    For text-to-image at 1024x1024 it scores GenEval 0.74, above FLUX-schnell (0.71), FLUX-dev (0.67)
+    and DALL-E 3 (0.67). Its DPG-Bench of 83.5 equals DALL-E 3 and is slightly below FLUX-dev (84.0) and
+    FLUX-schnell (84.8).
+
+
+    The two-part design matters. A patch-only baseline reaches just FID 9.84 at 80 epochs, or 8.53 with
+    two standard architecture updates. Adding the pixel part with token compaction gives 3.50 (without
+    compaction it runs out of memory), and per-pixel conditioning brings it to 2.36.'
+  limitations: 'The text-to-image model sometimes struggles with objects that are complex in both shape
+    and texture, such as human hands and intricate architecture. The paper blames limited model capacity
+    and too little high-quality training data.
+
+
+    Training that predicts velocity directly in pixels is prone to sudden loss spikes, particularly in
+    deeper models and long runs. Removing them fully without losing training efficiency remains an open
+    challenge.
+
+
+    The paper says existing pixel-space methods trail latent models for two likely reasons: pixel data
+    and its noise are more complex, and there is no mature training recipe. One forward pass of PixelDiT-XL
+    costs 311 GFLOPs (billions of operations), against 238 for DiT-XL/2. The paper calls this close to
+    latent models and substantially less than most prior pixel-space models.'
+  why_it_matters: It separates the cost of attention from the resolution at which pixels are predicted,
+    using token compaction and per-pixel conditioning. The paper argues that the lack of such an efficient
+    way to model pixels is what held back practical pixel-space diffusion. It tests only its own architecture.
+  depth: full-text
+capabilities:
+- text-to-image
+openness: open-weights

@@ -1,0 +1,55 @@
+---
+id: line-native-resolution-vlm
+title: Native-resolution vision-language models
+---
+
+## The question
+
+Many vision encoders expect a square image of a fixed size. A long receipt or a wide chart must then be squeezed, and
+small text becomes hard to read. Should the model accept each image at its own size instead?
+
+## The first idea
+
+The fixed square has a practical reason. Training is simple when all images in a batch have the same shape.
+[NaViT](https://arxiv.org/abs/2307.06304) (2023) showed that a vision transformer does not need this. It packs the
+patches of several images, each with its own size and shape, into one sequence. But NaViT only turns images into
+features. It does not answer questions about them.
+
+[Qwen2-VL](/papers/qwen2vl-2024) (2024) uses this idea in a vision-language model. Its authors say that a fixed size
+loses much of the detail in high-resolution images. In their model, a larger image simply becomes more tokens. In their
+test no single fixed number of tokens was best on every benchmark, and the flexible number was close to the best with
+fewer tokens on average.
+
+## What changed, and why
+
+**The cost.** With normal attention, every patch looks at every other patch. Twice as many patches then mean about four
+times the work, so large images became expensive. [Qwen2.5-VL](/papers/qwen25vl-2025) (2025) lowers the cost with
+attention inside small windows in most layers of the encoder. Only four layers still look at the whole image. The
+authors say that the cost now grows in line with the number of patches.
+
+**The rival.** An older answer keeps the fixed size and changes the image instead. [InternVL3](/papers/internvl3-2025)
+(2025) still uses it. It cuts each image into tiles of 448x448 pixels, so the encoder still sees a fixed size. On
+OCRBench, a test of reading text in images, its table gives InternVL3-78B 906 points and Qwen2.5-VL-72B 885. So small
+text can be read without native resolution. The two models also differ in training data and in their other parts, so
+this does not show that tiles are better.
+
+## How strong is the evidence?
+
+One smaller test is fairer. The authors of [LLaVA-UHD v3](/papers/llava-uhd-v3-2025) (November 2025) kept the encoder,
+the language model and the training data the same, and changed only how the image is cut.
+
+| Test | Native resolution | Slices of 336x336 |
+|---|---|---|
+| General benchmarks (average) | 69.6% | 67.5% |
+| Their own test of shapes and positions | 73.6% | 62.6% |
+
+The gap is much larger on the second test, which asks about shapes and where they are. A likely reason, according to the
+authors, is that slices break up the image. But native resolution needs more computation. This is why their own model
+merges tokens step by step inside the encoder. They report scores close to Qwen2-VL, with the first word of the answer
+arriving 1.9 times sooner.
+
+## What is still open
+
+**Native resolution or tiles?** Both keep small details that one small square would lose. The fair test above favors native
+resolution, but it used one language model with 7 billion parameters. Whether the result holds for larger models is not
+known.

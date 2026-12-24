@@ -1,0 +1,115 @@
+---
+import Base from "../layouts/Base.astro";
+import { papersByDate, nodeById, isMedical } from "../lib/graph";
+import { plain } from "../lib/text";
+
+const papers = papersByDate().filter((p) => !isMedical(p));
+const years = [...new Set(papers.map((p) => (p.date ?? "").slice(0, 4)))].filter(Boolean).sort();
+const ofYear = (y: string) => papers.filter((p) => (p.date ?? "").startsWith(y));
+const most = Math.max(...years.map((y) => ofYear(y).length));
+const MONTH = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const month = (p: any) => MONTH[Number((p.date ?? "").slice(5, 7)) - 1] ?? "";
+const TOPIC: Record<string, string> = { generation: "Image generation", rae: "Latent space", editing: "Editing", unified: "Unified models", vfm: "Vision encoders", vlm: "Vision-language models" };
+const topic = (p: any) => p.sections?.[0] ?? "generation";
+const topics = Object.keys(TOPIC).filter((k) => papers.some((p) => topic(p) === k));
+
+const ERA: Record<string, string> = {
+  "2013": "The variational autoencoder: an encoder and a decoder trained together, with a learned latent between them.",
+  "2015": "Diffusion is introduced: a network learns to undo gradual noising. DDPM makes it practical five years later.",
+  "2017": "Discrete latent codes: VQ-VAE pairs a learned codebook with an autoregressive model. FID appears, together with a training rule for GANs, and becomes the usual quality score.",
+  "2019": "Score-based generation: one network for all noise levels, sampled step by step.",
+  "2020": "Diffusion becomes practical (DDPM, DDIM and the view as a differential equation), and VQGAN pairs a codebook autoencoder with a transformer.",
+  "2021": "Diffusion beats GANs on ImageNet and gains guidance. Latent diffusion and masked autoencoders arrive separately; RAE brings the two ideas together only in 2025.",
+  "2022": "Latent diffusion becomes the default. Flow matching and rectified flow are proposed. Generation in CLIP space appears (unCLIP) but does not become the default. At the end of the year, DiT replaces the U-Net with a transformer.",
+  "2023": "Transformers spread to text-to-image models, and self-supervised image features become strong enough for generation to use later.",
+  "2024": "Flow matching becomes a common training objective for large text-to-image models. Autoregressive models return as strong competitors. REPA shows that aligning a generator with a vision encoder speeds up training.",
+  "2025": "The latent itself becomes the main question: align it with a vision encoder, replace it with one, or remove it and work on pixels.",
+  "2026": "Mixed latents carry both meaning and fine detail, large pixel-space models are released with open weights, and on ImageNet, one-step models trained without a teacher come close to many-step ones.",
+};
+---
+<Base title="Timeline" description="How modern image generation developed, year by year, from the first variational autoencoders to today.">
+  <h1 style="font-size:1.9rem; margin:0 0 0.6rem;">Timeline</h1>
+  <p class="measure" style="color:var(--text-muted); margin-bottom:1.5rem;">
+    The papers of this atlas in order of date, with the research lines they belong to. The order shows how long an idea can wait
+    before something makes it work: generating in a semantic space was tried in 2022
+    (<a href="/papers/unclip-2022">unCLIP</a>), stayed a side road, and became one of the most active questions three years later.{" "}
+    <a href="/medical">Medical imaging</a> is on its own page.
+  </p>
+
+  <nav class="card" aria-label="Years" style="margin-bottom:1rem;">
+    <p class="label">Papers per year in this atlas, without medical imaging</p>
+    <ol class="years">
+      {years.map((y) => <li><a href={`#y${y}`} aria-label={`${ofYear(y).length} ${ofYear(y).length === 1 ? "paper" : "papers"} in ${y}`}><span class="n">{ofYear(y).length}</span><span class="bar" style={`height:${Math.max(2, Math.round((ofYear(y).length / most) * 60))}px;`}></span><span class="y"><i>{String(y).slice(0, 2)}</i>{String(y).slice(2)}</span></a></li>)}
+    </ol>
+  </nav>
+  <div class="tools">
+    <label class="switch" hidden><input type="checkbox" id="landmarks" style="width:24px; height:24px;" /> Landmark papers only</label>
+    <ul class="key" aria-label="Colours show the main topic of a paper">
+      {topics.map((k) => <li><span class="dot" style={`background:var(--section-${k});`}></span>{TOPIC[k]}</li>)}
+    </ul>
+  </div>
+
+  {years.map((year) => (
+    <section id={`y${year}`} class="year">
+      <div class="yh">
+        <h2>{year}</h2>
+        {ERA[year] && <p class="measure">{ERA[year]}</p>}
+      </div>
+      <ul class="list">
+        {ofYear(year).map((p, i, all) => {
+          const lines = (p.data.lines ?? []).map((lid: string) => nodeById(lid)).filter(Boolean);
+          return (
+            <li class={p.data.tier === "landmark" ? "row lm" : "row"}>
+              <span class={i > 0 && month(all[i - 1]) === month(p) ? "m same" : "m"}>{month(p)}</span>
+              <div>
+                <span class="dot" style={`background:var(--section-${topic(p)});`} title={TOPIC[topic(p)]}></span>
+                <a href={`/papers/${p.id}`} style="font-weight:500;">{plain(p.data.short ?? p.label)}</a>
+                {p.data.tier === "landmark" && <span class="badge" style="margin-left:0.5rem; border-color:var(--tier-landmark); color:var(--tier-landmark);">landmark</span>}
+                {lines.length > 0 && <span class="lines">{lines.map((l: any) => l.data.name).join(" · ")}</span>}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  ))}
+
+  <style>
+    .years { list-style: none; display: flex; align-items: flex-end; gap: 0.35rem; margin: 0; padding: 0; }
+    .years li { flex: 1 1 0; min-width: 0; }
+    .years a { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 0.2rem; text-decoration: none; min-height: 44px; }
+    .years .bar { width: 100%; max-width: 46px; background: var(--link); opacity: 0.75; border-radius: 3px 3px 0 0; }
+    .years a:hover .bar { opacity: 1; }
+    .years .n { font-size: 0.72rem; color: var(--text-muted); }
+    .years .y { font-size: 0.8rem; font-family: var(--font-mono); } .years .y i { font-style: normal; }
+    .tools { display: flex; flex-wrap: wrap; gap: 0.6rem 1.8rem; align-items: center; font-size: 0.85rem; margin-bottom: 1.8rem; }
+    .switch { font-size: 0.95rem; cursor: pointer; padding: 0.4rem 0; display: inline-flex; align-items: center; gap: 0.5rem; }
+    .switch[hidden] { display: none; }
+    .key { list-style: none; display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; margin: 0; padding: 0; color: var(--text-muted); }
+    .dot { display: inline-block; width: 0.6rem; height: 0.6rem; border-radius: 50%; margin-right: 0.45rem; }
+    .year { margin-bottom: 2.5rem; scroll-margin-top: 1rem; }
+    .yh { display: flex; align-items: baseline; gap: 0.3rem 1rem; flex-wrap: wrap; border-bottom: 1px solid var(--border-strong); padding-bottom: 0.5rem; }
+    .yh h2 { font-size: 1.6rem; margin: 0; font-family: var(--font-mono); }
+    .yh p { margin: 0; color: var(--text-muted); font-size: 0.95rem; flex: 1 1 300px; }
+    .list { list-style: none; margin: 0; padding: 0; }
+    .row { display: grid; grid-template-columns: 2.6rem 1fr; gap: 0.8rem; padding: 0.45rem 0; border-bottom: 1px solid var(--border); }
+    .m { font-size: 0.85rem; color: var(--text-muted); padding-top: 0.1rem; }
+    .m.same { opacity: 0; }
+    .lines { display: block; font-size: 0.82rem; color: var(--text-muted); padding-left: 1.05rem; }
+    :global(.only-lm) .row:not(.lm) { display: none; }
+    :global(.only-lm) .m.same { opacity: 1; }
+    @media (max-width: 720px) { .years { gap: 0.15rem; } .years .y { font-size: 0.72rem; } .years .y i { font-size: 0; } .years .y i::before { content: "’"; font-size: 0.72rem; } }
+  </style>
+  <script is:inline>
+    (function () {
+      const box = document.getElementById("landmarks"), main = document.querySelector("main");
+      document.querySelector(".switch").hidden = false;
+      const apply = () => {
+        main.classList.toggle("only-lm", box.checked);
+        document.querySelectorAll("section.year").forEach((s) => { s.hidden = box.checked && !s.querySelector(".row.lm"); });
+      };
+      box.addEventListener("change", apply);
+      apply();
+    })();
+  </script>
+</Base>

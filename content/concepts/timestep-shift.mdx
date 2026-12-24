@@ -1,0 +1,41 @@
+---
+id: timestep-shift
+title: Timestep shift and logit-normal sampling
+---
+
+## The idea
+
+The same amount of noise does not destroy every image equally. Add noise to a tiny picture and it is soon unreadable. Add the same noise to a large picture, step back, and you can still see it, because neighboring pixels repeat the same information and the noise averages out. So a noise schedule tuned for small images is too gentle for large ones. The timestep shift corrects this: it moves training and sampling toward higher noise levels when the image, or its latent, is larger.
+
+## How it works
+
+Use the [flow-matching](/concepts/flow-matching) convention in which $t=0$ is clean data and $t=1$ is pure noise, so a noisy sample is $z_t=(1-t)x_0+t\,\epsilon$.
+
+**Why the size matters.** [SD3](/papers/sd3-2024) studies an image whose $n$ pixels all share one unknown value. Averaging the $n$ noisy pixels estimates that value with an error of
+
+$$\sigma(t,n)=\frac{t}{1-t}\sqrt{\frac1n}.$$
+
+With more pixels, the error at the same $t$ is smaller. To keep the difficulty the same when going from $n$ to $m$ pixels, solve $\sigma(t_n,n)=\sigma(t_m,m)$. This gives the shift:
+
+$$t_m=\frac{\alpha\,t_n}{1+(\alpha-1)\,t_n},\qquad \alpha=\sqrt{\frac{m}{n}} .$$
+
+For $\alpha>1$ every timestep moves toward noise. With $\alpha=3$, the middle point $t_n=0.5$ becomes $t_m=0.75$. In terms of the log signal-to-noise ratio, the whole schedule moves down by $2\log\alpha$.
+
+**Logit-normal sampling.** During training the timestep is drawn at random, and it does not have to be uniform. SD3 draws a Gaussian number and squashes it into $(0,1)$:
+
+$$u\sim\mathcal N(\mu,s^2),\qquad t=\frac{1}{1+e^{-u}} .$$
+
+This puts more training on middle noise levels, where the prediction is hard, and less on the two ends. The two ideas are linked. Applying a shift $\alpha$ to a logit-normal with $\mu=0$ is the same as setting $\mu=\log\alpha$, as the [FLUX.1 Kontext](/papers/kontext-2025) appendix shows.
+
+## Where it shows up
+
+- [Simple diffusion](/papers/simple-diffusion-2023) used the idea first for pixel-space models. It lowers the signal-to-noise ratio at resolution $d\times d$ by the factor $(64/d)^2$ relative to a 64x64 schedule. On ImageNet 256x256 this improved [FID](/concepts/fid) from 7.65 to 3.94. Shifting to a 32x32 schedule instead gave 3.76.
+- [SD3](/papers/sd3-2024) trains and samples with $\alpha=3$ at 1024x1024. In its large comparison, logit-normal sampling with $\mu=0,\ s=1$ had the best average rank.
+- [RAE](/papers/rae-2025) counts channels as well as positions, because its [semantic latent](/concepts/semantic-latent) has 768 channels per token. The shift improved gFID from 23.08 to 4.81.
+
+## Trade-offs and limits
+
+- **The formula is a starting point.** Real images are not constant, as the SD3 authors note, so they did not simply apply it. They chose $\alpha=3$ after a human preference study at 1024x1024. Raters clearly preferred shifts above 1.5, and saw smaller differences among larger values.
+- **It does not transfer automatically.** [FlatDINO](/papers/flatdino-2026) reports that RAE's shift did not carry over to its compressed latent, and uses a fixed shift instead.
+- **It interacts with guidance.** Simple diffusion found that shifted schedules tolerate only a little [guidance](/concepts/cfg).
+- **It is one of several controls.** The shift, the timestep distribution and the loss weight all decide which noise levels get the most training. With its sigmoid loss weight, [Simpler Diffusion](/papers/sid2-2024) finds that the choice of schedule matters much less. See [noise schedule design](/concepts/noise-schedule-design).

@@ -1,0 +1,152 @@
+id: repr-moe-2026
+type: paper
+title: Scaling Mixture-of-Experts Image Generators with Better Representations
+short: Repr-MoE
+arxiv: '2611.41781'
+date: 2026-11
+venue:
+  name: arXiv
+  status: preprint
+orgs:
+- NVIDIA
+- University of Toronto
+authors:
+- Junchen Liu
+- Wei Xiong
+- Ruofan Liang
+- Xuanchi Ren
+- Zian Wang
+- Yifan Lu
+- Sanja Fidler
+- Jialiang Wang
+- Shalini De Mello
+- Haithem Turki
+tier: emerging
+sections:
+- generation
+- rae
+axes:
+  representation:
+  - pixels
+  - semantic-latent
+  - vae-latent
+  objective:
+  - flow-matching
+  architecture:
+  - dit
+  training-signal:
+  - representation-alignment
+  evaluation:
+  - fid
+  - detector-compositional-eval
+  - vqa-alignment-score
+lines:
+- line-aligned-vae-latent
+- line-diffusion-backbones
+- line-pixel-space
+- line-representation-latent
+links:
+  code: null
+  weights: null
+  project: https://research.nvidia.com/labs/amri/projects/repr-moe/
+  pdf: https://arxiv.org/pdf/2611.41781
+status:
+  code: none
+  weights: none
+  verified: true
+  verified_on: '2026-12-18'
+  added_on: '2026-12-18'
+  verified_by: pipeline (Claude sonnet drafted, Claude opus checked (GPT unavailable))
+summary: Sparse mixture-of-experts image generators stop improving as more experts are added while the number
+  used at once stays fixed. Repr-MoE shows that, in its experiments, guiding them with features from a pretrained
+  vision encoder removes this plateau. On ImageNet 256x256 it reaches FID 1.32 without guidance after 80 epochs,
+  against 1.65 for the dense RAEv2 model.
+explanation: null
+explained:
+  before: Language models scale with sparse MoE, activating 3–10% of parameters per token, while most
+    visual generators stayed dense. Prior image and video MoEs reported diminishing returns from extra
+    experts and smaller compute savings. Representation alignment (REPA) and semantic latents (RAE and
+    others) were known to speed up dense diffusion transformers; almost all of that work targeted dense
+    models. The paper cites MEPA, which pairs alignment with a visual autoregressive MoE at one expert
+    count. It also cites Tong et al., who find diffusion loss keeps improving with experts on RAE latents
+    but saturates on VAE latents. ProMoE and SplitMoE guide the router semantically, but from denoiser
+    or VAE features rather than a pretrained vision encoder, and at most 100 experts.
+  problem: At a fixed number of activated experts, adding experts to a diffusion MoE helps up to a point
+    and then stops. The paper calls this plateau the Sparsity Ceiling, and in its experiments it sets
+    in while the models still activate 13–31% of their parameters. Routing collapse does not explain it,
+    so the question is why extra experts stop paying off under a standard top-K router.
+  idea: Denoising or reconstruction alone teaches weak features, so the router has little to split on.
+    Grounding the generator in pretrained semantic features lets experts specialize, and more experts
+    keep paying off under plain top-K routing. The paper rules out the obvious alternative, routing collapse,
+    because experts stay well utilized.
+  method: The denoiser is a flow-matching transformer. In MoE blocks, the dense FFN is replaced by a multi-head
+    latent MoE layer, and the REPA-aligned block is always an MoE block. A projection maps each token
+    into a latent space and splits it into heads. Each head routes to its top-K of its own narrow experts,
+    and a shared expert is added. Load is balanced by a per-expert bias set by Quantile Balancing (a bias
+    term that evens out expert load) with no auxiliary loss. Grounding comes by one of two routes. Route
+    one adds a cosine REPA loss aligning one MoE block's hidden states to a frozen encoder's patch features
+    (DINOv2 by default). Route two generates in a semantic latent with no alignment loss. The options
+    are the FLUX.2 VAE, REPA-E (a VAE trained with a semantic objective), RAE (frozen-encoder features
+    as latents with a trained decoder), or RAEv2 (an improved RAE baseline). Training uses MuonH (hyperball
+    Muon, which fixes weight and update norms) on attention, FFN and expert matrices, and AdamW on the
+    router and most other parameters. Controlled studies on ImageNet use PixelDiT-B/16 (a base-size pixel-space
+    diffusion transformer with 16-pixel patches) and SiT-B/2 (a base-size diffusion transformer with patch
+    size 2) on FLUX.1 VAE latents. For text-to-image they use MiniT2I (a minimalist baseline) in pixel
+    space on CC12M (the Conceptual 12M image-text dataset). The ImageNet pixel system is built on PixelDiT-XL,
+    with 854M activated and 6.80B total parameters. The text-to-image system is an XL MiniT2I-based MoE
+    with 512 experts per head (12 heads, 7 routed experts plus 1 shared per token), activating 1.1B of
+    11.2B parameters. It is pre-trained on an internal dataset at 256², 512² and 1024², and REPA is applied
+    only in the 256² stage.
+  evidence: 'Grounding in pretrained features lets more experts keep helping. Without it, going from 256 to
+    1024 experts changes unguided FID by under 1%. With alignment to a frozen encoder (REPA), the same change
+    lowers FID by 6.6% to 22.7% across seven encoders; with semantic latents such as RAE, by 7% to 12%.
+
+
+    The final ImageNet model activates 816M of 9.18B parameters and reaches FID 1.32 without and 0.98 with guidance
+    after 80 epochs, against 1.65 and 1.06 for dense RAEv2. The pixel-space version reaches, with guidance,
+    1.44 after 320 epochs, against 1.61 for PixelDiT-XL.
+
+
+    The text-to-image model (1.1B active of 11.2B) scores GenEval 0.91 at 512 px and 0.93 at 1024 px, the highest
+    among pixel-space models in the comparison. Some baseline numbers come from other papers, and training setups
+    differ.
+
+
+    At matched quality, dense models are estimated to need 1.86 to 1.99 times the computation per network pass
+    (ImageNet) and 3.4 times the training compute (text-to-image), the latter partly by extrapolation.
+
+
+    Repeated runs differ by 1 to 1.5% in FID, so small gaps in the small-model studies are within noise.'
+  limitations: 'The largest models activate only about 1.1B parameters, and the paper leaves open whether
+    the plateau and the fix hold at larger scales. With the MAE-L encoder the gain is smallest and pixel-space
+    FID stalls beyond 512 experts; the paper only guesses this is because its features are less semantic.
+    The router grows with the number of experts, adding up to 43% of active parameters at 1024 experts
+    in small models.
+
+
+    Our reading: that weak representations cause the plateau is argued from measures of expert specialization
+    and from the alignment experiments, not proven.'
+  why_it_matters: 'Our reading: in the paper''s settings, sparse scaling of image generators needs semantic
+    grounding: with a strong pretrained representation (alignment loss or semantic latent), adding experts keeps
+    paying off. Later sparse generators can be compared with their dense counterparts in the same way, for example
+    FID 1.32 against 1.65 for RAEv2.'
+  depth: full-text
+abstract: 'Sparse mixture-of-experts (MoE) architectures let language models grow to trillions of parameters
+  while activating only 3-10% of them per token. Visual generators have not followed: most state-of-the-art
+  models remain dense, and when experts are added while each token activates the same number of them,
+  the gains eventually plateau. We call this the Sparsity Ceiling. The experts remain utilized, so routing
+  collapse does not explain this plateau; instead, we argue that it stems from the semantically weak representations
+  learned from reconstruction or denoising alone, which leave the experts little to specialize on. We
+  introduce Repr-MoE, which grounds the generator in pretrained visual knowledge, either by aligning the
+  denoiser''s intermediate features with a frozen vision encoder or by generating in a semantic latent
+  space, while retaining standard top-K routing. With stronger representations, Repr-MoE breaks the Sparsity
+  Ceiling: on ImageNet 256x256, increasing the expert count from 256 to 1024 reduces unguided FID by up
+  to 23%. Paired with multi-head latent experts and the MuonH optimizer, Repr-MoEs match the guided FID
+  of dense models with about half the per-image FLOPs, reach the final FIDs of PixelDiT and RAE in 4.1x
+  fewer epochs, and achieve state-of-the-art FIDs of 1.32 without guidance and 0.98 with guidance after
+  80 epochs. In text-to-image generation, a pixel-space Repr-MoE that activates only 10% of its 11.2B
+  parameters outperforms strong pixel-space baselines on GenEval, DPG and Qwen-Image-Bench (QBench) at
+  both 512 and 1024 resolution, and is comparable on GenEval and QBench to latent-space models that activate
+  2-18x as many parameters.'
+capabilities:
+- text-to-image

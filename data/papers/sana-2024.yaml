@@ -1,0 +1,137 @@
+id: sana-2024
+type: paper
+title: 'SANA: Efficient High-Resolution Image Synthesis with Linear Diffusion Transformers'
+short: SANA
+arxiv: '2410.10629'
+date: 2024-10
+venue:
+  name: ICLR
+  status: conference
+  year: 2025
+orgs:
+- NVIDIA
+- MIT
+- Tsinghua University
+authors:
+- Enze Xie
+- Junsong Chen
+- Junyu Chen
+- Han Cai
+- Haotian Tang
+- Yujun Lin
+- Zhekai Zhang
+- Muyang Li
+- Ligeng Zhu
+- Yao Lu
+- Song Han
+tier: strong-followup
+sections:
+- generation
+lines:
+- line-diffusion-backbones
+- line-vae-latent
+axes:
+  representation:
+  - deep-compression-latent
+  architecture:
+  - dit
+  objective:
+  - flow-matching
+  conditioning:
+  - cross-attention
+  evaluation:
+  - fid
+  - clip-score
+  - detector-compositional-eval
+links:
+  code: https://github.com/NVlabs/Sana
+  weights: https://huggingface.co/Efficient-Large-Model/Sana_1600M_1024px
+  project: null
+  pdf: https://arxiv.org/pdf/2410.10629
+status:
+  code: released
+  weights: released
+  verified: true
+  verified_on: '2026-12-23'
+  added_on: '2026-12-23'
+  verified_by: pipeline (Claude sonnet drafted, GPT via Codex checked)
+summary: SANA generates images up to 4096x4096 using an autoencoder that shrinks each image side 32x, a diffusion
+  transformer with linear-cost self-attention, and a small language model (Gemma) as text encoder. At 1024px,
+  the paper reports that its 0.6B-parameter version has 39.5x the measured throughput of FLUX-dev, a 12B text-to-image
+  model.
+explanation: null
+explained:
+  before: Mainstream latent diffusion models such as PixArt, SD3 (Stable Diffusion 3) and Flux used autoencoders
+    that shrink each image side by 8x, and their transformers then grouped the result into 2x2 patches.
+    Text-to-image models were also growing, up to 12B parameters for Flux and 24B for Playground v3, and
+    most still encoded prompts with CLIP or T5.
+  problem: Self-attention cost grows quadratically with the number of tokens, which is costly at high
+    resolution. Together with growing model size, this makes training and inference expensive and puts
+    such models out of reach for many users. The paper asks whether a high-quality, high-resolution generator
+    can also run very fast on both cloud and edge devices.
+  idea: Compress each image side 32-fold in the autoencoder, so the diffusion transformer handles far
+    fewer tokens and can focus on denoising. Then make the transformer's self-attention cost grow linearly,
+    not quadratically, with the number of tokens.
+  method: The 32x autoencoder, called F32C32, is trained in multiple stages, including finetuning on 1024px
+    images. The model comes in two sizes, Sana-0.6B (590M parameters) and Sana-1.6B. In both, linear attention
+    replaces all self-attention. The usual feed-forward block is replaced by Mix-FFN, which adds a 3x3
+    depth-wise convolution to capture local information, and the base design has no positional embeddings.
+    The text encoder is Gemma-2, a decoder-only language model. Its features are passed through a normalization
+    layer to address training instability, where the loss frequently became NaN. They are also multiplied
+    by a small learnable scale, which further speeds convergence. A complex human instruction, designed
+    using the language model's in-context learning, is added to the user prompt. Training uses rectified
+    flow and starts at 512px before moving to higher resolutions. Four vision-language models caption
+    each image, and captions with higher CLIP scores are sampled more often. For sampling, the authors
+    adapt the DPM-Solver++ solver to rectified flow and call it Flow-DPM-Solver, which converges in 14
+    to 20 steps against 28 to 50 for a Flow-Euler sampler. Custom GPU kernels and, for on-device use,
+    8-bit quantization add speed.
+  evidence: 'Speeds at 1024px are measured on an A100 GPU, with throughput at batch size 16 and latency
+    at batch size 1. In the paper''s main comparison table, Sana-0.6B generates 1.7 samples per second
+    against 0.04 for FLUX-dev, reported as a 39.5x speedup. On MJHQ-30K, a set of 30,000 Midjourney images,
+    its FID is 5.81 against 10.15 (lower is better). Its CLIP score is 28.36 against 27.47 (higher is
+    better). It trails slightly on two text-alignment benchmarks: GenEval, 0.64 against 0.67, and DPG-Bench,
+    83.6 against 84.0. Sana-1.6B reaches 23.3x FLUX-dev''s throughput, with 0.66 on GenEval and 84.8 on
+    DPG-Bench. At 4096px, Sana-0.6B has 104x the throughput of FLUX-dev and takes 9.6 s per image.
+
+
+    In the 1024px block ablation on the 8x autoencoder, linear attention, Mix-FFN and kernel fusion together
+    cut latency only from 2250 ms to 2139 ms. With the 32x autoencoder and fusion it falls to 748 ms,
+    so most of the speedup at this resolution comes with the autoencoder change. A separate appendix ablation
+    trains each variant for 52K iterations. In its 8x-autoencoder rows, run at 256px, linear attention
+    alone worsens FID from 18.7 to 21.5, and adding Mix-FFN recovers it to 18.9. The complex instruction
+    raises GenEval from 0.455 to 0.477 at 52K training steps.
+
+
+    On a laptop GPU, quantization cuts 1024px latency from 0.88 s to 0.37 s. CLIP score on MJHQ-30K goes
+    from 28.5 to 28.3, and ImageReward, a human-preference score measured on the first 1,000 images, goes
+    from 1.03 to 0.96.'
+  limitations: 'The authors say they cannot fully guarantee the safety and controllability of generated
+    images, and that text rendering, faces and hands remain challenging in complex cases.
+
+
+    Our reading: some results also mark limits. The 32x autoencoder reconstructs less accurately than
+    SDXL''s 8x one (PSNR 29.29 against 31.41, where higher is better; reconstruction FID 0.34 against
+    0.31, where lower is better). At 1024px, FLUX-schnell, a faster Flux variant, scores higher on GenEval
+    (0.71) than either Sana model (0.64 and 0.66). The base design has no position encoding, but it returns
+    for 2K finetuning and 4K, so the evidence for doing without it may not extend to those resolutions.'
+  why_it_matters: 'Our reading: SANA is a clear test of pushing compression into the autoencoder instead
+    of the transformer''s patch size. Its ablations help show how much speed comes from the autoencoder
+    and how much from the backbone. Its text-feature normalization is a practical fix to try when
+    conditioning a diffusion model on a decoder-only language model.'
+  depth: full-text
+abstract: 'We introduce Sana, a text-to-image framework that can efficiently generate images up to 4096×4096 resolution.
+  Sana can synthesize high-resolution, high-quality images with strong text-image alignment at a remarkably fast
+  speed, deployable on laptop GPU. Core designs include: (1) Deep compression autoencoder: unlike traditional
+  AEs, which compress images only 8×, we trained an AE that can compress images 32×, effectively reducing the
+  number of latent tokens. (2) Linear DiT: we replace all vanilla attention in DiT with linear attention, which
+  is more efficient at high resolutions without sacrificing quality. (3) Decoder-only text encoder: we replaced
+  T5 with modern decoder-only small LLM as the text encoder and designed complex human instruction with in-context
+  learning to enhance the image-text alignment. (4) Efficient training and sampling: we propose Flow-DPM-Solver
+  to reduce sampling steps, with efficient caption labeling and selection to accelerate convergence. As a result,
+  Sana-0.6B is very competitive with modern giant diffusion model (e.g. Flux-12B), being 20 times smaller and
+  100+ times faster in measured throughput. Moreover, Sana-0.6B can be deployed on a 16GB laptop GPU, taking less
+  than 1 second to generate a 1024×1024 resolution image. Sana enables content creation at low cost. Code and
+  model will be publicly released.'
+capabilities:
+- text-to-image
+openness: open-weights

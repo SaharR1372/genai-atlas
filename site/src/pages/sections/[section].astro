@@ -1,0 +1,296 @@
+---
+import Base from "../../layouts/Base.astro";
+import Status from "../../components/Status.astro";
+import { TIER_GROUP, brief } from "../../lib/text";
+import { allLines, allNodes, allProblems, isMedical, nodeById, problemHref } from "../../lib/graph";
+
+export function getStaticPaths() {
+  const sections = [
+    {
+      section: "generation",
+      name: "Image generation",
+      lede: "How an image gets made from noise or from tokens: the objectives, backbones, and latent spaces that produce a picture from a prompt.",
+      question: "What space do you generate in, and what do you train the model to predict?",
+      now: "Most large open text-to-image models in this atlas train a transformer with flow matching inside a VAE latent. Three parts of that recipe are being questioned: whether the latent should carry meaning, whether a latent is needed at all, and whether many sampling steps are needed.",
+    },
+    {
+      section: "rae",
+      name: "Latent space",
+      lede: "The question of what the generative latent should be. Reconstruction codes, foundation-model features, hybrids of the two, or nothing at all.",
+      question: "Should the latent be learned for reconstruction, inherited from a pretrained encoder, or skipped entirely?",
+      now: "Aligning a VAE or a generator to a pretrained encoder has strong support: several papers report much faster training. Generating directly in the encoder's features also works, but fine detail is still a weak point. Transformers that work on pixels now come close to latent models, and in some tests beat them, without any latent.",
+    },
+    {
+      section: "editing",
+      name: "Image editing",
+      lede: "Changing an existing image rather than making a new one, which imposes a constraint generation never faces: everything you did not ask to change must stay exactly as it was.",
+      question: "Where does the edit happen, and what guarantees the rest of the image survives it?",
+      now: "The main approach today puts the source image into the model's own token sequence. No method here guarantees that untouched regions stay exactly the same. Many recent benchmarks use a multimodal language model as the judge, so their scores also carry that judge's biases.",
+    },
+    {
+      section: "unified",
+      name: "Unified understanding and generation",
+      lede: "One model that both interprets images and produces them. What is actually shared varies enormously between systems, so the label alone tells you little.",
+      question: "What is genuinely unified: the tokenizer, the backbone, the parameters, or only the training loop?",
+      now: "Systems share very different amounts. Some use one token vocabulary for everything, some keep separate experts or encoders, and some connect a frozen language model to a diffusion decoder. No single design has won, and few benchmarks test understanding and generation together.",
+    },
+    {
+      section: "vfm",
+      name: "Vision encoders",
+      lede: "The pretrained encoders that generative models increasingly depend on, either as an alignment target or as the generative latent itself.",
+      question: "What makes a representation good enough to generate inside?",
+      now: "Two kinds of encoder are used most: self-supervised (DINOv2, DINOv3) and trained with captions (SigLIP 2). DINOv2 did best in the encoder tests of REPA and RAE, while Scale-RAE chose SigLIP 2 for text-to-image. There is no agreed answer to which makes the better generator.",
+    },
+    {
+      section: "vlm",
+      name: "Vision-language models",
+      lede: "Covered only where it bears on generation: as text encoders, as instruction parsers for editing, and as the understanding half of unified models.",
+      question: "How does language understanding reach the generator?",
+      now: "The common design connects a pretrained vision encoder to a language model through a small trained projection. Recent models also read images at their own resolution, and Qwen3-VL takes features from several encoder layers. Image generators now use these models to read the prompt, as Qwen-Image does with Qwen2.5-VL.",
+    },
+  ];
+  return sections.map((s) => ({ params: { section: s.section }, props: s }));
+}
+
+// Reading order: each topic's lines grouped into stages, earliest prerequisite first.
+// A line in the topic but in no stage is still listed, under "Also in this topic".
+// A stage may also start with single papers or concepts that prepare the reader for its lines.
+type Stage = { title: string; intro: string; lines: string[]; starts?: { id: string; why: string }[] };
+// paths: the main learning path first. first: the lines a newcomer should read before the rest.
+const GUIDE: Record<string, { paths: string[]; transition?: string; first?: string[]; stages: Stage[] }> = {
+  generation: {
+    paths: ["start-here-foundations", "text-to-image-recipe", "fast-sampling", "tokens-and-autoregression", "control-and-personalization", "evaluating-image-generation"],
+    transition: "text-conditioning-evolution",
+    first: ["line-denoising-diffusion", "line-flow-matching", "line-diffusion-backbones", "line-vae-latent", "line-guidance-sampling"],
+    stages: [
+      { title: "1 · The objective: what the network learns to do", intro: "Start with denoising diffusion, then flow matching. Normalizing flows and transition matching are alternatives you can skip at first.",
+        lines: ["line-denoising-diffusion", "line-flow-matching", "line-normalizing-flows", "line-transition-matching"] },
+      { title: "2 · The network inside the denoiser", intro: "From convolutional U-Nets to plain transformers over patches.",
+        lines: ["line-diffusion-backbones"] },
+      { title: "3 · The space it generates in", intro: "Ordered from pixels, through a latent made for reconstruction, to a pretrained encoder's features.",
+        lines: ["line-cascaded-pixel", "line-pixel-space", "line-vae-latent", "line-aligned-vae-latent", "line-latent-hybrid", "line-representation-latent"] },
+      { title: "4 · Tokens instead of noise", intro: "The autoregressive family: generate an image the way a language model generates text.",
+        lines: ["line-discrete-tokens", "line-continuous-tokens"] },
+      { title: "5 · Sampling: guidance and speed", intro: "Steering samples toward the prompt, and cutting the number of steps: first by distilling a trained model, then by training for few steps from the start.",
+        lines: ["line-guidance-sampling", "line-distillation", "line-one-step-objectives"] },
+      { title: "6 · Control, personalization and alignment", intro: "Steering a trained model with more than a prompt, teaching it new subjects, and fine-tuning it toward what people prefer.",
+        lines: ["line-adapter-conditioning", "line-personalization", "line-rl-alignment", "line-agentic-generation"] },
+      { title: "7 · Measuring it", intro: "Whether the scores track what they claim.", lines: ["line-evaluation"] },
+    ],
+  },
+  rae: {
+    paths: ["dit-to-rae-in-12-steps", "vision-encoders"],
+    transition: "pixels-to-representation-latents",
+    stages: [
+      { title: "1 · The encoders being borrowed", intro: "Self-supervised and caption-trained features that the methods below align to or generate inside.", lines: ["line-self-distillation", "line-contrastive-language"] },
+      { title: "2 · How much meaning the latent carries", intro: "From a latent made only for reconstruction, to one nudged toward meaning, to hybrids, to a frozen encoder's features. Pixel space is the contrast: no latent at all.",
+        lines: ["line-vae-latent", "line-aligned-vae-latent", "line-latent-hybrid", "line-representation-latent", "line-pixel-space"] },
+      { title: "3 · Editing in that space", intro: "The newest question: does a semantic latent help editing too?", lines: ["line-editing-representation-latent"] },
+    ],
+  },
+  editing: {
+    paths: ["image-editing", "control-and-personalization"],
+    stages: [
+      { title: "1 · Training-free: change how the model samples", intro: "Take a model trained only for generation and edit with it. First recover the noise behind a real image (inversion); then intervene in attention and features while regenerating.",
+        lines: ["line-editing-inversion", "line-editing-attention"],
+        starts: [{ id: "inversion", why: "The step most of these methods need first: find the noise that makes the model rebuild your photo." }] },
+      { title: "2 · Trained editors and control adapters", intro: "Train a model specifically to follow edit instructions, or add a side network that injects a control signal into a frozen model.",
+        lines: ["line-editing-vae-latent", "line-adapter-conditioning"],
+        starts: [{ id: "instruction-based-editing", why: "The task these editors are trained for: change an image from a plain written order." }] },
+      { title: "3 · Editing inside one model's sequence", intro: "Put the reference image into the model's own token sequence and let attention do the work, up to general multimodal models for which editing is one task among many.",
+        lines: ["line-in-context-editing", "line-editing-unified"] },
+      { title: "4 · The frontier", intro: "Editing inside a foundation model's feature space.", lines: ["line-editing-representation-latent"] },
+      { title: "5 · Measuring and improving edits", intro: "Benchmarks that check whether edits do what was asked and leave the rest alone, and reward-based fine-tuning.",
+        lines: ["line-evaluation", "line-rl-alignment"] },
+    ],
+  },
+  unified: {
+    paths: ["unified-models", "tokens-and-autoregression"],
+    transition: "text-conditioning-evolution",
+    stages: [
+      { title: "1 · How much is shared", intro: "Start here. This line sorts systems by what they really share.", lines: ["line-unified-models"] },
+      { title: "2 · The image side", intro: "How images become tokens that one network can predict, as continuous vectors or as entries of a fixed codebook.",
+        lines: ["line-continuous-tokens", "line-discrete-tokens"] },
+      { title: "3 · Editing as one task", intro: "What a unified model can do with an image it has just read.", lines: ["line-editing-unified"] },
+      { title: "4 · Measuring it", intro: "Tests for understanding and generation, and what they miss.", lines: ["line-evaluation"] },
+    ],
+  },
+  vfm: {
+    paths: ["vision-encoders"],
+    stages: [
+      { title: "1 · The backbone they share", intro: "Start with the network the encoders below are built on.",
+        lines: [], starts: [{ id: "vision-transformer-vit-2020", why: "ViT cuts an image into patches and runs a plain transformer over them. DINO, DINOv2, MAE and SigLIP in this topic train ViT encoders, and CLIP offers ViT image encoders alongside ResNets." }] },
+      { title: "2 · How visual features are learned", intro: "Align images to captions, match a slowly updated teacher, predict hidden parts of the image (MAE, I-JEPA), or distil several models into one.",
+        lines: ["line-contrastive-language", "line-self-distillation", "line-agglomerative"],
+        starts: [{ id: "mae-2021", why: "MAE hides most of an image and trains the encoder by predicting the missing pixels. It needs no captions and no teacher network." }] },
+    ],
+  },
+  vlm: {
+    paths: ["vision-encoders", "unified-models"],
+    transition: "text-conditioning-evolution",
+    stages: [
+      { title: "How vision reaches a language model", intro: "The encoder comes first; then three ways to connect it to the language model.",
+        lines: ["line-contrastive-language", "line-cross-attention-vlm", "line-encoder-projector", "line-native-resolution-vlm"],
+        starts: [{ id: "vlm-visual-connector", why: "The small network between the image encoder and the language model. The lines below differ mainly in this part." }] },
+    ],
+  },
+};
+
+const { section, name, lede, question, now } = Astro.props;
+
+const lines = allLines().filter((l) => (l.sections ?? []).includes(section));
+const generalLines = allLines().filter((l) => !isMedical(l));
+const hasMedical = lines.some(isMedical);
+const guide = GUIDE[section] ?? { paths: [], stages: [] };
+const stages = guide.stages
+  .map((s) => ({
+    ...s,
+    nodes: s.lines.map((id) => generalLines.find((l) => l.id === id)).filter(Boolean) as typeof lines,
+    starts: (s.starts ?? []).map((p) => ({ ...p, node: nodeById(p.id) })).filter((p) => p.node),
+  }))
+  .filter((s) => s.nodes.length > 0 || s.starts.length > 0);
+const staged = new Set(stages.flatMap((s) => s.nodes.map((l) => l.id)));
+const unstaged = lines.filter((l) => !staged.has(l.id) && !isMedical(l));
+const [guidePath, ...morePaths] = guide.paths.map((id) => nodeById(id)).filter((p) => p !== undefined);
+const transition = guide.transition ? nodeById(guide.transition) : undefined;
+const firstLines = (guide.first ?? []).map((id) => nodeById(id)).filter((l) => l !== undefined);
+const papers = allNodes()
+  .filter((n) => n.nodeType === "papers" && (n.sections ?? []).includes(section))
+  .sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""));
+const problems = allProblems().filter((p) => (p.sections ?? []).includes(section));
+
+const TIER_ORDER = ["landmark", "core", "strong-followup", "emerging", "watchlist"];
+const byTier = TIER_ORDER.map((t) => ({
+  tier: t,
+  papers: papers.filter((p) => p.tier === t),
+})).filter((g) => g.papers.length > 0);
+---
+<Base title={name} description={lede} accent={section}>
+  <p class="badge" style="margin-bottom:0.75rem;">Topic</p>
+  <h1 style={`font-size:2rem; margin:0 0 0.6rem; color:var(--section-${section});`}>{name}</h1>
+  <p class="measure" style="font-size:1.08rem; margin:0 0 0.5rem;">{lede}</p>
+  <p class="measure" style="color:var(--text-muted); margin:0 0 1rem;">
+    <strong>The question behind it:</strong> {question}
+  </p>
+  <div class="card section-border" style={`--section-color: var(--section-${section}); margin:0 0 2rem;`}>
+    <h2 class="card-title">Where it stands now</h2>
+    <p class="measure" style="margin:0;">{now}</p>
+  </div>
+
+  {papers.length === 0 ? (
+    <div class="card">
+      <p style="margin:0;">
+        Nothing in the atlas covers this topic yet.
+      </p>
+    </div>
+  ) : (
+    <>
+      {guidePath && (
+        <a class="card" href={`/paths/${guidePath.id}`} style="display:block; margin-bottom:0.75rem;">
+          <span class="badge" style="margin-right:0.5rem;">Learning path</span>
+          <strong>{guidePath.data.title}</strong>
+          <span style="color:var(--text-muted);"> · a guided reading order through this topic &rarr;</span>
+        </a>
+      )}
+      {(morePaths.length > 0 || transition) && (
+        <ul style="margin:0 0 2rem; padding-left:1.2rem; font-size:0.93rem;">
+          {morePaths.length > 0 && (
+            <li>More paths: {morePaths.map((p, i) => <>{i > 0 && " · "}<a href={`/paths/${p.id}`}>{p.data.title}</a></>)}</li>
+          )}
+          {transition && <li>How the field changed: <a href={`/transitions/${transition.id}`}>{transition.data.title}</a></li>}
+        </ul>
+      )}
+
+      {lines.length > 0 && (
+        <section style="margin-bottom:3rem;">
+          <h2 class="sec-h">Research lines, in reading order</h2>
+          <p class="measure" style="margin:0 0 1.5rem; color:var(--text-muted);">
+            Each line follows one idea from its origin to what is still open.
+            {firstLines.length > 0 ? (
+              <>{" "}New here? Read these first: {firstLines.map((l, i) => <>{i > 0 && ", "}<a href={`/lines/${l.id}`}>{l.data.name}</a></>)}. The rest is reference.</>
+            ) : " Read the stages in order."}
+          </p>
+          {[...stages, ...(unstaged.length ? [{ title: "Also in this topic", intro: "", nodes: unstaged, starts: [] as any[] }] : [])].map((st) => (
+            <div style="margin-bottom:2rem;">
+              <h3 class="sub-h">{st.title}</h3>
+              {st.intro && <p class="measure" style="margin:0 0 0.8rem; font-size:0.93rem; color:var(--text-muted);">{st.intro}</p>}
+              <div style="display:flex; flex-direction:column; gap:0.75rem;">
+                {st.starts.map((p) => (
+                  <a class="card section-border" style={`--section-color: var(--section-${section}); display:block; padding:0.8rem 1rem;`} href={`/${p.node!.nodeType}/${p.id}`}>
+                    <div style="display:flex; align-items:baseline; gap:0.6rem; flex-wrap:wrap; margin-bottom:0.3rem;">
+                      <h4 style="font-size:1.02rem; margin:0;">{p.node!.data.short ?? p.node!.data.name ?? p.node!.label}</h4>
+                      <span class="badge">{p.node!.nodeType === "papers" ? "Paper" : "Concept"}</span>
+                      {p.node!.date && <span style="font-size:0.78rem; color:var(--text-muted);">{p.node!.date}</span>}
+                    </div>
+                    <p style="margin:0; font-size:0.93rem;">{p.why}</p>
+                  </a>
+                ))}
+                {st.nodes.map((l) => (
+                  <a class="card section-border" style={`--section-color: var(--section-${section}); display:block; padding:0.8rem 1rem;`} href={`/lines/${l.id}`}>
+                    <div style="display:flex; align-items:baseline; gap:0.6rem; flex-wrap:wrap; margin-bottom:0.3rem;">
+                      <h4 style="font-size:1.02rem; margin:0;">{l.data.name}</h4>
+                      <Status status={l.data.status} />
+                      <span style="font-size:0.78rem; color:var(--text-muted);">since {l.data.since}</span>
+                    </div>
+                    <p style="margin:0; font-size:0.93rem;">{l.data.one_line}</p>
+                  </a>
+                ))}
+              </div>
+            </div>
+          ))}
+          {hasMedical && (
+            <p class="measure" style="margin:0; font-size:0.93rem;">
+              The same idea is also used for clinical images. <a href="/medical">Medical imaging has its own page</a>.
+            </p>
+          )}
+        </section>
+      )}
+
+      <section style="margin-bottom:3rem;">
+        <h2 class="sec-h">Papers ({papers.length})</h2>
+        {byTier.map(({ tier, papers: group }) => (
+          <details class="tier" open={["landmark", "core"].includes(tier)} style="margin-bottom:1.25rem;">
+            <summary><h3 class="sub-h">
+              {TIER_GROUP[tier]} ({group.length})
+            </h3></summary>
+            <div style="display:flex; flex-direction:column; gap:0.75rem;">
+              {group.map((p) => (
+                <div style="border-left:2px solid var(--border); padding-left:1rem;">
+                  <p style="margin:0 0 0.15rem;">
+                    <a href={`/papers/${p.id}`} style="font-weight:500;">{p.data.short ?? p.label}</a>
+                    <span style="color:var(--text-muted); font-size:0.85rem;"> · {p.date}</span>
+                    {(p.data.lines ?? []).map((lid: string) => {
+                      const l = nodeById(lid);
+                      return l ? <a href={`/lines/${lid}`} class="badge" style="margin-left:0.4rem;">{l.data.name}</a> : null;
+                    })}
+                  </p>
+                  <p style="margin:0; font-size:0.92rem; color:var(--text-muted);">
+                    {brief(p.data.summary, 240)}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </details>
+        ))}
+      </section>
+
+      {problems.length > 0 && (
+        <section style="margin-bottom:2rem;">
+          <h2 class="sec-h">Open problems in this topic</h2>
+          <ul style="margin:0; padding-left:1.2rem;">
+            {problems.map((p) => (
+              <li style="margin-bottom:0.5rem;">
+                <a href={problemHref(p)}><strong>{p.data.title ?? p.data.statement}</strong></a>{p.data.title && <><br /><span style="color:var(--text-muted); font-size:0.92rem;">{p.data.statement}</span></>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </>
+  )}
+</Base>
+
+<style>
+  .tier > summary { cursor: pointer; }
+  .tier > summary h3 { display: inline-block; margin: 1rem 0 0.8rem 0.3rem; }
+</style>

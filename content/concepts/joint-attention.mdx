@@ -1,0 +1,35 @@
+---
+id: joint-attention
+title: Joint (shared) attention conditioning
+---
+
+## The idea
+
+[Cross-attention](/concepts/cross-attention) is one-way: the image reads the text, but the text never changes. Joint attention puts text tokens and image tokens in one sequence, so both read and update each other in each layer. The word "bank" can take its meaning from the river that is appearing in the image, and the image can use the updated word in the next layer.
+
+## How it works
+
+Let the text tokens produce queries, keys and values $Q_{\text{txt}},K_{\text{txt}},V_{\text{txt}}$, and let the image tokens produce $Q_{\text{img}},K_{\text{img}},V_{\text{img}}$. Stack them along the sequence and run ordinary self-attention:
+
+$$\mathrm{Attn}\big([Q_{\text{txt}};Q_{\text{img}}],\,[K_{\text{txt}};K_{\text{img}}],\,[V_{\text{txt}};V_{\text{img}}]\big),\qquad \mathrm{Attn}(Q,K,V)=\mathrm{softmax}\!\Big(\frac{QK^\top}{\sqrt d}\Big)V.$$
+
+Here $[\,\cdot\,;\,\cdot\,]$ means one list of tokens followed by the other, and $d$ is the length of a query or key vector. Every token attends to every other token, whichever modality it belongs to. The output is split back into its text part and its image part.
+
+One choice remains: do text and image share the same weights?
+
+- **Separate weights.** [SD3](/papers/sd3-2024) gives each modality its own projections, layer norms and MLPs. The paper describes this as "equivalent to having two independent transformers for each modality, but joining the sequences of the two modalities for the attention operation". This is [MM-DiT](/concepts/mmdit).
+- **Shared weights.** One set of weights processes the whole sequence, as in a [single-stream DiT](/concepts/single-stream-dit). SD3 notes that this is the special case of MM-DiT with one shared set of weights.
+
+## Where it shows up
+
+- [U-ViT](/papers/u-vit-2022) (2022) already fed time, condition and image patches as tokens to one transformer.
+- [SD3](/papers/sd3-2024) (2024) brought joint attention to large text-to-image models with separate weights for text and image.
+- [Lumina-Image 2.0](/papers/lumina2-2025) uses one shared set of weights for text and image tokens.
+- Editing models extend the sequence once more and add the tokens of a source or reference image; see [sequence concatenation](/concepts/sequence-concat).
+
+## Trade-offs and limits
+
+- **Cost grows with the whole sequence.** For $N$ image tokens and $L$ text tokens, attention computes $(N+L)^2$ attention weights. Each reference image adds its own tokens to the sum.
+- **More parameters with separate weights.** Keeping two sets of weights roughly doubles the size of a block at the same width. A shared set is smaller, but the same weights must handle two kinds of input.
+- **Quality.** In SD3's comparison on CC12M, "Our MM-DiT variant significantly outperforms the cross-attention and vanilla variants." The vanilla variant is a DiT with joint attention and shared weights. So this result supports separate weights as well as joint attention, and it comes from one paper.
+- **Harder to extend by adapter.** There is no separate text layer to copy, so image-prompt adapters made for cross-attention do not carry over directly. An [IP-Adapter](/concepts/decoupled-cross-attention) for FLUX.1 exists, but it brings its own new layers. Many models add tokens instead.

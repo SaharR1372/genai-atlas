@@ -1,0 +1,78 @@
+---
+id: pixels-to-representation-latents
+title: From pixels to representation latents
+---
+
+## Where generation happens
+
+Every image generator works in some space: the pixels themselves, or a compressed version of the image
+called a **latent**. From 2022 to 2024 most systems gave the same answer. Pixels are expensive to model at
+high resolution, so an autoencoder compresses the image first, and diffusion runs in the compressed latent.
+[Latent Diffusion Models](/papers/ldm-2022) made this the default recipe. The
+[Diffusion Transformer](/papers/dit-2023) replaced the UNet with a transformer but kept the VAE latent.
+
+## The weakness of a reconstruction latent
+
+A VAE trained only to reconstruct pixels has little reason to learn what an image *means*. Two photos of the
+same object, shifted by a few pixels, can be far apart in pixel space although they mean the same thing. A
+latent built only for reconstruction has no reason to bring them together.
+
+[REPA](/papers/repa-2024) measured what this costs. It added one extra loss that pulls a diffusion
+transformer's hidden states toward the features of a frozen [DINOv2](/papers/dinov2-2023) encoder. Training
+became more than 17 times faster, with no change to the VAE latent. This raised a new question: if
+moving *toward* a meaningful space helps this much, why not generate directly *inside* one?
+
+## Two answers
+
+**Keep the VAE, but align it.** [VA-VAE](/papers/vavae-2025) adds the alignment while the VAE is trained.
+[REPA-E](/papers/repae-2025) trains the VAE and the diffusion model together. Both work on the
+[reconstruction-generation dilemma](/problems#reconstruction-generation-dilemma): a latent tuned only for
+accurate pixels is often *harder* for a generator to learn. In VA-VAE, alignment makes the latent easier to
+generate in and costs little reconstruction quality (in its f16d32 setting, rFID goes from 0.26 to 0.28 and
+PSNR from 28.59 to 27.96).
+
+**Replace the VAE.** [RAE](/papers/rae-2025) and [SVG](/papers/svg-2025) appeared in the same month, October
+2025. Both freeze a pretrained vision encoder and use its features as the latent. RAE tests DINO, SigLIP and
+MAE encoders; SVG uses DINOv3. A trained decoder turns the features back into pixels. SVG also trains a small
+residual encoder that recovers fine detail. The latent carries meaning from the start, without an extra loss.
+It also has many more dimensions, and RAE found that the diffusion transformer must be at least as wide as
+each token. [RJF](/papers/rjf-2026) later disputed this: it blames the shape of the features, which lie on a
+sphere, more than the width.
+
+## What it costs
+
+A frozen encoder cannot be changed to fix a bad reconstruction, so the decoder has to provide all the pixel
+accuracy. To train stably, RAE needs a noise schedule that depends on the latent dimension, and a decoder
+trained with added noise. It also uses a wide output head ([DiT<sup>DH</sup>](/concepts/dit-dh)) to make the model wider
+at a reasonable cost.
+
+Encoder features also tend to lose fine detail. This matters most in
+[image editing](/problems#semantic-latent-detail-loss), where the parts you did not edit must stay the same.
+
+## 2026: hybrids and simpler recipes
+
+Work in 2026 reduces these costs in two ways.
+
+- **A simpler RAE.** [RAEv2](/papers/raev2-2026) adds features from several encoder layers together, and gets
+  its guidance signal from the same network. The first RAE needed a second, weaker model for guidance.
+  RAEv2 reports an FID of 1.06 on ImageNet 256 after 80 epochs, against 1.13 for the first RAE after 800.
+- **Hybrids.** [DecQ](/papers/decq-2026) keeps the encoder frozen and adds a few learned queries that collect
+  detail from its middle layers. Reconstruction rises from 19.13 to 22.76 dB PSNR compared with RAE, and FID
+  without guidance improves from 1.51 to 1.41. The authors say this
+  mitigates the trade-off; their tests are mainly on ImageNet at 256 pixels. Reconstruction is still below
+  VA-VAE (27.96 dB). Other 2026 designs pass it: [UniSpace](/papers/unispace-2026) reports 30.84 dB and
+  [LV-RAE](/papers/lvrae-2026) 32.50 dB, each in its own test. Whether this is enough for editing is not settled.
+
+## The answer with no latent
+
+[JiT](/papers/jit-2025) questions the need for any latent. It argues that the difficulty came from asking the
+network to predict noise. When the network predicts the clean image instead, a plain transformer works directly on
+pixels. On ImageNet at 256 pixels, a 459M-parameter JiT is close to the 675M DiT-XL/2 (FID 2.36 against 2.27, lower is
+better), and its largest model, with 2B parameters, is better (1.82). At 512 pixels the largest model reaches 1.78
+against 3.04. [PixelDiT](/papers/pixeldit-2026) takes pixel-space transformers to
+1024-pixel text-to-image generation.
+
+## Where it stands
+
+No side has won. Aligned VAE latents, encoder features, hybrids and plain pixels are all being developed, and the
+[choice between pixels and latents](/problems#latent-vs-pixel-space) is still an open problem.

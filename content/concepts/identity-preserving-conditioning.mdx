@@ -1,0 +1,37 @@
+---
+id: identity-preserving-conditioning
+title: Identity-preserving face conditioning
+---
+
+## The idea
+
+Show the model one photo of a person and get that same person in new scenes, with no training per person. A face-recognition network summarizes who the person is, and that summary is fed to a frozen generator. Older [personalization](/concepts/subject-personalization) methods fine-tune the generator on several photos of each new person. Here an adapter is trained once on many faces, and a new face then costs one forward pass of the face encoder.
+
+## How it works
+
+A face-recognition model is trained to give the same person nearly the same vector in every photo. A small trained network turns this vector into a few tokens $c_{\text{id}}$. The frozen generator reads them in parallel to the text tokens $c_{\text{txt}}$, as in [decoupled cross-attention](/concepts/decoupled-cross-attention):
+
+$$Z=\mathrm{Attn}(Q,\,K_{\text{txt}},\,V_{\text{txt}})+\lambda\,\mathrm{Attn}(Q,\,K_{\text{id}},\,V_{\text{id}}).$$
+
+$Q$ comes from the image features, and each pair of keys and values comes from its own tokens. The weight $\lambda$ sets how strongly the identity is applied.
+
+InstantID was not the first method of this kind. Its authors cite IP-Adapter-FaceID, which already used an embedding from a face-recognition model, and other methods without training per person, such as [PhotoMaker](https://arxiv.org/abs/2312.04461).
+
+[InstantID](/papers/instantid-2024) has three parts:
+
+1. A face-recognition embedding that says who the person is.
+2. A small image adapter with decoupled cross-attention that injects this embedding.
+3. IdentityNet, a [ControlNet](/concepts/adapter-conditioning)-style branch. It takes five facial keypoints (eyes, nose and mouth corners) as weak spatial control, and it is guided by the face embedding instead of text.
+
+[PuLID](/papers/pulid-2024) uses features from a face-recognition model and from the CLIP image encoder. They enter through parallel cross-attention layers, as in IP-Adapter. Its main contribution is in training. A second branch generates images in four steps with a fast model, both with and without the identity. An alignment loss asks that adding the identity should change the rest of the image as little as possible. Because this branch produces a clean image, an identity loss can compare the generated face directly with the reference. The branch is dropped after training.
+
+## Where it shows up
+
+Both methods work on Stable Diffusion-family checkpoints and appear in [the personalization line](/lines/line-personalization). InstantID is meant to plug into existing community models without retraining them.
+
+## Trade-offs and limits
+
+- **Likeness against control.** A strong identity signal can also change pose, style, lighting and background. In PuLID's main test, on SDXL-Lightning, PuLID is slightly ahead of InstantID on face similarity (0.733 against 0.725 on the DivID-120 set) and follows the prompt better (CLIP-T 31.31 against 28.72). On SDXL-base the trade-off is visible: InstantID has the higher face similarity (0.755 against 0.722), but a much lower CLIP-T (25.33 against 30.69). These numbers come from the PuLID authors.
+- **Attributes stay tied together.** The InstantID authors note that a face embedding mixes identity with attributes such as gender and age, which makes separate editing hard. They also note that biases of the face model carry over.
+- **Made for faces.** A face-recognition embedding says nothing about pets, products or clothing. General subjects need [subject personalization](/concepts/subject-personalization).
+- **Risk of misuse.** Copying a person's face from one photo makes unwanted fake images easy. Consent is a real concern in any use.

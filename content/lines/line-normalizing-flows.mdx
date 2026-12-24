@@ -1,0 +1,57 @@
+---
+id: line-normalizing-flows
+title: Normalizing-flow revival
+---
+
+## The question
+
+A normalizing flow is a network that can run in both directions: from image to noise, and from noise back to the same
+image. This makes it possible to compute exactly how likely an image is under the model, which diffusion models cannot
+do directly. Flows fell behind in image quality. Was the reason the idea itself, or only the networks that were used?
+
+## The first idea
+
+[RealNVP](https://arxiv.org/abs/1605.08803) (2016) and [Glow](https://arxiv.org/abs/1807.03039) (2018) built flows from
+simple layers, each made so that it can be undone exactly. This is also the weak point. An ordinary network cannot be undone,
+so the choice of layers was small. Other kinds of models improved faster, and flows got less attention.
+
+There were two ways out. The first gives up the special layers. [InterFlow](/papers/interflow-2022) (2022) trains a
+continuous flow, which moves noise to data along a learned velocity, with a simple regression. This way leads to
+[flow matching](/lines/line-flow-matching), now a line of its own. The second way keeps the exact inverse and the exact
+likelihood, and looks for stronger networks. This page follows the second.
+
+## What changed, and why
+
+**Transformers.** Two papers used them at almost the same time. [JetFormer](https://arxiv.org/abs/2411.19722) (Google
+DeepMind, November 2024) joins a flow with a transformer that writes images and text piece by piece, and trains both on
+raw pixels. [TarFlow](/papers/tarflow-2024) (Apple, December 2024) builds the flow itself from transformer blocks. The
+image is cut into patches, called tokens. Each token is changed using only the tokens before it, so the step can still
+be undone. On ImageNet 64x64 it set a new best likelihood, but its FID of 2.66 stayed behind the diffusion model EDM
+(1.55). (FID compares generated and real images, and lower is better.)
+
+**From pixels to a latent.** Modeling pixels directly worked less well at higher resolution.
+[STARFlow](/papers/starflow-2025) (June 2025) moved the idea into the latent of an autoencoder. A similar flow on pixels
+reached FID 4.69 on ImageNet 256; in the latent it reached 2.40. STARFlow also makes images from text.
+[STARFlow2](/papers/starflow2-2026) (2026) joins the flow with a vision-language model. The two fit together because
+both work token by token.
+
+**Training both parts together.** STARFlow takes a finished autoencoder and adds noise to its latent. The decoder must then be
+trained again to remove that noise. The authors say that training flow and autoencoder as one design is still unexplored.
+[SimFlow](/papers/simflow-2025) (December 2025) trains the autoencoder and the flow together and needs no
+separate noise step. FID on ImageNet 256 falls to 2.15, or 1.91 when the latent is also aligned with a pretrained vision encoder.
+
+**Speed.** In all these designs an image is generated token by token, and the STARFlow authors say that this makes sampling
+relatively slow. [Bidirectional Normalizing Flow](https://arxiv.org/abs/2512.10953) (December 2025) replaces the exact way
+back with a second network that learns it. It reaches FID 2.39 on ImageNet 256 in one step, and it is up to two orders of
+magnitude faster than an improved TarFlow. But images then no longer come from the exact inverse, which was a main reason
+to use a flow.
+
+## Where it stands today
+
+Our reading: the networks were a large part of the problem. Flows now come close to other models, but the best of those are still
+ahead. In SimFlow's own table, the diffusion model [RAE](/papers/rae-2025) has FID 1.13. All the ImageNet 256 numbers on
+this page use guidance.
+
+**Can flows become fast and good without losing what makes them special?** This is still open. SimFlow keeps the exact
+inverse but samples token by token. Bidirectional Normalizing Flow is fast but gives the exact inverse up. No paper on this
+page has both.

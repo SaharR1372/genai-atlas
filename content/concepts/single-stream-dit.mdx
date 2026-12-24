@@ -1,0 +1,32 @@
+---
+id: single-stream-dit
+title: Single-stream (unified-weight) DiT
+---
+
+## The idea
+
+If text and image tokens already sit in one sequence, one set of weights can process both. A single-stream DiT does exactly this. It saves parameters and keeps the network simple, but the same layers must serve two very different kinds of input.
+
+## How it works
+
+Let $X$ be the image tokens and $C$ the text tokens. They are joined into one sequence $Z=[X;\,C]$, and every token goes through the same projections:
+
+$$Q=Z W_Q,\quad K=Z W_K,\quad V=Z W_V,\qquad \operatorname{softmax}\!\big(QK^\top/\sqrt{d}\big)\,V,$$
+
+where $W_Q$, $W_K$, $W_V$ are the shared projection matrices and $d$ is the key dimension. The MLP is shared as well. [MM-DiT](/concepts/mmdit) runs the same [joint attention](/concepts/joint-attention) but keeps one set of matrices for text and another for images.
+
+[Lumina-Image 2.0](/papers/lumina2-2025) calls its version *Unified Next-DiT*. It found a considerable gap between text and image features at the input. To reduce this gap, it places a small text processor and a small image processor before the shared blocks. The text processor does not receive the timestep, because the prompt embedding is the same at every step.
+
+## Where it shows up
+
+- [OmniGen](/papers/omnigen-2024) sends text, input images and the noisy image through one transformer initialized from the language model Phi-3, with a [mixed attention mask](/concepts/mixed-attention-mask).
+- [Lumina-Image 2.0](/papers/lumina2-2025) uses the design for text-to-image generation with 2.6B parameters.
+- [SVG-T2I](/papers/svg-t2i-2025) reuses the Lumina-Image 2.0 backbone, but generates in the feature space of a frozen DINOv3 encoder (a [semantic latent](/concepts/semantic-latent)). [Scale-RAE](/papers/scale-rae-2026) also generates in such a space, but brings in the text through a [query bridge](/concepts/query-bridge).
+- Many systems combine the two designs. [FLUX.1](/papers/kontext-2025) and [HiDream-I1](/papers/hidream-2025) start with dual-stream blocks, then concatenate the tokens and finish with single-stream blocks.
+
+## Trade-offs and limits
+
+- **Fewer parameters.** At the same width and depth, a shared block has about half the parameters of a dual-stream block.
+- **Easy to extend.** New conditions, such as reference images, can enter as more tokens in the sequence, with no new set of weights for each input type. Lumina-Image 2.0 names task expansion as a reason for its design.
+- **Shared capacity.** Text and image must use the same weights. [SD3](/papers/sd3-2024)'s ablation favored separate weights over one shared set, though it does not state that parameter counts were matched. Lumina-Image 2.0 and SVG-T2I do not test this themselves.
+- **Open question.** Hybrid models use both kinds of block. The papers cited here do not isolate how many of each are needed.

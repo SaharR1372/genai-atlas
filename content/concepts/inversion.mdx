@@ -1,0 +1,46 @@
+---
+id: inversion
+title: Inversion
+---
+
+## The idea
+
+Text-to-image models start from noise and end at an image. To edit a photograph you already have, you would like to run that process backward: find the noise that makes the model reproduce your photo, then regenerate from that noise with a different prompt. Finding that noise is inversion. It is easy in principle when the generation process is deterministic, because then each noise corresponds to exactly one image. It is hard in practice, because small errors accumulate along the way, and the guidance techniques that make text-to-image models useful make those errors worse.
+
+## How it works
+
+[DDIM](/papers/ddim-2020) keeps the DDPM training objective but allows a family of samplers with a noise level $\sigma_t$. With $\sigma_t=0$ the update is deterministic ([deterministic sampling](/concepts/deterministic-sampling)):
+
+$$x_{t-1}=\sqrt{\alpha_{t-1}}\,\underbrace{\frac{x_t-\sqrt{1-\alpha_t}\,\epsilon_\theta^{(t)}(x_t)}{\sqrt{\alpha_t}}}_{\text{predicted }x_0}+\sqrt{1-\alpha_{t-1}}\;\epsilon_\theta^{(t)}(x_t),$$
+
+where $\alpha_t=\prod_{s\le t}(1-\beta_s)$ is the cumulative noise-schedule product and $\epsilon_\theta$ the noise-prediction network. This is an Euler step of an ODE, so it can be run in the opposite direction, from $x_0$ up to $x_T$, which encodes an image as noise.
+
+Running it backward gives the inversion step. With the same estimate $\hat x_0=\big(x_t-\sqrt{1-\alpha_t}\,\epsilon_\theta^{(t)}(x_t)\big)/\sqrt{\alpha_t}$,
+
+$$x_{t+1}=\sqrt{\alpha_{t+1}}\;\hat x_0+\sqrt{1-\alpha_{t+1}}\;\epsilon_\theta^{(t)}(x_t).$$
+
+An exact reversal would need the noise prediction at $x_{t+1}$, which is not known yet. The prediction at $x_t$ is used instead, on the assumption that the two are nearly equal when steps are small. This small mismatch at each step is the error that accumulates.
+
+The DDIM paper reports reconstruction error on CIFAR-10 that falls as the number of steps grows, something DDPM's stochastic sampler cannot offer.
+
+For a text-to-image model, the plain version breaks. Stable Diffusion is normally sampled with [classifier-free guidance](/concepts/cfg), which combines two predictions, $\tilde\epsilon=w\,\epsilon_\theta(z_t,t,\mathcal{C})+(1-w)\,\epsilon_\theta(z_t,t,\varnothing)$, with prompt embedding $\mathcal{C}$, null-text embedding $\varnothing$ and guidance scale $w$ (the default is 7.5). Here $w=1$ means no extra guidance; this $w$ equals $1+w$ on the [CFG page](/concepts/cfg). [Null-text inversion](/papers/null-text-inversion-2022) reports that DDIM inversion works for unconditional models but that guidance magnifies its accumulated error. The fix has two parts. First invert with $w=1$ to get a "pivot" trajectory $z^*_T,\dots,z^*_0$. Then, for each step $t$, optimize only the null-text embedding $\varnothing_t$ at the normal guidance scale so that the guided step lands on the pivot:
+
+$$\min_{\varnothing_t}\big\|z^*_{t-1}-z_{t-1}(\bar z_t,\varnothing_t,\mathcal{C})\big\|_2^2.$$
+
+Model weights and the conditional embedding stay frozen, so prompt-based editing still works afterward.
+
+[SDEdit](/papers/sdedit-2021) avoids inversion. It does not recover the exact noise; it adds noise up to an intermediate time $t_0$ and runs the reverse SDE. Larger $t_0$ gives more realistic but less faithful results.
+
+Flow models have their own inversion methods. [RF-Inversion](/papers/rf-inversion-2024) steers the forward (inversion) ODE with an optimal controller:
+
+$$\mathrm{d}Y_t=\big[u_t(Y_t)+\gamma\,(u_t(Y_t\mid y_1)-u_t(Y_t))\big]\mathrm{d}t,$$
+
+where $u_t$ is the flow's own vector field, $u_t(\cdot\mid y_1)$ the controller that drives the image to a typical noise sample $y_1$, and $\gamma\in[0,1]$ trades faithfulness to the input image against editability. (RF-Inversion uses $t=0$ for data.)
+
+## Where it shows up
+
+Inversion is the entry step for real-image editing in [the inversion line](/lines/line-editing-inversion). [Prompt-to-Prompt](/papers/prompt-to-prompt-2022) edits by injecting cross-attention maps (see [attention control](/concepts/attention-control)), and works on generated images without inversion, but needs DDIM inversion for real photos and shows failure cases where that DDIM inversion is inaccurate; null-text inversion was built to supply a better one.
+
+## Trade-offs and limits
+
+Faithfulness and editability pull against each other: Prompt-to-Prompt notes that lowering guidance improves reconstruction but limits large edits. Null-text inversion adds a per-image optimization, per timestep, in exchange for fidelity. SDEdit is simple but loses faithfulness to the guide as $t_0$ grows. RF-Inversion needs no training or optimization but is specific to flow models. How to invert accurately and cheaply at high guidance remains open.

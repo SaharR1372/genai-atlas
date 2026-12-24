@@ -1,0 +1,32 @@
+---
+id: mixture-of-transformers
+title: Mixture-of-transformers (modality experts sharing attention)
+---
+
+## The idea
+
+A unified model asks one transformer to do two jobs: read images and text to understand them, and produce images. If both jobs share every weight, they compete for the same parameters. If they live in two separate networks joined by a narrow connector, the generator only sees what passes through that connector. A mixture-of-transformers sits between the two. Each modality, or each job, gets its own copy of the transformer's weights, but in every layer all tokens still meet in one shared self-attention. Each token is processed by its own expert, and every token can still attend to every other.
+
+## How it works
+
+In a standard transformer layer every token goes through the same attention projections, the same feed-forward network and the same layer norms. In the mixture-of-transformers of [Liang et al. (2024)](/papers/mixture-of-transformers-mot-2024), token $i$ of modality $m_i$ uses its own projections
+
+$$Q_i = x_i W_Q^{m_i},\quad K_i = x_i W_K^{m_i},\quad V_i = x_i W_V^{m_i},$$
+
+then attention runs over the whole sequence at once, $\operatorname{softmax}(QK^\top/\sqrt{d_k})\,V$, and the result passes through a modality-specific output projection $W_O^{m_i}$, layer norms and feed-forward network. Routing is fixed by the token's modality rather than learned, so each token activates exactly one expert and the compute per token stays that of one dense model, even though the parameter count roughly doubles with two experts.
+
+This differs from a mixture-of-experts (MoE) layer, which duplicates only the feed-forward networks and usually learns its routing. It also differs from [MM-DiT](/concepts/mmdit), which already gives text and image streams separate weights joined in shared attention, but inside an image generator whose text side is a condition, not something the model writes.
+
+## Where it shows up
+
+- **[Liang et al.](/papers/mixture-of-transformers-mot-2024)** (2024) tested it with images in two settings: discrete image tokens, as in Chameleon, and image diffusion, as in Transfusion. In the Chameleon setting, a 7B mixture matched a 7B dense model with 55.8% of the FLOPs.
+- **[BAGEL](/papers/bagel-2025)** (2025) splits the experts by task, not by modality. It copies all trainable parameters of its Qwen2.5 language model to make a generation expert. The VAE tokens that the model generates go to this expert. Text and ViT tokens go to the original, understanding expert. Both share self-attention in every layer.
+- **BAGEL's comparison.** On a 1.5B base with equal FLOPs, the paper compares this design with an MoE that copies only the feed-forward networks, and with a dense model. The generation loss of the mixture falls fastest and ends lowest, and its understanding loss is the best in general. The paper gives no benchmark scores for the three variants.
+- **[WeLM-Image](/papers/welm-image-2026)** and **[UniSpace](/papers/unispace-2026)** (2026) also describe mixture-of-transformers backbones.
+
+## Trade-offs and limits
+
+- **More memory.** Two experts roughly double the parameter count, although the compute per token does not grow.
+- **Fixed division of work.** The routing is set in advance. The model cannot decide that some text tokens should go to the generation expert.
+- **A middle position.** The design shares less than one dense transformer with a [mixed attention mask](/concepts/mixed-attention-mask) (Transfusion, Show-o). It shares more than designs that connect a frozen language model to a separate generator through [learned queries](/concepts/query-bridge) (MetaQuery). See [the unified-models line](/lines/line-unified-models).
+- **No controlled comparison of all three.** None of the papers cited here tests them under equal conditions.

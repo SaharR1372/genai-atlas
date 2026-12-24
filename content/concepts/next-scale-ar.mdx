@@ -1,0 +1,32 @@
+---
+id: next-scale-ar
+title: Next-scale autoregression
+---
+
+## The idea
+
+[Raster-order autoregression](/concepts/raster-ar) turns an image into a one-dimensional sequence of tokens and predicts them one by one. That ordering is unnatural for images: neighbors in the grid end up far apart in the sequence, and every token costs a network pass. Next-scale autoregression changes what counts as one step. The image is represented as a pyramid of token maps from a tiny one up to full resolution, and the model predicts a whole map at a time, each map conditioned on all the coarser ones. It paints the global layout first and then refines detail, the way a sketch becomes a drawing.
+
+## How it works
+
+[VAR](/papers/var-2024) first quantizes an image feature map $f$ into $K$ token maps $(r_1,\dots,r_K)$ with increasing resolutions $h_k\times w_k$, the last matching the resolution of $f$ (see [multi-scale tokens](/concepts/multiscale-tokens)). Each $r_k\in[V]^{h_k\times w_k}$ is a grid of codebook indices. The autoregressive likelihood is taken over scales, not positions:
+
+$$p(r_1,r_2,\dots,r_K)=\prod_{k=1}^{K}p\big(r_k\mid r_1,\dots,r_{k-1}\big).$$
+
+During step $k$ all $h_k\times w_k$ tokens of $r_k$ are generated in parallel, conditioned on the prefix $r_{<k}$ and a position embedding for scale $k$. The transformer is trained with an ordinary cross-entropy loss, using a block-wise causal attention mask so that $r_k$ attends only to $r_{\le k}$. At inference the mask is not needed and key-value caching is used. Within a scale there is no ordering among tokens: they are sampled in parallel from the same prefix.
+
+## Where it shows up
+
+[VAR](/papers/var-2024) (2024) defines the method. It sits in [the discrete-token line](/lines/line-discrete-tokens).
+
+- **Results.** With rejection sampling, VAR-d30-re reports FID 1.73 and IS 350.2 on class-conditional ImageNet 256x256. Its raster-order baseline, a VQGAN model with 227M parameters, has FID 18.65. That number comes from another paper with a different model size and sampler. The comparison with DiT also mixes model sizes and sampling settings. Neither is a matched test.
+- **Scaling.** The authors report that the loss falls with model size as a power law. They show inpainting, outpainting and editing only as examples.
+- **Relation to masked prediction.** [Masked token prediction](/concepts/masked-token-prediction) also generates many tokens per step. There the order comes from the confidence of the model. In VAR it comes from a fixed coarse-to-fine order.
+
+## Trade-offs and limits
+
+- **What it fixes.** The paper names three problems of raster order: image tokens do not depend only on earlier ones, neighbors are separated when the grid is flattened, and the cost is high. For an $n\times n$ grid it gives $\mathcal{O}(n^2)$ steps and $\mathcal{O}(n^6)$ compute for raster order, against $\mathcal{O}(n^4)$ compute for VAR.
+- **Few steps.** The number of steps is the number of scales: ten for a 256x256 image with the default scales of the authors' code.
+- **A special tokenizer.** VAR needs the [multi-scale quantizer](/concepts/multiscale-tokens). A standard VQ tokenizer does not give the token maps.
+- **Still discrete.** The quantization error stays. [Continuous tokens](/concepts/continuous-tokens) remove that error instead of changing the order.
+- **No text.** The paper tests class-conditional ImageNet only.

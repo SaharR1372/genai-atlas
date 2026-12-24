@@ -1,0 +1,109 @@
+---
+id: line-denoising-diffusion
+title: Denoising diffusion and score models
+---
+
+## The question
+
+A generative model must learn what real images look like, and then make new ones. For years this meant a choice
+between two problems. [GANs](/concepts/gan) train two networks against each other. They made sharp images, but the
+training could be unstable. Models that learn probabilities directly avoid this contest, but they needed special
+network designs or approximate losses. This line asks: is there a simple and stable training task that still gives
+high-quality images?
+
+## The first idea
+
+The answer is to break images on purpose, and to learn the repair. In 2015 [Sohl-Dickstein and
+colleagues](/papers/diffusion-probabilistic-models-2015) destroyed the structure in data slowly, over many small
+noise steps, and trained a model to reverse each step. A small step is much easier to learn than the whole image
+distribution at once.
+
+In 2019 [NCSN](/papers/ncsn-2019) reached a similar method from another side. It learns the *score*: the direction
+in which an image becomes more likely. Far from real images there is little training data, so this direction is
+hard to estimate. NCSN adds noise at many levels to fill the empty space. One network learns the score at every
+level, and sampling moves from strong noise to weak noise.
+
+[DDPM](/papers/ddpm-2020) (2020) showed that the two ideas are closely related, and made the task very simple. Add a
+random amount of noise to an image. Ask a network, here a [UNet](/concepts/unet), which noise was added. The loss is
+the squared error of the answer. This is plain regression, with no second network to fight. On CIFAR-10 (images of
+32x32 pixels) it reached FID 3.17, against 25.32 for NCSN. (FID compares generated and real images, and lower is
+better.)
+
+## What changed, and why
+
+**Too slow.** DDPM calls its network 1,000 times, one call after another, for each image. The DDIM authors measured
+the cost on one GPU: about 20 hours for 50,000 small images, against less than a minute for a GAN.
+[DDIM](/papers/ddim-2020) keeps the trained network, removes the randomness from sampling and skips most steps. With
+10 steps on CIFAR-10 it reaches FID 13.36, where sampling with DDPM's randomness gives 41.07 at best. [Score
+SDE](/papers/score-sde-2020) then described this in a more general way. The random process has a twin without
+randomness, an ordinary differential equation (ODE), which passes through the same image distributions. Sampling
+became a problem of solving an equation. [DPM-Solver](/papers/dpm-solver-2022) solves part of it exactly, and reaches
+FID 2.87 on CIFAR-10 with 20 network calls. (It used a newer trained network than the DDIM test, so the two results
+are not a direct comparison.)
+
+**Not yet better than GANs on hard data.** [ADM](/papers/adm-classifier-guidance-2021) improved the UNet and added
+[classifier guidance](/concepts/classifier-guidance), which pushes each step toward the wanted class. On ImageNet
+256x256 (photos in 1,000 classes) its FID is 10.94 without guidance and 4.59 with it. BigGAN-deep, a strong GAN, has
+6.95.
+
+**Too many linked choices.** Each paper had its own noise schedule, loss weights and sampler, and they looked like one
+package. [EDM](/papers/edm-2022) separated them, so that each can be changed alone. A better sampler alone improved an older
+ImageNet 64x64 model from FID 2.07 to 1.55, with no new training.
+
+## Diffusion and flow matching: one family
+
+One of these choices is the path between image and noise. [Flow matching](/lines/line-flow-matching), which
+appeared in the same year as EDM, chooses it in a simpler way. The atlas marks the present line as superseded by
+flow matching, and this word needs care.
+
+In image generation, both methods mix an image with Gaussian noise (random values from a bell curve). At each time,
+the noisy image is *a* times the image plus *b* times the noise. The methods share this formula. Three training choices
+differ:
+
+| Choice | Classic diffusion (DDPM) | Flow matching (rectified flow) |
+|---|---|---|
+| Path: how *a* and *b* change | A curved schedule | A straight line: *a* falls from 1 to 0 as *b* rises from 0 to 1 |
+| What the network predicts | The noise | The velocity: noise minus image (some papers use the opposite sign) |
+| Weight of each noise level | All steps count the same in the noise loss | All times count the same in the velocity loss |
+
+These are settings, not different theories. [SiT](/papers/sit-2024) shows that the score can be computed from the
+velocity, and the velocity from the score, so one network is enough for both. [SD3](/papers/sd3-2024) rewrites the
+flow matching loss as a noise-prediction loss with another weight for each noise level. The [flow matching
+paper](/papers/flow-matching-2023) lists the diffusion paths as special cases of its own. The [stochastic
+interpolants paper](https://arxiv.org/abs/2303.08797) shows how to rewrite a diffusion model in its framework by
+changing the time variable. Flow matching is wider in one way: it can also start from something other than Gaussian
+noise. For image generation the usual start is Gaussian noise, and there the two describe the same family.
+
+Settings still matter for results. As SD3 notes, another weighting keeps the same ideal answer, but it can change
+how training gets there. In SiT's test on ImageNet 256x256, with the same small transformer (SiT-B, 400,000
+training steps), the score with a suitable loss weight gives FID 39.1 and the velocity gives 39.8 on the same
+diffusion path. These are almost equal. Keeping the velocity and changing the path to the straight
+line gives 34.8.
+
+Our reading: "superseded" describes the training recipe. New large models mostly choose the straight path and the
+velocity. The idea of this line, learning to remove Gaussian noise step by step, did not fail. It is what those
+models still do.
+
+## Where it stands today
+
+Large text-to-image models such as SD3, [Qwen-Image](/papers/qwen-image-2025) and [Z-Image](/papers/z-image-2025)
+train with flow matching. The tools of this line moved with them:
+
+- **Samplers.** [Sana](/papers/sana-2024) adapts a later version of DPM-Solver to its flow model, and needs 14 to
+  20 steps where the simple flow sampler needs 28 to 50.
+- **Randomness.** [Flow-GRPO](/papers/flow-grpo-2025) turns the ODE of a flow model back into a random process with
+  the same distributions, because reinforcement learning needs random attempts to learn from.
+- **Guidance.** SiT applies [classifier-free guidance](/concepts/cfg), made for diffusion, directly to the
+  velocity.
+
+## What is still open
+
+- **What should the network predict?** Noise, velocity and clean image can be converted into each other, but they
+  are not equally easy to learn. [JiT](/papers/jit-2025) argues that the clean image is the better target for a
+  transformer that works on large pixel patches.
+- **Which noise levels need the most training?** The answer changes with the data. When [RAE](/papers/rae-2025) moved
+  to a latent space (a compressed form of images) with many more channels, a [shifted noise
+  schedule](/concepts/timestep-shift) alone improved FID from 23.08 to 4.81 on ImageNet 256x256. See [diffusion in
+  high-dimensional latents](/problems#high-dim-latent-diffusion).
+- **Can the many steps go away?** Better samplers reduce them to about 10 to 20. Going down to one is the work of
+  [distillation](/lines/line-distillation) and of [one-step objectives](/lines/line-one-step-objectives).

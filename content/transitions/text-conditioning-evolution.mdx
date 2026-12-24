@@ -1,0 +1,127 @@
+---
+id: text-conditioning-evolution
+title: From cross-attention to joint attention and beyond
+---
+
+Cross-attention came first (Latent Diffusion Models, December 2021). Joint attention replaced it in many large models, starting with SD3 (2024).
+Query bridges and shared token sequences now exist beside it.
+
+## Two separate questions
+
+"How does text control the image?" is really two questions. They are easy to mix up.
+
+1. **Mechanism:** where does the text enter the network, and what attends to what?
+   The options are cross-attention, [joint attention](/concepts/joint-attention),
+   [adaLN modulation](/concepts/adaln-modulation), [adding tokens to the sequence](/concepts/sequence-concat) and the
+   [query bridge](/concepts/query-bridge).
+2. **Source:** which model turns the prompt into numbers? It can be a
+   [CLIP text encoder](/concepts/clip-text-encoder), a [frozen T5](/concepts/t5-text-encoder), or a
+   [vision-language model](/concepts/vlm-text-encoder).
+
+A new source can work with an old mechanism, so the two can change independently.
+
+## 2021-2022: cross-attention in the UNet
+
+[Latent Diffusion Models](/papers/ldm-2022) added [cross-attention](/concepts/cross-attention) layers to the UNet.
+The image features are the queries. The encoded prompt gives the keys and values. Text and image stay in separate
+paths and meet only in these layers. In the same month, [GLIDE](/papers/glide-2021) took a similar route in a UNet that
+works on pixels: it added the text tokens to the input of the UNet's existing attention layers.
+
+This makes text conditioning modular. Because the layers are separate, [IP-Adapter](/papers/ip-adapter-2023) could later
+add a [second cross-attention branch](/concepts/decoupled-cross-attention) for image prompts without changing the
+base model's weights. [ControlNet](/papers/controlnet-2023) chose another way for spatial control such as edges
+and poses: a trainable copy of the encoder, whose outputs are added to the UNet's own features.
+
+## 2022-2023: a different tool for single values
+
+[DiT](/papers/dit-2023) replaced the UNet with a transformer. It had to pass in the timestep and the class label. Each is
+one vector per image, not a sequence of words. DiT compared four options and chose
+[adaLN-Zero](/concepts/adaln-modulation): the vector sets a scale, a shift and a gate in every block.
+
+This does not compete with cross-attention for text. It solves a different problem: one global value, not a
+sequence of variable length.
+
+## 2022-2025: better text encoders
+
+[Imagen](/papers/imagen-2022) showed that the source matters. It used a frozen T5 language model and found that a
+larger text encoder improved image quality and prompt following more than a larger image model did.
+[SD3](/papers/sd3-2024) combined two CLIP encoders with T5-XXL. [Qwen-Image](/papers/qwen-image-2025) replaced the whole
+set with one vision-language model, Qwen2.5-VL. The authors chose it because its language and visual spaces are
+already aligned.
+
+[FLUX.2](/models) continues the trend: its [dev] release uses Mistral-Small-3.2-24B, a vision-language model, as text
+encoder ([official repository](https://github.com/black-forest-labs/flux2)).
+
+## 2024: joint attention
+
+[SD3](/papers/sd3-2024) changed the mechanism itself. Text tokens and image tokens keep separate weights, but they
+are joined into one sequence for attention, so each side can use the other. This design is called
+[MM-DiT](/concepts/mmdit). In the paper's own comparison, trained on the CC12M dataset, it "significantly outperforms the
+cross-attention and vanilla variants". It is the clearest direct comparison of the two mechanisms in this atlas.
+The price is attention over the full text and image sequence.
+
+[Lumina-Image 2.0](/papers/lumina2-2025) went further: text and image tokens also share
+[one set of weights](/concepts/single-stream-dit).
+
+## 2023-2025: adapters, and then a simpler way
+
+Adapters add a new condition, such as an edge map or a face, to a model that is already trained. The
+[adapter line](/lines/line-adapter-conditioning) follows them from ControlNet to IP-Adapter and methods that keep a
+person's identity.
+
+[OminiControl](/papers/ominicontrol-2024) then showed that a diffusion transformer may not need a separate adapter network.
+It puts the tokens of the condition image into the same sequence, and trains only a small
+[LoRA](/concepts/lora), about 0.1% extra parameters. It matched or beat specialized adapters on most of the reported
+measures. [FLUX.1 Kontext](/papers/kontext-2025) used the same idea for image editing seven months later.
+
+## 2024-2025: one sequence for everything
+
+[Chameleon](/papers/chameleon-2024) and [Emu3](/papers/emu3-2024) have no separate conditioning part. Text and images use
+one token vocabulary and one sequence. A prompt controls the image because it comes earlier in the sequence.
+This is [native-token conditioning](/concepts/native-token-conditioning).
+
+Two 2025 systems are close to this idea but not pure examples. [HunyuanImage 3.0](/papers/hunyuanimage3-2025) adds a
+diffusion head that works on VAE latents. [Janus-Pro](/papers/janus-pro-2025) uses one image encoder for understanding and
+a different tokenizer for generation.
+
+## 2025: the query bridge
+
+[MetaQuery](/papers/metaquery-2025) connects a frozen multimodal language model to a diffusion model. The language model
+reads the prompt together with a fixed set of learned query tokens. A trained connector (a 24-layer transformer) then passes the
+result to the diffusion model, in place of its usual text input. The language model never changes, so it keeps its
+ability to understand images.
+
+This is a new *source*, not a new mechanism. The diffusion model can still receive it through cross-attention or joint
+attention. [BLIP3-o](/papers/blip3o-2025) followed a similar pattern within weeks.
+
+## 2025-2026: text in encoder-feature models
+
+Some new models generate inside the features of a frozen vision encoder (see
+[From pixels to representation latents](/transitions/pixels-to-representation-latents)). They do not agree on how to add text:
+
+- [SVG-T2I](/papers/svg-t2i-2025) uses the single-stream design of Lumina-Image 2.0: text and image tokens in one sequence
+  with one set of weights, over DINOv3 features.
+- [Scale-RAE](/papers/scale-rae-2026) uses the query bridge of MetaQuery: 256 learned queries and a 1.5B language model, over
+  SigLIP 2 features. Unlike MetaQuery, it also trains the language model.
+- [JUICE](/papers/juice-2026) uses joint attention, with separate weights for text and image, over SigLIP 2 or WebSSL
+  features.
+
+So there is no single way to add text to this family. [One paper](https://arxiv.org/abs/2602.05951) compares three designs
+inside a DINOv2 latent, on ImageNet with captions. One shared sequence gives FID 3.04, two streams give 3.41, and adaptive
+normalization gives 3.72, although the models differ in size. We found no paper that repeats this comparison in a VAE latent
+too. The atlas lists this as an [open problem](/problems#conditioning-mechanism-in-semantic-latent).
+
+## What caused each move
+
+| Move | Main reason |
+|---|---|
+| Cross-attention to joint attention | SD3's own test: joint attention was significantly better |
+| CLIP to T5 to vision-language models | Imagen measured a gain from larger text encoders. Qwen-Image's choice was a design decision, not a measured comparison |
+| Adapters to tokens in the sequence | One mechanism for many conditions, with far fewer extra parameters |
+| Separate conditioning to one shared sequence | One model for understanding and generation. The papers cited here do not measure this against cross-attention or joint attention |
+| Text encoder to query bridge | Use a full multimodal language model without damaging its understanding |
+
+## Where it stands
+
+There is no single winner. Joint attention, query bridges and shared token sequences are all in use, and the text
+encoder keeps changing independently of them.

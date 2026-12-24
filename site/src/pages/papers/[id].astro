@@ -1,0 +1,316 @@
+---
+import { SPACES, spaceOfResult } from "../../lib/space";
+import Base from "../../layouts/Base.astro";
+import InPaths from "../../components/InPaths.astro";
+import Status from "../../components/Status.astro";
+import { TIER_LABEL, TIER_HELP, fullTitle, plain, prose, paragraphs, tex, mathHtml } from "../../lib/text";
+import { nodesByType, nodeById, edgesFrom, edgesTo, linesOfPaper, resultsForPaper, problemHref, lowerIsBetter } from "../../lib/graph";
+
+export function getStaticPaths() {
+  return nodesByType("papers").map((p) => ({ params: { id: p.id } }));
+}
+
+const { id } = Astro.params;
+const paper = nodeById(id as string)!;
+const d = paper.data;
+
+const outgoing = edgesFrom(paper.id);
+const incoming = edgesTo(paper.id);
+const BUILD = ["builds_on", "improves", "combines", "uses_objective_from", "uses_architecture_from", "uses_representation_from"];
+const buildsOn = outgoing.filter((e) => BUILD.includes(e.type));
+const builtOnBy = incoming.filter((e) => BUILD.includes(e.type));
+const inTension = [...outgoing, ...incoming].filter((e) => ["challenges", "competes_with", "replaces"].includes(e.type));
+const tests = outgoing.filter((e) => e.type === "evaluates_on"), testedBy = incoming.filter((e) => e.type === "evaluates_on");
+const addresses = outgoing.filter((e) => e.type === "addresses");
+const problems = (d.problems ?? []).map((pid: string) => nodeById(pid)).filter(Boolean);
+
+const sectionKey = paper.sections[0] ?? "generation";
+
+const axisLabels: Record<string, string> = {
+  representation: "Representation", objective: "Objective", architecture: "Architecture",
+  conditioning: "Conditioning & control", "training-signal": "Training signal", evaluation: "Evaluation", inference: "Inference",
+};
+
+function axisEntries() {
+  if (!d.axes) return [];
+  return Object.entries(d.axes as Record<string, string[]>).map(([axis, ids]) => ({
+    axis, label: axisLabels[axis] ?? axis,
+    concepts: (ids as string[]).map((cid) => nodeById(cid)).filter(Boolean),
+  }));
+}
+const axes = axisEntries();
+const paperLines = linesOfPaper(paper.id);
+const ROLE_LABEL: Record<string, string> = {
+  precursor: "before the idea", origin: "the idea", evidence: "evidence", improvement: "improvement",
+  scaling: "at scale", hybrid: "combination", challenge: "challenge", open: "still open",
+};
+const paperResults = resultsForPaper(paper.id);
+const ex = d.explained;
+const authors = (d.authors ?? []) as string[];
+
+const REL: Record<string, string> = {
+  builds_on: "builds on", improves: "improves", uses_objective_from: "uses the objective of",
+  uses_architecture_from: "uses the architecture of", uses_representation_from: "uses the representation of",
+  combines: "combines", competes_with: "competes with", challenges: "challenges", replaces: "replaces",
+  enables: "enables", addresses: "addresses", evaluates_on: "tests",
+};
+const REL_BY: Record<string, string> = {
+  builds_on: "builds on this", improves: "improves on this", uses_objective_from: "uses its objective",
+  uses_architecture_from: "uses its architecture", uses_representation_from: "uses its representation",
+  combines: "combines it", competes_with: "competes with it", challenges: "challenges it", replaces: "replaces it",
+  enables: "is enabled by it", addresses: "addresses it", evaluates_on: "tests it",
+};
+// Evidence that starts with a quotation mark is a sentence from the paper; the rest is a short note.
+const isQuote = (t: string) => /^\s*["“]/.test(String(t ?? ""));
+// The paper's own reference numbers, such as [16] or [9, 47], mean nothing on this page.
+const quote = (t: string) => tex(t)
+  .replace(/\b(of|from|by|following|with|us and)\s+\[\d+\]/gi, "$1 [another paper]")
+  .replace(/\s*\[\d+(?:\s*[,;–-]\s*\d+)*\]/g, "").replace(/^[“"]|[”"]$/g, "");
+const MONTH = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const when = (t: string) => { const [y, m] = String(t ?? "").split("-"); return m ? `${MONTH[Number(m) - 1]} ${y}` : y; };
+const venue = d.venue?.name && d.venue.name !== "arXiv" ? `${d.venue.name}${d.venue.year ? ` ${d.venue.year}` : ""}` : "";
+const title = plain(d.title);
+const bib = [
+  `@${["conference", "workshop"].includes(d.venue?.status) ? "inproceedings" : d.venue?.status === "journal" ? "article" : "misc"}{${paper.id.replace(/-\d{4}$/, "").replace(/[^a-z0-9]/g, "")}${String(d.date).slice(0, 4)},`,
+  `  title = {{${title}}},`,
+  authors.length ? `  author = {${authors.join(" and ")}},` : "",
+  `  year = {${d.venue?.year ?? String(d.date).slice(0, 4)}},`,
+  venue ? `  ${d.venue.status === "journal" ? "journal" : "booktitle"} = {${d.venue.name}},` : "",
+  d.arxiv ? `  eprint = {${d.arxiv}},\n  archivePrefix = {arXiv},` : "",
+  "}",
+].filter(Boolean).join("\n");
+const relName = (n: any, id: string) => (n ? fullTitle(n.data.short, n.data.title ?? n.data.name ?? n.label) : id);
+const href = (n: any) => (n?.nodeType === "papers" ? `/papers/${n.id}` : n?.nodeType === "problems" ? problemHref(n) : `/concepts/${n?.id}`);
+---
+<Base title={fullTitle(d.short, d.title)} description={d.summary} accent={sectionKey}>
+  <p class="badge" data-pagefind-ignore title={TIER_HELP[d.tier]} style={`margin-bottom:0.75rem; border-color: var(--tier-${d.tier}); color: var(--tier-${d.tier});`}>
+    {TIER_LABEL[d.tier] ?? d.tier}
+  </p>
+  <h1 style={`font-size:1.75rem; margin:0 0 0.5rem; color:var(--section-${sectionKey});`}>{fullTitle(d.short, d.title)}</h1>
+  <div style="color:var(--text-muted); margin:0 0 0.4rem;">
+    {authors.length > 7
+      ? <details class="all-au"><summary><span class="few" data-pagefind-ignore>{authors.slice(0, 6).join(", ")} <u>and {authors.length - 6} more</u></span><span class="all">{authors.join(", ")}</span></summary></details>
+      : authors.join(", ")}
+  </div>
+  {(d.orgs ?? []).length > 0 && <p style="color:var(--text-muted); margin:0 0 0.4rem; font-size:0.92rem;">{d.orgs.join(", ")}</p>}
+  <p style="margin:0 0 1.5rem; font-size:0.95rem; display:flex; flex-wrap:wrap; gap:0.2rem 0.9rem;">
+    <span>{when(d.date)}{venue && ` · ${venue}`}</span>{" "}
+    {d.arxiv && <a href={`https://arxiv.org/abs/${d.arxiv}`}>arXiv:{d.arxiv}</a>}
+    {d.arxiv && <a data-pagefind-ignore href={`https://arxiv.org/pdf/${d.arxiv}`}>PDF</a>}
+    {d.links?.code && <a data-pagefind-ignore href={d.links.code}>Code</a>}
+    {d.links?.weights && <a data-pagefind-ignore href={d.links.weights}>Weights</a>}
+    {d.links?.project && <a data-pagefind-ignore href={d.links.project}>Project page</a>}
+    <button id="cite" data-pagefind-ignore type="button" data-bib={bib}>Copy citation</button>
+  </p>
+  {d.openness_note && <p style="color:var(--text-muted); margin:-1rem 0 1.5rem; font-size:0.92rem;">{d.openness_note}</p>}
+
+  <div class="card" style="margin-bottom:2rem;">
+    <h2 class="label">In short</h2>
+    <p style="margin:0; font-size:1.02rem;">{plain(d.summary)}</p>
+  </div>
+
+  {ex && (
+    <section style="margin-bottom:2.5rem;">
+      <h2 class="sec-h">What this paper does</h2>
+      <p style="margin:0 0 1.4rem; font-size:0.88rem;">
+        {ex.depth === "full-text" ? "Drafted by AI from the paper's full text and checked against it by separate AI reviewers." : "Drafted by AI from the abstract only, so detail on the method may be missing."}{" "}
+        <a href="/updates">How it works</a>
+      </p>
+      <div style="display:flex; flex-direction:column; gap:1.25rem;">
+        {[
+          ["Before this", ex.before],
+          ["The problem", ex.problem],
+          ["The idea", ex.idea],
+          ["How it works", ex.method],
+          ["Evidence", ex.evidence],
+          ["Limitations", ex.limitations],
+          ["Why it matters", ex.why_it_matters],
+        ].filter(([, v]) => v).map(([k, v]) => (
+          <div class="ex">
+            <h3 class="label">{k}</h3>
+            <div>{paragraphs(prose(v)).map((t) => <p set:html={mathHtml(t)} />)}</div>
+          </div>
+        ))}
+      </div>
+    </section>
+  )}
+
+  {paperResults.length > 0 && (
+    <section style="margin-bottom:2rem;">
+      <h2 class="sec-h">
+        Reported results
+      </h2>
+      <div class="scroll" tabindex="0" role="region" aria-label="Reported results">
+        <table>
+          <thead><tr><th>Benchmark and setting</th><th>Value</th><th>Generates in</th><th>Guidance</th><th>Training</th><th>Source</th></tr></thead>
+          <tbody>
+            {paperResults.map((r: any) => (
+              <tr>
+                <td style="font-size:0.88rem;">{nodeById(r.data.benchmark)?.data.name}{r.data.nfe ? ` (NFE=${r.data.nfe})` : ""}{r.data.setting && <small class="setting">{r.data.setting}</small>}{r.data.caveat && <details class="rn"><summary>Note</summary>{r.data.caveat}</details>}</td>
+                <td style="font-family:var(--font-mono); font-weight:600;">{r.data.value}{lowerIsBetter(r.data.benchmark) !== undefined && <small class="dir">{lowerIsBetter(r.data.benchmark) ? "lower is better" : "higher is better"}</small>}</td>
+                <td style="font-size:0.82rem; color:var(--text-muted);">{SPACES[spaceOfResult(r) ?? ""]?.label ?? "—"}</td>
+                <td style="font-size:0.82rem; color:var(--text-muted);">{r.data.guidance ?? "not recorded"}</td>
+                <td style="font-size:0.82rem; color:var(--text-muted);">{r.data.budget ?? "not recorded"}</td>
+                <td style="font-size:0.82rem; color:var(--text-muted);">{r.data.source}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  )}
+
+  {paperLines.length > 0 && (
+    <section style="margin-bottom:2rem;">
+      <h2 class="sec-h">
+        Research line{paperLines.length > 1 ? "s" : ""}
+      </h2>
+      <div style="display:flex; gap:0.75rem; flex-wrap:wrap;">
+        {paperLines.map((l: any) => {
+          // same order the line page shows: grouped by role, arc order within a role
+          const raw = (l.data.arc ?? []) as { paper: string; role: string }[];
+          const arc = Object.keys(ROLE_LABEL).flatMap((r) => raw.filter((s) => s.role === r)
+            .sort((a, b) => String(nodeById(a.paper)?.date ?? "").localeCompare(String(nodeById(b.paper)?.date ?? ""))));
+          const k = arc.findIndex((s) => s.paper === paper.id);
+          const prev = k > 0 ? nodeById(arc[k - 1].paper) : null;
+          const next = k >= 0 && k < arc.length - 1 ? nodeById(arc[k + 1].paper) : null;
+          return (
+            <div class="card section-border" style={`--section-color: var(--section-${l.sections?.[0] ?? "generation"}); padding:0.7rem 1rem;`}>
+              <div style="display:flex; flex-wrap:wrap; gap:0.25rem 0.5rem; align-items:center;">
+              <a href={`/lines/${l.id}`} style="font-weight:500;">{l.data.name}</a>{" "}
+              <Status status={l.data.status} />
+              {k >= 0 && (
+                <span style="font-size:0.8rem; color:var(--text-muted);">
+                  step {k + 1} of {arc.length} · {ROLE_LABEL[arc[k].role] ?? arc[k].role}
+                </span>
+              )}
+              </div>
+              {(prev || next) && (
+                <div style="display:flex; justify-content:space-between; gap:1rem; margin-top:0.45rem; font-size:0.85rem;">
+                  <span>{prev && <a href={`/papers/${prev.id}`}>← {prev.data.short ?? prev.label} ({String(prev.date ?? "").slice(0, 4)})</a>}</span>
+                  <span>{next && <a href={`/papers/${next.id}`}>{next.data.short ?? next.label} ({String(next.date ?? "").slice(0, 4)}) →</a>}</span>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  )}
+
+  <InPaths id={paper.id} />
+
+  {axes.length > 0 && (
+    <section style="margin-bottom:2rem;">
+      <h2 class="sec-h">
+        Concepts used
+      </h2>
+      <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:0.75rem;">
+        {axes.map(({ axis, label, concepts }) => (
+          <div class="card section-border" style={`--section-color: var(--section-${sectionKey}); padding:0.9rem 1.1rem;`}>
+            <p style="margin:0 0 0.3rem; font-size:0.8rem; color:var(--text-muted);">{label}</p>
+            {concepts.map((c: any) => (
+              <p style="margin:0;"><a href={`/concepts/${c.id}`}>{c.data.name}</a></p>
+            ))}
+          </div>
+        ))}
+      </div>
+    </section>
+  )}
+
+  {problems.length > 0 && (
+    <section style="margin-bottom:2rem;">
+      <h2 class="sec-h">
+        Open problems it works on
+      </h2>
+      <ul style="margin:0; padding-left:1.2rem;">
+        {problems.map((p: any) => <li style="margin-bottom:0.5rem;"><a href={problemHref(p)}><strong>{p.data.title ?? p.data.statement}</strong></a>{p.data.title && <><br /><span style="color:var(--text-muted); font-size:0.92rem;">{p.data.statement}</span></>}</li>)}
+      </ul>
+    </section>
+  )}
+
+  {buildsOn.length > 0 && (
+    <section style="margin-bottom:2rem;">
+      <h2 class="sec-h">Builds on</h2>
+      {[buildsOn.slice(0, 6), buildsOn.slice(6)].map((group, g) => group.length > 0 && (
+        <Fragment>
+          {g === 1 ? <details class="more"><summary>Show {group.length} more</summary><ul class="rels">{group.map((e) => <li class="rel"><span class="rel-type">{REL[e.type] ?? e.type}</span> <a href={href(nodeById(e.to))}><strong>{relName(nodeById(e.to), e.to)}</strong></a>{e.evidence && (isQuote(e.evidence) ? <q set:html={mathHtml(quote(e.evidence, nodeById(e.to)?.data.short))} /> : <span class="note" set:html={mathHtml(quote(e.evidence))} />)}</li>)}</ul></details>
+            : <ul class="rels">{group.map((e) => <li class="rel"><span class="rel-type">{REL[e.type] ?? e.type}</span> <a href={href(nodeById(e.to))}><strong>{relName(nodeById(e.to), e.to)}</strong></a>{e.evidence && (isQuote(e.evidence) ? <q set:html={mathHtml(quote(e.evidence, nodeById(e.to)?.data.short))} /> : <span class="note" set:html={mathHtml(quote(e.evidence))} />)}</li>)}</ul>}
+        </Fragment>
+      ))}
+    </section>
+  )}
+
+  {builtOnBy.length > 0 && (
+    <section style="margin-bottom:2rem;">
+      <h2 class="sec-h">What followed</h2>
+      {[builtOnBy.slice(0, 6), builtOnBy.slice(6)].map((group, g) => group.length > 0 && (
+        <Fragment>
+          {g === 1 ? <details class="more"><summary>Show {group.length} more</summary><ul class="rels">{group.map((e) => <li class="rel"><a href={href(nodeById(e.from))}><strong>{relName(nodeById(e.from), e.from)}</strong></a> <span class="rel-type">{REL_BY[e.type] ?? e.type}</span>{e.evidence && (isQuote(e.evidence) ? <q set:html={mathHtml(quote(e.evidence))} /> : <span class="note" set:html={mathHtml(quote(e.evidence))} />)}</li>)}</ul></details>
+            : <ul class="rels">{group.map((e) => <li class="rel"><a href={href(nodeById(e.from))}><strong>{relName(nodeById(e.from), e.from)}</strong></a> <span class="rel-type">{REL_BY[e.type] ?? e.type}</span>{e.evidence && (isQuote(e.evidence) ? <q set:html={mathHtml(quote(e.evidence))} /> : <span class="note" set:html={mathHtml(quote(e.evidence))} />)}</li>)}</ul>}
+        </Fragment>
+      ))}
+    </section>
+  )}
+
+  {tests.length + testedBy.length > 0 && (
+    <section style="margin-bottom:2rem;">
+      <h2 class="sec-h">{tests.length ? "Models it tests" : "Tested in"}</h2>
+      <p style="margin:0;">{[...tests.map((e) => nodeById(e.to)), ...testedBy.map((e) => nodeById(e.from))].map((n: any, i: number) => <>{i > 0 && ", "}<a href={href(n)}>{plain(n.data.short ?? n.label)}</a></>)}</p>
+    </section>
+  )}
+
+  {inTension.length > 0 && (
+    <section style="margin-bottom:2rem;">
+      <h2 class="sec-h">Disagreements and alternatives</h2>
+      {[inTension.slice(0, 6), inTension.slice(6)].map((group, g) => group.length > 0 && (
+        <Fragment>
+          {g === 1 ? <details class="more"><summary>Show {group.length} more</summary><ul class="rels">{group.map((e) => (e.from === paper.id ? <li class="rel"><span class="rel-type">{REL[e.type] ?? e.type}</span> <a href={href(nodeById(e.to))}><strong>{relName(nodeById(e.to), e.to)}</strong></a>{e.evidence && (isQuote(e.evidence) ? <q set:html={mathHtml(quote(e.evidence, nodeById(e.to)?.data.short))} /> : <span class="note" set:html={mathHtml(quote(e.evidence))} />)}</li> : <li class="rel"><a href={href(nodeById(e.from))}><strong>{relName(nodeById(e.from), e.from)}</strong></a> <span class="rel-type">{REL_BY[e.type] ?? e.type}</span>{e.evidence && (isQuote(e.evidence) ? <q set:html={mathHtml(quote(e.evidence))} /> : <span class="note" set:html={mathHtml(quote(e.evidence))} />)}</li>))}</ul></details>
+            : <ul class="rels">{group.map((e) => (e.from === paper.id ? <li class="rel"><span class="rel-type">{REL[e.type] ?? e.type}</span> <a href={href(nodeById(e.to))}><strong>{relName(nodeById(e.to), e.to)}</strong></a>{e.evidence && (isQuote(e.evidence) ? <q set:html={mathHtml(quote(e.evidence, nodeById(e.to)?.data.short))} /> : <span class="note" set:html={mathHtml(quote(e.evidence))} />)}</li> : <li class="rel"><a href={href(nodeById(e.from))}><strong>{relName(nodeById(e.from), e.from)}</strong></a> <span class="rel-type">{REL_BY[e.type] ?? e.type}</span>{e.evidence && (isQuote(e.evidence) ? <q set:html={mathHtml(quote(e.evidence))} /> : <span class="note" set:html={mathHtml(quote(e.evidence))} />)}</li>))}</ul>}
+        </Fragment>
+      ))}
+    </section>
+  )}
+
+  {d.abstract && (
+    <details style="margin-bottom:2.5rem;" open={!ex}>
+      <summary style="cursor:pointer; font-size:0.95rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.03em;">
+        Abstract, in the authors' own words
+      </summary>
+      <p class="measure" style="margin:0.85rem 0 0; padding-left:1rem; border-left:2px solid var(--border); color:var(--text);">
+        <Fragment set:html={mathHtml(d.abstract)} />
+      </p>
+    </details>
+  )}
+
+  <script>
+    const b = document.querySelector<HTMLButtonElement>("#cite");
+    b?.addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(b.dataset.bib ?? ""); b.textContent = "Citation copied"; }
+      catch { b.textContent = "Copy failed"; }
+      setTimeout(() => (b.textContent = "Copy citation"), 2500);
+    });
+  </script>
+</Base>
+
+<style>
+  .ex { display: grid; grid-template-columns: 8.2rem minmax(0, 1fr); gap: 1.5rem; align-items: start; }
+  .ex .label { padding-top: 0.3rem; }
+  .ex p { margin: 0 0 0.75rem; max-width: var(--measure); }
+  .ex p:last-child { margin-bottom: 0; }
+  @media (max-width: 700px) {
+    .ex { grid-template-columns: minmax(0, 1fr); gap: 0.2rem; }
+  }
+  li.rel { margin-bottom: 0.9rem; }
+  .rel-type { color: var(--text-muted); font-size: 0.9rem; }
+  .rels { margin: 0; padding-left: 1.2rem; }
+  .all-au summary { cursor: pointer; list-style: none; }
+  .all-au summary::-webkit-details-marker { display: none; }
+  .all-au u { color: var(--link); }
+  .all-au .all, .all-au[open] .few { display: none; }
+  .all-au[open] .all { display: inline; }
+  #cite { font: inherit; padding: 0; border: 0; background: none; color: var(--link); cursor: pointer; text-decoration: underline; text-underline-offset: 0.18em; text-decoration-thickness: 1px; }
+  li.rel .note { display: block; margin-top: 0.2rem; padding-left: 0.75rem; color: var(--text-muted); font-size: 0.9rem; }
+  li.rel q { display: block; margin-top: 0.2rem; padding-left: 0.75rem; border-left: 2px solid var(--border-strong);
+    color: var(--text-muted); font-size: 0.9rem; font-style: italic; quotes: "“" "”"; }
+</style>

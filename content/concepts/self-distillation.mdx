@@ -1,0 +1,42 @@
+---
+id: self-distillation
+title: Self-distillation with a momentum teacher (DINO)
+---
+
+## The idea
+
+Knowledge distillation trains a small student network to copy the outputs of a trained teacher. Self-distillation, as [DINO](/papers/dino-2021) uses the term, has no trained teacher and no labels. The teacher is built from the student itself: its weights are a slowly moving average of the student's past weights. Both networks see different crops of the same image, and the student is trained to produce the same output distribution as the teacher. The obvious failure is collapse, where both networks output the same thing for every image and agree trivially. DINO avoids it with two small operations on the teacher's output, centering and sharpening. The result is a vision encoder trained on images alone, with no labels, no captions and no pixel reconstruction.
+
+## How it works
+
+In DINO's notation, a student $g_{\theta_s}$ and a teacher $g_{\theta_t}$ share one architecture (a backbone plus a projection head) but have different parameters. Each maps an image $x$ to $K$ scores, which a softmax with temperature $\tau_s$ turns into a distribution:
+
+$$P_s(x)^{(i)} = \frac{\exp\big(g_{\theta_s}(x)^{(i)}/\tau_s\big)}{\sum_{k=1}^{K}\exp\big(g_{\theta_s}(x)^{(k)}/\tau_s\big)},$$
+
+and likewise $P_t$ with temperature $\tau_t$. From each image, multi-crop makes a set $V$ of views: two large global views $x^g_1, x^g_2$ and several smaller local views. The teacher sees only the global views, the student sees all of them, and the student minimizes the cross-entropy $H(a,b) = -a\log b$ between the two outputs on different views:
+
+$$\min_{\theta_s} \sum_{x \in \{x^g_1,\, x^g_2\}}\; \sum_{x' \in V,\; x' \neq x} H\big(P_t(x),\, P_s(x')\big).$$
+
+Gradients flow only through the student. The teacher is updated as an exponential moving average (EMA), $\theta_t \leftarrow \lambda\theta_t + (1-\lambda)\theta_s$, with $\lambda$ following a cosine schedule from 0.996 to 1.
+
+**Avoiding collapse.** Two operations shape the teacher's output, which becomes $\text{softmax}\big((g_{\theta_t}(x) - c)/\tau_t\big)$:
+
+- *Centering* subtracts $c$, a running mean of the teacher's outputs over batches.
+- *Sharpening* uses a low teacher temperature: $\tau_t$ rises from 0.04 to 0.07, while $\tau_s=0.1$.
+
+There are two kinds of collapse: the output is the same for all $K$ dimensions, or one dimension dominates. Centering prevents the second but pushes toward the first. Sharpening does the opposite. With either one removed, the paper's study shows collapse. It finds that both together are enough when the teacher is a moving average.
+
+## Where it shows up
+
+- **[DINO](/papers/dino-2021)** starts [the self-distillation line](/lines/line-self-distillation). It did not invent the moving-average teacher, and credits BYOL as its inspiration. With a small [Vision Transformer](/concepts/transformer-and-vit) (ViT-S) trained for 800 epochs, it reaches 77.0% on ImageNet with a [linear probe](/concepts/linear-probe) and 74.5% with a k-NN classifier.
+- **[DINOv2](/papers/dinov2-2023)** keeps DINO's loss on whole images and adds one for patches, from iBOT: the student sees masked patches and must match the teacher's output for them. It adds a term that spreads features within a batch, and replaces centering with Sinkhorn-Knopp normalization.
+- **[DINOv3](/papers/dinov3-2025)** trains a 7B-parameter ViT with the same losses. It later adds Gram anchoring, which keeps the similarities between patches close to those of an earlier checkpoint.
+- **Generation.** [Representation alignment](/concepts/representation-alignment) pulls generators toward the features of encoders such as DINOv2.
+
+## Trade-offs and limits
+
+- **The guard against collapse is tuned.** In DINO's ablations, three settings collapse: copying the student directly into the teacher (0.1% k-NN accuracy), a center momentum of 0.999, and a teacher temperature fixed at 0.08.
+- **The moving average matters.** A teacher frozen from the previous epoch does not collapse, but it is weaker: 66.6% k-NN against 72.8%.
+- **Many crops cost memory.** Without the small crops, k-NN accuracy falls from 72.8% to 67.9%. With ten of them, memory grows from 9.3G to 15.4G per GPU.
+- **The name can mislead.** DINOv2 and DINOv3 make their smaller models by ordinary distillation from the large frozen model. [I-JEPA](/papers/ijepa-2023) also has a moving-average teacher, but it predicts [masked blocks](/concepts/masked-image-modeling).
+- **No link to language.** The features are not tied to words. [Contrastive pretraining](/concepts/contrastive-pretraining) gives that link, but it needs captions.

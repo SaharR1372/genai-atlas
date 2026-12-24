@@ -1,0 +1,305 @@
+---
+import Base from "../layouts/Base.astro";
+import SkyMap from "../components/SkyMap.astro";
+import Status from "../components/Status.astro";
+import { TIER_LABEL, STATUS_HELP, day } from "../lib/text";
+import { SPACES } from "../lib/space";
+import {
+  generalLines, medicalLines, papersInLine, atlasStats, nodesByType, nodeById,
+} from "../lib/graph";
+
+const stats = atlasStats();
+const medicalProblems = nodesByType("problems").filter((p) => p.id.startsWith("medical-")).length;
+const lines = generalLines();
+
+// The representation spectrum is the atlas's spine, so the landing page leads with it.
+// Ordered from no latent at all to a purely semantic one.
+const SPECTRUM = [
+  { id: "line-pixel-space", short: "Pixels", note: "no latent at all" },
+  { id: "line-vae-latent", short: "VAE latent", note: "trained to reconstruct" },
+  { id: "line-aligned-vae-latent", short: "Aligned latent", note: "trained to reconstruct and to carry meaning" },
+  { id: "line-latent-hybrid", short: "Hybrid", note: "semantics with detail added back" },
+  { id: "line-representation-latent", short: "Representation latent", note: "a frozen foundation model" },
+].map((s) => {
+  const l = nodeById(s.id);
+  return { ...s, line: l, count: l ? papersInLine(s.id).length : 0, status: l?.data.status };
+});
+
+const AXIS_QUESTION: Record<string, string> = {
+  representation: "What space do you generate in?",
+  objective: "What do you train the model to do?",
+  "training-signal": "What else teaches the model?",
+  conditioning: "How does the prompt reach the generator?",
+  inference: "What happens at sampling time?",
+  architecture: "How is the network built, and how are its parts arranged?",
+  evaluation: "How do you know it works?",
+};
+const AXIS_ORDER = ["representation", "objective", "training-signal", "conditioning", "inference", "architecture", "evaluation"];
+// Encoders and vision-language models are inputs to generators, so they get questions of their own.
+const topic = (l: any) => ((l.data.sections ?? []) as string[])[0];
+const grouped = [
+  ...AXIS_ORDER.map((axis) => ({ axis, question: AXIS_QUESTION[axis],
+    lines: lines.filter((l) => l.data.primary_axis === axis && !["vfm", "vlm"].includes(topic(l))) })),
+  { axis: "vfm", question: "How is a vision encoder trained?", lines: lines.filter((l) => topic(l) === "vfm") },
+  { axis: "vlm", question: "How does a language model see?", lines: lines.filter((l) => topic(l) === "vlm") },
+]
+  .filter((g) => g.lines.length > 0);
+
+// "Recently added" means added to the atlas, not recently published: status.added_on, with the
+// verification day as the fallback for entries written before added_on existed.
+const addedOn = (p: { data: any; date?: string }) => String(p.data.status?.added_on ?? p.data.status?.verified_on ?? "");
+const recent = nodesByType("papers")
+  .slice()
+  .sort((a, b) => addedOn(b).localeCompare(addedOn(a)) || (b.date ?? "").localeCompare(a.date ?? ""))
+  .slice(0, 6);
+
+const STATUS_COLOR: Record<string, string> = {
+  dominant: "var(--section-generation)",
+  ascendant: "var(--section-vfm)",
+  contested: "var(--section-unified)",
+  emerging: "var(--section-rae)",
+  superseded: "var(--text-muted)",
+};
+---
+<Base
+  title="Generative Vision Atlas: modern image generation, mapped by idea"
+  bareTitle
+  description="The papers behind today's image generators, organized by the design ideas that connect them and explained from the papers themselves."
+>
+  <!-- ── hero ─────────────────────────────────────────────────────────── -->
+  <SkyMap>
+    <p class="badge" style="margin-bottom:1rem; color:#b7bccb; border-color:#3a3f52;">Living research atlas · {stats.papers} papers, growing</p>
+    <h1 style="font-size:2.8rem; line-height:1.1; margin:0 0 1rem; max-width:16ch; color:#eceef0;">
+      Modern image generation, mapped by idea.
+    </h1>
+    <p style="font-size:1.08rem; line-height:1.6; margin:0 0 1.5rem; color:#c9cdd8; max-width:42ch;">
+      The papers behind today's image generators, organized by the design bets that connect them and
+      explained from the papers themselves. The biggest open bet:{" "}
+      <strong style="color:#eceef0;">where generation should happen</strong>, in a compression code,
+      a foundation model's features, discrete tokens, or raw pixels.
+    </p>
+    <p style="display:flex; gap:0.75rem; flex-wrap:wrap; margin:0;">
+      <a href="/paths" style="background:#eceef0; color:#0b0d14; padding:0.65rem 1rem; border-radius:8px; text-decoration:none; font-weight:500;">Start here</a>
+      <a href="/lines" style="border:1px solid #3a3f52; color:#eceef0; padding:0.6rem 0.95rem; border-radius:8px; text-decoration:none; font-weight:500;">Research lines</a>
+    </p>
+  </SkyMap>
+
+  <section style="margin-bottom:3.5rem;">
+    <p class="measure" style="color:var(--text-muted); margin:0 0 1.75rem;">
+      Papers are grouped into research lines. Each line is defined by one design bet, so you can see
+      what it claims, what it costs, and who disagrees. Explanations are drafted by AI models
+      from each paper's full text and checked against it by separate AI reviewers
+      (<a href="/updates">how it works</a>).
+    </p>
+
+    <div class="stats" style="padding:1rem 0; border-top:1px solid var(--border); border-bottom:1px solid var(--border);">
+      {[
+        { n: stats.papers, l: "papers", s: `${stats.verified} verified against arXiv` },
+        { n: stats.lines, l: "research lines", s: `${stats.generalLines} general vision, ${stats.medicalLines} medical` },
+        { n: stats.results, l: "benchmark numbers", s: "with the settings behind them" },
+        { n: stats.problems, l: "open problems", s: `${stats.problems - medicalProblems} general, ${medicalProblems} medical` },
+      ].map((x) => (
+        <div>
+          <div style="font-family:var(--font-mono); font-size:1.6rem; font-weight:500;">{x.n}</div>
+          <div style="font-size:0.9rem;">{x.l}</div>
+          <div style="font-size:0.78rem; color:var(--text-muted);">{x.s}</div>
+        </div>
+      ))}
+    </div>
+  </section>
+
+  <!-- ── start here + how to find your way ──────────────────────────────── -->
+  <section data-no-toc style="margin-bottom:3.5rem;">
+    <a class="card section-border" href="/paths/start-here-foundations" style="--section-color: var(--section-vfm); display:block; margin-bottom:1.25rem;">
+      <p class="badge" style="margin:0 0 0.6rem; border-color:var(--section-vfm); color:var(--section-vfm);">
+        New to generative models? Start here
+      </p>
+      <h2 class="card-title">The foundations of image generation, in order &rarr;</h2>
+      <p class="measure" style="margin:0; color:var(--text);">
+        A guided reading path through the foundations: what a generative model learns, how
+        diffusion works, how sampling got fast, how guidance works, why generation moved into a
+        latent space, and how transformers replaced the U-Net. Every step links to a checked
+        explanation.
+      </p>
+    </a>
+    <p style="margin:-0.6rem 0 0; font-size:0.92rem;"><a href="/paths">All learning paths &rarr;</a></p>
+
+    <h2 class="sec-h">How to find your way</h2>
+    <p class="measure" style="color:var(--text-muted); margin:0 0 1.25rem;">
+      The same papers are organized in several ways, each answering a different question.
+    </p>
+    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(215px,1fr)); gap:1rem;">
+      {[
+        { href: "/paths", t: "Learning paths", q: "In what order should I read?", d: "Short guided sequences, each step with a reason it comes next." },
+        { href: "/sections", t: "Topics", q: "Which area of the field?", d: "Generation, latent spaces, editing, unified models, foundation encoders, VLMs." },
+        { href: "/lines", t: "Research lines", q: "How did one idea develop?", d: "One design bet per line: where it came from, the evidence, the improvements, what is still open." },
+        { href: "/concepts", t: "Concepts", q: "What does this term mean?", d: "The vocabulary: each technique explained, with what to read first and its alternatives." },
+        { href: "/axes", t: "Design axes", q: "Which design choice?", d: "Seven questions every system answers: space, objective, architecture, conditioning, training signal, sampling, evaluation." },
+        { href: "/models", t: "Models", q: "Which model can I use?", d: "Current image models, open and closed, with abilities, size, licence and source." },
+        { href: "/compare", t: "Compare", q: "What do the numbers say?", d: "ImageNet and text-to-image results side by side, with what they can and cannot support." },
+        { href: "/timeline", t: "Timeline", q: "What happened when?", d: "How the field moved, and how long some ideas waited before something made them work." },
+      ].map((x) => (
+        <a class="card" href={x.href} style="display:block;">
+          <h3 class="card-title">{x.t}</h3>
+          <p style="margin:0 0 0.4rem; font-size:0.88rem; font-family:var(--font-heading);">{x.q}</p>
+          <p style="margin:0; font-size:0.85rem; color:var(--text-muted);">{x.d}</p>
+        </a>
+      ))}
+    </div>
+    <p class="measure" style="margin:1rem 0 0; font-size:0.92rem; color:var(--text-muted);">
+      Do you want a full course first? <a href="https://www.youtube.com/playlist?list=PLoROMvodv4rNdy8rt2rZ4T2xM0OjADnfu" target="_blank" rel="noopener">Stanford CME296</a> is
+      a free lecture series on diffusion and large vision models that starts from the beginning.
+    </p>
+  </section>
+
+  <!-- ── recently added ───────────────────────────────────────────────── -->
+  <section style="margin-bottom:3.5rem;">
+    <h2 class="sec-h">Recently added</h2>
+    <div style="display:flex; flex-direction:column;">
+      {recent.map((p) => (
+        <a href={`/papers/${p.id}`} class="recent">
+          <span class="when" title="Day added to the atlas">{day(addedOn(p) || String(p.date))}</span>
+          <span class="name">{p.data.short ?? p.label} <span style="color:var(--text-muted); font-size:0.85em;">({String(p.date ?? "").slice(0, 4)})</span></span>
+          <span class="badge" style={`border-color: var(--tier-${p.tier}); color: var(--tier-${p.tier});`}>{TIER_LABEL[p.tier ?? ""] ?? p.tier}</span>
+        </a>
+      ))}
+    </div>
+    <p style="margin:0.9rem 0 0; font-size:0.92rem;"><a href="/follow">Follow new papers &rarr;</a></p>
+  </section>
+  <!-- ── the spectrum: the one diagram that explains the whole site ────── -->
+  <section style="margin-bottom:3.5rem;">
+    <h2 class="sec-h">The argument the field is having</h2>
+    <p class="measure" style="color:var(--text-muted); margin:0 0 1.5rem;">
+      Where should an image be generated? Most systems do not work on pixels. They work on a smaller
+      code of the image, called a latent. Here are five answers, ordered by how much meaning that
+      code carries. A sixth route turns images into{" "}
+      <a href="/lines/line-discrete-tokens">discrete tokens</a>, like words.
+    </p>
+
+    <div class="card" style="padding:2rem 1.5rem 1.5rem;">
+      <div class="spec-ends" style="display:flex; justify-content:space-between; font-size:0.75rem; color:var(--text-muted); margin-bottom:0.6rem; font-family:var(--font-mono);">
+        <span>carries no meaning</span>
+        <span>carries the most meaning</span>
+      </div>
+      <div class="spec-ends" style="height:3px; background:linear-gradient(90deg, var(--section-generation), var(--section-rae)); border-radius:2px; margin-bottom:1.5rem;"></div>
+
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px,1fr)); gap:1rem;">
+        <p class="spec-end-s">carries no meaning ↓</p>
+        {SPECTRUM.map((s) => (
+          <a href={s.line ? `/lines/${s.id}` : "/lines"} style="display:block; text-decoration:none;">
+            <div style={`height:8px; background:${s.id === "line-latent-hybrid" ? "light-dark(#5b4bb0, #b3a7f5)" : Object.values(SPACES).find((x) => x.line === s.id)?.color ?? "var(--border-strong)"}; opacity:0.85; border-radius:3px; margin-bottom:0.6rem;`}></div>
+            <div style="font-weight:600; font-size:0.95rem; color:var(--text);">{s.short}</div>
+            <div style="font-size:0.8rem; color:var(--text-muted); margin-bottom:0.3rem;">{s.note}</div>
+            <div style="font-size:0.75rem; font-family:var(--font-mono); color:var(--text-muted);">
+              {s.count} papers · {s.status}
+            </div>
+          </a>
+        ))}
+        <p class="spec-end-s">↑ carries the most meaning</p>
+      </div>
+
+      <p style="margin:1.5rem 0 0; font-size:0.88rem; color:var(--text-muted); border-top:1px solid var(--border); padding-top:1rem;">
+        In short: at their best-tuned settings all five land within roughly the same range
+        on ImageNet, and the published numbers cannot rank them, because guidance method, model size
+        and training budget all move at once. <a href="/compare">See why &rarr;</a>
+      </p>
+    </div>
+  </section>
+
+  <!-- ── how the atlas is organized ────────────────────────────────────── -->
+  <section style="margin-bottom:3.5rem;">
+    <h2 class="sec-h">How this is organized</h2>
+    <p class="measure" style="color:var(--text-muted); margin:0 0 1.5rem;">
+      Every research line answers one question. Lines under the same question are usually competing
+      answers. The word after each name says where the line stands today:{" "}
+      {Object.entries(STATUS_HELP).map(([k, v], i, all) => (
+        <><strong style={`font-weight:600; color:${STATUS_COLOR[k]};`}>{k}</strong> ({v}){i < all.length - 1 ? ", " : "."}</>
+      ))}
+    </p>
+
+    <div style="columns:3 280px; column-gap:1.25rem;">
+      {grouped.map((g) => (
+        <div class="card" style="display:flex; flex-direction:column; break-inside:avoid; margin-bottom:1.25rem;">
+          <h3 class="card-title">
+            {g.question}
+          </h3>
+          <div style="display:flex; flex-direction:column; gap:0.5rem;">
+            {g.lines.map((l) => (
+              <a href={`/lines/${l.id}`} style="display:flex; align-items:baseline; gap:0.5rem; justify-content:space-between;">
+                <span style="font-size:0.92rem;">{l.data.name}</span>
+                <Status status={l.data.status} />
+              </a>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  </section>
+
+  <!-- ── what makes it different ───────────────────────────────────────── -->
+  <section style="margin-bottom:3.5rem;">
+    <h2 class="sec-h">What this does that a paper list does not</h2>
+    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(260px,1fr)); gap:1.25rem;">
+      <a class="card section-border" style="--section-color: var(--section-editing); display:block;" href="/compare">
+        <h3 class="card-title">Refuses to publish a leaderboard</h3>
+        <p style="margin:0; font-size:0.92rem; color:var(--text-muted);">
+          RAEv2 reports the same model at FID 1.65 without guidance, and at 1.49, 1.14 and 1.06 with three
+          guidance methods (lower is better). That swing is bigger than most architectural claims. Numbers here are shown with the
+          guidance, budget and model size the paper reports, and gaps are marked.
+        </p>
+      </a>
+      <a class="card section-border" style="--section-color: var(--section-unified); display:block;" href="/problems">
+        <h3 class="card-title">Tracks what is unsolved</h3>
+        <p style="margin:0; font-size:0.92rem; color:var(--text-muted);">
+          {stats.problems} open problems, each linked to the papers working on it and the research
+          lines that carry it as a known weakness. Where a line is weak, its page says so.
+        </p>
+      </a>
+      <a class="card section-border" style="--section-color: var(--section-vfm); display:block;" href="/updates">
+        <h3 class="card-title">Updates itself</h3>
+        <p style="margin:0; font-size:0.92rem; color:var(--text-muted);">
+          The updater runs daily and adds a paper when one passes review. Each paper is drafted from its full text, checked against
+          that text by separate AI reviewers, and published only after a final approval.
+        </p>
+      </a>
+    </div>
+  </section>
+
+  <!-- ── medical: a separate domain ────────────────────────────────────── -->
+  <section style="margin-bottom:3.5rem;">
+    <a
+      class="card"
+      href="/medical"
+      style="display:block; border-left:4px solid var(--section-medical); background:var(--bg-raised);"
+    >
+      <p class="badge" style="margin-bottom:0.6rem; border-color:var(--section-medical); color:var(--section-medical);">
+        Separate domain
+      </p>
+      <h2 class="card-title" style="font-size:1.6rem; margin:0 0 0.6rem; color:var(--section-medical);">Medical imaging</h2>
+      <p class="measure" style="margin:0 0 0.75rem; color:var(--text);">
+        Medical imaging has its own page because the standard of evidence is different. A better image score
+        is not enough: the image must be faithful to the patient, it should improve a clinical task on real
+        data, and the model must not copy patients.
+      </p>
+      <p style="margin:0; font-size:0.9rem; color:var(--text-muted);">
+        {stats.medicalPapers} papers across {stats.medicalLines} lines, organized by which space they
+        generate in and why that space was chosen &rarr;
+      </p>
+    </a>
+  </section>
+
+</Base>
+
+<style>
+  .recent { display: grid; grid-template-columns: 6.6rem 1fr auto; gap: 1rem; padding: 0.6rem 0; border-bottom: 1px solid var(--border); align-items: baseline; }
+  .recent .when { font-size: 0.85rem; color: var(--text-muted); }
+  @media (max-width: 600px) {
+    .recent { grid-template-columns: auto 1fr; gap: 0.2rem 0.8rem; }
+    .recent .name { grid-row: 2; grid-column: 1 / -1; }
+    .recent .badge { justify-self: end; }
+  }
+  .spec-end-s { display: none; margin: 0; font-size: 0.78rem; font-family: var(--font-mono); color: var(--text-muted); }
+  @media (max-width: 760px) { .spec-ends { display: none !important; } .spec-end-s { display: block; } }
+  .stats { display: flex; flex-wrap: wrap; gap: 1rem 2rem; }
+  @media (max-width: 560px) { .stats { display: grid; grid-template-columns: 1fr 1fr; } }
+</style>

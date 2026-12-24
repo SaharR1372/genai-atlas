@@ -1,0 +1,131 @@
+id: rubric-cepr-2026
+type: paper
+title: 'Rubric-CEPR: Self-Evolving Image Editing via Reward-Verified Self-Distillation'
+short: Rubric-CEPR
+arxiv: '2610.12469'
+date: 2026-10
+venue:
+  name: arXiv
+  status: preprint
+orgs:
+- Mohamed bin Zayed University of Artificial Intelligence
+- Aalto University
+authors:
+- Ritesh Thawkar
+- Shubham Patle
+- Shravan Venkatraman
+- Rao Muhammad Anwer
+tier: emerging
+sections:
+- editing
+axes:
+  evaluation:
+  - mllm-judge-score
+lines:
+- line-rl-alignment
+links:
+  code: https://github.com/riteshthawkar/Rubric-CEPR
+  weights: null
+  project: null
+  pdf: https://arxiv.org/pdf/2610.12469
+status:
+  code: released
+  weights: none
+  verified: true
+  verified_on: '2026-12-13'
+  added_on: '2026-12-13'
+  verified_by: 'audit 2026-12-13: sonnet revised from full text, haiku re-checked'
+summary: Rubric-CEPR improves a pretrained image editor using only unlabeled images. The editor samples
+  several edits, a fixed critic built from the editor's own features keeps only those that pass its checks,
+  and the best one is learned back into the editor. This raises Qwen-Image-Edit-2509 from 4.36 to 4.60
+  on the ImgEdit benchmark (scored 0 to 5).
+explanation: null
+explained:
+  before: Pretrained instruction-following editors such as Qwen-Image-Edit (an image-editing model) still
+    sometimes miss the requested change or alter the rest of the image. For example, an instruction to
+    isolate a shirt can produce a realistic photo of the person wearing it. Improving them relied on curated
+    source/edit pairs, or on reward models and multimodal judges trained or run separately. A scalar score
+    from such a signal can still favor an unchanged source, a partial edit, or a plausible but wrong output.
+  problem: Naive self-training on a pretrained editor's own candidates is risky. Plausible failures that
+    pass a lenient score become the next round's supervision. The open question the paper asks is whether
+    an editor can verify its own edits with its own internal representations, so that it improves without
+    human-edited targets or an external reward model.
+  idea: A self-evolving propose, edit, verify, distill loop. A Planner proposes structured edit specifications,
+    and the Editor samples several candidate edits. A fixed internal Critic, built from the editor's own
+    Qwen-VL features and VAE latents, then judges them. It accepts only candidates that pass separate
+    checks for the new state, removal of the old state and preservation of everything else. A candidate
+    that fails any applicable check is excluded from training, however good its overall score. Only the
+    best passing candidate is distilled back into the editor, with no human-edited targets and no external
+    reward model. Because the Critic stays fixed, the selection criterion does not drift as the editor
+    adapts.
+  method: 'A Planner (Qwen2.5-VL, a vision-language model, with a LoRA adapter) emits an instruction and
+    a structured specification for each unlabeled image. The specification lists the edit type, entities,
+    region, required and forbidden after-states, and content to preserve. The Editor samples four candidates
+    per proposal. The frozen Critic scores each candidate on whether it matches the requested edit, using
+    Qwen-VL image and text features, and on whether the parts that should stay the same are preserved,
+    using VAE latent checks. For object isolation it also checks background purity and object completeness
+    programmatically. The final score is a gate multiplied by the square root of the edit score times
+    the preserve score. The thresholds are non-compensatory: each applicable check must pass on its own,
+    so a strong score elsewhere cannot offset a failure. The best candidate that passes the gate trains
+    an attention-only rank-16 LoRA on the editor with the editor''s native flow-matching denoising loss,
+    for 400 steps at learning rate 0.0001. Identity or reconstruction replay pairs are mixed in, and the
+    adapter is anchored to a warm-start adapter. The Planner is trained with reward-weighted token SFT
+    on band-pass traces, meaning proposals where neither every candidate failed nor every candidate passed.
+    The main version targets object isolation, called extraction in the ImgEdit results, the base editor''s
+    weakest family. A broader verifier-bank variant, analysed separately, adds an editor-side VLM yes/no
+    check and, for the addition variant only, an open-vocabulary detector. The primary model stays internal-only.'
+  evidence: 'On Qwen-Image-Edit-2509, the ImgEdit overall score (0 to 5, rated by GPT-4o) rises from 4.36
+    to 4.60, and every family of edits improves. The targeted family, extraction, rises from 3.41 to 4.26.
+    The authors say this large gain largely reflects how much room that family had.
+
+
+    GEdit-Bench (scored 0 to 10) goes from 7.39 to 8.31, and Complex-Edit from 8.77 to 8.97. The same
+    procedure on a second editor, Step1X-Edit, takes GEdit-Bench from 6.69 to 7.24 and ImgEdit from 3.86
+    to 4.16.
+
+
+    Self-training without the checks gains only 2.0% on ImgEdit. A model trained with an external reward
+    (UniWorld) reports 3.0% over its own base, but the protocols differ.
+
+
+    A fuller variant of the critic, analysed separately, picks the stronger edit of a pair 84.8% of the
+    time and accepts none of the deliberately invalid edits on a set of 210 pairs.
+
+
+    On extraction, the trained model in one shot (4.26) is about as good as picking the best of 4 samples
+    with the reward, but not the best of 8.'
+  limitations: The paper says the method only amplifies behavior that already has nonzero support in the
+    editor's sampling distribution, so more candidates cannot recover an edit the editor never produces.
+    Gains concentrate where success can be checked internally. On adjustment edits, the best tested internal
+    signal recovers at most 30% of the oracle headroom. This comes from a controlled probe of 12 instances
+    with six candidates each. The paper says the probe does not show that a family is universally unverifiable.
+    The paper also says the feature similarity behind the check permits a similarity calculation but does
+    not guarantee calibrated edit correctness, which it examines with selection probes. The approach needs
+    access to the editor's multimodal features and latents, and the evidence covers two multimodal diffusion
+    editors. Evaluation relies on automatic judges, and published results from other papers use their
+    own protocols. The primary result is a single adaptation pass over one source pool. The paper says
+    independent human assessment, matched random, scalar and learned-reward controls at the primary training
+    budget, and multi-round learning curves would further strengthen its claims. The zero false acceptance
+    of invalid edits was measured for the fuller analysis variant of the critic, not the main model, on
+    the fixed set of 210 pairs. The paper does not claim it holds in general.
+  why_it_matters: It post-trains an editor on its own verified edits, with no external reward model and
+    no policy-gradient loop. That makes it a natural comparison with methods that use an external reward
+    when deciding how to improve a new editor. The evidence is promising but comes from one adaptation
+    pass judged by automatic judges.
+  depth: full-text
+abstract: 'Instruction-guided image editors have become highly capable, yet improving them further still
+  depends on human-edited training pairs or external reward models. Such supervision is costly to obtain
+  and can reward plausible failures: a realistic output may leave the requested change undone or alter
+  content that should be preserved. In this work, we strive to improve a pretrained image editor using
+  only its own generations, without human-edited targets or an external training-time reward model. To
+  this end, we propose a self-evolving framework, named Rubric-CEPR, that verifies the editor''s own samples
+  with its internal representations through a rubric-augmented Contrastive Edit-Preservation Reward (CEPR).
+  A Planner proposes structured edit instructions from unlabeled images, the Editor samples multiple candidate
+  edits, and a frozen Critic scores each candidate with decomposed rubric checks for edit realization,
+  removal of the old state, and content preservation, using features already exposed by the editor. Non-compensatory
+  gates reject infeasible candidates, and the best verified candidate is distilled into the editor through
+  lightweight adapter training. On Qwen-Image-Edit, Rubric-CEPR improves ImgEdit from 4.36 to 4.60 (+5.5%),
+  with a +24.9% gain on object isolation, and transfers to GEdit-Bench and Complex-Edit. The same procedure
+  also improves Step1X-Edit by +7.8% on ImgEdit. We hope our approach will serve as a solid baseline for
+  image editors that improve themselves from their own verified samples. Our code is publicly available
+  at https://github.com/riteshthawkar/Rubric-CEPR'

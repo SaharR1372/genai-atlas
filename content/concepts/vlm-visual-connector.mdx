@@ -1,0 +1,39 @@
+---
+id: vlm-visual-connector
+title: VLM visual connector (projector)
+---
+
+## The idea
+
+A language model reads vectors that stand for words. An image encoder produces vectors that stand for patches. A vision-language model (VLM) needs a part that turns the second kind into the first. This part is the connector, and it is often only a small network. It also decides how many visual tokens the language model sees. More tokens show more detail, such as small print, but every token costs memory and time.
+
+## How it works
+
+Let $Z$ be the encoder's output, one row per patch, and let $H$ be the visual tokens placed in the language model's input. There are three main designs.
+
+**Projection.** [LLaVA](/papers/llava-2023) maps each patch vector with one learned matrix:
+
+$$H = Z\,W .$$
+
+The language model then reads $H$ as if it were a row of words. LLaVA first trains only $W$, with the image encoder and the language model frozen, and then trains $W$ and the language model together. [LLaVA-1.5](https://arxiv.org/abs/2310.03744) replaces the matrix with a two-layer network (MLP) and reports better results.
+
+**Learned queries.** [BLIP-2](/papers/blip2-2023) uses 32 learned query vectors that read the image through [cross-attention](/concepts/cross-attention). The output is always 32 vectors, whatever the number of patches. [Query bridges](/concepts/query-bridge) apply the same idea in the other direction, from a language model to an image generator.
+
+**Cross-attention inside the language model.** [Flamingo](/papers/flamingo-2022) keeps the image out of the word sequence. New layers between the frozen language layers read a fixed set of visual tokens. Each new layer's output is multiplied by $\tanh(a)$ with $a$ starting at zero, so at first the language model behaves exactly as before.
+
+**Resolution.** Recent models use a projection and put the effort into token count:
+
+- **Tiles.** [InternVL3](/papers/internvl3-2025) cuts a large image into 448x448 tiles. It merges patches so that each tile gives 256 tokens. [LLaVA-OneVision](/papers/llava-onevision-2024) encodes several crops plus a small view of the whole image.
+- **Native resolution.** [Qwen2-VL](/papers/qwen2vl-2024) encodes the image at its own size and merges each $2\times2$ group of patches, so a 224x224 image takes 66 tokens and a larger one takes more. [Qwen2.5-VL](/papers/qwen25vl-2025) keeps this design.
+- **Several layers.** [Qwen3-VL](/papers/qwen3vl-2025) also adds features from several depths of the encoder to the first layers of the language model. The sequence does not get longer.
+
+## Where it shows up
+
+The projection family is followed in [the encoder-projector line](/lines/line-encoder-projector), the cross-attention family in [its own line](/lines/line-cross-attention-vlm), and token count in [the native-resolution line](/lines/line-native-resolution-vlm). [Unified models](/lines/line-unified-models) that keep a separate understanding encoder use similar connectors.
+
+## Trade-offs and limits
+
+- **Detail against cost.** A fixed set of queries is cheap but can lose fine detail. The [NVLM](/papers/nvlm-2024) authors found that a query-style resampler hurts reading text in documents, and removed it.
+- **Sequence against cross-attention.** Putting all tokens in the sequence is simple and strong, but slow at high resolution. In NVLM's tests with a 34B model, the cross-attention design trained faster (50.6 against 28.8 samples per second). The sequence design gave the family's best score on the text-reading benchmark OCRBench.
+- **The connector cannot add what the encoder lost.** It passes on the encoder's features. If the encoder ignores small text, no projection brings it back.
+- **Comparisons are rarely clean.** Models with different connectors also differ in language model, data and resolution.

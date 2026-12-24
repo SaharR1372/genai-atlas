@@ -1,0 +1,121 @@
+id: titok-2024
+type: paper
+title: An Image is Worth 32 Tokens for Reconstruction and Generation
+short: TiTok
+arxiv: '2406.07550'
+date: 2024-06
+venue:
+  name: NeurIPS
+  status: conference
+  year: 2024
+orgs:
+- Technical University Munich
+- ByteDance
+authors:
+- Qihang Yu
+- Mark Weber
+- Xueqing Deng
+- Xiaohui Shen
+- Daniel Cremers
+- Liang-Chieh Chen
+tier: strong-followup
+sections:
+- generation
+lines:
+- line-discrete-tokens
+axes:
+  representation:
+  - vqvae
+  objective:
+  - masked-token-prediction
+  architecture:
+  - transformer-and-vit
+  evaluation:
+  - fid
+  - linear-probe
+  inference:
+  - cfg
+links:
+  code: https://github.com/bytedance/1d-tokenizer
+  weights: https://huggingface.co/yucornetto/tokenizer_titok_l32_imagenet
+  project: https://yucornetto.github.io/projects/titok.html
+  pdf: https://arxiv.org/pdf/2406.07550
+status:
+  code: released
+  weights: released
+  verified: true
+  verified_on: '2026-12-24'
+  added_on: '2026-12-24'
+  verified_by: pipeline (Claude sonnet drafted, GPT via Codex checked); held, resolved and published by Opus
+summary: TiTok (Transformer-based 1-Dimensional Tokenizer) turns an image into as few as 32 discrete codes instead
+  of a 2D grid. It is tested on ImageNet at 256×256 with MaskGIT-ViT, a generator that fills in masked tokens.
+  Without classifier-free guidance (a quality boost used during sampling), this generator reaches FID (Fréchet
+  Inception Distance, lower is better) 3.15 with 32-token TiTok, against 6.18 with the 256-token MaskGIT-VQGAN
+  tokenizer.
+explanation: null
+explained:
+  before: Many image generators first compress an image into tokens with a tokenizer such as VQGAN, a vector-quantized
+    autoencoder. These tokenizers keep a 2D grid, where each token matches a fixed image patch. A 256×256 image
+    typically became 256 or 1024 tokens.
+  problem: Neighboring regions of an image often look alike, so a grid spends many tokens on repeated information.
+    The fixed link between a token and a patch limits how much a tokenizer can remove this redundancy. More tokens
+    also make training and sampling the generator slower.
+  idea: An image does not need to be stored as a 2D grid of tokens. TiTok adds a short sequence of latent tokens
+    (32 to 128 in the main models) next to the image patches, and keeps only those tokens as the compressed image.
+    No token is tied to a location, so the model can decide what each one should describe.
+  method: The encoder and decoder are both Vision Transformers. The encoder reads the image patches together with
+    the latent tokens. Each latent output is snapped to the nearest entry in a learned codebook. The decoder reads
+    these codes plus a grid of placeholder mask tokens and rebuilds the image. In the first training stage, the
+    model learns to predict the codes of MaskGIT-VQGAN, an existing 2D tokenizer. These are called proxy codes,
+    and the MaskGIT-VQGAN decoder turns them into pixels. This avoids a complex mix of image losses. An optional
+    second stage, used for the main models, freezes the encoder and codebook and trains only the decoder on pixels.
+    For generation, a MaskGIT transformer learns to fill in masked tokens over several steps. The one stated change
+    is its masking schedule, the rule for how many tokens stay masked at each step. It uses an arccos schedule
+    instead of the usual cosine one.
+  evidence: 'On ImageNet at 256×256, the MaskGIT-ViT generator with 32-token TiTok reaches generation FID 3.15
+    without guidance. With MaskGIT-VQGAN it scores 6.18. Both use 8 sampling steps, with different masking schedules.
+    With guidance, TiTok reaches 2.77. Its reconstruction FID is 2.21, against 2.28 for MaskGIT-VQGAN. With guidance,
+    it samples 101.6 images per second, against 50.5 for the MaskGIT baseline, which reports no guided result.
+
+
+    The best guided TiTok result at this size is 1.97 (128 tokens, larger generator, 64 steps). DiT-XL/2, a diffusion
+    transformer, scores 2.27. At 512×512, guided TiTok scores 2.74 with 64 tokens, and 2.13 with 128 tokens and
+    64 steps. DiT-XL/2 scores 3.04. These two TiTok setups sample 410 and 74 times faster than DiT-XL/2 (A100
+    GPU, decoding included). Without guidance they score 3.64 and 4.17, and the 1.97 setup scores 4.44.
+
+
+    With guidance, MAGVIT-v2 is still ahead: 1.78 at 256×256 and 1.91 at 512×512.
+
+
+    With single-stage training, the 64-token model has reconstruction FID 5.15, while a 2D version gets 15.58.
+    In linear probing, a test of how much meaning features hold, the large model scores 60.03% at 32 tokens, 58.85%
+    at 64 and 54.35% at 128.'
+  limitations: 'The authors test only one kind of tokenizer (vector quantization) with one kind of generator (a
+    masked transformer). Continuous latents, diffusion generators and video are left for future work because of
+    limited compute. So is single-stage training on a larger dataset. Single-stage training trails MaskGIT-VQGAN,
+    whose strong training recipe is not public, so the main models rely on proxy codes from it. With very few
+    tokens the model keeps the layout and the main objects and loses detail, unless the tokenizer is larger. The
+    most compact models also gain less from classifier-free guidance. Because of potential risks such as misuse,
+    the study is limited to class-conditional generation over a fixed, public and controlled set of classes. Bias,
+    robustness and fairness are outside its scope. Our reading: the results do not show how well the approach
+    works for tasks such as text-to-image generation.'
+  why_it_matters: With a 1D layout, the number of tokens no longer has to follow image resolution. It becomes
+    a design choice. A larger tokenizer can allow a shorter code, which makes the generator faster to train and
+    sample. This is a useful lever for anyone trying to cut the compute cost of image generation.
+  depth: full-text
+abstract: Recent advancements in generative models have highlighted the crucial role of image tokenization in
+  the efficient synthesis of high-resolution images. Tokenization, which transforms images into latent representations,
+  reduces computational demands compared to directly processing pixels and enhances the effectiveness and efficiency
+  of the generation process. Prior methods, such as VQGAN, typically utilize 2D latent grids with fixed downsampling
+  factors. However, these 2D tokenizations face challenges in managing the inherent redundancies present in images,
+  where adjacent regions frequently display similarities. To overcome this issue, we introduce Transformer-based
+  1-Dimensional Tokenizer (TiTok), an innovative approach that tokenizes images into 1D latent sequences. TiTok
+  provides a more compact latent representation, yielding substantially more efficient and effective representations
+  than conventional techniques. For example, a 256 x 256 x 3 image can be reduced to just 32 discrete tokens,
+  a significant reduction from the 256 or 1024 tokens obtained by prior methods. Despite its compact nature, TiTok
+  achieves competitive performance to state-of-the-art approaches. Specifically, using the same generator framework,
+  TiTok attains 1.97 gFID, outperforming MaskGIT baseline significantly by 4.21 at ImageNet 256 x 256 benchmark.
+  The advantages of TiTok become even more significant when it comes to higher resolution. At ImageNet 512 x 512
+  benchmark, TiTok not only outperforms state-of-the-art diffusion model DiT-XL/2 (gFID 2.74 vs. 3.04), but also
+  reduces the image tokens by 64x, leading to 410x faster generation process. Our best-performing variant can
+  significantly surpasses DiT-XL/2 (gFID 2.13 vs. 3.04) while still generating high-quality samples 74x faster.

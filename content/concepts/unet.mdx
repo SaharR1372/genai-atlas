@@ -1,0 +1,27 @@
+---
+id: unet
+title: UNet backbone
+---
+
+## The idea
+
+A diffusion model needs a network that takes a noisy image and returns something of the same size (the predicted noise, or the clean image). A UNet is a convolutional network shaped like the letter U. The left side shrinks the image step by step, so deeper layers see larger regions and summarize them. The right side grows it back to full size. Shortcut ("skip") connections carry the fine detail from each shrinking stage straight across to the matching growing stage, so the output can combine global context with pixel-level precision. Denoising needs exactly this. Until diffusion transformers arrived, the UNet was the standard backbone.
+
+## How it works
+
+[Ronneberger et al., 2015](https://arxiv.org/abs/1505.04597) designed the UNet for biomedical image segmentation, not generation. Its contracting path repeats two 3x3 convolutions followed by 2x2 max pooling, doubling the number of feature channels at each downsampling. Its expanding path upsamples, applies a convolution that halves the channels, concatenates the correspondingly cropped feature map from the contracting path, and applies two more convolutions. In total it has 23 convolutional layers. The skip concatenation is the key idea: it lets the expanding path recover localization that pooling threw away.
+
+[DDPM](/papers/ddpm-2020) adapted this to denoising. Its backbone is a U-Net similar to the one in PixelCNN++, built from Wide-ResNet-style residual blocks, with group normalization throughout. Each resolution level has two residual blocks, and self-attention sits at the $16\times16$ resolution between convolutional blocks. The step $t$ enters through a sinusoidal embedding (the same kind Transformers use for position) added into each residual block, so a single set of weights handles every noise level. For $32\times32$ images the models use four resolutions ($32\times32$ down to $4\times4$); for $256\times256$ they use six. The CIFAR10 model has 35.7 million parameters, the LSUN and CelebA-HQ models 114 million.
+
+[ADM](/papers/adm-classifier-guidance-2021) then ran ablations on this design for ImageNet-scale pixel diffusion. Its final default has variable width, two residual blocks per resolution, multiple attention heads with 64 channels per head, attention at the 32, 16 and 8 resolutions, BigGAN-style residual blocks for up- and downsampling, and *adaptive group normalization*, $\mathrm{AdaGN}(h,y)=y_s\,\mathrm{GroupNorm}(h)+y_b$, where the scale $y_s$ and shift $y_b$ are projected from the timestep and class embedding. The paper reports that replacing AdaGN with plain addition plus group normalization made FID worse.
+
+## Where it shows up
+
+DDPM and ADM use it in pixel space ([pixels](/concepts/pixels)). [LDM](/papers/ldm-2022), the basis of Stable Diffusion, moved the UNet into a [VAE latent space](/concepts/vae-latent) and added cross-attention layers so that text could condition it. [SDXL](/papers/sdxl-2023) scaled this up in the same kind of [latent space](/concepts/vae-latent): a 2.6B-parameter UNet that redistributes transformer blocks across levels (0, 2 and 10), drops the lowest-resolution level, and takes two text encoders through [cross-attention](/concepts/cross-attention). The authors briefly tried transformer backbones (U-ViT and DiT) and reported no immediate benefit. [The backbones line](/lines/line-diffusion-backbones) places the UNet as the baseline: ADM sets the convolutional reference, [U-ViT](/papers/u-vit-2022) keeps UNet-style long skips in a plain transformer, and [DiT](/papers/dit-2023) replaces the UNet with a transformer on latent patches (see the [DiT concept](/concepts/dit)).
+
+## Trade-offs and limits
+
+- **Built for images.** Convolutions assume that nearby pixels belong together, and the U shape handles several scales. Published diffusion UNets use attention only at some resolutions, which keeps its cost down: DDPM at $16\times16$, ADM at 32, 16 and 8.
+- **Many settings to tune.** Widths, attention resolutions and normalization are all separate choices. ADM's ablations show that they matter for FID.
+- **Open to any condition.** DDPM adds only the timestep, through residual blocks. ADM adds time and class through normalization. LDM and SDXL add cross-attention for text.
+- **The field moved on.** [DiT](/papers/dit-2023) showed that quality improves steadily with compute, and many later systems use transformers. SDXL shows that UNets were still growing in 2023. The papers cited here do not settle whether a UNet can compete at the largest scale.

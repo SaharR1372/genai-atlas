@@ -1,0 +1,29 @@
+---
+id: multiscale-tokens
+title: Multi-scale (next-scale) tokens
+---
+
+## The idea
+
+A standard [VQ tokenizer](/concepts/vqvae) describes an image with one grid of codes at a single resolution. A multi-scale tokenizer describes the same image with a stack of grids: a very coarse one, a slightly finer one, and so on up to full resolution. Early grids carry the overall layout and later grids add detail that earlier ones missed. This representation is what makes [next-scale autoregression](/concepts/next-scale-ar) possible, because it gives a natural coarse-to-fine order to generate in.
+
+## How it works
+
+[VAR](/papers/var-2024) uses the same convolutional architecture as VQGAN but replaces the single quantizer with a multi-scale residual one, with a codebook $Z$ shared across all scales. Encoding (the paper's Algorithm 1) starts with the encoder's feature map $f=\mathcal{E}(\text{image})$. For each scale $k=1,\dots,K$:
+
+1. Resize $f$ to $h_k\times w_k$ and quantize it to indices: $r_k=\mathcal{Q}(\text{interpolate}(f,h_k,w_k))$.
+2. Look up the codebook vectors $z_k$ for $r_k$ and upsample them to the full resolution $h_K\times w_K$.
+3. Subtract what this scale explains: $f \leftarrow f-\phi_k(z_k)$.
+
+Here $\phi_k$ is a small convolution that compensates for information lost in upsampling. Each $r_k$ therefore encodes the residual left by the coarser scales, and at generation time the transformer predicts it conditioned on $r_1,\dots,r_{k-1}$, which is what lets it generate scale by scale. Decoding (Algorithm 2) reverses it: sum the upsampled, convolved vectors, $\hat f=\sum_k\phi_k(z_k)$, then run the decoder on $\hat f$. The authors report that this residual design performed better than independent interpolation of each scale.
+
+## Where it shows up
+
+Hierarchical discrete codes predate it, since VQ-VAE-2 extends [VQ-VAE](/papers/vq-vae-2017) with a hierarchy of learned representations; the multi-scale residual form used for next-scale generation comes from [VAR](/papers/var-2024), and is the tokenizer half of [the next-scale approach](/concepts/next-scale-ar) in [the discrete-token line](/lines/line-discrete-tokens). The single-scale tokenizers it departs from are [VQ-VAE](/papers/vq-vae-2017) and [VQGAN](/papers/vqgan-2020).
+
+## Trade-offs and limits
+
+- **More tokens, fewer steps.** An image costs the sum of the tokens of all scales. For a 256×256 image, [VAR's official code](https://github.com/FoundationVision/VAR/blob/main/models/vqvae.py) uses ten square maps with sides 1, 2, 3, 4, 5, 6, 8, 10, 13 and 16. That is 680 tokens, against 256 for the last map alone. The generator still needs only ten steps, because it emits a whole map at a time.
+- **Fixed scales.** The tokenizer is tied to one list of scales $(h_k,w_k)_{k=1}^K$, and a generator trained on its maps depends on this tokenizer.
+- **Still quantized.** Every scale uses a finite codebook, so reconstruction is still limited. The paper does not claim that the residual structure removes this limit.
+- **The alternative.** [Continuous tokens](/concepts/continuous-tokens) have no codebook, but also no order from coarse to fine.

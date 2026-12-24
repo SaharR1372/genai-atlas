@@ -1,0 +1,119 @@
+id: autoguidance-2024
+type: paper
+title: Guiding a Diffusion Model with a Bad Version of Itself
+short: Autoguidance
+arxiv: '2406.02507'
+date: 2024-06
+venue:
+  name: NeurIPS
+  status: conference
+  year: 2024
+orgs:
+- NVIDIA
+- Aalto University
+authors:
+- Tero Karras
+- Miika Aittala
+- Tuomas Kynkäänniemi
+- Jaakko Lehtinen
+- Timo Aila
+- Samuli Laine
+tier: core
+sections:
+- generation
+axes:
+  inference:
+  - cfg
+  evaluation:
+  - fid
+lines:
+- line-guidance-sampling
+links:
+  code: https://github.com/NVlabs/edm2
+  weights: https://github.com/NVlabs/edm2#using-pre-trained-models
+  project: null
+  pdf: null
+status:
+  code: released
+  weights: released
+  verified: true
+  verified_on: '2026-12-16'
+  added_on: '2026-09-10'
+  verified_by: 'audit 2026-12-16: sonnet revised from full text, haiku re-checked'
+summary: Classifier-free guidance improves image quality but also reduces variety. Autoguidance separates
+  these effects by guiding a diffusion model with a weaker version of itself (smaller or less trained)
+  instead of an unconditional model. It sets record ImageNet FIDs of 1.01 at 64x64 and 1.25 at 512x512,
+  and it also works for unconditional generation.
+explanation: null
+abstract: The primary axes of interest in image-generating diffusion models are image quality, the amount
+  of variation in the results, and how well the results align with a given condition, e.g., a class label
+  or a text prompt. The popular classifier-free guidance approach uses an unconditional model to guide
+  a conditional model, leading to simultaneously better prompt alignment and higher-quality images at
+  the cost of reduced variation. These effects seem inherently entangled, and thus hard to control. We
+  make the surprising observation that it is possible to obtain disentangled control over image quality
+  without compromising the amount of variation by guiding generation using a smaller, less-trained version
+  of the model itself rather than an unconditional model. This leads to significant improvements in ImageNet
+  generation, setting record FIDs of 1.01 for 64x64 and 1.25 for 512x512, using publicly available networks.
+  Furthermore, the method is also applicable to unconditional diffusion models, drastically improving
+  their quality.
+explained:
+  before: Classifier-free guidance became the standard way to focus generation on well-learned, high-probability
+    regions by guiding a conditional model with its own unconditional counterpart. That approach simultaneously
+    improves prompt alignment and image quality but reduces sample diversity, and these effects seemed
+    inherently entangled and hard to control. Several recent studies reduced its downsides by making the
+    guidance weight depend on the noise level, for example the guidance-interval method. Classifier-free
+    guidance is also only defined for conditional generation, since the guiding signal is the unconditional
+    model.
+  problem: Obtain quality improvements from guidance without narrowing diversity, and make guidance work
+    for unconditional diffusion models too, where standard classifier-free guidance does not apply in
+    the same way.
+  idea: Guide a fully trained diffusion model with a deliberately worse version of itself, with less capacity,
+    less training or both, instead of an unconditional model. The weak model has the same task, conditioning
+    and data, so it tends to make the same errors, only stronger. The difference between the two therefore
+    corrects quality without narrowing variety. The quality gap must be large enough to outweigh differences
+    from random initialization and data order.
+  method: Two networks are used. D1 is the fully trained main model. D0 is an inferior version from the
+    same architecture family. It is made weaker by reducing capacity (for example an XS-size variant instead
+    of S), by using an early training snapshot (for example a model trained for 1/16th of D1's iterations),
+    or both. D1 is used as trained, but the length of its weight averaging (EMA), set after training,
+    is tuned separately from D0's. Allowing independent EMA lengths improved FID (1.34 versus 1.53 with
+    the same EMA for both). D0 requires its own separate training run but no other new components are
+    introduced. At sampling time the two predictions are combined with the same interpolation form as
+    classifier-free guidance, D_w = w*D1 + (1-w)*D0, using a guidance weight w greater than 1. For the
+    EDM2 experiments this uses 32 deterministic Heun sampling steps. The DeepFloyd IF experiments use
+    its stochastic DDPM sampler with 100 steps for the base model, and apply autoguidance to the base
+    stage only. There, autoguidance is combined with classifier-free guidance through a multi-model form
+    of the guidance equation.
+  evidence: 'Autoguidance reaches FID 1.25 on ImageNet-512 (EDM2-XXL, guided by a smaller M model trained
+    for T/3.5) and 1.01 on ImageNet-64 (EDM2-S, against 1.48 for classifier-free guidance).
+
+
+    On ImageNet-512 with EDM2-S (FID 2.56 without guidance), an XS guide trained 1/16th as long gives
+    FID 1.34. Classifier-free guidance gives 2.23, and 1.68 when limited to an interval of noise levels.
+    For unconditional generation, FID improves from 11.67 to 3.86. On FD-DINOv2, a FID-like score on DINOv2
+    features, EDM2-XXL gets 24.18 against 29.16 for the interval method.
+
+
+    Each result is the best of three evaluations after an automated search over the guidance weight and
+    other settings, run directly on the reported metrics. The 64x64 record uses a guiding model the authors
+    trained themselves. Guiding models add training cost: about 3.6% for the S/XS pair and about 11% for
+    XXL with an M guide.'
+  limitations: 'The paper names one limitation in its results: a separate guiding model must be trained,
+    though the extra cost can be modest (about 3.6% for the S/XS pair and about 11% for XXL with M). In
+    its discussion the authors recommend an early snapshot of a smaller model as the guide. They say this
+    is easy to satisfy in principle, but that such snapshots are not available for current large-scale
+    image generators in practice. Such generators are also often trained in successive stages where the
+    training data may change, causing potential distribution shifts between snapshots that would violate
+    the method''s assumptions. Formally proving the conditions that allow autoguidance to be beneficial,
+    and deriving good rules of thumb for choosing the guiding model, are left as future work. Autoguidance
+    was compared only with the guidance-interval method, which the authors did not find beneficial in
+    combination, and other metrics such as precision and recall are left for further study. The experiments
+    also show practical conditions. The two models must be weakened in compatible ways: dropout on one
+    and input noise on the other gave no improvement. A guide two sizes smaller (XXS) was very sensitive
+    to the guidance weight, and results depend on the EMA (weight averaging) length. Both kinds of weakening
+    help: less training alone gives FID 1.51, less capacity alone 2.13, and both together 1.34.'
+  why_it_matters: 'The paper argues that classifier-free guidance mixes several effects, and that separating
+    them opens a new design space. Our reading: the trade-off between quality and variety need not be
+    part of guidance itself. The record 512x512 result uses released models, while the 64x64 record relies
+    on a guiding model the authors trained.'
+  depth: full-text

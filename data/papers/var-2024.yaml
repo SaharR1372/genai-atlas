@@ -1,0 +1,124 @@
+id: var-2024
+type: paper
+title: 'Visual Autoregressive Modeling: Scalable Image Generation via Next-Scale Prediction'
+short: VAR
+arxiv: '2404.02905'
+date: 2024-04
+venue:
+  name: NeurIPS
+  status: conference
+  year: 2024
+orgs:
+- Peking University
+- ByteDance
+authors:
+- Keyu Tian
+- Yi Jiang
+- Zehuan Yuan
+- Bingyue Peng
+- Liwei Wang
+tier: landmark
+sections:
+- generation
+axes:
+  representation:
+  - multiscale-tokens
+  objective:
+  - next-scale-ar
+  evaluation:
+  - fid
+  - inception-score
+links:
+  code: https://github.com/FoundationVision/VAR
+  weights: https://huggingface.co/FoundationVision/var
+  project: null
+  pdf: null
+status:
+  code: released
+  weights: released
+  verified: true
+  verified_on: '2026-12-16'
+  added_on: '2026-09-09'
+  verified_by: 'audit 2026-12-16: sonnet revised from full text, haiku re-checked'
+summary: 'VAR generates images autoregressively from coarse to fine: it predicts a whole low-resolution
+  token map, then each higher-resolution one, instead of one token at a time. It reaches FID 1.73 on ImageNet
+  256 with rejection sampling (1.92 without), against 2.27 for DiT-XL/2, which the authors believe is
+  the first such win for this kind of model.'
+explanation: null
+lines:
+- line-discrete-tokens
+explained:
+  before: Autoregressive image generators flattened a VQ tokenizer's 2D grid of discrete tokens into a
+    1D sequence with a raster scan (row by row), spiral, or z-curve order. They then predicted tokens
+    left to right with causal attention, as language models do. Generating an n by n grid this way costs
+    O(n^2) autoregressive steps and O(n^6) total computation. Diffusion transformers such as DiT-XL/2
+    had overtaken these raster-order autoregressive (AR) models on ImageNet. DiT-XL/2 reached FID 2.27
+    at 675M parameters. The vanilla VQGAN raster-order AR baseline scored 18.65 (227M parameters, 256
+    steps, a figure the paper quotes from MaskGIT in Tab. 1).
+  problem: Raster-order next-token prediction is mismatched to images. A VQVAE's token grid carries bidirectional
+    spatial correlations that a strictly left-to-right causal order cannot respect. Flattening also destroys
+    the 2D locality between neighboring tokens. The authors argue that both hold autoregressive image
+    generation back from matching diffusion transformers.
+  idea: Redefine autoregression over images as coarse-to-fine next-scale prediction instead of next-token
+    prediction. Generate an entire low-resolution token map first, then predict each next, higher-resolution
+    token map conditioned on every coarser map already generated, mirroring how a human first perceives
+    global structure before local detail.
+  method: 'VAR trains two networks, one after the other. The first is an image tokenizer, a multi-scale
+    VQVAE (an autoencoder that turns an image into discrete tokens). It describes an image as K token
+    maps with increasing resolution. Each token points to one of 4096 learned vectors in a codebook, and
+    all scales share this codebook. The design is residual: each map encodes what the coarser maps have
+    not yet captured. Extra convolution layers recover information that is lost when a small map is enlarged.
+
+
+    The second network is a transformer in the style of GPT-2. It generates the K maps in K steps, from
+    coarse to fine. In each step it predicts all tokens of one map in parallel, based on all coarser maps.
+    During training, an attention mask enforces this order: a scale can attend only to itself and to coarser
+    scales. The class label enters as the start token and through adaptive layer normalization (AdaLN),
+    in which the condition controls how the features are normalized.
+
+
+    The training objective is the standard cross-entropy loss of language models. For every token, the
+    model must pick the right one of the 4096 codebook entries. Nothing in this objective is diffusion-based.
+    At generation time, the model stores the attention keys and values of earlier scales (key-value caching),
+    so the mask is no longer needed.'
+  evidence: 'VAR beats diffusion transformers on ImageNet 256x256. The 2.0B-parameter model reaches FID
+    1.92 and Inception Score 323.1, and 1.73 and 350.2 with rejection sampling, against FID 2.27 for DiT-XL/2
+    (675M) and 2.10 for L-DiT-3B.
+
+
+    It is also cheaper: it trains for 200 to 350 epochs, against 1400 for DiT-XL/2, and generates an image
+    roughly 45 times faster.
+
+
+    Across 12 model sizes from 18.5M to 2.0B parameters, test loss and error rate follow power laws in
+    model size (correlation near -0.998) and in training compute, mirroring the scaling laws of language
+    models.'
+  limitations: The authors concede text-to-image generation is not covered and is left as an ongoing,
+    high-priority direction for future work. They state the multi-scale VQVAE tokenizer's own architecture
+    and training are kept unchanged from the baseline VQGAN design, and describe improving the tokenizer
+    itself as an orthogonal direction they did not pursue. Video generation is also explicitly not implemented,
+    though the authors suggest a 3D extension of next-scale prediction as future work. The 512x512 result
+    (VAR-d36-s) uses a single shared AdaLN across blocks due to resource limitation. The zero-shot inpainting,
+    outpainting and class-conditional editing results (Fig. 8) are shown only as examples, with no metrics.
+  why_it_matters: Predicting the next scale instead of the next token let a GPT-style image model surpass
+    diffusion transformers on ImageNet FID, to the authors' knowledge for the first time. It also needed
+    fewer training epochs and had much faster inference. The clean power-law scaling and zero-shot task
+    transfer suggest that image autoregression can inherit the predictable scaling that made large language
+    models practical to train.
+  depth: full-text
+abstract: 'We present Visual AutoRegressive modeling (VAR), a new generation paradigm that redefines the
+  autoregressive learning on images as coarse-to-fine "next-scale prediction" or "next-resolution prediction",
+  diverging from the standard raster-scan "next-token prediction". This simple, intuitive methodology
+  allows autoregressive (AR) transformers to learn visual distributions fast and generalize well: VAR,
+  for the first time, makes GPT-like AR models surpass diffusion transformers in image generation. On
+  ImageNet 256x256 benchmark, VAR significantly improve AR baseline by improving Frechet inception distance
+  (FID) from 18.65 to 1.73, inception score (IS) from 80.4 to 350.2, with around 20x faster inference
+  speed. It is also empirically verified that VAR outperforms the Diffusion Transformer (DiT) in multiple
+  dimensions including image quality, inference speed, data efficiency, and scalability. Scaling up VAR
+  models exhibits clear power-law scaling laws similar to those observed in LLMs, with linear correlation
+  coefficients near -0.998 as solid evidence. VAR further showcases zero-shot generalization ability in
+  downstream tasks including image in-painting, out-painting, and editing. These results suggest VAR has
+  initially emulated the two important properties of LLMs: Scaling Laws and zero-shot task generalization.
+  We have released all models and codes to promote the exploration of AR/VAR models for visual generation
+  and unified learning.'
+openness: open-weights

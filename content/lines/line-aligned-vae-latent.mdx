@@ -1,0 +1,141 @@
+---
+id: line-aligned-vae-latent
+title: Representation-aligned latents
+---
+
+## The question
+
+Training a large image generator takes a very long time. One reason may be that it learns two things at once: how to
+draw, and what the things in an image are. Other networks already know the second part. This line asks: can such a
+network teach the generator, while the rest of the system stays as it is?
+
+## Before
+
+Most generators do not work on pixels. An autoencoder, usually a [VAE](/concepts/vae-latent), first compresses the image
+into a smaller code, the *latent*. The generator learns to produce latents, and the decoder turns them into images. The
+autoencoder is trained to rebuild the image. Nothing in this training asks for meaning.
+
+Separately, *vision encoders* such as DINOv2 had learned to describe images. Their features place similar objects close
+together. They were made for recognition, not for drawing.
+
+## The first idea
+
+[REPA](/papers/repa-2024) (October 2024) starts from a measurement. A diffusion transformer does learn some features with
+meaning by itself, but they are much weaker than those of DINOv2, even after very long training.
+
+So REPA adds a second training goal. At an early layer, the features of the generator must look like the DINOv2 features
+of the same clean image. This is called [representation alignment](/concepts/representation-alignment). DINOv2 is
+frozen, and it is not needed after training. The authors suggest that the early layers then handle meaning, and the
+later layers are free for fine detail.
+
+The effect was large. On ImageNet at 256x256, without guidance, the model SiT-XL needs 7 million steps to reach FID 8.3.
+With REPA it reaches 7.9 after 400,000 steps. (FID compares generated and real images, and lower is better.
+[Guidance](/concepts/cfg) is a way to strengthen the prompt or class during sampling.)
+
+## What each next step solved
+
+**The latent itself.** REPA changes the generator, not the latent. [VA-VAE](/papers/vavae-2025) (January 2025) looks at
+an older problem. A latent with more channels rebuilds images better, but is harder to generate in. VA-VAE aligns the
+latent with DINOv2 while the autoencoder is trained:
+
+| Channels in the latent | Reconstruction FID, plain | Generation FID, plain | Generation FID, aligned |
+|---|---|---|---|
+| 16 | 0.49 | 16.24 | 15.79 |
+| 32 | 0.26 | 22.62 | 15.82 |
+| 64 | 0.17 | 36.83 | 24.00 |
+
+These are ImageNet 256 results with the smallest generator in the test and 10,000 generated images. Alignment removes the
+whole penalty at 32 channels, but only part of it at 64. With 16 channels there is little to repair, and two larger
+generators even get slightly worse.
+
+**Discrete tokens.** The same conflict appears in tokenizers that turn an image into a list of codes.
+[GigaTok](/papers/gigatok-2025) finds that a bigger tokenizer rebuilds better but generates worse, and that alignment
+with DINOv2 lets both improve.
+
+**Training both parts together.** Why not let the generator shape the latent? The simple way fails. The autoencoder
+learns to make latents that are trivial to predict and carry almost nothing. This is called *collapse*.
+[REPA-E](/papers/repae-2025) blocks the generation loss from reaching the autoencoder and lets only the alignment loss
+through. After 80 epochs (80 passes over the training images, about 400,000 steps) without guidance, FID is 4.07,
+against 7.90 for REPA.
+
+**Meaning at sampling time.** With REPA, the teacher is gone when the model generates. [REG](/papers/reg-2025) makes the
+model also generate one summary token from DINOv2, next to the image. At 80 epochs without guidance, FID falls from 7.90
+to 3.44, for less than 0.5% more time per image.
+
+## What makes a good teacher?
+
+The first guess was: the better an encoder recognizes objects, the better it teaches. A
+[study of 27 encoders](/papers/repa-spatial-2025) (December 2025) finds something else. Recognition accuracy hardly
+predicts the result. What predicts it is *spatial structure*: whether nearby parts of the image have more similar
+features than distant parts. A small change that keeps this structure lowers FID with DINOv3-B from 21.47 to 16.26 after
+100,000 steps.
+
+This is a strong correlation, but not a full explanation. No paper here explains completely why alignment works.
+
+## What the evidence shows, and what it does not
+
+The faster training is well supported on ImageNet, by several groups. Three limits matter.
+
+- **Speed is not the final quality.** With the same kind of guidance, REPA improves the final FID of SiT-XL from 2.06 to
+  1.80. The gain is real, but far smaller than the gain in speed.
+- **ImageNet is not text-to-image.** [DiffusionBench](https://arxiv.org/abs/2606.24888) (June 2026) trains models of
+  about 615M parameters with one recipe on both tasks. Among its 21 latent models, FID on ImageNet predicts the
+  text-to-image scores only weakly.
+- **The gain depends on the autoencoder.** In the same study, tuning with REPA-E raises GenEval, a test of following
+  prompts, from 0.611 to 0.691 for the VAE of Qwen-Image. For the VAE of SD3.5, GenEval does not rise (0.640 and 0.637),
+  although two other scores rise a little.
+
+## Who disagrees
+
+**Is the teacher needed at all?** [Self-Flow](/papers/self-flow-2026) (March 2026) gives different parts of an image
+different amounts of noise. The model must then predict what a slowly updated copy of itself sees in the cleaner version.
+On ImageNet without guidance it reaches FID 5.70 after 4 million steps, against 5.89 for REPA. But REPA is ahead for
+about the first 3 million steps. On the authors' own text-to-image data, Self-Flow also wins after 1 million steps (3.61
+against 3.92).
+
+[GenFirst](/papers/genfirst-2026) (August 2026) questions the blocked gradient. It says that collapse comes from a
+missing balance in the loss, and trains both parts directly. An autoencoder trained this way, with no teacher, brings
+SiT-XL from 17.20 to 8.09, about as much as REPA does (7.90). But adding the alignment loss in both training phases is
+much better again (3.57).
+
+**Does it work on pixels?** [PixelREPA](/papers/pixelrepa-2026) reports that REPA hurts a pixel model, with FID 5.14
+against 4.37 after 200 epochs. The 27-encoder study reports a large gain on the same kind of model, with its changed
+version of REPA and after only about 40 epochs. Our reading: both can be true, because PixelREPA also sees a gain early
+in training that later turns into a loss.
+
+**Why keep the VAE?** [RAE](/papers/rae-2025) generates directly in the features of the encoder. See
+[frozen-encoder latents](/lines/line-representation-latent). The two camps are now closer: [RAEv2](/papers/raev2-2026)
+adds the REPA loss inside such a space and finds that it still helps.
+
+## Where it stands in December 2026
+
+The idea has reached large systems. The VAEs of [Qwen-Image 2.0](/papers/qwen-image-2-2026) and
+[WeLM-Image](/papers/welm-image-2026) are trained with semantic alignment. Black Forest Labs reports [semantic
+regularization](https://bfl.ai/techblog/representation-comparison/) for the FLUX.2 autoencoder, and says that
+[FLUX 3](https://bfl.ai/blog/flux-3) builds on Self-Flow.
+
+It also matters for a new kind of model. A *mixture of experts* has many sub-networks and uses only a few for each token.
+[Repr-MoE](/papers/repr-moe-2026) (November 2026) finds that going from 256 to 1,024 experts changes FID by less than 1%
+without a teacher. With one, FID falls by up to 23%.
+
+## What is still open
+
+- **[Can one latent be best at both](/problems#reconstruction-generation-dilemma)** rebuilding and generating? Even
+  GenFirst says that the conflict becomes smaller, but does not disappear.
+- **[Which encoder should teach?](/problems#which-encoder-for-generation)** Spatial structure can be measured before
+  training and is a good sign. It is not a guarantee, and it was tested mainly on ImageNet.
+- **[Does the lead last?](/problems#vae-latent-semantics)** In the papers above, the longest text-to-image
+  comparison at equal size stops at 1 million steps. There REPA leads the plain model only a little (FID 3.92 against
+  4.08, in the Self-Flow paper).
+
+## When to choose this approach
+
+Our reading:
+
+- **You train a latent diffusion transformer from scratch:** add an alignment loss. It is a small change, and it is
+  dropped after training.
+- **You choose an autoencoder:** prefer one trained with alignment, above all if it has many channels. Test it on your
+  own task, because the gain is not the same for every VAE.
+- **You work on pixels:** test for a full training run, not only the first epochs.
+- **You have no good encoder for your data,** as with audio or unusual images: a method without a teacher is the safer
+  start.

@@ -1,0 +1,33 @@
+---
+id: native-token-conditioning
+title: Native autoregressive token conditioning
+---
+
+## The idea
+
+If images are turned into tokens, a language model can write them the same way it writes words. The prompt needs no special input: it is just what comes earlier in the sequence. There is no cross-attention layer, no adapter and no separate text encoder. The same transformer reads the condition and produces the image.
+
+## How it works
+
+A tokenizer first turns each image into a grid of [discrete codebook tokens](/concepts/vqvae). These tokens and the text tokens are placed in one sequence $s=(s_1,\dots,s_N)$. A decoder-only transformer with parameters $\theta$ learns to predict each token from all earlier ones:
+
+$$p_\theta(s)=\prod_{i=1}^{N}p_\theta\big(s_i\mid s_1,\dots,s_{i-1}\big).$$
+
+Training uses the ordinary next-token cross-entropy loss, the same as in [raster-order autoregression](/concepts/raster-ar). The order of the sequence decides the task. With text first and image tokens after it, the model generates an image from a prompt. With the image first, it describes the image or answers a question about it. With an image and an instruction first, it can edit.
+
+## Where it shows up
+
+- [DALL-E](/papers/zero-shot-text-to-image-2021) (2021) already modeled text tokens followed by image tokens as one autoregressive sequence: up to 256 text tokens, then 1024 image tokens.
+- [Chameleon](/papers/chameleon-2024) (2024) extended this to any interleaved order, in both directions. It puts text and image tokens in one vocabulary and trains one transformer on mixed sequences from the start.
+- [Emu3](/papers/emu3-2024) adds video tokens and uses next-token prediction alone, with no diffusion module. [Emu3.5](/papers/emu35-2025) scales the approach and applies it to editing.
+- [Janus-Pro](/papers/janus-pro-2025) keeps next-token prediction for generation, but reads input images through a separate encoder, to reduce the conflict between understanding and generation.
+
+These models belong to [the unified-models line](/lines/line-unified-models).
+
+## Trade-offs and limits
+
+- **Flexible conditioning.** Any mix of text and images can serve as context, with no change to the architecture.
+- **Slow generation.** The model needs one forward pass per image token. Chameleon uses 1024 tokens for a 512×512 image, and Emu3 uses 4096. A diffusion model updates all tokens in parallel, in a fixed number of steps. Emu3.5 adds a later training stage that predicts image tokens in parallel, and reports about 20 times faster generation per image.
+- **Tokenizer loss.** Quantization discards detail. Chameleon's authors say their tokenizer is weak at reconstructing images with a large amount of text, which limits the whole model on such images.
+- **Shared weights.** Text and image tokens compete for the same parameters. Chameleon needed extra normalization to keep training stable.
+- **The main alternative.** [Transfusion](/papers/transfusion-2024) and [HunyuanImage 3.0](/papers/hunyuanimage3-2025) also keep text and image in one transformer, but model the image part with diffusion on continuous VAE latents. They need a [mixed attention mask](/concepts/mixed-attention-mask) and several denoising passes, but no image codebook.

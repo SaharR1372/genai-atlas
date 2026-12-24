@@ -1,0 +1,31 @@
+---
+id: dit
+title: Diffusion Transformer (DiT)
+---
+
+## The idea
+
+For years the network inside a diffusion model was a convolutional UNet, tuned by hand. The Diffusion Transformer asks whether that was necessary. It cuts the (latent) image into small patches, treats each patch as a token, and runs a standard [Vision Transformer](/concepts/transformer-and-vit) over the tokens to predict the denoising target. The appeal is that transformers come with well-understood scaling behavior and tooling from language and recognition work.
+
+## How it works
+
+[Peebles and Xie, 2022](/papers/dit-2023) work inside a frozen pretrained [VAE latent](/concepts/vae-latent), the Stable Diffusion autoencoder. For a 256x256 image the latent is $32\times 32\times 4$. The first layer, **patchify**, splits an $I\times I\times C$ latent into patches of size $p\times p$ and linearly embeds each one, giving a sequence of
+
+$$T = (I/p)^2$$
+
+tokens of hidden size $d$. Sine-cosine position embeddings are added. Halving $p$ quadruples $T$, so it at least quadruples the transformer's Gflops while leaving the parameter count nearly unchanged. The tokens pass through $N$ transformer blocks, then a final layer maps them back to a noise prediction on the latent grid.
+
+Timestep and class label enter through the blocks. The paper compares four designs on DiT-XL/2 (in-context tokens, cross-attention, adaLN, and adaLN-Zero) and adopts [adaLN-Zero](/concepts/adaln-modulation), which regresses scale, shift and a residual gate from the conditioning embedding, with the gate initialized so every block starts as the identity. At 400K steps without guidance, [FID-50K](/concepts/fid) was 19.47 for adaLN-Zero against 25.21 for adaLN, 26.14 for cross-attention and 35.24 for in-context; these runs were not at equal compute (118.6 Gflops for adaLN-Zero, 137.6 for cross-attention).
+
+**The scaling result.** The paper trains 12 models (sizes S, B, L, XL by patch sizes 8, 4, 2) with identical hyperparameters, and finds a strong negative correlation between forward-pass Gflops and FID-50K at 400K steps. Models with similar Gflops reach similar FID, whether the Gflops come from a bigger network or from more tokens. DiT-XL/2 trained for 7M steps reaches FID 9.62 unguided (ft-MSE VAE decoder) and 2.27 with [classifier-free guidance](/concepts/cfg) at scale 1.50 using the ft-EMA VAE decoder (ImageNet 256x256; guidance was applied to only the first three latent channels). The names ft-MSE and ft-EMA stand for two fine-tuned versions of the Stable Diffusion decoder.
+
+## Where it shows up
+
+[DiT](/papers/dit-2023) is an origin of the [diffusion-backbones line](/lines/line-diffusion-backbones), alongside [U-ViT](/papers/u-vit-2022), which appeared three months earlier (September 2022) and also uses a plain ViT, but feeds time and condition in as tokens and adds long UNet-style skip connections. [PixArt-alpha](/papers/pixart-2023) starts from a class-conditional DiT-XL/2 and adds cross-attention to text. Related architecture variants are [single-stream DiTs](/concepts/single-stream-dit) and [MM-DiT](/concepts/mmdit). The UNet it replaced is covered under [UNet](/concepts/unet).
+
+## Trade-offs and limits
+
+- **Tested on one task.** DiT's experiments use class-conditional ImageNet only, with training settings mostly taken from ADM. Text-to-image is left to later work.
+- **Cost of tokens.** Attention cost grows with the number of tokens. Small patches are therefore expensive, and the model runs in a compressed latent.
+- **Limited by the VAE.** The model cannot recover detail that the latent has lost.
+- **Comparisons are rarely clean.** [SDXL](/papers/sdxl-2023) reports that it briefly tried transformer backbones and found no immediate benefit. Papers that compare backbones often differ in data, training length and conditioning.

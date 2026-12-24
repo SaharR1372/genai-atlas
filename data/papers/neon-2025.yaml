@@ -1,0 +1,107 @@
+id: neon-2025
+type: paper
+title: 'Neon: Negative Extrapolation From Self-Training Improves Image Generation'
+short: Neon
+arxiv: '2510.03597'
+date: 2025-10
+venue:
+  name: ICLR
+  status: conference
+  year: 2026
+orgs:
+- UT Austin
+- Rice University
+authors:
+- Sina Alemohammad
+- Zhangyang Wang
+- Richard G. Baraniuk
+tier: strong-followup
+sections:
+- generation
+axes:
+  evaluation:
+  - fid
+lines:
+- line-guidance-sampling
+links:
+  code: https://github.com/VITA-Group/Neon
+  weights: https://huggingface.co/sinaalemohammad/Neon
+  project: null
+  pdf: null
+status:
+  code: released
+  weights: released
+  verified: true
+  verified_on: '2026-12-13'
+  added_on: '2026-09-09'
+  verified_by: 'audit 2026-12-13: sonnet revised from full text, haiku re-checked'
+summary: Training a generator on its own outputs usually degrades it. Neon does this briefly on purpose,
+  then moves the model weights in the opposite direction, which improves quality without any new real
+  data. On ImageNet 256x256, it lowers the FID of the xAR-L autoregressive model from 1.28 to 1.02.
+explanation: null
+explained:
+  before: Fine-tuning generative models on their own synthetic samples was known to cause model autophagy
+    disorder, a rapid collapse in sample quality and diversity as errors compound across generations.
+    Prior fixes required external verifiers, auxiliary discriminators, inference-time modifications, or
+    likelihood computations, adding overhead and tying the fix to a specific architecture.
+  problem: Self-training degrades a model in a specific, predictable direction rather than randomly, but
+    existing remedies work around it. Some use external verifiers, auxiliary discriminators, or likelihood-based
+    discrimination. Others, as with SIMS, use self-generated data as inference-time negative guidance,
+    which is limited to diffusion models. Neon instead uses the self-training update itself, merging weights
+    after training, and needs none of these.
+  idea: Fine-tune a model briefly on its own synthetic samples to expose the direction of degradation,
+    then reverse that update by extrapolating the model weights away from it. Because samplers that favor
+    high-probability regions make the synthetic and real data gradients predictably anti-aligned, reversing
+    the synthetic-data update pushes the model toward the true data distribution rather than away from
+    it.
+  method: Neon starts from a base model theta_r trained on real data and generates synthetic samples with
+    the model's own inference procedure. It briefly fine-tunes on them to obtain degraded weights theta_s.
+    It then merges the two as theta_Neon = (1+w)*theta_r - w*theta_s, with extrapolation strength w >
+    0. This is a post-hoc weight merge requiring no architectural change and no additional real data.
+    It is applied to diffusion models (EDM-VP), flow matching, autoregressive models (xAR, VAR), and inductive
+    moment matching few-step generators. In each case the model is fine-tuned on synthetic data with its
+    original training script at a reduced learning rate. The merge is applied to the learned parameters
+    only, with fixed buffers copied from the base model.
+  evidence: "On ImageNet 256x256, Neon raises xAR-L from FID 1.28 to a new state of the art of 1.02 using\
+    \ 750k synthetic samples and 0.36% additional training compute. \n\nOn conditional CIFAR-10 with EDM-VP\
+    \ it improves FID from 1.78 to 1.38 using 6k synthetic samples and 1.75% additional compute. On unconditional\
+    \ CIFAR-10 the EDM-VP baseline is 1.97 and Neon reaches 1.38, and the paper gives no compute figure\
+    \ for that setting. On FFHQ-64 with EDM-VP unconditional it improves FID from 2.39 to 1.12 using 18k\
+    \ samples and 0.85% additional compute. With as few as 1k synthetic samples, xAR models already reach\
+    \ near-optimal performance. Applied to an inductive moment matching model on ImageNet-256, Neon brings\
+    \ 4-step FID to 1.69, compared with the base model's 8-step FID of 1.98. The paper describes this\
+    \ as effectively halving the inference cost."
+  limitations: 'The authors concede that the theoretical guarantee holds only when the base model''s error
+    is already small, in a local neighborhood of the true distribution. The guarantee is of anti-alignment:
+    the self-training gradient points against the gradient that real data would give. The authors do report
+    ablations showing robustness across a broader quality range in practice. They note performance degrades
+    at extreme guidance scales during synthetic data generation, and that performance is U-shaped in synthetic
+    dataset size, with very small sets suffering from variance and very large sets amplifying curvature
+    effects. The method''s theory is built around mode-seeking inference samplers and is predicted to
+    fail under diversity-seeking, high-temperature sampling. The mode-seeking claim for finite-step ODE
+    solvers and classifier-free guidance relies on an assumed curvature-density coupling (A-MONO). Estimating
+    the degradation direction without self-training is left as future work. VAR-d30 gains saturate beyond
+    90k synthetic samples, which the authors attribute to a capacity limit for Neon at that checkpoint.'
+  why_it_matters: It reframes model collapse from a failure mode to be prevented into a diagnostic signal
+    that can be corrected with a nearly free post-hoc weight merge. The same merge works across diffusion,
+    flow matching, autoregressive, and few-step generators. Because the paper sees scaling bottlenecked
+    by scarce high-quality real data, a cheap, architecture-agnostic way to turn self-training from a
+    liability into an improvement, without new real data, matters for how generative models keep improving.
+  depth: full-text
+abstract: Scaling generative AI models is bottlenecked by the scarcity of high-quality training data.
+  The ease of synthesizing from a generative model suggests using (unverified) synthetic data to augment
+  a limited corpus of real data for the purpose of fine-tuning in the hope of improving performance. Unfortunately,
+  however, the resulting positive feedback loop leads to model autophagy disorder (MAD, aka model collapse)
+  that results in a rapid degradation in sample quality and/or diversity. In this paper, we introduce
+  Neon (for Negative Extrapolation frOm self-traiNing), a new learning method that turns the degradation
+  from self-training into a powerful signal for self-improvement. Given a base model, Neon first fine-tunes
+  it on its own self-synthesized data but then, counterintuitively, reverses its gradient updates to extrapolate
+  away from the degraded weights. We prove that Neon works because typical inference samplers that favor
+  high-probability regions create a predictable anti-alignment between the synthetic and real data population
+  gradients, which negative extrapolation corrects to better align the model with the true data distribution.
+  Neon is remarkably easy to implement via a simple post-hoc merge that requires no new real data, works
+  effectively with as few as 1k synthetic samples, and typically uses less than 1% additional training
+  compute. We demonstrate Neon's universality across a range of architectures (diffusion, flow matching,
+  autoregressive, and inductive moment matching models) and datasets (ImageNet, CIFAR-10, and FFHQ). In
+  particular, on ImageNet 256x256, Neon elevates the xAR-L model to a new state-of-the-art FID of 1.02
+  with only 0.36% additional training compute. Code is available at https://github.com/VITA-Group/Neon

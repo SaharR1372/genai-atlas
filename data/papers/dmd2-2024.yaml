@@ -1,0 +1,130 @@
+id: dmd2-2024
+type: paper
+title: Improved Distribution Matching Distillation for Fast Image Synthesis
+short: DMD2
+arxiv: '2405.14867'
+date: 2024-05
+venue:
+  name: NeurIPS
+  status: conference
+  year: 2024
+orgs:
+- MIT
+- Adobe Research
+authors:
+- Tianwei Yin
+- Michaël Gharbi
+- Taesung Park
+- Richard Zhang
+- Eli Shechtman
+- Fredo Durand
+- William T. Freeman
+tier: strong-followup
+sections:
+- generation
+lines:
+- line-distillation
+axes:
+  representation:
+  - vae-latent
+  objective:
+  - gan
+  evaluation:
+  - fid
+  - clip-score
+  training-signal:
+  - few-step-distillation
+links:
+  code: https://github.com/tianweiy/DMD2
+  weights: https://huggingface.co/tianweiy/DMD2
+  project: https://tianweiy.github.io/dmd2/
+  pdf: https://arxiv.org/pdf/2405.14867
+status:
+  code: released
+  weights: released
+  verified: true
+  verified_on: '2026-12-23'
+  added_on: '2026-12-23'
+  verified_by: pipeline (Claude sonnet drafted, GPT via Codex checked); held, resolved and published by Opus
+summary: DMD2 improves Distribution Matching Distillation (DMD), which turns a slow diffusion image model into
+  a fast generator. It drops DMD's large set of precomputed noise and image pairs, updates a helper network more
+  often, adds a loss that compares outputs with real images, and supports several sampling steps. With one step,
+  using the Stable Diffusion 1.5 text-to-image model on the COCO caption benchmark, the FID image quality score
+  (lower is better) improves from DMD's 11.49 to 8.35.
+explanation: null
+explained:
+  before: Diffusion models make high quality images but usually need dozens of denoising steps. Distillation trains
+    a faster student model from the slow teacher model. Distribution Matching Distillation (DMD) built one-step
+    students that match the teacher's overall range of outputs. To train stably, it also needed a regression loss.
+    This loss makes the student copy the teacher's output for a given starting noise.
+  problem: The regression loss needs many pairs of noise and images. Each image is made by running the teacher
+    for all its steps. The authors estimate that covering 12 million prompts with SDXL, a large text-to-image
+    model, would take about 700 days on one A100 GPU. That is more than 4 times their total training compute.
+    The loss also ties the student to the teacher's sampling paths, which limits its quality.
+  idea: DMD2 lets the student match the teacher's overall output distribution without also copying individual
+    teacher outputs in the main training. To keep this stable, a helper model that tracks the student's images
+    is updated more often than the student. A real versus generated image loss also lets the student learn from
+    real images, which reduces the effect of possible errors in the teacher's estimates.
+  method: The teacher diffusion model stays frozen and scores noised student images. A second diffusion model,
+    called the fake model, is trained on student outputs and scores them too. The difference between the two scores
+    tells the student which way to change. In DMD2, the fake model usually gets 5 updates per student update,
+    and 10 in the first training stage for Stable Diffusion 1.5. A small classifier attached to the middle of
+    the fake model learns to tell real images from student images (an adversarial or GAN loss). The student learns
+    to fool it. DMD2 students can also use several steps. During training, the current student produces its own
+    intermediate inputs, as it will at generation time, instead of using noised real images. The authors call
+    this backward simulation. For the one-step SDXL model, the authors added two measures. They briefly pretrained
+    it with a regression loss on 10K teacher pairs. To address block-shaped noise in the images, they also shifted
+    its input timestep (set to 399). The authors say this may be specific to SDXL.
+  evidence: 'DMD2 reaches a one-step FID (image quality score, lower is better) of 1.51 on ImageNet (a labeled
+    photo dataset) at 64x64, against 2.62 for DMD. Longer training gives 1.28. The 511-pass teacher scores 2.32
+    with its ODE (deterministic) sampler and 1.36 with its SDE (random) sampler.
+
+
+    In an ImageNet ablation, DMD starts at 2.62. Removing the regression loss worsened this to 3.48. Updating
+    the fake model more often improved it to 2.61. Adding the adversarial loss on top reached 1.51.
+
+
+    With Stable Diffusion 1.5 on 30K prompts from COCO (an image caption dataset), one DMD2 step gets FID 8.35.
+    DMD gets 11.49 and the 50-step teacher 8.59. A 200-step teacher sampler is still better, at 7.21.
+
+
+    With SDXL on 10K COCO prompts, four-step DMD2 gets FID 19.32 and CLIP score (prompt match, higher is better)
+    0.332. The 100-pass teacher at guidance 6 (prompt strength) gets 19.36 and 0.332. One-step DMD2 has lower
+    FID (19.01), but worse patch FID (scored on image crops to check detail), 26.98 against 20.86. Without backward
+    simulation, four-step FID is worse, at 20.66.
+
+
+    In a user study on 128 prompts, raters preferred DMD2 to the teacher on image quality for 24% of samples,
+    with comparable prompt alignment.'
+  limitations: The authors report slightly less image variety than the teacher. On a score of how different images
+    from the same prompt look (higher means more varied), four-step DMD2 gets 0.61 and the SDXL teacher 0.64.
+    DMD2 still needs four steps to match the overall quality of the largest SDXL model. The guidance scale, which
+    sets how strongly images follow the prompt, is fixed during training, which limits user flexibility. The method
+    does not use human feedback or reward signals. Training large models is still costly and out of reach for
+    most researchers. The SDXL students took about 60 hours on 64 A100 GPUs.
+  why_it_matters: The cost of building paired data grows with the number of prompts and the cost of running the
+    teacher. Avoiding most or all of it therefore matters most for large text-to-image models. Updating the fake
+    model several times per student update is also a simple fix that other methods built on score differences
+    could try.
+  depth: full-text
+abstract: Recent approaches have shown promises distilling diffusion models into efficient one-step generators.
+  Among them, Distribution Matching Distillation (DMD) produces one-step generators that match their teacher in
+  distribution, without enforcing a one-to-one correspondence with the sampling trajectories of their teachers.
+  However, to ensure stable training, DMD requires an additional regression loss computed using a large set of
+  noise-image pairs generated by the teacher with many steps of a deterministic sampler. This is costly for large-scale
+  text-to-image synthesis and limits the student's quality, tying it too closely to the teacher's original sampling
+  paths. We introduce DMD2, a set of techniques that lift this limitation and improve DMD training. First, we
+  eliminate the regression loss and the need for expensive dataset construction. We show that the resulting instability
+  is due to the fake critic not estimating the distribution of generated samples accurately and propose a two
+  time-scale update rule as a remedy. Second, we integrate a GAN loss into the distillation procedure, discriminating
+  between generated samples and real images. This lets us train the student model on real data, mitigating the
+  imperfect real score estimation from the teacher model, and enhancing quality. Lastly, we modify the training
+  procedure to enable multi-step sampling. We identify and address the training-inference input mismatch problem
+  in this setting, by simulating inference-time generator samples during training time. Taken together, our improvements
+  set new benchmarks in one-step image generation, with FID scores of 1.28 on ImageNet-64x64 and 8.35 on zero-shot
+  COCO 2014, surpassing the original teacher despite a 500X reduction in inference cost. Further, we show our
+  approach can generate megapixel images by distilling SDXL, demonstrating exceptional visual quality among few-step
+  methods.
+capabilities:
+- text-to-image
+openness: open-weights

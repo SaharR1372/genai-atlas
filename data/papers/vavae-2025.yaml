@@ -1,0 +1,129 @@
+id: vavae-2025
+type: paper
+title: 'Reconstruction vs. Generation: Taming Optimization Dilemma in Latent Diffusion Models'
+short: VA-VAE / LightningDiT
+arxiv: '2501.01423'
+date: 2025-01
+venue:
+  name: CVPR
+  status: conference
+  year: 2025
+orgs:
+- Huazhong University of Science and Technology
+authors:
+- Jingfeng Yao
+- Bin Yang
+- Xinggang Wang
+tier: core
+sections:
+- rae
+- generation
+axes:
+  representation:
+  - vae-latent
+  training-signal:
+  - representation-alignment
+  evaluation:
+  - fid
+  - reconstruction-metrics
+  objective:
+  - flow-matching
+  - timestep-shift
+problems:
+- reconstruction-generation-dilemma
+links:
+  code: https://github.com/hustvl/LightningDiT
+  weights: https://huggingface.co/hustvl/vavae-imagenet256-f16d32-dinov2
+  project: null
+  pdf: null
+status:
+  code: released
+  weights: released
+  verified: true
+  verified_on: '2026-12-12'
+  added_on: '2026-09-09'
+  verified_by: 'audit 2026-12-12: sonnet revised from full text, haiku re-checked'
+summary: A VAE tuned only for reconstruction gives latents that a diffusion model finds harder to learn.
+  This paper adds a loss during VAE training that aligns the latents with a pretrained vision model (DINOv2),
+  and combines this VA-VAE with an improved DiT. With classifier-free guidance on ImageNet 256 it reaches
+  FID 1.35, and 2.11 in just 64 epochs.
+explanation: null
+lines:
+- line-aligned-vae-latent
+explained:
+  before: 'Stable Diffusion 3 and Emu had pushed toward higher per-token latent dimensions to improve
+    tokenizer reconstruction quality, following the intuition that a wider bottleneck simply carries more
+    information. The paper describes two ways of coping with the resulting dilemma: scaling up the diffusion
+    model, as Stable Diffusion 3 did, or deliberately limiting the tokenizer''s reconstruction capacity,
+    as Sana and W.A.L.T. did.'
+  problem: Raising the per-token feature dimension of a VAE tokenizer reliably improves reconstruction
+    quality. It just as reliably degrades generation quality once a diffusion transformer is trained on
+    that latent. The field had been working around this optimization dilemma rather than solving it. The
+    authors trace this to unconstrained high-dimensional latent spaces simply being harder to learn a
+    generative model over.
+  idea: Constrain the VAE's latent space during its own training by aligning it to a frozen pretrained
+    vision foundation model. A higher-dimensional tokenizer can then still reconstruct well without becoming
+    harder for a diffusion model to generate in.
+  method: 'The authors add one loss, called VF loss (vision foundation model alignment loss), to ordinary
+    VAE training. It comes on top of the usual reconstruction term and the KL term (which keeps the latent
+    distribution regular). The VAE''s architecture does not change. The VF loss compares the latents with
+    the features of a frozen DINOv2 in two ways.
+
+
+    The first part compares each position of the feature grid with the same position in DINOv2. It penalizes
+    positions where the cosine similarity falls below a margin of 0.5. The second part compares pairs
+    of positions. Two positions should be about as similar to each other in the latent as they are in
+    DINOv2, and differences below a margin of 0.25 are ignored.
+
+
+    The weight of the VF loss adapts during training. It is the ratio of the gradient sizes of the reconstruction
+    loss and the VF loss, so that both have a similar influence. This is multiplied by a manually tuned
+    factor of 0.1. DINOv2 worked better as the alignment target than MAE, CLIP and SAM.
+
+
+    The resulting VA-VAE is paired with LightningDiT, a standard DiT-XL/2 diffusion transformer with a
+    bundle of upgrades. Training changes include rectified flow (straight paths between noise and data),
+    logit-normal timestep sampling (which favors intermediate noise levels), and a larger batch size and
+    learning rate. In the network, the patch size is 1 instead of 2 and positions are encoded with rotary
+    embeddings. The feed-forward layers use SwiGLU, a gated variant, and the normalization is RMSNorm,
+    a simpler form of layer normalization.'
+  evidence: 'The alignment loss makes high-dimensional latents much easier to generate, at little cost
+    to reconstruction. At 160 epochs with a medium-sized model, it improves gFID (generation FID) from
+    22.62 to 15.82 with 32 latent channels, and from 36.83 to 24.00 with 64. Reconstruction changes little
+    (rFID 0.26 to 0.28).
+
+
+    The full system reaches gFID 1.35 at 800 epochs on ImageNet 256x256, and 2.11 at 64 epochs, which
+    the paper describes as over 21x faster convergence than the original DiT (2.27 at 1400 epochs). Both
+    use classifier-free guidance.
+
+
+    Latents that are spread more evenly seem to go with better generation, which the paper presents as
+    supporting evidence, not as a proven cause.'
+  limitations: The paper states that the margins (0.5 and 0.25) and the 0.1 hyperparameter were set empirically,
+    and that different vision foundation models might converge to different margin settings. It also notes
+    that VF loss is unnecessary for lower-dimensional tokenizers such as f16d16, since the problem it
+    targets only becomes severe at higher dimensions. All experiments are class-conditional ImageNet at
+    256x256, so the approach is not validated at higher resolution or in text-to-image settings. The paper
+    also offers no theoretical account of why DINOv2 works best.
+  why_it_matters: It moves the fix for the reconstruction versus generation trade-off into the tokenizer's
+    own training, and shows that the problem comes from leaving high-dimensional latents unconstrained,
+    not from their size. REPA, by contrast, uses a vision foundation model to constrain the diffusion
+    transformer, not the latent space.
+  depth: full-text
+abstract: 'Latent diffusion models with Transformer architectures excel at generating high-fidelity images.
+  However, recent studies reveal an optimization dilemma in this two-stage design: while increasing the
+  per-token feature dimension in visual tokenizers improves reconstruction quality, it requires substantially
+  larger diffusion models and more training iterations to achieve comparable generation performance. Consequently,
+  existing systems often settle for sub-optimal solutions, either producing visual artifacts due to information
+  loss within tokenizers or failing to converge fully due to expensive computation costs. We argue that
+  this dilemma stems from the inherent difficulty in learning unconstrained high-dimensional latent spaces.
+  To address this, we propose aligning the latent space with pre-trained vision foundation models when
+  training the visual tokenizers. Our proposed VA-VAE (Vision foundation model Aligned Variational AutoEncoder)
+  significantly expands the reconstruction-generation frontier of latent diffusion models, enabling faster
+  convergence of Diffusion Transformers (DiT) in high-dimensional latent spaces. To exploit the full potential
+  of VA-VAE, we build an enhanced DiT baseline with improved training strategies and architecture designs,
+  termed LightningDiT. The integrated system achieves state-of-the-art (SOTA) performance on ImageNet
+  256x256 generation with an FID score of 1.35 while demonstrating remarkable training efficiency by reaching
+  an FID score of 2.11 in just 64 epochs--representing an over 21 times convergence speedup compared to
+  the original DiT. Models and codes are available at: https://github.com/hustvl/LightningDiT.'

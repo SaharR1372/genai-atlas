@@ -1,0 +1,41 @@
+---
+id: masked-image-modeling
+title: Masked image modeling and JEPA
+---
+
+## The idea
+
+Hide part of an image and ask a network to fill it in. To guess the missing half of a dog, the network must learn something about dogs. No labels or captions are needed, so any image can be training data. Methods differ mainly in what they ask for: the missing pixels, a code for the missing patches, or only their features. After training, the part that fills in the gaps is dropped, and the image encoder is kept.
+
+## How it works
+
+Cut the image into [patches](/concepts/transformer-and-vit), hide a set $\mathcal M$ of them, and encode the rest. A second, smaller network predicts a target for each hidden patch.
+
+**Predict a code.** BEiT ([Bao et al., 2021](https://arxiv.org/abs/2106.08254)) named the task masked image modeling. A separate tokenizer first turns each patch into one entry of a discrete vocabulary. The model then predicts the entries of the hidden patches, as BERT predicts hidden words.
+
+**Predict pixels.** [MAE](/papers/mae-2021) hides 75% of the patches and rebuilds them directly. With $x_p$ the pixels of patch $p$ and $\hat x_p$ the prediction,
+
+$$\mathcal L_{\text{MAE}}=\frac{1}{|\mathcal M|}\sum_{p\in\mathcal M}\|\hat x_p-x_p\|^2 .$$
+
+The encoder sees only the visible quarter of the patches, so training is fast. A light decoder does the rebuilding. The high ratio matters: neighboring patches look alike, so hiding only a few would make the task too easy.
+
+**Predict features (JEPA).** [I-JEPA](/papers/ijepa-2023) never returns to pixels. A context encoder reads one large visible block. From it, a predictor guesses the features of $M$ other blocks, as produced by a target encoder:
+
+$$\mathcal L_{\text{JEPA}}=\frac1M\sum_{i=1}^{M}\sum_{j\in B_i}\|\hat s_j-s_j\|^2 .$$
+
+$B_i$ is the set of patches in target block $i$, $s_j$ is the target feature of patch $j$, and $\hat s_j$ is the predicted feature. The target encoder is a slowly moving average of the context encoder, and no gradient flows into it. The model can ignore details that do not affect the features, such as exact texture. JEPA stands for joint-embedding predictive architecture.
+
+## Where it shows up
+
+- [MAE](/papers/mae-2021) and [I-JEPA](/papers/ijepa-2023) are common encoders in studies of image features. [RAE](/papers/rae-2025) tests MAE as a [frozen encoder](/concepts/frozen-encoder) for generation.
+- [V-JEPA 2](/papers/vjepa2-2025) applies the feature version to more than one million hours of video, and then trains an action-conditioned predictor on top for robot planning.
+- [SigLIP 2](/papers/siglip2-2025) adds masked prediction to [contrastive pretraining](/concepts/contrastive-pretraining) to improve its patch features.
+
+Do not confuse this with [masked token prediction](/concepts/masked-token-prediction). That method also fills in hidden patches, but its goal is to generate images, not to train an encoder.
+
+## Trade-offs and limits
+
+- **Pixel targets give features that need tuning.** MAE is strong after fine-tuning, but its frozen features are less [linearly separable](/concepts/linear-probe): 75.8% for ViT-L, against 77.6% for the contrastive method MoCo v3.
+- **Feature targets can collapse.** If both networks output a constant, the JEPA loss is zero. The moving-average target and the asymmetric predictor are used to avoid this.
+- **Mask design matters.** MAE's linear accuracy rises from 54.6% to 73.5% as the masking ratio grows. I-JEPA depends on target blocks that are large enough to carry meaning.
+- **No link to language.** The features are not tied to words. Naming objects or reading prompts needs a further training stage.

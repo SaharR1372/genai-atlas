@@ -1,0 +1,98 @@
+id: flatdino-2026
+type: paper
+title: Laminating Representation Autoencoders for Efficient Diffusion
+short: FlatDINO
+arxiv: '2602.04873'
+date: 2026-02
+venue:
+  name: arXiv
+  status: preprint
+orgs:
+- University of Geneva
+- Meta AI
+authors:
+- Ramón Calvo-González
+- François Fleuret
+tier: strong-followup
+sections:
+- rae
+axes:
+  representation:
+  - hybrid-semantic-detail
+  evaluation:
+  - fid
+  objective:
+  - timestep-shift
+lines:
+- line-latent-hybrid
+links:
+  code: null
+  weights: null
+  project: null
+  pdf: null
+status:
+  code: none
+  weights: none
+  verified: true
+  verified_on: '2026-12-13'
+  added_on: '2026-09-09'
+  verified_by: 'audit 2026-12-13: sonnet revised from full text, haiku re-checked'
+summary: 'FlatDINO shortens the latent used by representation autoencoders (RAE): it compresses DINOv2''s
+  grid of 256 patch features into a row of 32 tokens, so the diffusion model needs about 8x less compute
+  per step. On ImageNet 256x256 it reaches FID 1.80 with guidance, worse than RAE''s 1.41 with a diffusion
+  model of the same size (1.13 with a larger one).'
+explanation: null
+explained:
+  before: The RAE line showed that diffusion can operate directly on a frozen self-supervised model's
+    patch features rather than on pixel-space or trained VAE latents. The resulting grid, however, has
+    256 patches of 768 dimensions for DINOv2. This is comparable in raw size to the pixel signal itself
+    and gives no computational advantage over pixel-space diffusion.
+  problem: Neighboring patches in a dense DINOv2 feature grid share substantial semantic content, so the
+    grid carries significant spatial redundancy that makes diffusion on uncompressed foundation features
+    needlessly expensive.
+  idea: Train a variational autoencoder that flattens (the authors say 'laminates') the frozen DINOv2
+    patch grid into a short one-dimensional sequence of continuous tokens, and run the diffusion model
+    on that sequence instead. The dense grid used by RAE is argued to be largely redundant.
+  method: DINOv2-B/14 with registers stays entirely frozen and encodes an image into 256 patch embeddings
+    of 768 dimensions. A trained ViT-B encoder (768 dim, 12 layers) prepends T learnable register tokens
+    to the patch sequence and keeps only the processed registers as the latent, 32 tokens of 128 dimensions
+    by default. A trained ViT-L decoder (1024 dim, 24 layers) uses its own learnable registers as queries.
+    These attend to the latent tokens to reconstruct the DINOv2 patch embeddings. Training uses a standard
+    beta-VAE objective whose beta is normalized by latent dimensionality. LightningDiT then runs flow
+    matching on the 32-token FlatDINO latent, with 50 Euler steps at inference. Flow-matching time is
+    shifted with t' = t/(3-2t) during training and inference, replacing RAE's dimensionality-dependent
+    shift, which the authors found did not transfer to this latent space. Generated tokens pass through
+    the FlatDINO decoder back into DINOv2-embedding space and then through a separately frozen RAE decoder
+    to pixels.
+  evidence: 'On ImageNet 256x256 with a DiT-XL trained on FlatDINO latents, generation FID reaches 1.85
+    at 600 epochs and 1.80 at 800 epochs with classifier-free guidance, and 3.34 and 3.21 without it.
+    The guidance settings were chosen by a search.
+
+
+    RAE does better: 1.41 with a DiT-XL and 1.13 with the larger DiT-DH-XL (with guidance, 800 epochs).
+    The authors call their results preliminary.
+
+
+    The sequence is 8x shorter (256 to 32 tokens) and the latent 48x smaller, giving about 8.3x fewer
+    computations (FLOPs) per forward pass, counted on paper rather than timed. Reconstruction FID is 0.77
+    against 0.62 for the uncompressed RAE.'
+  limitations: The authors explicitly describe these as preliminary results, stating the work is in progress.
+    They concede that generation quality does not yet match methods that operate on uncompressed DINOv2
+    features. They attribute the gap partly to insufficient training, since the model has not fully converged.
+    They attribute it partly also to the need for diffusion recipes specifically tailored to compressed
+    semantic latents. They also note their 600-epoch training is shorter than RAE's 800 epochs, which
+    may account for part of the gap. They also note that out-of-distribution images show color distortions
+    when decoded through the frozen RAE decoder.
+  why_it_matters: It shows that compressing the frozen DINOv2 grid into 32 learned tokens cuts the diffusion
+    sequence length 8x at some cost in FID compared with RAE. The authors present this trade-off as a
+    promising direction, not a final result.
+  depth: full-text
+abstract: Recent work has shown that diffusion models can generate high-quality images by operating directly
+  on SSL patch features rather than pixel-space latents. However, the dense patch grids from encoders
+  like DINOv2 contain significant redundancy, making diffusion needlessly expensive. We introduce FlatDINO,
+  a variational autoencoder that compresses this representation into a one-dimensional sequence of just
+  32 continuous tokens -an 8x reduction in sequence length and 48x compression in total dimensionality.
+  On ImageNet 256x256, a DiT-XL trained on FlatDINO latents achieves a gFID of 1.80 with classifier-free
+  guidance while requiring 8x fewer FLOPs per forward pass and up to 4.5x fewer FLOPs per training step
+  compared to diffusion on uncompressed DINOv2 features. These are preliminary results and this work is
+  in progress.

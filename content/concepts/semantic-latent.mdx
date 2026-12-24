@@ -1,0 +1,28 @@
+---
+id: semantic-latent
+title: Representation latent
+---
+
+## The idea
+
+A typical autoencoder latent is built to be decodable: it records enough about the image to redraw it, with little pressure to organize that information by meaning. A representation latent (also called a semantic latent) flips the priority. It is a feature space from a pretrained vision foundation model (CLIP, DINOv2, SigLIP), or a latent trained to line up with one, where nearby points mean similar things. The generator works in that space, and a separate decoder turns the result into pixels.
+
+## How it works
+
+There are two main routes, with different mechanics, and a third that is softer.
+
+**Generate the foundation features directly.** In [unCLIP](/papers/unclip-2022) (Ramesh et al., 2022) a *prior* generates a CLIP image embedding $z_i$ from a caption $y$, and a diffusion *decoder* generates pixels conditioned on that embedding. In effect the model samples $P(x\mid y) = P(x\mid z_i, y)\,P(z_i\mid y)$, where the second factor is the prior. The prior is trained two ways: an autoregressive version over quantized, PCA-reduced embeddings, and a diffusion version (a decoder-only transformer with causal attention) that denoises the continuous embedding and predicts the clean embedding rather than the noise. The diffusion prior was better on FID and human preference at comparable compute and is the one used.
+
+**Make the latent be a foundation encoder's space.** [RAE](/papers/rae-2025) freezes DINOv2, SigLIP 2 or MAE and trains diffusion directly on its patch features, with only a decoder trained (see [frozen encoder](/concepts/frozen-encoder)). The result is a latent of about 256 tokens with 768 channels each for a 256x256 image. Training in that space needs three fixes: a wider denoiser (see [DiT<sup>DH</sup>](/concepts/dit-dh)), a dimension-dependent noise-schedule shift, and noise-augmented decoder training.
+
+A third, softer route keeps a [VAE latent](/concepts/vae-latent) but aligns it, or the denoiser's hidden states, to a foundation model during training; see [representation alignment](/concepts/representation-alignment).
+
+## Where it shows up
+
+These ideas form the [representation-latent line](/lines/line-representation-latent), which begins with [unCLIP](/papers/unclip-2022) as a precursor and treats [RAE](/papers/rae-2025) as the origin of the modern form; [SVG](/papers/svg-2025) reached a related conclusion around the same time with DINOv3. The unCLIP paper reports zero-shot MS-COCO FID 10.39 with its diffusion prior (decoder guidance 1.25) against GLIDE's 12.24, and argues that fixing semantics in the embedding lets guidance raise fidelity at less cost to diversity. In human evaluations against GLIDE it was roughly even on photorealism (48.9% ± 3.1%), slightly behind on caption similarity (45.3%) but ahead on diversity (70.5%). RAE's DiT<sup>DH</sup>-XL reaches gFID 1.51 unguided on ImageNet 256x256, with the caveat that its comparison to a DiT baseline is not like for like.
+
+## Trade-offs and limits
+
+- **Fine detail is lost.** unCLIP struggles to bind attributes to objects and to write text. Its authors suspect that the CLIP embedding does not hold this information. In RAE the decoder alone must restore the detail. [Hybrid latents](/concepts/hybrid-semantic-detail) add the missing detail back.
+- **Many dimensions.** The latent is harder to denoise. RAE's ablation shows that dimension alone is not why it works: raw pixels with the same token dimension did far worse.
+- **The opposite choice** is a strongly compressed latent made for reconstruction; see [deep-compression latent](/concepts/deep-compression-latent).

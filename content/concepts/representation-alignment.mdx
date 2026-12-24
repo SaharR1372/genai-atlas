@@ -1,0 +1,30 @@
+---
+id: representation-alignment
+title: Representation alignment (REPA-style)
+---
+
+## The idea
+
+A diffusion model trained only to remove noise must discover for itself what the objects in an image are. Self-supervised encoders such as DINOv2 already know. Representation alignment adds a second training goal: at one intermediate layer, the diffusion transformer's hidden states should resemble the frozen encoder's features of the clean image. In the original method, REPA, nothing about the model's architecture, sampling or latent space changes, and the extra loss is dropped after training. Later variants align the autoencoder's latent instead, which does change the latent space.
+
+## How it works
+
+In [REPA](/papers/repa-2024) (Yu et al., 2024), let $f$ be the frozen pretrained encoder, $\mathbf{x}_*$ a clean image and $\mathbf{y}_* = f(\mathbf{x}_*) \in \mathbb{R}^{N\times D}$ its $N$ patch features. Let $\mathbf{h}_t$ be the diffusion transformer's hidden states at an early layer when given the noisy input, and $h_\phi$ a small trainable MLP projection. The alignment loss is
+
+$$\mathcal{L}_{\text{REPA}} = -\,\mathbb{E}\Big[\tfrac{1}{N}\textstyle\sum_{n=1}^{N} \mathrm{sim}\big(\mathbf{y}_*^{[n]},\, h_\phi(\mathbf{h}_t^{[n]})\big)\Big]$$
+
+where $n$ indexes patches and $\mathrm{sim}$ is a similarity (cosine similarity in the final setting, so the loss is the negative cosine similarity). It is added to the ordinary objective, for example $\mathcal{L} = \mathcal{L}_{\text{velocity}} + \lambda\,\mathcal{L}_{\text{REPA}}$ with $\lambda = 0.5$. The transformer and projection are trained; the encoder is frozen. Aligning an early layer (the eighth in the main setting) works; aligning deeper layers (10 to 16) steadily worsened FID in the ablation.
+
+The same idea has been moved into the tokenizer. [VA-VAE](/papers/vavae-2025) adds a "VF loss" to VAE training, made of a marginal cosine-similarity term and a marginal distance-matrix term against a frozen DINOv2, so the latent itself is aligned. [REPA-E](/papers/repae-2025) trains the VAE and diffusion model end to end, routing only the REPA gradient (not the diffusion loss) into the VAE, because plain end-to-end training collapses the latent.
+
+## Where it shows up
+
+The [representation-aligned latent line](/lines/line-aligned-vae-latent) starts with [REPA](/papers/repa-2024), then [VA-VAE](/papers/vavae-2025) and [REPA-E](/papers/repae-2025). REPA reports SiT-XL/2 at 400K iterations, unguided, improving FID from 17.2 to 7.9, already better than vanilla SiT-XL/2 at 7M iterations (8.3), an over 17.5x speedup in steps. VA-VAE reports, for LightningDiT-B at 160 epochs (gFID-10K), that a 32-channel tokenizer improves from 22.62 to 15.82 with DINOv2 alignment, at little reconstruction cost (rFID 0.26 to 0.28 at f16d32). REPA-E reports over 17x faster training than REPA and over 45x faster than vanilla. These figures come from different setups and are not directly comparable. The background transition is told in [pixels to representation latents](/transitions/pixels-to-representation-latents). The backbone it modifies is a [DiT](/concepts/dit).
+
+## Trade-offs and limits
+
+- **No theory yet.** REPA's authors give no theoretical account of why it works. Why layer 8 beats later layers is not fully explained.
+- **It needs an outside encoder.** The method depends on a network that was already pretrained.
+- **Limited tests.** The experiments are mostly on class-conditional ImageNet 256x256.
+- **Settings found by testing.** VA-VAE sets its margins this way, and finds the loss unnecessary for a tokenizer with fewer channels (f16d16).
+- **Is it the right fix?** The latent is still made for reconstruction, although a strong encoder is already at hand. [RAE](/papers/rae-2025) asks whether to use that encoder as the latent itself; see [semantic latent](/concepts/semantic-latent).

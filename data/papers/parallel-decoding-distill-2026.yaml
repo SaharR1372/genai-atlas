@@ -1,0 +1,122 @@
+id: parallel-decoding-distill-2026
+type: paper
+title: Parallel Decoding Distillation for Fast Image and Video Generation
+short: Parallel Decoding Distillation
+arxiv: '2607.26004'
+date: 2026-07
+venue:
+  name: arXiv
+  status: preprint
+orgs:
+- NVIDIA
+- Weizmann Institute of Science
+authors:
+- Neta Shaul
+- Chao Liu
+- Arash Vahdat
+- Julius Berner
+tier: emerging
+sections:
+- generation
+axes:
+  evaluation:
+  - fid
+  - detector-compositional-eval
+  - vqa-alignment-score
+  - preference-reward-score
+  - nfe
+  training-signal:
+  - few-step-distillation
+  objective:
+  - mean-velocity
+lines:
+- line-distillation
+links:
+  code: https://github.com/NVlabs/FastGen
+  weights: null
+  project: null
+  pdf: null
+status:
+  code: released
+  weights: none
+  verified: true
+  verified_on: '2026-12-14'
+  added_on: '2026-09-10'
+  verified_by: 'audit 2026-12-14: sonnet revised from full text, haiku re-checked'
+summary: 'Parallel Decoding Distillation speeds up image and video diffusion models: one network call predicts
+  several denoising steps at once, learned by simple regression on the slow teacher model. At 4 to 8 calls
+  it matches or comes close to strong distilled baselines on large models.'
+explanation: null
+explained:
+  before: State-of-the-art few-step distillation for video diffusion and flow models relied on variational
+    score distillation (VSD) and adversarial losses. These distribution-based losses are notoriously hard
+    to optimize and prone to mode collapse, which shows up as reduced sample diversity and a lack of motion
+    in generated video. Trajectory-based methods, by the paper's account, were bottlenecked on large video
+    models by degraded video quality and costly training algorithms. They often relied on Jacobian-vector
+    products or finite-difference approximations, which are expensive to evaluate on large-scale models
+    or yield unstable training dynamics.
+  problem: Prior trajectory-based methods were reported to fail at high-quality few-step video generation.
+    Hybrid methods add trajectory losses to distribution-matching objectives. They still suffer from alternating
+    training objectives, high memory requirements, and mode collapse, with reduced diversity and often
+    static videos.
+  idea: Instead of compressing many steps into one, train a model with several output heads that predicts
+    several denoising steps of a time block from one network call. Each head is trained by plain regression
+    on the average velocity that the teacher model produces over its interval. This avoids the costly
+    or unstable derivative estimates (Jacobian-vector products or finite differences) used by MeanFlow-style
+    training.
+  method: PDD operates in the native latent space of each pretrained teacher model (video, audio, or image
+    VAE latents). It trains a shared backbone plus N linear output heads, one per time step in the full
+    discretization grid (the final layer repeated N times), on top of the pretrained architecture. During
+    training the student generates intermediate states via its own parallelized process. The teacher estimates
+    mean velocities at those same states using a Runge-Kutta solver (Euler or midpoint). This estimate
+    is used as a fixed target with stop-gradient, so gradients do not flow through it. The student's parallel
+    decoding loss then regresses its own predicted mean velocities onto these teacher-estimated targets.
+    Training is thus a direct regression onto mean velocity rather than a derivative of it. At each step
+    the model predicts that mean velocity over an interval, not instantaneous noise, clean data, or a
+    single-point velocity. At generation, the N heads are fused into one linear layer per block (Eq. 14-15),
+    so inference adds no cost. The large-scale text-to-image and video experiments use data-free training,
+    with on-policy rollouts from noise and prompts only.
+  evidence: 'At 4 to 8 network calls (NFE), the method is on par with or close to the best compared baselines.
+    On the LTX-2.3 video and audio model (22B parameters), 8 calls after only 250 training iterations
+    match the official 8-step distilled model. A vision-language model judged this on 100 prompts (mean
+    score 2.62 against 2.59).
+
+
+    On Wan2.1 14B video at 4 calls it reaches VBench 84.92, just behind AnyFlow (84.95) and above the
+    100-call teacher (83.90). Its diversity score of 0.0791 beats DMD2 (0.0568), ties AnyFlow (0.0786)
+    and stays well below the teacher (0.1263).
+
+
+    On Qwen-Image at 8 calls it has the best OneIG score (0.541) among 8-call methods, with DPG-Bench
+    88.46 and GenEval 0.85. On ImageNet-256 with a single call it reaches FID 2.69, against 2.85 for Pi-Flow
+    and 1.45 for FreeFlow.
+
+
+    Baseline numbers are the authors'' own re-evaluations, and checkpoints were selected on the same benchmarks
+    that are reported.'
+  limitations: The authors concede that their large-scale text-to-image and video experiments rely on
+    data-free training, and that investigating PDD in data-dependent settings beyond ImageNet-256 remains
+    future work. They observe that motion in generated videos increases later in training, while the longer-trained
+    Wan 14B checkpoint scores lower on VBench. They identify adaptive block-size selection as an unexplored
+    direction and leave generalising parallel decoding to discrete autoregressive models to future work.
+    LTX-2.3 is run only with the Euler solver due to compute cost.
+  why_it_matters: The authors claim the first few-step, high-resolution video distillation that uses only
+    trajectory regression, with no adversarial or score-distillation losses. The aim is to keep the variety
+    that methods such as DMD2 lose, on production-scale models of 14B to 22B parameters.
+  depth: full-text
+abstract: Generation in video diffusion or flow models is computationally expensive due to the slow and
+  iterative sampling process. Current state-of-the-art (SOTA) acceleration methods heavily rely on variational
+  score distillation (VSD) and adversarial losses to distill diffusion models into few-step generators.
+  Albeit achieving high-quality video generation, these training losses are notoriously hard to optimize
+  and suffer from mode collapse, leading to loss of video diversity and lack of motion. In this paper,
+  we introduce Parallel Decoding Distillation (PDD), a simplified and scalable trajectory-based distillation
+  method for fast inference of diffusion and flow matching models. Our architecture and training procedure
+  are compatible with any pre-trained model and support sampling with a varying number of function evaluations
+  (NFE). PDD accelerates generation by predicting multiple denoising steps per network evaluation. Conceptually,
+  it learns a representation of the mean velocity without regressing its derivative using JVPs or finite-difference
+  approximations. Our method achieves SOTA performance with 4-8 NFE on LTX-2.3 Text-to-Video/Audio, Wan
+  14B Text-to-Video, and Qwen-Image Text-to-Image. Moreover, PDD presents a significant improvement in
+  generated video diversity.
+capabilities:
+- text-to-image
+openness: open-code-only

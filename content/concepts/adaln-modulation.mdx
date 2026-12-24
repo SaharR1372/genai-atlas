@@ -1,0 +1,44 @@
+---
+id: adaln-modulation
+title: adaLN / adaLN-Zero modulation
+---
+
+## The idea
+
+A diffusion network must know how noisy its input is, and perhaps which class of image to draw. Each of these is one fact about the whole image, so the network does not need to look anything up. Adaptive layer norm (adaLN) turns the facts into a single vector and lets that vector scale and shift the features inside every transformer block. The features keep their content, but each channel is turned up, turned down or offset to suit the noise level and the class.
+
+## How it works
+
+Let $h$ be the token features that enter a block, and let $F$ be the block's attention layer or its MLP. Let $c$ be the condition vector, the sum of a timestep embedding and a class embedding. The version used in [DiT](/papers/dit-2023), called adaLN-Zero, computes
+
+$$h \leftarrow h + \alpha(c)\odot F\big(\gamma(c)\odot \mathrm{LN}(h) + \beta(c)\big).$$
+
+- $\mathrm{LN}$ is layer normalization, and $\odot$ multiplies channel by channel.
+- $\gamma(c)$ is a scale and $\beta(c)$ is a shift. A small network computes them from $c$, one number per channel.
+- $\alpha(c)$ is a gate on the output of the layer. Plain adaLN has no gate.
+
+The "Zero" is about the start of training. The network that produces $\alpha$ is initialized to output zero, so at first each block passes $h$ through unchanged, and the blocks learn step by step to contribute.
+
+Every token receives the same scale, shift and gate. The image tokens still attend to one another; only the condition skips attention. The idea is older than diffusion transformers: [FiLM](https://arxiv.org/abs/1709.07871) (Perez et al., 2017) already conditioned a network with a feature-wise scale and shift computed from another input.
+
+## Where it shows up
+
+[DiT](/papers/dit-2023) compared four ways to feed in the timestep and the class, using DiT-XL/2 on ImageNet 256x256 without guidance after 400K training steps:
+
+| Design | [FID-50K](/concepts/fid) (lower is better) | Gflops |
+|---|---|---|
+| adaLN-Zero | 19.47 | 118.6 |
+| adaLN | 25.21 | 118.6 |
+| [Cross-attention](/concepts/cross-attention) | 26.14 | 137.6 |
+| Extra tokens in the sequence | 35.24 | 119.4 |
+
+Text-to-image models kept the mechanism and changed what goes into it:
+
+- [SD3](/papers/sd3-2024) builds the condition vector from the timestep and a pooled text embedding (one vector for the whole prompt). The word-by-word information travels separately, through [joint attention](/concepts/joint-attention).
+- [PixArt-α](/papers/pixart-2023) uses it for the timestep only and sends text through cross-attention.
+
+## Trade-offs and limits
+
+- **One vector only.** Modulation gives every position the same signal, so it cannot say that one word belongs to one region. The SD3 authors note that the pooled text vector keeps only coarse information about the prompt, which is why the model also needs the full token sequence.
+- **Parameters.** Every block has its own layer that computes scales, shifts and gates. PixArt-α measured these layers at 27% of DiT's parameters. Its variant, adaLN-single, computes one set of values from the timestep, shares it across all blocks, and adds a small learned embedding per block.
+- **Compute.** The cost is almost nothing, because no tokens are added and no extra attention is run. The table shows this: cross-attention needs about 16% more Gflops.

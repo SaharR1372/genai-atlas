@@ -1,0 +1,41 @@
+---
+id: online-rl
+title: Online RL / policy gradient
+---
+
+## The idea
+
+A generator trained by likelihood learns to imitate its training data, which is not the same as producing images people prefer or that follow a prompt exactly. Reinforcement learning fine-tuning changes the target. A reward model scores generated images, for example on prompt adherence, text rendering or human preference, and the generator is updated to make high-scoring images more likely. "Online" means the images come from the current generator: sample, score, update, repeat. Policy-gradient methods such as GRPO do the update using only the scores, so the reward can be a black box. The extra ingredient for modern flow models is randomness, because sampling must be stochastic for the model to explore different outputs.
+
+## How it works
+
+[DDPO](/papers/ddpo-2023) casts denoising as a Markov decision process: the state is the noisy image and prompt, the action is the next, less noisy image, the policy is the model's per-step Gaussian reverse transition, and the reward arrives only at the final image. The objective is the expected reward of final samples,
+
+$$\mathcal{J}(\theta) = \mathbb{E}_{c,\; x_0 \sim p_\theta(\cdot \mid c)}\big[\, r(x_0, c)\,\big],$$
+
+optimized with a score-function (REINFORCE) estimator or an importance-sampled, PPO-style clipped variant. Because each transition is Gaussian, its likelihood is exact. [DPOK](https://arxiv.org/abs/2305.16381) appeared in the same month (May 2023) with a similar policy gradient. It adds a KL penalty that keeps the tuned model close to the pretrained one.
+
+[Flow-GRPO](/papers/flow-grpo-2025) brings this to [flow matching](/concepts/flow-matching) models. A flow model's ODE sampler is deterministic, so no step has a distribution to learn from, and nothing is explored after the first noise. Flow-GRPO converts the ODE into an SDE with the same marginals at every time, giving the Euler-Maruyama update
+
+$$x_{t+\Delta t} = x_t + \Big[v_\theta(x_t,t) + \tfrac{\sigma_t^2}{2t}\big(x_t + (1-t)\,v_\theta(x_t,t)\big)\Big]\Delta t + \sigma_t \sqrt{|\Delta t|}\;\varepsilon, \quad \varepsilon \sim \mathcal{N}(0, I),$$
+
+where $t=0$ is data and $t=1$ is noise, so sampling runs with negative $\Delta t$, $\sigma_t = a\sqrt{t/(1-t)}$, and $a$ sets the noise level. Each step is an isotropic Gaussian policy. For each prompt it samples a group of $G$ images and normalizes rewards within the group into an advantage, $\hat{A}^i = \big(R^i - \text{mean}(R)\big)/\text{std}(R)$. It then maximizes a clipped importance-ratio objective with a KL penalty to a reference model, as in GRPO. To save compute it uses Denoising Reduction: 10 denoising steps in training while keeping the original 40 at inference for SD3.5-Medium.
+
+[DiffusionNFT](/papers/diffusionnft-2025) avoids policy gradients through the sampler. It applies flow matching on the forward noising process, with a positive and a negative implicit policy weighted by each sample's optimality probability computed from group-normalized reward. It needs only clean images and rewards, and works with any sampler.
+
+## Where it shows up
+
+[The RL alignment line](/lines/line-rl-alignment) orders these papers.
+
+- **[Flow-GRPO](/papers/flow-grpo-2025)** raises SD3.5-Medium from 63% to 95% on GenEval, and from 59% to 92% on visual text accuracy.
+- **[DiffusionNFT](/papers/diffusionnft-2025)** raises the same model, without guidance, from 0.24 to 0.98 on GenEval in about 1k training steps. The starting point differs, so this is not a matched comparison with the numbers above. Its own re-trained Flow-GRPO reaches 0.97 after 4k steps. The paper reports that its method is 3 to 25 times more efficient than Flow-GRPO in wall-clock time.
+- **[ImageReward](/papers/imagereward-refl-2023)** is one of the reward models that such methods need. Its paper also has an earlier method, ReFL, which sends the gradient of the reward back through a late denoising step.
+- **[Diffusion-DPO](/papers/diffusion-dpo-2023)** is the offline contrast. It trains on a fixed set of image pairs, with no reward model and no sampling from the model in training. See [direct preference optimization](/concepts/direct-preference-optimization).
+
+## Trade-offs and limits
+
+- **The model learns the flaws of the reward.** In DDPO's examples, a reward for images that are hard to compress ends in noise, and a reward from a vision-language model is fooled by text written in the image.
+- **A KL term helps, but not fully.** Without it, Flow-GRPO loses visual diversity on the human-preference task and image quality on other tasks. With it, reward hacking still occurs for some prompts.
+- **Benchmark gains can mislead.** [GenEval 2](/papers/geneval2-2025) reports that GenEval has moved away from human judgment by up to 17.7 percentage points for some recent models.
+- **Randomness is a requirement.** Policy-gradient methods need a stochastic sampler with a known probability for each step. The DiffusionNFT authors see this as a drawback that their method avoids.
+- **Group size matters.** Flow-GRPO was unstable with $G=6$ and $G=12$, and stable with $G=24$.

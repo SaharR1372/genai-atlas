@@ -1,0 +1,33 @@
+---
+id: t5-text-encoder
+title: Frozen large-language-model text encoder (T5-style)
+---
+
+## The idea
+
+A text-to-image model never reads the prompt directly; it sees vectors from a text encoder. [CLIP's encoder](/concepts/clip-text-encoder) learned from image captions, which are mostly short. Imagen used T5, a much larger model trained only on text, and found that a bigger text encoder helped more than a bigger image model.
+
+## How it works
+
+T5 is an encoder-decoder language model. Only its encoder is used here. A prompt of $L$ tokens becomes a sequence of $L$ vectors, and the image model reads this sequence through [cross-attention](/concepts/cross-attention) or [joint attention](/concepts/joint-attention). The encoder stays frozen: its weights do not change while the image model trains. The embeddings can therefore be computed once and stored, so the encoder adds almost no cost during training.
+
+[Imagen](/papers/imagen-2022) compared text encoders of different sizes. Two results stand out:
+
+- **Size of the text encoder matters more.** Going from T5-Small to T5-XXL (4.6B parameters) improved both image quality and text alignment. Making the diffusion U-Net larger also helped, but much less.
+- **T5 against CLIP.** On MS-COCO, models trained with T5-XXL and with CLIP's ViT-L/14 text encoder scored about the same. On DrawBench, a set of harder prompts, human raters preferred T5-XXL for both alignment and image quality.
+
+## Where it shows up
+
+Imagen itself is a [pixel-space](/concepts/pixels) model, but this finding shaped later work.
+
+- [Muse](/papers/muse-2023) conditions a masked-token generator on frozen T5-XXL embeddings.
+- [PixArt-α](/papers/pixart-2023) uses Flan-T5-XXL with a latent diffusion transformer, and extends the prompt length to 120 tokens for its [dense captions](/concepts/synthetic-captions).
+- [SD3](/papers/sd3-2024) uses T5-XXL together with two CLIP encoders.
+- [Lumina-Image 2.0](/papers/lumina2-2025) replaces T5 with a newer language model, Gemma2-2B.
+
+## Trade-offs and limits
+
+- **Memory at inference.** T5-XXL can be larger than the image model it serves, and SD3 notes that it needs a significant amount of GPU memory. SD3 can run without it. In its human study, removing T5 did not change aesthetic ratings, lowered prompt adherence slightly (46% win rate against the full model), and hurt written text more (38% win rate).
+- **No visual knowledge.** T5 was trained on text only, so it has never linked a word to an image. The image model must learn that link. This may be one reason to keep CLIP next to T5, but the papers cited here do not test this explanation.
+- **Why it works is not settled.** A language model may keep more of the word order and structure of a prompt than CLIP, whose training only has to match a caption to its image. Imagen shows the gain, not its cause.
+- **Alternatives.** Later systems such as [Qwen-Image](/papers/qwen-image-2025) use a [vision-language model](/concepts/vlm-text-encoder), which has language ability and visual training in one encoder.

@@ -1,0 +1,45 @@
+---
+id: transformer-and-vit
+title: Attention, transformers and image patches (ViT)
+---
+
+## The idea
+
+A transformer works on a list of vectors called tokens. In text, a token stands for a word or a piece of a word. In an image, a token usually stands for a small square of the picture, called a patch. The network repeats one simple pattern: the tokens share information with each other, and then each token is processed alone. The sharing step is called attention. It lets every token look at the others and decide which of them matter to it. Many image encoders, text encoders and image generators are built from this pattern.
+
+## How it works
+
+**From image to tokens.** The [Vision Transformer](/papers/vision-transformer-vit-2020) (ViT) cuts an image of $H\times W$ pixels into patches of $P\times P$ pixels. This gives $N=HW/P^2$ tokens. A 224x224 color image with $P=16$ becomes $14\times14=196$ patches, each holding $16\cdot16\cdot3=768$ numbers. One learned matrix turns each patch into a vector of length $D$, the patch embedding. Attention does not know the order of its tokens, so a [position embedding](/concepts/position-encoding) is added to each one.
+
+**Attention.** Write the tokens as a matrix $Z$ with one row per token. Three learned matrices produce queries, keys and values, and attention combines them:
+
+$$Q=Z\,W_Q,\quad K=Z\,W_K,\quad V=Z\,W_V,\qquad \mathrm{Attn}(Q,K,V)=\mathrm{softmax}\!\Big(\frac{QK^\top}{\sqrt d}\Big)V.$$
+
+- A **query** says what a token is looking for. A **key** says what a token offers. A **value** is what it passes on.
+- $QK^\top$ is an $N\times N$ table. Entry $(i,j)$ scores how well the query of token $i$ matches the key of token $j$.
+- The softmax turns each row into weights that sum to one. The new vector for token $i$ is the weighted average of all the values.
+- $d$ is the length of a query or key vector. Dividing by $\sqrt d$ keeps the scores from growing with $d$, because very large scores leave the softmax with almost no gradient.
+
+This is *self-attention*, because $Q$, $K$ and $V$ all come from the same tokens. In [cross-attention](/concepts/cross-attention) the queries come from one list and the keys and values from another. Transformers run several attentions side by side, each with its own matrices, and join the results. This is multi-head attention.
+
+**The block.** A ViT block applies attention, and then a small network (MLP) that works on each token separately:
+
+$$Z'=Z+\mathrm{MSA}(\mathrm{LN}(Z)),\qquad Z_{\text{out}}=Z'+\mathrm{MLP}(\mathrm{LN}(Z')).$$
+
+$\mathrm{MSA}$ is multi-head self-attention and $\mathrm{LN}$ is layer normalization. The input is added back each time, which is called a residual connection. A block returns as many tokens as it receives, so blocks can be stacked.
+
+**Masks.** A model that writes text must not look ahead. A causal mask sets the scores of all later tokens to $-\infty$, so their weights become zero. [Vaswani et al.](https://arxiv.org/abs/1706.03762) (2017) introduced the transformer with this mask in its decoder.
+
+## Where it shows up
+
+- **Image encoders.** [Contrastive pretraining](/concepts/contrastive-pretraining), [masked image modeling](/concepts/masked-image-modeling) and [self-distillation](/concepts/self-distillation) are different ways to train a ViT.
+- **Diffusion backbones.** [DiT](/concepts/dit) runs a transformer over patches of a noisy latent. Many [UNets](/concepts/unet) also contain attention layers.
+- **Token generators.** [Next-token autoregression](/concepts/raster-ar) uses a causal mask and predicts image tokens one at a time.
+- **Text encoders.** [CLIP's text encoder](/concepts/clip-text-encoder) and [T5](/concepts/t5-text-encoder) are transformers over words.
+
+## Trade-offs and limits
+
+- **Cost grows with the square of the token count.** Attention computes a table of $N^2$ scores. Halving the patch side gives four times as many tokens and sixteen times as many scores. The number of learned parameters hardly changes. This is one reason why many generators work in a [compressed latent](/concepts/vae-latent).
+- **Little built-in knowledge of images.** A convolution assumes that nearby pixels belong together. A ViT must learn most of this from data. Trained only on ImageNet without strong regularization, it scored a few percentage points below ResNets of similar size. Pretrained on 14 to 300 million images, it came close to or beat the best convolutional networks on several benchmarks.
+- **Patch size is a choice.** Small patches keep finer detail but cost more. Large patches are cheap, but each token must then describe a larger area.
+- **Position needs care.** Position embeddings learned at one resolution do not fit another. ViT interpolates them when the image size changes. Many newer models use rotary position embeddings (RoPE) instead. They rotate each query and key by an angle that depends on the token's position. See [position encoding](/concepts/position-encoding).

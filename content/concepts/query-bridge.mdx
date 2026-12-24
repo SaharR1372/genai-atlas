@@ -1,0 +1,36 @@
+---
+id: query-bridge
+title: Learnable query-token bridge
+---
+
+## The idea
+
+Two large pretrained models rarely use the same internal representation. A query bridge puts a few learnable vectors, the *queries*, between them. The queries collect what is needed from the first model and hand a fixed number of tokens to the second. The large models can stay frozen; mainly the small bridge has to be trained.
+
+## How it works
+
+Let $q\in\mathbb{R}^{M\times d}$ be $M$ learnable query vectors of dimension $d$, and let $c$ be the input of the first model (an image or a prompt). In general form,
+
+$$z = F(q, c)\in\mathbb{R}^{M\times d},\qquad \tilde z = g(z),$$
+
+where $F$ lets the queries read information about $c$, $g$ is a trained projection, and $\tilde z$ is what the second model receives. The number of tokens $M$ stays the same, however long $c$ is. The pattern is used in two directions.
+
+**From an image encoder to a language model.** [BLIP-2](/papers/blip2-2023) connects a frozen image encoder to a frozen language model. Here $F$ is the *Q-Former*, a small transformer in which 32 queries of dimension 768 attend to each other and read the image features through [cross-attention](/concepts/cross-attention). A linear layer $g$ maps the 32 outputs to the size of the text embeddings. They are placed before the text tokens and act as "soft visual prompts". A first training stage teaches the queries to extract visual information that is relevant to text.
+
+**From a multimodal language model to an image generator.** In [MetaQueries](/papers/metaquery-2025), the queries are fed into a frozen multimodal language model together with the prompt. Here $F$ is that model itself. Only the outputs at the query positions are kept. A trained connector $g$, a 24-layer transformer, passes them to a diffusion model in place of its usual text condition. The queries, the connector and the diffusion model are trained. The main models use 256 queries.
+
+## Where it shows up
+
+- [Flamingo](/papers/flamingo-2022) used a related part before BLIP-2. Its Perceiver Resampler turns visual features into 64 tokens, which enter new cross-attention layers inside the language model.
+- [BLIP3-o](/papers/blip3o-2025) appends learnable queries to the prompt of a frozen multimodal model and generates CLIP features from their outputs.
+- [Scale-RAE](/papers/scale-rae-2026) uses 256 queries and a two-layer connector to condition a DiT that works in a [semantic latent](/concepts/semantic-latent). Its language model is fine-tuned, not frozen.
+
+The two directions belong to [the encoder-projector line](/lines/line-encoder-projector) and [the unified-models line](/lines/line-unified-models).
+
+## Trade-offs and limits
+
+- **Keeps existing abilities.** A frozen language model keeps its understanding skills while it gains image generation. In MetaQueries, once the diffusion model is trained too, the frozen version matches a fine-tuned one on GenEval (0.61 for both), but stays lower on DPG-Bench (76.66 against 79.39).
+- **Information bottleneck.** The second model sees only what passes through the $M$ tokens. [OmniGen2](/papers/omnigen2-2025) argues that this can lose information, and uses all text hidden states of the [vision-language model](/concepts/vlm-text-encoder) instead. MetaQueries reports the opposite in its own ablation: its queries perform about as well as all hidden states, and better with more queries. The question is not settled.
+- **Training the bridge matters.** Without its first training stage, BLIP-2 does much worse on zero-shot visual question answering (its Figure 5).
+- **Total size.** The bridge is small, but the full language model still has to run to condition the generator, and its misreadings of the prompt are passed on.
+- **Source, not injection.** The bridge decides what the condition is. The generator still reads it through its own mechanism, such as cross-attention or [joint attention](/concepts/joint-attention).

@@ -1,0 +1,38 @@
+---
+id: classifier-guidance
+title: Classifier guidance
+---
+
+## The idea
+
+A diffusion model that has learned to make images of many classes can be told which class to make, but plain conditioning is often not enough: samples are varied but only loosely on target. Classifier guidance adds a second network, an image classifier trained to recognize classes in *noisy* images. At each denoising step, we ask the classifier which direction would make the current noisy image look more like the target class, and nudge the step that way. A knob scales how hard we push. Turning it up gives images that are more clearly the requested class but less varied, a diversity-for-fidelity trade much like truncation in GANs.
+
+## How it works
+
+Say we want samples from the class-conditional distribution. Bayes' rule says the conditional is the unconditional model times the classifier's probability of the label. [ADM](/papers/adm-classifier-guidance-2021) writes each reverse step as
+
+$$p_{\theta,\phi}(x_t\mid x_{t+1},y)=Z\,p_\theta(x_t\mid x_{t+1})\,p_\phi(y\mid x_t),$$
+
+where $p_\theta$ is the diffusion model's step, $p_\phi(y\mid x_t)$ is a classifier trained on noisy images at noise step $t$, $y$ is the label and $Z$ a normalizing constant. (ADM indexes its steps as $x_{t+1}\to x_t$.) Following Sohl-Dickstein et al., this is approximated by a Gaussian whose mean is shifted by the classifier's gradient: with the model's step $\mathcal N(\mu,\Sigma)$, sample
+
+$$x_t\sim\mathcal N\big(\mu+s\,\Sigma\,\nabla_{x_t}\log p_\phi(y\mid x_t),\ \Sigma\big),$$
+
+where $s$ is the *gradient scale*. For a noise-predicting model sampled deterministically with [DDIM](/concepts/deterministic-sampling), the Gaussian trick does not apply, so ADM uses the score identity $\nabla_{x_t}\log p(x_t)=-\epsilon_\theta(x_t)/\sqrt{1-\bar\alpha_t}$ (see [the diffusion objective](/concepts/diffusion-objective)) and modifies the noise prediction:
+
+$$\hat\epsilon(x_t)=\epsilon_\theta(x_t)-s\,\sqrt{1-\bar\alpha_t}\;\nabla_{x_t}\log p_\phi(y\mid x_t),$$
+
+then runs the ordinary DDIM update with $\hat\epsilon$. (The paper prints this formula without $s$, which is the case $s=1$.)
+
+Why the scale matters: $s\,\nabla\log p(y\mid x)=\nabla\log\frac1Z p(y\mid x)^s$, so $s>1$ samples from a *sharper* classifier distribution. ADM found it necessary to use $s>1$ on unconditional ImageNet models: at $s=1$ the classifier gave the intended class about 50% probability on final samples, yet they did not look like it. The classifier is the downsampling half of the [UNet](/concepts/unet) with an attention pool at the 8x8 layer, trained on the same noising distribution as the diffusion model.
+
+## Where it shows up
+
+[ADM](/papers/adm-classifier-guidance-2021) ("Diffusion Models Beat GANs on Image Synthesis") reports FID of 2.97 on ImageNet 128, 4.59 on 256 and 7.72 on 512 with guidance (250 sampling steps), and matching BigGAN-deep with as few as 25 forward passes. Guidance combines with upsampling stacks, guiding only the lower-resolution model. It is the starting point of [the guidance and sampling line](/lines/line-guidance-sampling). [CFG](/concepts/cfg) removes the separate classifier, and [GLIDE](/papers/glide-2021) tried a CLIP-based variant of classifier guidance for text before preferring CFG.
+
+## Trade-offs and limits
+
+- **Quality against variety.** ADM's Table 4 shows that guidance raises precision and Inception score and lowers recall. FID depends on both, so it is best at a middle scale.
+- **A second model.** The classifier must be trained on noisy images at every noise level. A standard pretrained classifier does not work. [Ho and Salimans](/papers/cfg-2022) give this as a reason to remove it.
+- **It needs labels.** A classifier suits a fixed list of classes. Free text is harder to handle this way.
+
+These limits led to [classifier-free guidance](/concepts/cfg).

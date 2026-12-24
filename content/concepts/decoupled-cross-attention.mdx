@@ -1,0 +1,37 @@
+---
+id: decoupled-cross-attention
+title: Decoupled cross-attention (image-prompt adapter)
+---
+
+## The idea
+
+Sometimes a picture is the best prompt. IP-Adapter gives a frozen text-to-image model a second place to look: one attention lookup for the words and another for a reference image. It then adds the two answers. The original model is not changed, and only the small new parts are trained.
+
+## How it works
+
+In [cross-attention](/concepts/cross-attention), image features $h$ make queries $Q=h\,W_Q$, and the text embedding $c$ makes keys and values. A simple way to add an image prompt is to append image tokens to the text tokens. Then the image must pass through the matrices $W_K$ and $W_V$, which were trained for text. The [IP-Adapter](/papers/ip-adapter-2023) authors argue that this loses information that is specific to the image.
+
+Their design gives the image embedding $c'$ its own matrices:
+
+$$Z=\mathrm{Attn}(Q,K,V)+\lambda\,\mathrm{Attn}(Q,K',V'),$$
+
+$$K=c\,W_K,\quad V=c\,W_V,\quad K'=c'\,W'_K,\quad V'=c'\,W'_V.$$
+
+Both lookups share the same query $Q$. The weight $\lambda$ sets the strength of the image prompt, and $\lambda=0$ gives back the original model.
+
+The image embedding comes from a frozen CLIP image encoder. A small projection network turns its single global vector into four tokens $c'$. Only this projection and the new matrices $W'_K$ and $W'_V$ are trained, one pair for each of the 16 cross-attention layers in Stable Diffusion. That is about 22M parameters.
+
+## Where it shows up
+
+- [IP-Adapter](/papers/ip-adapter-2023) introduced it. Because the base model is untouched, the trained adapter also works on other models fine-tuned from the same base, and together with [ControlNet](/papers/controlnet-2023)-style spatial control.
+- [InstantID](/papers/instantid-2024) feeds a face-recognition embedding through a decoupled cross-attention adapter.
+- [PuLID](/papers/pulid-2024) adopts IP-Adapter's parallel cross-attention layers for its identity features. See [identity-preserving conditioning](/concepts/identity-preserving-conditioning).
+
+The wider story is in [the adapter line](/lines/line-adapter-conditioning).
+
+## Trade-offs and limits
+
+- **Small and reusable, but loose.** IP-Adapter follows the content and style of the reference image. Its authors say that it does not match the subject as closely as methods that train on each subject, such as Textual Inversion and [DreamBooth](/papers/dreambooth-2022).
+- **The encoder sets the ceiling.** The basic version sees one global CLIP vector, so fine detail is already lost before attention starts. The paper also tests a version that reads CLIP's grid features. It follows the reference more closely, and can reduce the variety of the results.
+- **Text and image can compete.** The two answers are simply added. A large $\lambda$ makes the result follow the image prompt more and the text less, so users must tune it.
+- **It needs cross-attention.** The formula assumes a model with separate cross-attention layers. Models built on [joint attention](/concepts/joint-attention) have no such layer to copy. An IP-Adapter for FLUX.1 exists, but it brings its own new layers: the [OminiControl](/papers/ominicontrol-2024) paper counts 918M extra parameters, including the image encoder. The other option is to put the reference tokens in the sequence; see [sequence concatenation](/concepts/sequence-concat).

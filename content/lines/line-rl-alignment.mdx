@@ -1,0 +1,143 @@
+---
+id: line-rl-alignment
+title: Reinforcement learning and preference alignment
+---
+
+## The question
+
+An image generator learns to imitate its training images. But a user does not want an average web image. A user wants
+three apples when the prompt says three, correct text on the sign, and a picture that looks good. This line asks: can we
+train the generator directly for what people want?
+
+## Before
+
+The usual answer was better data: keep only good images, and train a little more on them. This is indirect. The model
+sees good examples, but nobody tells it which of its *own* images are bad.
+
+Language models had a better tool. People compare answers, a *reward model* learns to predict their choice, and
+[reinforcement learning](/concepts/online-rl) (RL) trains the language model to get a high reward. This was hard to copy.
+RL needs to know how probable an output was. A language model can say this. A diffusion model makes an image in many
+steps, and the probability of the final image cannot be computed exactly.
+
+## The first ideas
+
+In 2023, three papers found three ways around this problem.
+
+**Send the reward back.** [ImageReward](/papers/imagereward-refl-2023) (April) trains a reward model on 137,000
+comparisons by people. Its method ReFL then treats the score as a loss and sends its gradient back into a late denoising
+step. In a human test on prompts from real users, the new model wins 58.8% of the comparisons with Stable Diffusion 1.4.
+This way only works if the reward is a network with gradients.
+
+**Treat each step as a decision.** [DDPO](/papers/ddpo-2023) (May) does not ask for the probability of the whole image.
+Each small denoising step is random, and its probability is known. So the steps become a chain of decisions, with one
+reward at the end. The reward can now be anything that gives a number, even the size of the image file.
+
+**Use the comparisons directly.** [Diffusion-DPO](/papers/diffusion-dpo-2023) (November) needs no reward model. It takes
+pairs of images in which people preferred one, and trains the model to become better at the winner than at the loser. Its
+authors chose this way because the earlier RL methods worked for small sets of prompts and got weaker with more. Raters
+preferred the tuned SDXL to the original in 70.0% of cases on the PartiPrompts test. See
+[direct preference optimization](/concepts/direct-preference-optimization).
+
+DPO is usually *offline*: the pairs are fixed. RL is *online*: the model makes new images, gets scores, and changes.
+Online training shows the model its present mistakes, but it must generate many images.
+
+## What each next step solved
+
+**Flow models.** New generators use [flow matching](/lines/line-flow-matching). Their sampling has no randomness after
+the first noise, so there are no decisions to learn from. [Flow-GRPO](/papers/flow-grpo-2025) (May 2025) adds randomness
+in a way that, in theory, does not change the distribution of images.
+[DanceGRPO](https://arxiv.org/abs/2505.07818), from the same month, does this for both diffusion and flow models, for images
+and video. Flow-GRPO also trains with 10 steps instead of 40, which
+is over four times faster. On GenEval, a test of objects, counts and positions, SD3.5 Medium rises from 63% to 95%.
+
+**The sampler.** Flow-GRPO must follow every random step. [DiffusionNFT](/papers/diffusionnft-2025) (September 2025)
+looks only at the finished images. It adds noise to them again, as in normal training, and pulls the model toward images
+with a high reward and away from those with a low one. Any sampler can make the images. The authors report 3 to 25 times
+faster training than Flow-GRPO.
+
+**Editing.** Here the missing part was the judge. [EditScore](/papers/editscore-2025) (September 2025) finds that a
+large open vision-language model agrees with experts in only 43.5% of the comparisons on keeping the rest of the image,
+less than guessing. The authors train a special judge. With it as reward, OmniGen2 rises from 6.28 to 6.68 on
+GEdit-Bench. Note that the judge learned from GPT-4.1, and GPT-4.1 is also a standard scorer for this test.
+
+## When the model learns the score
+
+A reward is only a substitute for what we want. The model finds the gap between the two. This is called *reward hacking*.
+
+It was visible from the start. In DDPO, a language model checked if the image showed the prompt. The generator learned to
+write words into the image that fooled it.
+
+The numbers of DiffusionNFT show it well. All rows are SD3.5 Medium. OCR is the accuracy of written text. PickScore and
+HPSv2.1 predict human preference. Higher is better everywhere. [Guidance](/concepts/cfg) strengthens the prompt during
+sampling. The training starts from the model without guidance, and the trained models do not use it.
+
+| Training | GenEval | OCR | PickScore | HPSv2.1 |
+|---|---|---|---|---|
+| None, without guidance (the start) | 0.24 | 0.12 | 20.51 | 0.204 |
+| None, with guidance (normal use) | 0.63 | 0.59 | 22.34 | 0.279 |
+| Reward: GenEval only | 0.98 | 0.36 | 21.92 | 0.251 |
+| Several rewards | 0.94 | 0.91 | 23.80 | 0.331 |
+
+Compare the trained models with normal use, in the second row. With one reward, that number becomes almost perfect, but
+the other three stay below normal use. With several rewards, all four are higher. But all four are now training goals,
+so the last row is not an independent test.
+
+Three protections are common.
+
+- **Stay close to the start.** Flow-GRPO adds a penalty for moving away from the original model. Without it, GenEval is
+  the same, but a measure of image quality falls from 4.07 to 2.77. With it, the quality stays at 4.01. When the reward
+  is human preference, the model without the penalty makes almost the same picture from every random start.
+- **Use several rewards.** They must also be combined with care. A [study with FLUX.2](https://arxiv.org/abs/2610.02967)
+  (October 2026) adds detectors for known tricks. When a trick is found, the model gets less preference reward.
+- **Leave out risky rewards.** The [OmniGen2](/papers/omnigen2-2025) authors use no reward for beauty, because it is
+  easy to exploit.
+
+## What the evidence shows, and what it does not
+
+It shows that RL can teach a skill that can be checked, such as counting or spelling. It does not show that a model with
+0.95 on GenEval is better than one with 0.85, if the first was trained on GenEval.
+
+The test itself is also old. [GenEval 2](/papers/geneval2-2025) finds that the old GenEval now marks many correct images
+as wrong. For one recent model it reports 75.4%, while people count 93.1%. Our reading: a model that is trained on this
+test may partly learn the taste of an old detector.
+
+The best evidence is a blind vote by people. In the FLUX.2 study, the trained model gains 69 points in such a vote (Elo,
+a rating from pairwise wins as in chess: 1,133 to 1,202, each with an uncertainty of about 14). These votes measure
+general taste. The preference reward was also trained on votes from the same website, Arena, and several authors work
+for Arena. The same study shows that with a preference reward alone, the reward keeps rising while the quality first
+stops improving and then falls. Here the judge was another AI model, not people.
+
+## Who disagrees
+
+**Pairs or online RL?** In the tests of Flow-GRPO, online RL beats DPO, and DPO with fresh images beats DPO with fixed
+pairs. Large systems use both. [Qwen-Image](/papers/qwen-image-2025) and [Z-Image](/papers/z-image-2025) train first with
+DPO, which is cheaper, and then refine with GRPO, the method behind Flow-GRPO. Z-Image uses DPO for things with a clear
+answer, such as text and counts.
+
+**One model or two?** Generation and editing need different rewards. [WeLM-Image](/papers/welm-image-2026) (November
+2026) trains them apart with DiffusionNFT and then merges them. Its authors say that mixed training is balanced, but may
+not reach the best level in each task.
+
+**Is an outside judge needed?** [Rubric-CEPR](/papers/rubric-cepr-2026) (October 2026) lets an editor check its own
+results. Only edits that pass every check become training examples. Qwen-Image-Edit rises from 4.36 to 4.60 out of 5 on
+ImgEdit. The scores come from a language model, and the authors say that a test with people would make the claims
+stronger. The method also cannot teach an edit that the model never gets right.
+
+## What is still open
+
+- **[Real gain or learned score?](/problems#reward-overfitting)** In the papers above, we found no blind human test,
+  before and after training, on skills that were *not* part of the reward.
+- **[Text and counting.](/problems#text-and-counting)** They are good rewards, because a program can check them, but
+  models still fail on long texts and larger numbers.
+- **Whose taste?** The Diffusion-DPO authors warn that a model learns the preferences and biases of the people who
+  labeled the pairs.
+
+## When to choose this approach
+
+Our reading:
+
+- **Use it last,** on a model that already works. RL can only strengthen what the model sometimes gets right.
+- **You have pairs that people compared:** start with DPO. It is simple and needs no reward model.
+- **You have a check that a program can do,** such as spelling or counting: use online RL, with a penalty or with several
+  rewards.
+- **Always keep a test that the reward does not include,** and let people compare the images before and after.

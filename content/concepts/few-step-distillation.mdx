@@ -1,0 +1,61 @@
+---
+id: few-step-distillation
+title: Few-step distillation
+---
+
+## The idea
+
+A trained diffusion or flow model makes an image by running its network tens or hundreds of times. Distillation trains a second network, the student, to get the same kind of image in one to four [network evaluations](/concepts/nfe), using the original network, the teacher, as the source of supervision. The methods differ in what the student is asked to match. It can copy the teacher's outputs, it can be made consistent with the teacher's sampling trajectories, or it can be pushed until the distribution of its images looks like the teacher's, without copying any single output. That choice shapes the training signal, the cost, and the failure modes.
+
+## How it works
+
+All of these methods start from a teacher that defines a probability-flow ODE or a sampler. They differ in the loss.
+
+**Matching the teacher's outputs.** In [progressive distillation](/papers/progressive-distillation-2022), one deterministic [DDIM](/concepts/deterministic-sampling) step of the student must land where two teacher steps land. The student then becomes the next teacher, so each round halves the number of steps. An exact match is possible only for a deterministic sampler, because two random steps give a distribution that one step cannot represent. An earlier paper ([Luhman and Luhman, 2021](https://arxiv.org/abs/2101.02388)) distilled a whole DDIM sampler into one step.
+
+**Matching trajectories.** [Consistency distillation](/concepts/consistency-models) asks the student to give the same output at two neighboring points of a teacher trajectory:
+
+$$\mathcal{L}_{\text{CD}} = \mathbb{E}\big[\lambda\, d\big(f_\theta(x_{t_{n+1}}, t_{n+1}),\; f_{\theta^-}(\hat{x}^{\phi}_{t_n}, t_n)\big)\big],$$
+
+where $\hat{x}^{\phi}_{t_n}$ comes from one teacher ODE step, $f_{\theta^-}$ is a moving-average copy of the student, $d$ is a distance and $\lambda$ a weight. [LCM](/papers/lcm-2023) does this in Stable Diffusion's latent space. [SANA-Sprint](/papers/sana-sprint-2025) uses the continuous-time version.
+
+**Score distillation.** Here the teacher acts as a critic. Take an image made by the student, add noise, and let the frozen teacher predict that noise. The difference between the predicted and the added noise says how to change the image so that the teacher finds it more likely. This gradient trains the student. The idea comes from [DreamFusion](https://arxiv.org/abs/2209.14988) (2022), which used it to make 3D objects with an image model:
+
+$$\nabla_\theta\mathcal L_{\text{SDS}}=\mathbb E_{t,\epsilon}\Big[w(t)\,\big(\hat\epsilon(z_t;y,t)-\epsilon\big)\,\frac{\partial x}{\partial\theta}\Big].$$
+
+Here $x$ is the image made with parameters $\theta$ (a 3D scene in DreamFusion, the student network in distillation), $z_t$ is $x$ with noise $\epsilon$ added, $\hat\epsilon$ is the teacher's prediction of that noise for the prompt $y$, with [guidance](/concepts/cfg), and $w(t)$ is a weight. Training takes steps against this gradient. The authors call this loss mode-seeking: it pulls images toward the most likely ones. They report that images sampled with it tend to lack diversity.
+
+**Distribution matching.** This form of the idea adds a second score. DMD adapted it from [ProlificDreamer](https://arxiv.org/abs/2305.16213) (2023), another method for 3D objects. (A score is the direction toward more likely images; see [the diffusion objective](/concepts/diffusion-objective).) One score, $s_{\text{real}}$, comes from the frozen teacher. The other, $s_{\text{fake}}$, comes from a diffusion model that is trained all the time on the student's own images. For a student $G_\theta$ with $x=G_\theta(z)$ and $x_t$ its noised version, [DMD](/papers/dmd-2023) uses
+
+$$\nabla_\theta D_{KL}\simeq\mathbb E\Big[w_t\,\alpha_t\,\big(s_{\text{fake}}(x_t,t)-s_{\text{real}}(x_t,t)\big)\,\frac{dG}{d\theta}\Big],$$
+
+where $D_{KL}$ is the [KL divergence](/concepts/vae-latent#the-variational-autoencoder-and-its-bound) between the student's and the teacher's distribution, $\alpha_t$ is the signal level of the noise schedule and $w_t$ a weight. A step against this gradient moves images toward what the teacher finds likely, and away from where the student's images already crowd together. When the two distributions are equal, the scores cancel and the update is zero.
+
+Three few-step methods build on these ideas:
+
+- [DMD](/papers/dmd-2023) uses the two scores above. The difference between them moves the whole distribution of the student toward the teacher's. A small regression loss guards against missing modes.
+- [DMD2](/papers/dmd2-2024) drops that regression loss from the main training. It updates the fake-score model more often than the student and adds an adversarial loss on real images.
+- [ADD](/papers/add-2023) combines a score distillation loss with an adversarial loss, from a [discriminator](/concepts/gan) on a frozen ViT.
+
+[LADD](/papers/ladd-2024) moves the adversarial loss into latent space and trains on latents made by the teacher. It then needs no separate teacher-matching loss.
+
+**Removing the guidance pass.** [Classifier-free guidance](/concepts/cfg) runs the network twice per step. Guidance distillation trains a student that takes the guidance scale as an input and gives the combined result in one pass, which halves the evaluations. [Meng et al., 2022](https://arxiv.org/abs/2210.03142) do this first and then reduce the steps.
+
+## Where it shows up
+
+[The distillation line](/lines/line-distillation) follows these methods in order. The results come from different settings and cannot be compared across papers:
+
+- Progressive distillation reaches [FID](/concepts/fid) 3.00 at 4 steps and 9.12 at 1 step on CIFAR-10.
+- DMD reaches FID 2.62 in one step on ImageNet 64x64, and 11.49 on zero-shot COCO-30k from a Stable Diffusion 1.5 teacher.
+- ADD-XL at one step is preferred to LCM-XL at four steps in a user study on 100 prompts.
+- LADD turns the 8B SD3 into SD3-Turbo.
+
+The alternative is the [natively few-step objectives](/lines/line-one-step-objectives), which need no teacher.
+
+## Trade-offs and limits
+
+- **The teacher sets the level.** Nearly every method needs a strong many-step teacher and a second training stage. DMD's one-step COCO FID of 11.49 is worse than its teacher's 8.78. DMD2, which also learns from real images, reports 8.35. The same teacher has 8.59 in 50 steps in that paper, and 7.21 in 200 steps with a random sampler.
+- **Something is lost.** ADD reports lower sample diversity than its teacher. LADD reports that four-step SD3-Turbo matches SD3's image quality but follows the prompt less well.
+- **Extra training cost.** DMD trains a second score network next to the generator, which takes much memory. Its regression loss needs noise-image pairs computed in advance.
+- **Adversarial terms need tuning.** SANA-Sprint reports that the adversarial loss alone is unstable. Added to consistency, it gives FID 8.11 against 8.93 for consistency alone, in two steps.
+- **Open question.** [Average velocity](/concepts/mean-velocity) and [drifting](/concepts/drifting) train one-step generators from scratch, mostly on class-conditional ImageNet. The text-to-image models trained this way are still small. Distillation already works on large text-to-image models.

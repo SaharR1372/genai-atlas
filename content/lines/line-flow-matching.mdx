@@ -1,0 +1,107 @@
+---
+id: line-flow-matching
+title: Flow matching and rectified flow
+---
+
+## The question
+
+By 2022, [diffusion models](/lines/line-denoising-diffusion) made excellent images, but slowly. They remove noise
+in many steps, and each step is one call of a large network. Their recipe also came from a random process: add
+noise bit by bit, then learn to go back. This line asks: if we only need a way from noise to images, can we choose
+a simpler way and learn it directly?
+
+## The first idea
+
+Imagine each image as a point, and each noise sample as another point. Draw a straight line between them. A network
+sees a position on the line and predicts the *velocity*: the direction and speed of travel. To make an image, start
+at random noise and follow the predicted velocity in small steps.
+
+Models that move noise to data along a velocity field already existed. They are called continuous [normalizing
+flows](/concepts/normalizing-flow). Their problem was training. The usual method had to simulate the whole journey
+in each training step, which is expensive.
+
+Three papers from September and October 2022 removed this cost. [Rectified flow](/papers/rectified-flow-2023) uses
+straight paths. [Flow Matching](/papers/flow-matching-2023) allows a whole family of paths and finds the straight one
+to work best. [InterFlow](/papers/interflow-2022) derives the same kind of loss for general paths. In all three,
+training is a simple regression: pick a pair, pick a time, compare the predicted velocity with the known one. No
+simulation is needed during training.
+
+It worked, and the straight path helped. The Flow Matching authors trained the same UNet on ImageNet 64x64 (small
+photos) with their loss on two paths. The straight path gave FID 14.45, the diffusion path 16.88. (FID compares
+generated and real images, and lower is better.) Sampling needed 138 network calls instead of 187.
+
+## Straight lines, curved paths
+
+The name promises one straight step, but there is a catch. Many lines between noise and images cross. At a
+crossing, the network cannot know which line it is on, so it learns the average direction. [Later
+work](/papers/meanflow-2025) states the result clearly: each training line is straight, but the path that the model
+follows is usually curved. This is true even for a perfect network. A single large step then [lands in the wrong
+place](/papers/shortcut-2024).
+
+Rectified flow already had an answer, called *reflow*. Let the trained model make images from noise, keep each
+noise sample together with its image, and train again on these pairs. The new lines cross less, so the paths are
+straighter. The numbers on CIFAR-10 show the gain and the price:
+
+| Model | FID, one step | FID, full solver (over 100 calls) |
+|---|---|---|
+| First training | 378 | 2.58 |
+| First training, plus distillation into a one-step model | 6.18 | does not apply |
+| After one reflow | 12.21 | 3.36 |
+| After one reflow, plus distillation into a one-step model | 4.85 | does not apply |
+
+*Distillation* here trains a network to jump from the noise to the final image of the longer journey. One step becomes
+possible, but after reflow the quality with many steps gets a little worse. The authors explain that the errors of
+the first model add up in the second. Reflow also needs a second training run, on images that the first model must
+make. Our reading: this cost is one reason why later work looks for other ways to use few steps.
+
+## What changed, and why
+
+**Is the straight line the reason?** Early comparisons changed several things at once. [SiT](/papers/sit-2024) kept
+the [DiT](/concepts/dit) network fixed and changed one choice at a time, on ImageNet 256x256 with a small model. The
+velocity on the old diffusion path gives FID 39.8, and the straight path gives 34.8. But a third path, which is curved
+and mixes image and noise with a cosine and a sine, gives 34.6. So the gain does not need an exactly straight path.
+The authors offer one possible reason: on both new paths, the total distance of travel is shorter. SiT also shows that
+diffusion and flow matching belong to one framework. [The diffusion story](/lines/line-denoising-diffusion) explains
+this in detail.
+
+**Does it hold for text-to-image?** At the start of 2024 this was not settled. [SD3](/papers/sd3-2024) compared 61
+training recipes on two datasets. Plain rectified flow, with all times trained equally, ranked *below* the older
+recipe of [latent diffusion](/papers/ldm-2022). The authors expected the middle of the path to be the hard part,
+because at the two ends the best prediction is simply an average. So they trained the middle times more often. With
+this change rectified flow took the first place in the overall ranking. Its lead was largest with few sampling steps.
+SD3 then scaled the recipe to 8B parameters.
+
+**High resolution.** A large image needs more noise before its content disappears. SD3 therefore moves training and
+sampling toward stronger noise at high resolution. This is the [timestep shift](/concepts/timestep-shift).
+
+Our reading: the simple objective did not remove the noise schedule. It moved the same decision into a new place,
+the choice of which times to train.
+
+## Where it stands today
+
+Flow matching is the usual choice for the large image models in this atlas. [FLUX.1](/papers/kontext-2025),
+[HiDream-I1](/papers/hidream-2025), [Qwen-Image](/papers/qwen-image-2025) with 20B parameters and
+[Z-Image](/papers/z-image-2025) with 6B all use it. Qwen-Image and Z-Image also train the middle times more often,
+as in SD3.
+
+Two newer lines start from its limits.
+
+- **Fewer steps.** [MeanFlow](/papers/meanflow-2025) learns the average velocity over a whole time interval, not the
+  velocity at one moment. One step can then reach the end of a curved path. It reaches FID 3.43 on ImageNet 256x256
+  with one network call, without a teacher model. See [one-step objectives](/lines/line-one-step-objectives).
+- **Reinforcement learning.** This training scores random attempts of the model, but a flow model has no randomness
+  after the first noise. [Flow-GRPO](/papers/flow-grpo-2025) adds randomness to sampling in a way that does not, by
+  itself, change the distribution of images. On GenEval, a test of following prompts, SD3.5 Medium rises from 63% to
+  95%. The test was also the training reward. Our reading: this shows that the method works, not that all images are
+  better.
+
+## What is still open
+
+- **Do straight paths survive in every latent space?** In the feature space of a pretrained vision encoder, [one
+  study](/papers/distilling-rae-2026) measures path curvature about one hundred times larger than in a usual [VAE
+  latent](/concepts/vae-latent), the compressed form in which most of these models work. It argues that a fast model
+  cannot easily learn by copying such paths. See [straight paths in curved latent
+  spaces](/problems#transport-path-straightness).
+- **Which times should be trained most?** The good choice depends on resolution and on the latent space, and it is
+  still found by experiment.
+- **Can one step match many steps [without a teacher](/problems#few-step-without-teacher)?**

@@ -1,0 +1,66 @@
+---
+import InPaths from "../../components/InPaths.astro";
+import Base from "../../layouts/Base.astro";
+import { getEntry, render } from "astro:content";
+import { nodesByType, nodeById } from "../../lib/graph";
+import { brief } from "../../lib/text";
+
+export function getStaticPaths() {
+  return nodesByType("transitions").filter((t) => t.data.narrative).map((t) => ({ params: { id: t.id } }));
+}
+
+const { id } = Astro.params;
+const transition = nodeById(id as string)!;
+const d = transition.data;
+const entry = await getEntry("transitions", id as string);
+const { Content } = entry ? await render(entry) : { Content: null };
+
+const from = nodeById(d.from_option);
+const to = nodeById(d.to_option);
+const keyPapers = ((d.key_papers ?? []) as string[]).map((pid) => nodeById(pid)).filter((p) => p !== undefined);
+const paths = nodesByType("paths").filter((p) => ((p.data.next ?? []) as { id: string }[]).some((n) => n.id === transition.id));
+const others = nodesByType("transitions").filter((t) => t.data.narrative && t.id !== transition.id);
+const accent = to?.sections?.[0] ?? "generation";
+---
+<Base title={d.title} description={d.summary ?? brief(d.cost)} accent={accent}>
+  <p class="badge" style="margin-bottom:0.75rem;">How the field changed · {d.era}</p>
+  <h1 style="font-size:1.9rem; margin:0 0 0.75rem;">{d.title}</h1>
+  <p style="display:flex; flex-wrap:wrap; gap:0.6rem; align-items:center; color:var(--text-muted); margin-bottom:0.5rem;">
+    {from && <a class="badge" href={`/concepts/${from.id}`}>{from.data.name}</a>}
+    <span>&rarr;</span>
+    {to && <a class="badge" href={`/concepts/${to.id}`}>{to.data.name}</a>}
+  </p>
+  {d.reason && (
+    <p style="font-size:0.92rem; color:var(--text-muted); margin-bottom:2rem;">
+      What changed: <strong>{d.reason}</strong>.
+    </p>
+  )}
+
+  {Content && (
+    <article class="measure" style="font-size:1.02rem;">
+      <Content />
+    </article>
+  )}
+
+  <div class="card section-border" style={`--section-color: var(--section-${accent}); margin-top:2.5rem;`}>
+    <h2 class="card-title">What this change cost</h2>
+    <p style="margin:0;">{d.cost}</p>
+  </div>
+
+  <div style="margin-top:1.5rem;">
+    <h2 class="sec-h">Key papers</h2>
+    <ul>
+      {keyPapers.map((p) => <li><a href={`/papers/${p.id}`}>{p.data.short ?? p.label}</a></li>)}
+    </ul>
+  </div>
+
+  <div style="margin-top:1.5rem;">
+    <h2 class="sec-h">Read next</h2>
+    <ul>
+      {paths.map((p) => <li>Learning path: <a href={`/paths/${p.id}`}>{p.data.title}</a></li>)}
+      {others.map((t) => <li>How the field changed: <a href={`/transitions/${t.id}`}>{t.data.title}</a></li>)}
+    </ul>
+  </div>
+
+  <div style="margin-top:2.5rem;"><InPaths id={id} /></div>
+</Base>

@@ -1,0 +1,149 @@
+id: welm-image-2026
+type: paper
+title: 'WeLM-Image: A Unified Image Generation Model towards Visual Intelligence'
+short: WeLM-Image
+arxiv: '2611.07392'
+date: 2026-11
+venue:
+  name: arXiv
+  status: preprint
+orgs:
+- Tencent
+authors:
+- Canmiao Fu
+- Chen Li
+- Guohui Zhang
+- Hao Lu
+- Hongyang Wei
+- Huadong Wu
+- Huaisong Zhang
+- Hubery Yin
+- Liyuan Cui
+- Qixin Yan
+- Tong Shao
+- Xiaoqiang Zhou
+- Xinhang Leng
+- Ying Zhang
+- Zhenhai Liu
+- Zhipeng Huang
+tier: emerging
+sections:
+- generation
+- editing
+- unified
+axes:
+  architecture:
+  - mixture-of-transformers
+  - position-encoding
+  evaluation:
+  - fid
+  - inception-score
+  - reconstruction-metrics
+  - detector-compositional-eval
+  objective:
+  - flow-matching
+  training-signal:
+  - online-rl
+lines:
+- line-aligned-vae-latent
+- line-editing-unified
+- line-in-context-editing
+- line-rl-alignment
+- line-unified-models
+links:
+  code: null
+  weights: null
+  project: null
+  pdf: https://arxiv.org/pdf/2611.07392
+status:
+  code: none
+  weights: none
+  verified: true
+  verified_on: '2026-12-14'
+  added_on: '2026-12-11'
+  verified_by: 'audit 2026-12-14: sonnet revised from full text, haiku re-checked'
+summary: WeLM-Image is one model for text-to-image, instruction editing and generation from several reference
+  images, built to run on a single GPU. It keeps understanding and generation in separate expert parameters
+  that share attention, and offers an 8-step Turbo version. On Qwen-Image-Bench, Turbo has the top open-source
+  overall score (55.992).
+explanation: null
+explained:
+  before: Image foundation models were already bringing multimodal understanding into generation in different
+    ways. The paper's introduction gives three examples. Qwen-Image uses a multimodal language model to
+    condition image synthesis. HunyuanImage 3.0 brings language modeling and image generation into a shared
+    multimodal backbone. SenseNova-U1 explores joint learning directly from pixels and words.
+  problem: The authors say autoregressive language modeling and continuous image generation impose different
+    optimization and capacity requirements, and a scalable unified model must accommodate that while keeping
+    instructions, reference images and generated content interacting. They also wanted one system covering
+    text-to-image, editing, multi-reference composition and text rendering within a budget that allows
+    single-GPU deployment, and they note that latency grows as more input images are added.
+  idea: 'Build one backbone that handles text-to-image, editing and multi-reference synthesis by writing
+    every task as one interleaved text-and-image sequence. Resource efficiency is a primary design objective:
+    single-GPU deployment and low per-request cost constrain model scale and inference design from the
+    outset. Keep understanding and generation separate in parameters with a Mixture-of-Transformers, give
+    each path its own Mixture-of-Experts so capacity grows through sparse activation, and join the paths
+    with shared attention. Then post-train generation and editing in separate RL branches, merge them
+    by on-policy distillation, and distill the result to a guidance-free 8-step model.'
+  method: 'Backbone: 27 decoder layers, hidden size 2,048. Layer 0 is a dense feed-forward layer and layers
+    1 to 26 are Mixture-of-Experts layers. Each path (understanding, generation) has 64 routed experts
+    plus 2 always-active shared experts. The understanding path uses top-6 routing and the generation
+    path uses top-20. Total parameters are 31.7B including the ViT encoder and excluding the VAE. About
+    2.2B are active per understanding token and about 5.4B per generation latent token. Both paths are
+    initialized from a Kimi-VL checkpoint. Text and ViT tokens go to the understanding path, and clean
+    and noisy VAE tokens go to the generation path. Text uses next-token cross-entropy and images use
+    flow matching, with loss weights 0.25 and 1. A 3D rotary position embedding reuses the pretrained
+    1D rotary frequencies, so text positions are unchanged and only VAE tokens gain spatial coordinates.
+    VAE: 83.75M parameters, 8x compression, 16 channels, trained in three stages: reconstruction; alignment
+    to DINOv2 by matching normalized self-similarity matrices through a small diffusion predictor; and
+    decoder fine-tuning on text-rich images. Training: progressive pretraining at 512, 1024 and 1536 resolution,
+    then supervised fine-tuning. RL: DiffusionNFT with LoRA adapters on the generation side only, with
+    the backbone frozen. Text-to-image rewards cover rubric-based prompt alignment, aesthetics, text rendering
+    and visual naturalness. Editing uses an instruction-specific checklist reward gated by prompt following.
+    Merging: noise-aware on-policy distillation combines the two RL teachers into one student, using a
+    prompt-enhanced teacher at high noise and the standard RL teacher at low noise. Few-step: MeanFlow-style
+    average-velocity distillation plus DMD-style online trajectory alignment compresses the guided many-step
+    model into WeLM-Image-Turbo, the guidance-free 8-step model.'
+  evidence: 'It leads open-source models on several benchmarks but not all. It has the top open-source
+    overall score on PRISM-Bench (7.555), on Qwen-Image-Bench (Turbo, 55.992) and on the editing benchmark
+    UnicBench (8.992). On GenEval it scores 0.851 against Qwen-Image''s 0.871, and on long text rendering
+    0.931 against 0.934 for Qwen-Image and 0.954 for the later Qwen-Image-2512. Closed models such as GPT-Image-2 score higher on several tables.
+
+
+    Turbo is fast: a 1024x1024 image takes 4.98 s against 56.99 s for the 50-step model, an 11.4x speed-up,
+    partly because it needs no classifier-free guidance. The 50-step model is also faster than Qwen-Image-Edit-2511
+    in editing, but the two differ in size and settings.
+
+
+    Its VAE has the highest reconstruction PSNR on the three test sets reported. The paper gives no numbers
+    for ablations of the backbone design.'
+  limitations: 'The paper states that its latency comparisons reflect each system''s released inference
+    settings, not architectural efficiency, because the systems differ in size, sampling schedule and
+    parallelism. It says its models run without kernel-level acceleration, quantization, step caching
+    or graph compilation, so its reported figures are an unoptimized upper bound. It says the current
+    version focuses mainly on generation and editing, with understanding to be improved in a later version.
+    Future work lists stronger visual reasoning, more reliable control under complex instructions, and
+    further efficiency gains. '
+  why_it_matters: It gives a detailed, nearly complete recipe for a large unified image generator and
+    editor, with measured cost when serving several reference images. It is mainly engineering evidence
+    rather than a demonstrated new principle, since the paper reports no ablation numbers for the backbone
+    design.
+  depth: full-text
+abstract: We present WeLM-Image, a unified image foundation model that integrates multimodal understanding
+  into text-to-image generation, instruction-guided editing, and multi-reference synthesis. Designed for
+  single-GPU deployment in WeChat's large-scale consumer applications, the model processes text, reference
+  images, and target latents as one interleaved sequence. A Mixture-of-Transformers (MoT) backbone combines
+  shared attention with independent understanding and generation parameters to limit optimization interference.
+  Equipping each path with Mixture-of-Experts (MoE) modules provides sparse capacity, with 31.7B stored
+  parameters and approximately 5.4B generation parameters activated per target latent token. A generation-oriented
+  data engine combines a knowledge-grounded visual vocabulary with large-scale visual clustering to balance
+  semantic coverage and editing tasks, while training-time evaluation guides iterative data refinement.
+  Bilingual annotations and verified editing supervision support progressive training up to native 1.5K
+  resolution. We optimize generation and editing separately with rubric- and checklist-based rewards,
+  then consolidate the specialized policies through noise-aware on-policy distillation. In the reported
+  overall comparisons, the 1536-resolution model ranks first among the evaluated open-source models on
+  PRISM-Bench, Qwen-Image-Bench, and UnicBench. MeanFlow-based few-step distillation yields WeLM-Image-Turbo,
+  which generates a 1024×1024 image in 4.98 s on a single NVIDIA H20 GPU using eight guidance-free steps.
+capabilities:
+- text-to-image
+- image-editing
+- image-understanding

@@ -1,0 +1,38 @@
+---
+id: diffusion-ode-solvers
+title: High-order ODE solvers for diffusion sampling
+---
+
+## The idea
+
+A trained diffusion model can generate an image by following an ordinary differential equation (ODE) from pure noise back to an image. This is the deterministic sampling that [DDIM](/concepts/deterministic-sampling) made practical. Following an ODE means taking small steps, and each step costs one call to the network. A simple first-order step (Euler's method) needs many small steps to stay accurate. A higher-order solver estimates the curve's bending from more than one network evaluation, so it can take much larger steps with the same accuracy. The model is unchanged; only the arithmetic between network calls is.
+
+## How it works
+
+[DPM-Solver](/papers/dpm-solver-2022) starts from the diffusion ODE written with a noise-prediction network $\epsilon_\theta$:
+
+$$\frac{dx_t}{dt} = f(t)\,x_t + \frac{g^2(t)}{2\sigma_t}\,\epsilon_\theta(x_t, t).$$
+
+Here the noisy sample is $x_t=\alpha_t x_0+\sigma_t\epsilon$, so $\alpha_t$ and $\sigma_t$ are the signal and noise scales. (This $\alpha_t$ is the square root of the $\alpha_t$ on the [DDIM page](/concepts/deterministic-sampling).) The other two functions follow from them: $f(t)=\frac{d\log\alpha_t}{dt}$ and $g^2(t)=\frac{d\sigma_t^2}{dt}-2f(t)\,\sigma_t^2$.
+
+The first term is linear in $x_t$ and can be solved exactly. Changing variable to $\lambda_t = \log(\alpha_t/\sigma_t)$, half the log signal-to-noise ratio, the exact solution from time $s$ to time $t$ becomes
+
+$$x_t = \frac{\alpha_t}{\alpha_s}\,x_s \;-\; \alpha_t \int_{\lambda_s}^{\lambda_t} e^{-\lambda}\,\hat\epsilon_\theta(\hat x_\lambda, \lambda)\,d\lambda .$$
+
+Only the integral has to be approximated. DPM-Solver expands $\hat\epsilon_\theta$ in a Taylor series in $\lambda$ and integrates each term analytically. Keeping one term gives DPM-Solver-1,
+
+$$\tilde x_{t_i} = \frac{\alpha_{t_i}}{\alpha_{t_{i-1}}}\,\tilde x_{t_{i-1}} - \sigma_{t_i}\big(e^{h_i} - 1\big)\,\epsilon_\theta(\tilde x_{t_{i-1}}, t_{i-1}),\qquad h_i = \lambda_{t_i} - \lambda_{t_{i-1}},$$
+
+which the paper shows is algebraically the same update as DDIM. DPM-Solver-2 and -3 keep more terms and spend 2 or 3 network evaluations per step. A general-purpose solver such as Runge-Kutta approximates the linear part too, so it also accumulates error there.
+
+[DPM-Solver++](https://arxiv.org/abs/2211.01095) solves the same ODE in terms of the predicted clean image $\hat x_0=(x_t-\sigma_t\epsilon_\theta)/\alpha_t$ instead of the noise. The authors show that high-order solvers built on noise prediction become unstable when [guidance](/concepts/cfg) is strong, and that this change makes them more stable. Its multistep version, DPM-Solver++(2M), reuses the prediction from the previous step, so second order costs only one network evaluation per step.
+
+[EDM](/papers/edm-2022) reached a similar conclusion from a different direction. It replaced Euler's method with a second-order Heun step (falling back to Euler on the final step) and spaced the time steps by a power law that puts more of them at low noise levels.
+
+## Where it shows up
+
+On CIFAR-10, DPM-Solver reports FID 4.70 at 10 network evaluations and 2.87 at 20, and the paper reports a 4 to 16 times speedup over the previous best training-free samplers. On three pretrained models, EDM's sampler came within 3% of each model's best FID with 35 evaluations instead of 256 (VP), 27 instead of 8192 (VE) and 79 instead of 250 (DDIM on ImageNet-64). Later systems sample with them. [PixArt-α](/papers/pixart-2023) samples with DPM-Solver in 20 steps, and [U-ViT](/papers/u-vit-2022) compares models using the same DPM-Solver sampler. [Latent consistency models](/papers/lcm-2023) use DDIM, DPM-Solver or DPM-Solver++ inside distillation, as the solver that produces training targets. DPM-Solver is an early paper in [the guidance-and-sampling line](/lines/line-guidance-sampling).
+
+## Trade-offs and limits
+
+High-order solvers reduce the step count but do not remove the sequential chain. Getting down to one or a few steps needs a different approach: training the model itself to take bigger steps, as in [consistency models](/concepts/consistency-models) and the [distillation line](/lines/line-distillation). DPM-Solver's own paper says it is designed for fast sampling and may not suit accelerating likelihood evaluation.

@@ -1,0 +1,38 @@
+---
+id: lora
+title: Low-rank adaptation (LoRA)
+---
+
+## The idea
+
+A large pretrained model has billions of weights, and changing all of them for each new task is expensive. LoRA leaves every original weight frozen and learns a small correction next to it. The correction is forced to have a simple form, the product of two thin matrices, so it holds very few numbers. The result is a small file that can be added to the model, removed, or replaced by another.
+
+## How it works
+
+Let $W_0\in\mathbb R^{d\times k}$ be a frozen weight matrix of the pretrained model. [Hu et al., 2021](https://arxiv.org/abs/2106.09685) use
+
+$$W = W_0 + \frac{\alpha}{r}\,B A,\qquad B\in\mathbb R^{d\times r},\quad A\in\mathbb R^{r\times k}.$$
+
+- $r$ is the rank. It is much smaller than $d$ and $k$, for example 4 or 32.
+- $A$ and $B$ are the only trained parts. Together they have $r(d+k)$ numbers instead of $d\,k$. For $d=k=3072$ and $r=4$, that is about 25 thousand instead of 9.4 million.
+- $\alpha$ is a fixed constant that scales the correction.
+
+At the start $A$ is random and $B$ is zero, so $BA=0$ and the model behaves exactly like the original. After training, the product can be added into $W_0$ once. The adapted model then runs at the same speed as the original.
+
+The method was proposed for language models. For GPT-3 with 175B parameters, the paper reports a checkpoint of 35 MB instead of 350 GB at $r=4$.
+
+## Where it shows up
+
+- **New conditions.** [OminiControl](/papers/ominicontrol-2024) teaches FLUX.1 to follow control and reference images with a rank-4 LoRA of about 14.5M parameters, or 0.1% of the model.
+- **Editing.** [ICEdit](/papers/icedit-2025) turns a text-to-image transformer into an [instruction-based editor](/concepts/instruction-based-editing) with rank-32 LoRA. A routing step chooses among four LoRA experts.
+- **Reinforcement learning.** [Flow-GRPO](/papers/flow-grpo-2025) and [DiffusionNFT](/papers/diffusionnft-2025) apply their rewards by training only a LoRA; see [online RL](/concepts/online-rl).
+- **Preference tuning.** [LADD](/papers/ladd-2024) trains a LoRA with [DPO](/concepts/direct-preference-optimization) on the teacher, and then adds the same LoRA to the distilled student.
+
+A LoRA can also teach a model one style or one person. The [InstantID](/papers/instantid-2024) authors note the cost for faces: each new person needs a separate training run.
+
+## Trade-offs and limits
+
+- **Limited capacity.** A low-rank correction cannot express every change. The rank must be chosen, and a task far from the original training may need full fine-tuning.
+- **One at a time in a batch.** Once a LoRA is merged into the weights, all inputs use it. The authors note that mixing different LoRAs in one batch is difficult.
+- **Training is not free.** Fewer trained numbers save optimizer memory and storage. Each training step still runs the whole frozen model.
+- **Not only for adapters.** LoRA is a way to train, not a way to feed in a condition. It is often combined with a conditioning method such as [sequence concatenation](/concepts/sequence-concat).

@@ -1,0 +1,46 @@
+---
+id: consistency-models
+title: Consistency models
+---
+
+## The idea
+
+A diffusion model's sampler follows a path from noise to an image, and every point along one path leads to the same final image. A consistency model learns this. Given any point on a path, at any noise level, it outputs the image the path ends at. If the network can do that from the noisiest point, one evaluation turns noise into an image. Training asks the outputs at two neighboring points of a path to agree. This is called self-consistency.
+
+## How it works
+
+[Song et al. (2023)](/papers/consistency-models-2023) work with the probability-flow ODE of a diffusion model, whose solution trajectories run from noise at time $T$ to an almost clean sample at a small time $\epsilon$. The consistency function maps any trajectory point to the trajectory's endpoint:
+
+$$f(x_t, t) = x_\epsilon, \qquad f(x_t, t) = f(x_{t'}, t') \;\; \text{for all } t, t' \in [\epsilon, T] \text{ on the same trajectory.}$$
+
+The second equation is self-consistency. A valid model must also satisfy the boundary condition $f(x, \epsilon) = x$. The paper builds it into the architecture with a skip connection, $f_\theta(x,t) = c_{\text{skip}}(t)\,x + c_{\text{out}}(t)\,F_\theta(x,t)$, with $c_{\text{skip}}(\epsilon)=1$ and $c_{\text{out}}(\epsilon)=0$, where $F_\theta$ is a free-form network.
+
+Sampling is one evaluation, $\hat{x}_\epsilon = f_\theta(\hat{x}_T, T)$ with $\hat{x}_T \sim \mathcal{N}(0, T^2 I)$. More compute can buy better quality: add noise to the output and apply $f_\theta$ again.
+
+There are two ways to train it, both enforcing agreement between an online network $f_\theta$ and a target network $f_{\theta^-}$ whose weights are an exponential moving average of $\theta$ (with stop-gradient).
+
+**Consistency distillation (CD)** needs a pretrained diffusion model with score estimate $s_\phi$. Sample a data point, noise it to $x_{t_{n+1}}$, take one ODE-solver step with the teacher to get an adjacent point $\hat{x}^{\phi}_{t_n}$ on the same trajectory, and minimize
+
+$$\mathcal{L}_{\text{CD}} = \mathbb{E}\Big[\lambda(t_n)\, d\big(f_\theta(x_{t_{n+1}}, t_{n+1}),\; f_{\theta^-}(\hat{x}^{\phi}_{t_n}, t_n)\big)\Big],$$
+
+where $d$ is a distance such as squared $\ell_2$ or LPIPS.
+
+**Consistency training (CT)** needs no teacher. It replaces the teacher's step with the same noise sample at two levels, and minimizes $\mathbb{E}\big[\lambda(t_n)\,d\big(f_\theta(x + t_{n+1}z,\, t_{n+1}),\; f_{\theta^-}(x + t_n z,\, t_n)\big)\big]$ with $z \sim \mathcal{N}(0,I)$. The paper shows that the two losses agree as the step size goes to zero, under assumptions that include a perfect teacher and an Euler solver. In practice CT increases the number of steps $N$ during training and adapts the moving-average rate.
+
+## Where it shows up
+
+Consistency models are an origin of [the distillation line](/lines/line-distillation). The version without a teacher leads to [the natively few-step line](/lines/line-one-step-objectives).
+
+- **With a teacher (2023).** On CIFAR-10, CD reaches [FID](/concepts/fid) 3.55 in one step, against 8.34 for [progressive distillation](/papers/progressive-distillation-2022). On ImageNet 64x64 the numbers are 6.20 and 15.39. The teachers are the same, but only CD uses the LPIPS distance in this table, and the paper notes that LPIPS helps progressive distillation too.
+- **Without a teacher (2023).** CT reaches 8.70 on CIFAR-10 and 13.0 on ImageNet 64x64 in one step.
+- **Better training without a teacher.** [Improved consistency training](https://arxiv.org/abs/2310.14189) (2023) stops averaging the weights of the target network and replaces LPIPS with a simpler distance. It reports one-step FID 2.51 on CIFAR-10 and 3.25 on ImageNet 64x64, better than the CD results above.
+- **Continuous time at scale.** [sCM](https://arxiv.org/abs/2410.11081) (2024) makes the continuous-time version stable and scales it to 1.5B parameters. In two steps on ImageNet 512x512 it reports FID 1.88 with a teacher and 3.76 without.
+- **Text-to-image.** [LCM](/papers/lcm-2023) applies CD in the latent space of Stable Diffusion. It feeds the [guidance](/concepts/cfg) scale to the network, so one training run gives a 1 to 4 step model.
+- **Later objectives.** [Shortcut models](/papers/shortcut-2024) and [IMM](/papers/imm-2025) build on the idea. IMM shows that consistency models are a special case of its loss with one particle. See [average velocity](/concepts/mean-velocity).
+
+## Trade-offs and limits
+
+- **The teacher sets the level for CD.** The teachers score FID 2.04 on CIFAR-10 and 2.44 on ImageNet 64x64, better than the one-step students of the 2023 paper.
+- **The first version without a teacher was weak.** In the 2023 paper, CT is clearly worse than CD in one step. It is also worse than the GAN StyleGAN-XL on CIFAR-10 (FID 8.70 against 1.85). Improved consistency training (2.51) came much closer.
+- **Training is sensitive.** The moving average of the target network and the schedule for $N$ trade bias against variance. The authors of IMM link some of the instability to the use of a single sample in the loss.
+- **A different target.** A consistency model predicts where the path ends. [Flow matching](/concepts/flow-matching) predicts a velocity, and [average velocity](/concepts/mean-velocity) predicts the displacement over an interval.

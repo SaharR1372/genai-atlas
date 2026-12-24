@@ -1,0 +1,191 @@
+---
+import Base from "../layouts/Base.astro";
+import { nodesByType } from "../lib/graph";
+import { day, plain } from "../lib/text";
+import fs from "node:fs";
+import path from "node:path";
+
+// Read the pipeline's own state and review queue at build time, so this page reports
+// what actually happened rather than a hand-written claim.
+const ROOT = path.resolve(process.cwd(), "..");
+const statePath = path.join(ROOT, "data", "monitor", "state.json");
+const candDir = path.join(ROOT, "data", "monitor", "candidates");
+
+let state: any = null;
+try {
+  state = JSON.parse(fs.readFileSync(statePath, "utf8"));
+} catch {}
+
+const known = new Set(nodesByType("papers").map((p) => String(p.data.arxiv ?? "")));
+let candidates: any[] = [];
+try {
+  candidates = fs
+    .readdirSync(candDir)
+    .filter((f) => f.endsWith(".yaml"))
+    .map((f) => {
+      const raw = fs.readFileSync(path.join(candDir, f), "utf8");
+      const title = raw.match(/^title:\s*(.+(?:\n  .+)*)$/m)?.[1]?.replace(/\s*\n\s+/g, " ").replace(/^['"]|['"]$/g, "").replace(/''/g, "'") ?? f;
+      const arxiv = raw.match(/^arxiv:\s*'?([\d.]+)'?/m)?.[1] ?? null;
+      const score = raw.match(/^\s+score:\s*([\d.]+)/m)?.[1] ?? null;
+      return { file: f, title, arxiv, score: score ? parseFloat(score) : 0 };
+    })
+    .filter((c) => !known.has(String(c.arxiv ?? "")))
+    .sort((a, b) => b.score - a.score);
+} catch {}
+
+const papers = nodesByType("papers");
+const verified = papers.filter((p) => p.data.status?.verified).length;
+const withAbstract = papers.filter((p) => p.data.abstract).length;
+const keyPapers = papers.filter((p) => ["landmark", "core"].includes(p.tier ?? ""));
+const explainedFull = papers.filter((p) => p.data.explained?.depth === "full-text").length;
+const explainedAny = keyPapers.filter((p) => p.data.explained).length;
+const lastRun = state?.last_run ? new Date(state.last_run) : null;
+const lastAdded = papers.map((p) => String(p.data.status?.added_on ?? p.data.status?.verified_on ?? "")).sort().at(-1);
+const s = state?.last_run_stats ?? null;
+---
+<Base noindex title="How it works and updates" description="How the pages of this atlas are written and checked, how it stays current, and what is waiting for review.">
+  <h1 style="font-size:1.9rem; margin:0 0 0.6rem;">How it works and updates</h1>
+  <p class="measure" style="color:var(--text-muted); margin-bottom:2.5rem;">
+    An update runs once a day. About every three days it sweeps arXiv and Hugging Face's daily
+    papers, filters for genuine relevance and scores what survives into a queue. Each day the top
+    queued candidate is drafted from its full text, reviewed by three Claude judges, fact-checked by
+    GPT (or by a separate Claude reviewer when GPT is unavailable), and published only after a final
+    Claude approval; a candidate the reviewers still dispute is held, not published. The same run
+    places a few published papers into research lines and concepts, records which earlier papers
+    they build on and their benchmark numbers, each kept only with an exact quote from the paper, and
+    once a week re-checks recently changed explanations against their sources. No explanatory claim
+    is written without a fetched source.
+  </p>
+
+  <section class="card" style="margin-bottom:3rem;">
+    <h2 class="card-title">Limits</h2>
+    <p class="measure" style="margin:0;">
+      The drafting and the routine checks are done by AI models. No human expert reads every page, so mistakes can
+      remain. Check the paper before you rely on a number or a claim, and please{" "}
+      <a href="https://github.com/SaharR1372/genai-atlas/issues/new?template=report-mistake.yml" target="_blank" rel="noopener">report what you find</a>.
+    </p>
+  </section>
+
+  <section style="margin-bottom:3rem;">
+    <h2 class="sec-h">The pipeline</h2>
+    <div style="display:flex; gap:0.5rem; flex-wrap:wrap; align-items:center; margin-bottom:1.5rem; font-size:0.85rem;">
+      {["discover", "filter for relevance", "score quality", "check for duplicates", "draft from the paper", "three judges", "fact-check", "final approval", "publish"].map((step, i, arr) => (
+        <>
+          <span class="badge" style="font-family:var(--font-body);">{step}</span>
+          {i < arr.length - 1 && <span style="color:var(--text-muted);">&rarr;</span>}
+        </>
+      ))}
+    </div>
+
+    {s ? (
+      <div class="card">
+        <p style="margin:0 0 0.85rem; font-size:0.9rem; color:var(--text-muted);">
+          Last arXiv sweep: {lastRun ? day(lastRun.toISOString().slice(0, 10)) : "unknown"}, {s.raw} new preprints.
+          Last paper added: {day(lastAdded ?? "")}.
+        </p>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(130px,1fr)); gap:1rem;">
+          {[
+            { n: s.raw, l: "discovered" },
+            { n: s.off_topic ?? 0, l: "not image generation" },
+            { n: s.out_of_scope ?? 0, l: "out of scope" },
+            { n: s.irrelevant ?? 0, l: "too far from the atlas's topics" },
+            { n: (s.duplicates ?? 0) + (s.repeats ?? 0), l: "already here or seen before" },
+            { n: Math.max(0, s.raw - ["off_topic", "out_of_scope", "irrelevant", "duplicates", "repeats", "admitted"].reduce((t, k) => t + (s[k] ?? 0), 0)), l: "relevant, but ranked below the cut" },
+            { n: s.admitted ?? 0, l: "proposed for review" },
+          ].map((x) => (
+            <div>
+              <div style="font-family:var(--font-mono); font-size:1.35rem;">{x.n}</div>
+              <div style="font-size:0.8rem; color:var(--text-muted);">{x.l}</div>
+            </div>
+          ))}
+        </div>
+        <p style="margin:1rem 0 0; font-size:0.85rem; color:var(--text-muted); border-top:1px solid var(--border); padding-top:0.85rem;">
+          The aggressive filtering is deliberate. World-action models, depth estimation and language-model
+          post-training papers share almost all of generative vision's vocabulary, and without a hard
+          topic gate they dominate the queue.
+        </p>
+      </div>
+    ) : (
+      <div class="card"><p style="margin:0;">The record of the latest run could not be read for this build of the site; it will appear on the next deploy.</p></div>
+    )}
+  </section>
+
+  {candidates.length > 0 && (
+    <section style="margin-bottom:3rem;">
+      <h2 class="sec-h">Waiting for review ({candidates.length})</h2>
+      <p style="color:var(--text-muted); font-size:0.9rem; margin:0 0 1.25rem;">
+        Found by recent sweeps and not yet part of the atlas. Being on this list says nothing about
+        a paper's quality: most have not been read yet.
+      </p>
+      <details>
+        <summary style="cursor:pointer; color:var(--link); margin-bottom:1rem;">Show the first {Math.min(15, candidates.length)}</summary>
+      <div style="display:flex; flex-direction:column; gap:0.85rem;">
+        {candidates.slice(0, 15).map((c) => (
+          <div style="border-left:2px solid var(--border); padding-left:1rem;">
+            <p style="margin:0 0 0.2rem;">
+              {c.arxiv ? <a href={`https://arxiv.org/abs/${c.arxiv}`}>{plain(c.title)}</a> : plain(c.title)}
+            </p>
+          </div>
+        ))}
+      </div>
+      </details>
+    </section>
+  )}
+
+  <section style="margin-bottom:3rem;">
+    <h2 class="sec-h">Coverage</h2>
+    <p style="color:var(--text-muted); font-size:0.9rem; margin:0 0 1.25rem;">
+      What is written so far. These numbers are counted from the data each time the site is built.
+    </p>
+    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px,1fr)); gap:1rem;">
+      <div class="card">
+        <div style="font-family:var(--font-mono); font-size:1.5rem;">{withAbstract}/{papers.length}</div>
+        <div style="font-size:0.88rem; margin-bottom:0.3rem;">have the authors' abstract</div>
+        <div style="font-size:0.8rem; color:var(--text-muted);">
+          fetched verbatim from arXiv, never paraphrased
+        </div>
+      </div>
+      <div class="card">
+        <div style="font-family:var(--font-mono); font-size:1.5rem;">{explainedFull}/{papers.length}</div>
+        <div style="font-size:0.88rem; margin-bottom:0.3rem;">papers explained from full text</div>
+        <div style="font-size:0.8rem; color:var(--text-muted);">
+          problem, idea, method, evidence, limitations, and why it matters
+        </div>
+      </div>
+      {keyPapers.length > explainedAny && <div class="card">
+        <div style="font-family:var(--font-mono); font-size:1.5rem;">{keyPapers.length - explainedAny}</div>
+        <div style="font-size:0.88rem; margin-bottom:0.3rem;">key papers still to write up</div>
+        <div style="font-size:0.8rem; color:var(--text-muted);">
+          these show the abstract and structured facts, and say so
+        </div>
+      </div>}
+    </div>
+  </section>
+
+  <section>
+    <h2 class="sec-h">Standards</h2>
+    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px,1fr)); gap:1rem;">
+      <div class="card">
+        <h3 class="card-title">Every paper is checked</h3>
+        <p style="margin:0; font-size:0.88rem; color:var(--text-muted);">
+          {verified} of {papers.length} entries have had their arXiv record fetched and their title
+          matched against it{papers.length - verified > 0 ? `; ${papers.length - verified} still to be checked` : ""}.
+        </p>
+      </div>
+      <div class="card">
+        <h3 class="card-title">Automation cannot promote</h3>
+        <p style="margin:0; font-size:0.88rem; color:var(--text-muted);">
+          The pipeline never ranks a paper above "strong follow-up". Only a separate review with the
+          strongest model can make a paper core or landmark.
+        </p>
+      </div>
+      <div class="card">
+        <h3 class="card-title">Gaps are stated</h3>
+        <p style="margin:0; font-size:0.88rem; color:var(--text-muted);">
+          Where a line has thin coverage, no independent replication, or an unverified claim, its
+          page says so rather than omitting it.
+        </p>
+      </div>
+    </div>
+  </section>
+</Base>

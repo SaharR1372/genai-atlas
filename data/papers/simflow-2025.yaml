@@ -1,0 +1,122 @@
+id: simflow-2025
+type: paper
+title: 'SimFlow: Simplified and End-to-End Training of Latent Normalizing Flows'
+short: SimFlow
+arxiv: '2512.04084'
+date: 2025-12
+venue:
+  name: ECCV
+  status: conference
+  year: 2026
+orgs:
+- Australian National University
+- ByteDance Seed
+authors:
+- Qinyu Zhao
+- Guangting Zheng
+- Tao Yang
+- Rui Zhu
+- Xingjian Leng
+- Stephen Gould
+- Liang Zheng
+tier: strong-followup
+sections:
+- generation
+lines:
+- line-normalizing-flows
+axes:
+  representation:
+  - vae-latent
+  objective:
+  - normalizing-flow
+  training-signal:
+  - representation-alignment
+links:
+  code: https://github.com/ByteDance-Seed/SimFlow
+  weights: https://huggingface.co/QinyuZhao1116/SimFlow
+  project: https://qinyu-allen-zhao.github.io/SimFlow/
+  pdf: https://arxiv.org/pdf/2512.04084
+status:
+  code: released
+  weights: released
+  verified: true
+  verified_on: '2026-12-23'
+  added_on: '2026-12-23'
+  verified_by: pipeline (Claude sonnet drafted, GPT via Codex checked); held, resolved and published by Opus
+summary: SimFlow trains a normalizing flow (an invertible generative model) together with its variational autoencoder
+  (VAE, an image compressor) by fixing the encoder's variance to a constant. On ImageNet 256×256 with guidance,
+  it reaches a generation Fréchet Inception Distance (gFID, lower is better) of 2.15 after 160 epochs, against
+  2.40 for STARFlow, an earlier flow model trained for 320 epochs.
+explanation: null
+explained:
+  before: A normalizing flow learns an invertible mapping between data and Gaussian noise. Strong image versions
+    such as STARFlow work on latents, the compressed codes made by a VAE. They keep the VAE encoder frozen and
+    add random noise to the latents during training, which helps the flow generalize. A flow trained this way
+    produces noisy outputs, so it needs an extra cleanup step, such as a fine-tuned decoder or a second denoising
+    model.
+  problem: 'The frozen encoder is never trained with the added noise or with the flow. This limits both reconstruction
+    and generation quality, and the cleanup step makes the pipeline complex. Training everything together naively
+    tends to collapse the latent space: its variation shrinks and generated images get worse.'
+  idea: Stop the VAE encoder from deciding how much noise each latent gets. Fix that noise level to a constant,
+    and train the encoder, decoder and flow together.
+  method: The encoder predicts only a mean. The latent is that mean plus Gaussian noise with a fixed variance,
+    by default 0.5 squared. The decoder learns to rebuild clean images from it, while the flow learns the distribution
+    of the latents. The VAE and flow train from scratch, with no frozen parts. Because the variance is fixed,
+    one term of the usual VAE objective becomes a constant. The reconstruction and flow losses have equal weight.
+    The VAE also gets perceptual and adversarial losses. The flow has 1.4B parameters and builds on STARFlow and
+    on TARFlow, an earlier transformer flow. An optional add-on called REPA-E aligns a middle flow block with
+    features from DINOv2, a frozen pretrained vision model, and lets that signal also train the encoder. For sampling,
+    the authors add a guidance step, which pushes outputs toward the requested class. After STARFlow's usual guidance,
+    it adjusts the latents using gradients of the whole flow, with and without the class label.
+  evidence: 'With guidance on ImageNet 256×256, SimFlow reaches gFID 2.15 after 160 epochs. STARFlow reaches 2.40
+    after 320 epochs. SimFlow''s VAE also reconstructs images better, with a reconstruction FID of 1.21 against
+    2.73 for STARFlow. Adding REPA-E lowers gFID from 2.15 to 1.91. At 512×512, that version scores 2.74, against
+    3.00 for STARFlow.
+
+
+    DiT, a diffusion transformer, reaches 2.27 after 1400 epochs. The authors report more than 8 times faster
+    convergence than DiT. SimFlow has 1.4B parameters, while DiT has 675M. Some other methods do better still,
+    such as diffusion with REPA-E at 1.12.
+
+
+    Ablations without guidance support joint training. With fixed variance, a frozen VAE gives gFID 67.41, and
+    joint training gives 16.97. A frozen encoder with added noise, as in STARFlow, gives 39.33. Joint training
+    with added noise gives 20.01.
+
+
+    A preliminary test used SiT, a diffusion model, with latent dimension 64 and 50 epochs of training. SiT on
+    a pretrained, frozen VAE gave unguided gFID 28.34. Training SiT and a new fixed variance VAE together from
+    scratch gave 19.10.'
+  limitations: 'The authors note that too large a variance can over-smooth the latent space and cap quality. They
+    also report a cost in reconstruction. In their ablation, reconstruction FID is 1.76 for joint training with
+    fixed variance, against 0.23 for a frozen VAE with learned variance (lower is better). In the SiT test, the
+    gain in generation also came with worse reconstruction (reconstruction FID 0.82 against 0.17). The authors
+    call the effect of joint training a slight degradation. The jointly trained SimFlow VAE in the main comparison
+    still reconstructs better than STARFlow''s. The extra guidance step also mildly increases inference time compared
+    with STARFlow guidance alone. The authors do not claim that fixed variance is better than added noise in principle,
+    since both perturb the latents in a similar way. The method is also sensitive to size: a small flow makes
+    the encoder keep the latent simple, which hurts reconstruction. For REPA-E, aligning an early block hurts
+    reconstruction and a late block hurts generation, so a middle block is used.
+
+
+    Text-to-image training is left to future work. Our reading: the reconstruction gap in the ablation (1.76 against
+    0.23) is large, not slight. The main benchmarks at both resolutions only test generation conditioned on ImageNet
+    classes. The gain over STARFlow comes with several changes, including the new guidance step, so it cannot
+    all be credited to fixed variance. In the 80 epoch variance sweep, 0.75 squared gives a lower guided gFID
+    (2.39) than the default 0.5 squared (2.53).'
+  why_it_matters: Latent generators usually train the autoencoder first and then freeze it. A fixed variance is
+    a cheap way to train both parts together, and for flows it also removes a separate cleanup stage. Whether
+    it carries over to diffusion and other generators is still open, with only early evidence so far.
+  depth: full-text
+abstract: 'Normalizing Flows (NFs) learn invertible mappings between the data and a Gaussian distribution. Prior
+  works usually suffer from two limitations. First, they add random noise to training samples or VAE latents as
+  data augmentation, introducing complex pipelines including extra noising and denoising steps. Second, they use
+  a pretrained and frozen VAE encoder, resulting in suboptimal reconstruction and generation quality. In this
+  paper, we find that the two issues can be solved in a very simple way: just fixing the variance (which would
+  otherwise be predicted by the VAE encoder) to a constant (e.g., 0.5). On the one hand, this method allows the
+  encoder to output a broader distribution of tokens and the decoder to learn to reconstruct clean images from
+  the augmented token distribution, avoiding additional noise or denoising design. On the other hand, fixed variance
+  simplifies the VAE evidence lower bound, making it stable to train an NF with a VAE jointly. On the ImageNet
+  256 ×256 generation task, our model SimFlow obtains a gFID score of 2.15, outperforming the state-of-the-art
+  method STARFlow (gFID 2.40). Moreover, SimFlow can be seamlessly integrated with the end-to-end representation
+  alignment (REPA-E) method and achieves an improved gFID of 1.91, setting a new state of the art among NFs.'

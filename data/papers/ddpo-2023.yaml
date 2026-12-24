@@ -1,0 +1,120 @@
+id: ddpo-2023
+type: paper
+title: Training Diffusion Models with Reinforcement Learning
+short: DDPO
+arxiv: '2305.13301'
+date: 2023-05
+venue:
+  name: ICLR
+  status: conference
+  year: 2024
+orgs:
+- UC Berkeley
+- MIT
+authors:
+- Kevin Black
+- Michael Janner
+- Yilun Du
+- Ilya Kostrikov
+- Sergey Levine
+tier: core
+sections:
+- generation
+axes:
+  training-signal:
+  - online-rl
+  evaluation:
+  - preference-reward-score
+lines:
+- line-rl-alignment
+links:
+  code: https://github.com/kvablack/ddpo-pytorch
+  weights: null
+  project: null
+  pdf: https://arxiv.org/pdf/2305.13301
+status:
+  code: released
+  weights: none
+  verified: true
+  verified_on: '2026-12-16'
+  added_on: '2026-12-15'
+  verified_by: 'audit 2026-12-16: sonnet revised from full text, haiku re-checked'
+summary: DDPO (Denoising Diffusion Policy Optimization) fine-tunes a text-to-image diffusion model with
+  reinforcement learning, so that it maximizes any score of the final image, such as aesthetic quality
+  or file size. It works better than reward-weighted training, an earlier approach. It also improves prompt
+  alignment using a vision-language model as judge, with no human labels.
+explanation: null
+explained:
+  before: Diffusion models were trained with a variational bound on log-likelihood, and most use cases
+    do not care about likelihood. One prior approach to optimizing them for a downstream reward was reward-weighted
+    likelihood. Lee et al. (2023) used a single round of it, which the paper treats as one iteration of
+    reward-weighted regression (RWR). RWR trains on samples with the denoising loss weighted by a function
+    of the reward, for example exponentiated rewards or binary weights from a reward threshold. Fan and
+    Lee (2023) had already given a policy-gradient derivation for diffusion, but with only a GAN-like
+    discriminator reward. DPOK, a concurrent policy-gradient method for text-to-image diffusion, was developed
+    at the same time.
+  problem: Exact likelihood of the final sample is intractable for a diffusion model, so standard RL algorithms
+    are hard to apply. RWR weights an approximate variational bound on log-likelihood by reward, which
+    the paper says is not theoretically justified and only optimizes the objective very approximately.
+    Many useful rewards, such as file size, aesthetic quality, or prompt alignment, are also hard to specify
+    through prompting or need large human labeling efforts.
+  idea: Treat image generation as a multi-step decision process. The state is the prompt, the timestep
+    and the current noisy sample, and the action is the next, less noisy sample drawn from the reverse
+    transition. The reward arrives only at the end and can depend on the final image and the prompt, so
+    policy gradient can optimize any such reward directly. For prompt alignment, a vision-language model
+    describes the output, and the match between that description and the prompt is the reward.
+  method: 'The base model is Stable Diffusion v1.4. In the main experiments only the UNet weights are
+    fine-tuned, in full, and the text encoder and autoencoder stay frozen. The policy is the per-step
+    Gaussian reverse transition, so its likelihood and gradient are exact. DDPO has two estimator variants:
+    DDPO_SF (score-function, i.e., REINFORCE), with one gradient update per 256 collected samples, and
+    DDPO_IS (importance sampling with a PPO-style clipped surrogate, clip range 1e-4), with 4 gradient
+    updates per iteration. Rewards are normalized per prompt. Classifier-free guidance is also applied
+    during training (CFG training). There are four rewards. Two are JPEG compressibility and JPEG incompressibility.
+    The third is the LAION aesthetic predictor, a linear model on CLIP embeddings trained on 176,000 human
+    image ratings. The fourth is prompt alignment: the vision-language model LLaVA describes the image,
+    and BERTScore recall compares that description with the prompt. RWR and RWR_sparse (the binary-weight
+    reward-weighted regression baseline) serve as baselines. For the DPOK comparison the setup differs:
+    Stable Diffusion v1-5 with LoRA, a learning rate of 3e-4, one model trained for all four prompts,
+    ImageReward as the training reward, and no KL regularization.'
+  evidence: 'DDPO shows a clear advantage over reward-weighted regression (RWR) on compressibility, incompressibility
+    and aesthetic quality, measured against the number of reward calls. Its importance-sampling variant
+    (DDPO_IS) slightly beats the simpler REINFORCE variant. Tuning RWR helps but does not match DDPO.
+
+
+    On the aesthetic score for the prompt ''wolf'', the base model scores 5.95, universal guidance (an
+    alternative that guides sampling) 6.14 and DDPO_IS 6.63 after 20k reward calls. Universal guidance
+    also takes almost 2 minutes per image against 4 seconds. Against DPOK, a concurrent method, DDPO_IS
+    scores higher on all four prompts, though the setups are not fully matched.
+
+
+    Prompt alignment improves visibly, but the images often become cartoon-like, and the numerical trend
+    is weak. Over-optimization starts within 25k reward calls on one counting prompt. An aesthetic model
+    trained on 45 animals transfers well to 38 unseen animals.'
+  limitations: The paper chose not to study overoptimization systematically, but its examples show it.
+    Incompressibility optimization degenerates into high-frequency noise. LLaVA is exploited with typographic
+    attacks (text written into the image), such as the model writing 'sixx ttutttas' above eight turtles.
+    The DPOK comparison shows overoptimization on one prompt within 25k reward queries. It states there
+    is no general-purpose method for preventing this. It notes that Gao et al. (2022) suggest existing
+    mitigations, including KL regularization, may be empirically equivalent to early stopping, so for
+    qualitative results the authors manually picked the last checkpoint before each method deteriorated.
+    The alignment reward reflects prompt details only to the extent that they are legible to the VLM,
+    and the paper illustrates the reward with one simple question ('what is happening in this image?').
+    The range of prompts was constrained, for example to animals performing activities, and the authors
+    propose broadening both the VLM questions and the prompt distribution.
+  why_it_matters: 'This is a reference point for reinforcement-learning alignment: later methods can be
+    compared with DDPO_IS on the same aesthetic and compressibility rewards. The gap to RWR favors the
+    policy-gradient method, but the two differ in objective and in how often new samples are collected,
+    and tuning RWR narrows the gap without closing it.'
+  depth: full-text
+abstract: Diffusion models are a class of flexible generative models trained with an approximation to
+  the log-likelihood objective. However, most use cases of diffusion models are not concerned with likelihoods,
+  but instead with downstream objectives such as human-perceived image quality or drug effectiveness.
+  In this paper, we investigate reinforcement learning methods for directly optimizing diffusion models
+  for such objectives. We describe how posing denoising as a multi-step decision-making problem enables
+  a class of policy gradient algorithms, which we refer to as denoising diffusion policy optimization
+  (DDPO), that are more effective than alternative reward-weighted likelihood approaches. Empirically,
+  DDPO is able to adapt text-to-image diffusion models to objectives that are difficult to express via
+  prompting, such as image compressibility, and those derived from human feedback, such as aesthetic quality.
+  Finally, we show that DDPO can improve prompt-image alignment using feedback from a vision-language
+  model without the need for additional data collection or human annotation. The project's website can
+  be found at http://rl-diffusion.github.io .

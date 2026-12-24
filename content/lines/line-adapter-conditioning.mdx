@@ -1,0 +1,57 @@
+---
+id: line-adapter-conditioning
+title: Adapter-based conditioning
+---
+
+## The question
+
+A text prompt cannot say exactly where an edge should run or what a face should look like. Can a trained
+text-to-image model accept such extra signals? Retraining a large model for every new kind of signal is
+expensive and risky.
+
+## The first idea
+
+The base model already knows how to generate convincing images. So freeze it, and train only a small side
+network, called an adapter, that learns to steer it.
+
+[ControlNet](/papers/controlnet-2023) and [T2I-Adapter](/papers/t2i-adapter-2023) reached this idea
+independently in the same month, February 2023. Both add spatial control: edges, depth, pose or segmentation
+maps. ControlNet copies the encoder blocks of the frozen UNet and connects the copy through convolutions that
+start at zero, so training begins without changing the model's output. T2I-Adapter uses a much smaller
+external network.
+
+## What changed, and why
+
+**From maps to images.** [IP-Adapter](/papers/ip-adapter-2023) uses an image as the prompt. Its method is
+[decoupled cross-attention](/concepts/decoupled-cross-attention): image features get their own attention
+branch, instead of sharing projections that were trained only on text.
+
+**From images to faces.** [InstantID](/papers/instantid-2024) and [PuLID](/papers/pulid-2024) keep the identity
+of a face. Both meet the same problem: a strong identity signal tends to override everything else the base
+model does. InstantID separates the face's meaning from its spatial layout. PuLID adds training losses that
+keep the base model's behavior intact.
+
+## Who disagrees
+
+The challenge came from a change of backbone, not from a better adapter.
+[OminiControl](/papers/ominicontrol-2024) shows that a diffusion transformer can take in a condition image
+directly. It encodes the condition with the model's own VAE and appends the tokens to the generation
+sequence. Only a small LoRA (a low-cost update of the existing weights) is trained, about 0.1% additional
+parameters. On most reported metrics it matches or beats the ControlNet and IP-Adapter baselines for FLUX.
+This is an early step toward [in-context editing](/lines/line-in-context-editing), the main competitor of
+adapters today.
+
+The evidence depends on the kind of control, which is why this line is marked contested.
+
+- **Image prompts and reference images:** the shift is real. OminiControl and
+  [FLUX.1 Kontext](/papers/kontext-2025) do with ordinary attention what IP-Adapter needed a separate branch
+  to do.
+- **Edges, depth and pose:** adapters still have the stronger evidence. OminiControl's spatial results are
+  mixed. Its depth FID, for example, is worse than the baselines.
+
+## What is still open
+
+- **Can in-context methods match adapters on spatial control?** The tests so far do not settle it.
+- **What is the best way to combine several signals?** Several ControlNets can steer one generation.
+  In-context methods can also take several images, but every added image makes the sequence longer, and the
+  cost of attention grows with the square of its length.

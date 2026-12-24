@@ -1,0 +1,32 @@
+---
+id: clip-text-encoder
+title: CLIP text encoder as conditioning source
+---
+
+## The idea
+
+A generator needs the prompt as numbers. [CLIP](/papers/clip-2021) learned to place captions and images in a shared space, so its text encoder already describes words in terms of how things look. Text-to-image models borrow this encoder, usually without training it further, and read its output while they draw. CLIP was built for recognition, not generation. It introduced the encoder; using it to condition diffusion models came later.
+
+## How it works
+
+CLIP trains an image encoder and a text encoder together on 400 million image-text pairs. Matching pairs are pulled together and mismatched pairs are pushed apart; see [contrastive image-text pretraining](/concepts/contrastive-pretraining). The text encoder is a transformer in which each token attends only to earlier tokens. For a prompt of $L$ tokens, a generator can use two different outputs:
+
+$$H=(h_1,\dots,h_L)\quad\text{(one vector per token)},\qquad p=\mathrm{LN}(h_{\text{EOS}})\,W\quad\text{(one vector for the prompt)}.$$
+
+- **The token sequence $H$** keeps one vector for each piece of the prompt. A generator reads it with [cross-attention](/concepts/cross-attention) or [joint attention](/concepts/joint-attention), so different image regions can look at different words.
+- **The pooled vector $p$** is taken at the end-of-text token (EOS), normalized by $\mathrm{LN}$ and projected by a learned matrix $W$. This is the vector that CLIP compares with images. It summarizes the whole prompt, and can enter through [modulation](/concepts/adaln-modulation) next to the timestep.
+
+The input length is fixed. The CLIP paper caps the text at 76 tokens, and image generators commonly use 77 positions. Longer prompts are cut off or must be split.
+
+## Where it shows up
+
+- **Stable Diffusion.** The models built on [LDM](/papers/ldm-2022) read CLIP token sequences through cross-attention. [SDXL](/papers/sdxl-2023) joins the outputs of two CLIP text encoders and also uses a pooled vector.
+- **SD3.** [SD3](/papers/sd3-2024) uses two CLIP encoders together with T5-XXL. The pooled CLIP vectors go to modulation, and the token sequences go to joint attention.
+- **Metrics.** The same shared space is used to score how well an image fits a prompt; see [CLIPScore](/concepts/clip-score).
+
+## Trade-offs and limits
+
+- **Small.** The base text encoder in the CLIP paper has 63M parameters. The T5-XXL encoder used in [Imagen](/papers/imagen-2022) has 4.6B.
+- **Made for matching.** The training goal rewards whatever separates a caption from the other captions in the batch. Word order, counts and relations can be lost, because they are often not needed to pick the right caption.
+- **Short prompts.** The 77-position limit is a poor fit for long, detailed captions. [PixArt-α](/papers/pixart-2023) uses Flan-T5-XXL and extends the text length to 120 tokens for its [dense captions](/concepts/synthetic-captions).
+- **Strong rivals.** Imagen found T5-XXL and CLIP similar on MS-COCO, but human raters preferred T5-XXL on its harder DrawBench prompts, for both alignment and image fidelity. Later models moved to [T5](/concepts/t5-text-encoder) or to [the text side of a vision-language model](/concepts/vlm-text-encoder).

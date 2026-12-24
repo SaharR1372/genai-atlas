@@ -1,0 +1,102 @@
+---
+id: line-representation-latent
+title: Frozen-encoder latents (RAE)
+---
+
+## The question
+
+Most image generators work in a latent, a compressed form of the image made by an autoencoder. For years this part
+was treated as settled. Transformers replaced the UNet, and rectified flow replaced the older objective, but the kind
+of latent stayed the same.
+
+An autoencoder trained only to rebuild pixels has no reason to organize its latent by meaning. Two photos of the same
+object under different light can sit far apart in it. The generator then has to learn meaning by itself. This line
+asks: should the latent carry meaning from the start?
+
+## The first idea
+
+A result from 2024 made the question concrete. [REPA](/papers/repa-2024) added one extra loss, which aligns the
+hidden states of a diffusion transformer with the features of DINOv2, a frozen vision encoder. Nothing else changed.
+The training needed to match a strong baseline fell by more than a factor of ten.
+
+There are two ways to read this. The careful reading: a semantic teacher helps, so add the loss and keep the rest.
+[VA-VAE](/papers/vavae-2025) and [REPA-E](/papers/repae-2025) follow it, and so does
+[REG](/papers/reg-2025), which also makes the model denoise a semantic token. This is the
+[aligned-latent line](/lines/line-aligned-vae-latent).
+
+The bolder reading: if moving toward a semantic space helps this much, generate in that space.
+[RAE](/papers/rae-2025) and [SVG](/papers/svg-2025) did this independently in October 2025. They freeze a pretrained
+vision encoder, use its features as the latent, and train a decoder back to pixels. SVG also trains a small extra
+branch for fine detail.
+
+## What changed, and why
+
+**Making training work.** Swapping the encoder was not enough. These features have hundreds of channels, where VAE
+latents have a few. RAE reports four changes that were needed:
+
+- the transformer must be at least as wide as the token dimension;
+- the noise schedule must be shifted for that dimension;
+- the decoder must be trained on noisy latents;
+- a shallow, wide head on the transformer reaches the needed width cheaply.
+
+The first point is disputed. [RJF](/papers/rjf-2026) argues that the main cause is the shape of the features, which
+lie on a sphere, and not the width. In its test on a single image, a model half as wide as the tokens still learns the
+direction of the features once errors in their length are ignored.
+
+**Text-to-image.** [Scale-RAE](/papers/scale-rae-2026) carries the recipe to free text. Its most useful finding is
+about stability. When fine-tuned on high-quality data, VAE-based models get much worse after 64 epochs, while
+RAE-based models stay stable to 256.
+
+**Repairing lost detail.** A frozen semantic encoder drops fine detail, and the decoder must make it up.
+[Hybrids](/lines/line-latent-hybrid) give the latent an extra channel for detail. [DecQ](/papers/decq-2026) reports
+both better reconstruction and better generation than RAE in a matched setting.
+
+## How strong is the evidence?
+
+[JUICE](/papers/juice-2026) gives a controlled comparison. Architecture, budget, guidance scale and text encoder are
+fixed, and only the space changes. The score is GenEval, a test of following prompts from 0 to 1, where higher is better.
+
+| Space (668M model) | GenEval |
+|---|---|
+| DINO features (WebSSL) | 0.491 |
+| SigLIP2 features | 0.484 |
+| FLUX VAE latent | 0.354 |
+| Pixels | 0.245 |
+
+Each setup was run once.
+
+A second matched study gives a different picture ([arXiv 2606.24888](https://arxiv.org/abs/2606.24888), about 612M
+parameters, 100K steps). On GenEval, encoder latents score 0.535 to 0.642 and VAE latents 0.559 to 0.691. The FLUX.1 VAE,
+the kind of VAE that JUICE uses, is the weakest VAE there. The best one was tuned together with a generator. So the result
+depends on which VAE is the baseline.
+
+The FID numbers need more care. (FID compares generated and real images, and lower is better.)
+[RAEv2](/papers/raev2-2026) reaches 1.06 on ImageNet 256. The same model scores 1.65 without guidance, 1.49 with
+classifier-free guidance and 1.14 with autoguidance. So the choice of guidance alone moves FID by 0.59. These latents
+train faster and stay stable longer, but headline FIDs depend too much on guidance to show which latent is best.
+
+## Who disagrees
+
+**Editing.** Detail that the latent never held cannot be preserved, and in editing the untouched regions must stay the
+same. [RPiAE](/papers/rpiae-2026) measures this on GEdit-Bench. A frozen RAE latent (DINOv2-B) scores 3.12 and the FLUX
+VAE 3.86. RPiAE itself, with a fine-tuned encoder and a compressed latent, scores 5.25.
+[PS-VAE](/papers/psvae-2025) also adapts the encoder. [UniSpace](/papers/unispace-2026) keeps its encoder blocks frozen
+and adds a trained patch embedding. See
+[editing in a representation latent](/lines/line-editing-representation-latent).
+
+**Few-step sampling.** These latents vary much more along some directions than others. Moving simple Gaussian noise
+to such a space bends the sampling paths, even with an objective designed for straight ones. This makes it harder to
+[distill a model down to a few steps](/papers/distilling-rae-2026). The same paper gives a way around it. It moves the
+student's outputs toward the data (the [drifting](/concepts/drifting) objective) instead of copying the teacher's paths,
+and reaches FID 1.48 on ImageNet 256 in one step, with a cheap form of guidance (1.74 without).
+
+**Pixels.** [Pixel-space models](/lines/line-pixel-space) reject the premise. [JiT](/papers/jit-2025) argues that
+pixel diffusion failed because it predicted noise, and that a plain transformer that predicts clean images needs no
+latent. If that holds, the debate about the best latent is partly about something optional.
+
+## What is still open
+
+- **Which space is best?** One experiment would settle much of this: one architecture, one budget and one guidance
+  method, with four targets (pixels, a VAE latent, encoder features and a hybrid). JUICE and the second study above come closest, but both use one model size and short training, and neither includes a hybrid with a detail branch.
+- **[Which encoder makes a good generator?](/problems#which-encoder-for-generation)**
+- **[Why does standard guidance fail in some of these latents?](/problems#guidance-in-representation-latents)**

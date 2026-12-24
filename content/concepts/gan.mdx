@@ -1,0 +1,38 @@
+---
+id: gan
+title: Generative Adversarial Network
+---
+
+## The idea
+
+A GAN trains two networks against each other. The *generator* turns random noise into images. The *discriminator* looks at an image and guesses whether it is a real training image or one the generator made. The generator is rewarded for fooling the discriminator, and the discriminator for not being fooled. As each improves the other, the generator's images become hard to tell from real ones. This was the leading way to generate sharp images before diffusion. GANs are no longer the main approach, but the adversarial idea reappears as an extra loss inside newer systems.
+
+## How it works
+
+[Goodfellow et al., 2014](https://arxiv.org/abs/1406.2661) frame it as a two-player minimax game over a value function
+
+$$\min_G\max_D\ V(D,G)=\mathbb E_{x\sim p_{\mathrm{data}}}[\log D(x)]+\mathbb E_{z\sim p_z}[\log(1-D(G(z)))].$$
+
+Here $G(z)$ is the generator applied to noise $z$, $D(x)$ is the discriminator's estimated probability that $x$ is real, and $p_{\mathrm{data}}$ is the data distribution. In the space of arbitrary functions, the paper shows the game has a unique solution in which $G$ reproduces the data distribution and $D$ outputs $\tfrac12$ everywhere. With neural networks the whole system trains by backpropagation, and generating needs one forward pass of $G$, with no Markov chain.
+
+One practical change matters. Early in training the discriminator rejects the generator's images easily, and then $\log(1-D(G(z)))$ is almost flat and gives weak gradients. The paper therefore suggests training $G$ to maximize $\log D(G(z))$ instead, which has the same fixed point and much stronger gradients early on.
+
+## Where it shows up
+
+The idea persists as a *loss term*, not as the main generative model:
+
+- [ADD](/papers/add-2023) distills a pretrained latent diffusion model (Stable Diffusion or SDXL) into a one-to-four step generator by training the student with an adversarial loss plus a score-distillation loss from a frozen diffusion teacher. In ADD's design the discriminator pushes samples toward the real image manifold while the teacher supplies text alignment and composition. Its discriminator uses a frozen ViT feature network with trainable lightweight heads, trained with a hinge loss and an R1 gradient penalty.
+- [LADD](/papers/ladd-2024) keeps the adversarial loss but builds the discriminator on the teacher diffusion model's own features, so everything stays in latent space; applied to SD3 it gives SD3-Turbo. Both belong to [the distillation line](/lines/line-distillation).
+- [VQGAN](/papers/vqgan-2020) trains its discrete-codebook autoencoder with a perceptual loss and a patch-based adversarial discriminator, with a transformer then modeling the resulting token sequences; see [the discrete-token line](/lines/line-discrete-tokens). [STARFlow](/papers/starflow-2025) also fine-tunes its pixel decoder with an L2, LPIPS and GAN loss.
+
+Papers also use GANs as the baseline to beat: [ADM](/papers/adm-classifier-guidance-2021) is titled "Diffusion Models Beat GANs on Image Synthesis", and [NCSN](/papers/ncsn-2019) motivates itself partly by GAN training instability.
+
+## Trade-offs and limits
+
+Sampling is fast (one pass), which is why adversarial losses reappear in few-step distillation. The costs are:
+
+- **Mode collapse.** The generator can settle on only a few kinds of image, or in the worst case on one. [Salimans et al., 2016](https://arxiv.org/abs/1606.03498) describe a generator that always emits the same point, and propose letting the discriminator compare samples within a batch to prevent it.
+- **Unstable training.** NCSN says that GAN training can be unstable, and that the objective cannot be used to compare models.
+- **Scale and coverage.** ADM calls GANs hard to scale and to apply to new domains, and shows that diffusion covers more of the distribution. ADD reports slightly lower diversity in its adversarially trained student than in its teacher.
+
+VQGAN's authors note that some task-specialized GANs still report better FID in their comparison (StyleGAN2 at 3.8 on FFHQ against 9.6 for VQGAN). A GAN defines its distribution only implicitly, through samples. Against it, [diffusion](/concepts/diffusion-objective) trains by stable regression with no game, and [normalizing flows](/concepts/normalizing-flow) give exact likelihoods.

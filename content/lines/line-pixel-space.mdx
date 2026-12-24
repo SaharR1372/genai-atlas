@@ -1,0 +1,86 @@
+---
+id: line-pixel-space
+title: Single-stage pixel transformers
+---
+
+## The question
+
+Most image generators first compress an image into a small latent, with an encoder that was trained separately.
+Is that step needed? Raw pixels are many and strongly correlated, so the usual assumption is that it is.
+
+## The first idea
+
+This line rejects the step. Its claim: with large patches and the right prediction target, one transformer can
+learn the compact structure of images by itself. There is no VAE in the final model and no cascade (a chain of
+models that enlarge a small image).
+
+The idea has direct ancestors. [HDiT](/papers/hdit-2024) trained one transformer on pixels up to 1024x1024 in
+January 2024, and [SiD2](/papers/sid2-2024) showed in October 2024 that a single pixel model can come close to
+the best latent models. Both belong to the older line on
+[cascaded and multiscale pixel diffusion](/lines/line-cascaded-pixel).
+
+[PixNerd](/papers/pixnerd-2025) starts the present line in July 2025. It removes the VAE and uses a small neural
+field to produce the pixels of each patch. It reaches FID 2.15 on ImageNet 256 with guidance. (FID compares
+generated and real images, and lower is better.) [JiT](/papers/jit-2025) followed four months later with the
+most influential argument. It says that pixels were never the cause of the trouble. The cause was asking the
+network to predict noise. If a plain transformer predicts the clean image instead, on large patches, it is
+competitive with latent models.
+
+The gain is stated in similar terms by PixNerd, [PixelDiT](/papers/pixeldit-2026) and [DiP](/papers/dip-2026).
+Without a tokenizer there is no limit on reconstruction quality, no blur or color artifacts from the decoder,
+and no separate training pipeline.
+
+## What changed, and why
+
+- **Architecture.** PixelDiT and DiP separate global meaning from texture, with one part of the network for
+  each. [HyperDiT](/papers/hyperdit-2026) adds semantic anchors and register tokens from a vision foundation
+  model. [Repr-MoE](/papers/repr-moe-2026) adds sparse experts to PixelDiT.
+- **Methods made for latents.** [PixelREPA](/papers/pixelrepa-2026) finds that REPA, which speeds up latent
+  transformers, hurts JiT at 256x256, although it still helps at 32x32.
+  [Register Guidance](/papers/registers-pixel-2026) finds that register tokens help pixel transformers more
+  than latent ones. Both results say the same thing: a method tuned for latents does not carry over to pixels
+  unchanged.
+- **Efficiency.** [MOSAIK](/papers/mosaik-2026) cuts 70% of the computation by using larger patches where the
+  image is simple. [Pixel MeanFlow](/papers/pixel-meanflow-2026) and
+  [Drifting Models](/papers/drifting-2026) generate in one step.
+- **More than one stage.** Two papers use a second training stage. [EPG](/papers/no-vae-2025) pre-trains its
+  encoder with self-supervision. A [large text-to-image study](/papers/pixel-t2i-empirical-2026) pre-trains in a
+  latent before it converts the model to pixels.
+- **Autoregression.** [Parallel Rollout Approximation](/papers/pixel-ar-pra-2026) reaches FID 1.94 with 511M
+  parameters and no VAE. But it still generates a learned 16-dimensional state for each patch, which a decoder
+  turns into pixels. So it shows that autoregression does not need a VAE, not that it needs no learned
+  compression.
+
+## How strong is the evidence?
+
+The multi-step models from PixNerd on report ImageNet 256 FIDs from 1.44 to 2.15 for their largest versions. Two
+one-step models reach 2.22 ([Pixel MeanFlow](/papers/pixel-meanflow-2026)) and 1.61
+([Drifting Models](/papers/drifting-2026), which also uses a separately trained feature encoder during training). The older SiD2 reports 1.38, with 512 sampling steps. This looks like
+a ranking, but it is not one. The models differ in size (464M to about 2B parameters, and 6.8B in total for the
+sparse Repr-MoE), in training length and in guidance. Any of these can move FID by as much as the gaps between
+neighboring papers. For example, one fixed [RAEv2](/papers/raev2-2026) model scores 1.65 without guidance and 1.06
+with it. Comparisons inside one paper are more reliable; see [why the numbers cannot rank the
+approaches](/compare).
+
+One result needs extra care. [Observation Operators](/papers/obsop-2026) reports 1.52 without stating its
+guidance scale or number of sampling steps. It also shares four authors with HyperDiT, so the two are not
+independent evidence.
+
+## Who disagrees
+
+[VAE-latent diffusion](/lines/line-vae-latent) keeps the compression step, and it still has one clear advantage:
+training. The large text-to-image study finds that pre-training in pixels converges more slowly than pre-training
+in a latent.
+
+At inference the same study favors pixels. Its pixel models ran 3.18 to 4.75 times faster than latent models with
+the same backbone and number of steps, on one GPU. Most of this comes from the larger patches that pixel models can
+use. Removing the decoder alone gave about 1.1 times.
+
+## What is still open
+
+- **[Is a latent space needed at all?](/problems#latent-vs-pixel-space)** Most headline results are for ImageNet
+  classes, and text-to-image evidence is thinner.
+- **What is the right training recipe?** PixelDiT states that no mature recipe exists for pixel data.
+- **Does it scale to high resolution?** Attention cost still grows fast with resolution, and several papers here
+  exist mainly to reduce it. SiD2 reached FID 1.48 on ImageNet 512 in 2024, and no paper on this page reports a
+  lower FID at that resolution.

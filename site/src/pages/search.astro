@@ -1,0 +1,141 @@
+---
+import Base from "../layouts/Base.astro";
+import { nodesByType, problemHref } from "../lib/graph";
+import { fullTitle, plain } from "../lib/text";
+
+// Direct matches by name come first (nickname, title, concept or line name, author); the full-text
+// results follow below them.
+const T = (id: string) => (id.startsWith("line-") ? "lines" : "concepts");
+const PAGE_ALIASES: Record<string, string[]> = {
+  "models/": ["best model", "image model", "image models", "best image model", "open source model", "open source image model", "best open source image model", "open weights", "commercial use", "licence", "license", "model editing", "best editing model", "model best editing", "best model editing"],
+  "problems/": ["unsolved", "unsolved problems", "open questions"], "updates/": ["how it works", "about", "updates", "who made this"], "follow/": ["RSS", "feed", "newsletter", "subscribe"],
+  "graph/": ["graph", "citation graph"], "compare/": ["benchmark", "benchmarks", "leaderboard", "FID table"], "paths/": ["where to start", "start here", "start", "course", "tutorial", "beginner"],
+};
+const names: { n: string; t: string; u: string; k: string; a: string; x: string; s?: string[] }[] = [
+  ...nodesByType("papers").map((p) => ({ n: plain(p.data.short ?? p.label), t: fullTitle(p.data.short, p.data.title), u: `papers/${p.id}/`, k: `paper, ${String(p.date ?? "").slice(0, 4)}`, a: (p.data.authors ?? []).join(", "), x: p.data.arxiv ?? "" })),
+  ...nodesByType("concepts").map((c) => ({ n: c.data.name, t: c.data.name, u: `${T(c.id)}/${c.id}/`, k: "concept", a: "", x: "" })),
+  ...nodesByType("lines").map((l) => ({ n: l.data.name, t: l.data.name, u: `lines/${l.id}/`, k: "research line", a: "", x: "" })),
+  ...nodesByType("systems").map((s) => ({ n: s.label, t: s.label, u: `models/#${s.id}`, k: "model family", a: "", x: "", s: (s.data.releases ?? []).map((r: any) => r.version) })),
+  ...nodesByType("problems").map((p) => ({ n: p.data.title ?? p.label, t: p.data.title ?? p.label, u: problemHref(p).replace(/^\//, ""), k: "open problem", a: "", x: "" })),
+  ...nodesByType("paths").map((p) => ({ n: p.data.title, t: p.data.title, u: `paths/${p.id}/`, k: "learning path", a: "", x: "", s: p.id === "evaluating-image-generation" ? ["evaluation", "metrics", "evaluate", "evaluate text image models", "evaluate image models", "evaluate generated images"] : [] })),
+  ...([["Open problems", "problems/"], ["Learning paths", "paths/"], ["Models", "models/"], ["Compare results", "compare/"], ["Timeline", "timeline/"], ["Medical imaging", "medical/"], ["Concepts", "concepts/"], ["Topics", "sections/"], ["Research lines", "lines/"], ["Design axes", "axes/"], ["Research graph", "graph/"], ["How it works and updates", "updates/"], ["Follow new papers", "follow/"]] as const).map(([n, u]) => ({ n, t: n, u, k: "page", a: "", x: "", s: PAGE_ALIASES[u] })),
+];
+// Names people type that differ from the name on the page.
+const ALIASES: Record<string, string[]> = {
+  "sd3-2024": ["Stable Diffusion 3", "SD3", "Stable Diffusion 3.5"], "ldm-2022": ["Stable Diffusion", "latent diffusion"], "sdxl-2023": ["Stable Diffusion XL"],
+  "ncsn-2019": ["score matching"], "score-sde-2020": ["score matching", "score SDE"], "unet": ["U-Net"],
+  "diffusion-objective": ["diffusion", "diffusion model", "diffusion models"], "ddpm-2020": ["denoising diffusion"],
+  "vae-latent": ["VAE", "variational autoencoder", "latent space"], "vae-aevb-sgvb-2013": ["VAE", "variational autoencoder"],
+  "gpt-image": ["GPT-4o image", "gpt4o image", "ChatGPT image", "ChatGPT images", "OpenAI image model"], "gemini-image": ["Nano Banana", "Google image model"],
+  "semantic-latent": ["semantic latent", "foundation latent", "RAE latent"], "line-rl-alignment": ["RLHF", "reinforcement learning"], "glide-2021": ["inpainting"],
+};
+for (const id of Object.keys(ALIASES)) for (const e of names) if (e.u.endsWith(`/${id}/`) || e.u.endsWith(`#${id}`)) e.s = [...(e.s ?? []), ...ALIASES[id]];
+const EXAMPLES = ["RAE", "classifier-free guidance", "FLUX", "few-step", "Kaiming He"];
+---
+<Base title="Search" noindex description="Search the papers, concepts, models and research lines of the Generative Vision Atlas.">
+  <h1 style="font-size:1.9rem; margin:0 0 0.6rem;">Search</h1>
+  <p class="measure" style="color:var(--text-muted); margin:0 0 1rem;">
+    Find a paper by its name, title, author or arXiv number, or look up a term. For example:{" "}
+    {EXAMPLES.map((e, i) => (<>{i > 0 && ", "}<a class="ex" href={`/search?q=${encodeURIComponent(e)}`}>{e}</a></>))}.
+  </p>
+  <div id="search"></div>
+  <template id="direct-t"><section class="direct" aria-live="polite"><h2 class="label">Best matches</h2><ul></ul></section></template>
+  <link href="/pagefind/pagefind-ui.css" rel="stylesheet" />
+  <script type="application/json" id="names" set:html={JSON.stringify(names).replace(/</g, "\\u003c")}></script>
+  <script src="/pagefind/pagefind-ui.js" is:inline></script>
+  <script is:inline define:vars={{ BASE: import.meta.env.BASE_URL }}>
+    window.addEventListener("DOMContentLoaded", () => {
+      const root = BASE.replace(/\/$/, ""), box = document.getElementById("search");
+      if (!window.PagefindUI) { box.innerHTML = "<p>Search could not load. Please reload the page.</p>"; return; }
+      const ui = new PagefindUI({ element: "#search", showSubResults: false, showImages: false, resetStyles: false,
+        bundlePath: `${root}/pagefind/`,
+        translations: { placeholder: "Paper, term, author or arXiv number", zero_results: "No pages contain [SEARCH_TERM]. Check the spelling, or browse the concepts and topics." } });
+      const input = box.querySelector("input"), names = JSON.parse(document.getElementById("names").textContent);
+      const direct = document.getElementById("direct-t").content.firstElementChild.cloneNode(true), list = direct.querySelector("ul");
+      direct.hidden = true; box.before(direct); box.parentNode.insertBefore(box, direct);
+      const form = box.querySelector("form"); form.insertBefore(direct, form.querySelector(".pagefind-ui__drawer"));
+
+      const norm = (s) => s.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9α-ω.]+/g, " ").trim();
+      const tight = (s) => s.replace(/[ .]/g, "");
+      const initials = (s) => norm(s).split(" ").map((w) => w[0]).join("");
+      // One edit away (a letter added, missing, changed or swapped).
+      const near = (a, b) => {
+        if (a.length < 4 || Math.abs(a.length - b.length) > 1 || a === b) return a === b;
+        let i = 0; while (i < a.length && a[i] === b[i]) i++;
+        return a.slice(i + 1) === b.slice(i) || a.slice(i) === b.slice(i + 1) || a.slice(i + 1) === b.slice(i + 1) ||
+          (a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2));
+      };
+      for (const e of names) { e.nn = norm(e.n); e.nt = norm(e.t); e.na = norm(e.a); e.in = initials(e.n.replace(/\(.*?\)/g, "")); e.ns = (e.s ?? []).map(norm); e.c = [e.nn, ...e.ns].map(tight); e.w = new Set(`${e.nn} ${e.nt} ${e.ns.join(" ")}`.split(" ")); }
+      const score = (e, q, words) => {
+        if (e.nn === q || e.ns.includes(q)) return 100;
+        if (q.length > 2 && e.c.includes(tight(q))) return 95;
+        if (e.in.length > 2 && e.in === q) return 90;
+        if (` ${e.nn} `.startsWith(` ${q} `)) return 84;
+        if (` ${e.nn} `.includes(` ${q} `)) return 80;
+        if (e.nn.startsWith(q)) return 70;
+        if (` ${e.nt} `.includes(` ${q} `)) return 60;
+        if (q.length > 3 && ` ${e.na}`.includes(` ${q}`) || words.length > 1 && e.na.includes(q)) return 50;
+        if (words.every((w) => e.w.has(w) || w.length > 3 && [...e.w].some((x) => x.startsWith(w)))) return 40;
+        if (words.length > 1 && words.every((w) => ` ${e.na} `.includes(` ${w} `))) return 48;
+        if (e.c.some((c) => c.length > 4 && near(tight(q), c))) return 75;
+        if (words.every((w) => [...e.w].some((x) => near(w, x)))) return 20;
+        return 0;
+      };
+      const update = () => {
+        // A pasted arXiv link or number names exactly one paper.
+        const id = input.value.match(/\d{4}\.\d{4,5}/)?.[0], one = id && names.find((e) => e.x === id);
+        // "What is a VAE" asks for "VAE".
+        const ASK = new Set("what whats is are a an the how do does did work works working why when where which who can i me my to of vs versus and explain explained meaning definition difference between in for we you need should use".split(" "));
+        const typed = norm(input.value).split(" ").filter(Boolean), exact = names.some((e) => e.nn === typed.join(" ") || e.ns.includes(typed.join(" ")));
+        const kept = typed.length > 2 && !exact && (/^(what|whats|how|why|when|where|which|who|can|explain|difference|do|does|should|is|are)$/.test(typed[0]) || typed.includes("vs") || typed.includes("versus")) ? typed.filter((w) => !ASK.has(w)) : typed;
+        const words = kept.length ? kept : typed, q = words.join(" ");
+        const KIND = (e) => e.k === "concept" ? 0 : e.k === "learning path" || e.k === "page" ? 1 : 2;
+        let found = one ? [[100, one]] : q.length < 2 ? [] : names.map((e) => [score(e, q, words), e]).filter(([s]) => s);
+        // "GAN vs diffusion": when no name holds every word, show the best match of each word.
+        if (!found.length && kept !== typed) found = names.map((e) => [Math.max(0, ...words.map((w) => score(e, w, [w]))), e]).filter(([s]) => s >= 84);
+        const hits = found.sort((a, b) => b[0] - a[0] || KIND(a[1]) - KIND(b[1]) || a[1].n.length - b[1].n.length).slice(0, 8);
+        list.textContent = ""; direct.hidden = !hits.length;
+        for (const [, e] of hits) {
+          const li = document.createElement("li"), a = document.createElement("a"), k = document.createElement("span");
+          a.href = `${root}/${e.u}`; a.textContent = e.t; k.textContent = e.k; li.append(a, k); list.append(li);
+        }
+        const url = new URL(location.href); if (input.value) url.searchParams.set("q", input.value); else url.searchParams.delete("q");
+        history.replaceState(null, "", url);
+      };
+      // The full-text index falls back to shorter and shorter word beginnings, so a word that is nowhere
+      // on the site would still return pages. Hide results that share no real word with the query.
+      const none = document.createElement("p"); none.className = "none"; none.hidden = true; box.after(none);
+      const check = () => {
+        const words = norm(input.value).split(" ").filter((w) => w.length > 3), marks = [...box.querySelectorAll(".pagefind-ui__result mark")];
+        const stem = (w) => w.slice(0, Math.max(4, Math.ceil(w.length * 0.6)));
+        const bad = words.length > 0 && words.length === norm(input.value).split(" ").length && marks.length > 0 && !marks.some((m) => words.some((w) => tight(norm(m.textContent)).includes(stem(w))));
+        const num = input.value.match(/\d{4}\.\d{4,5}/)?.[0];
+        box.classList.toggle("no-real", bad || !!num);
+        none.hidden = !(bad || num) || !direct.hidden;
+        if (num) { const a = document.createElement("a"); a.href = "https://github.com/SaharR1372/genai-atlas/issues/new?template=suggest-paper.yml"; a.textContent = "Suggest it"; none.replaceChildren(`arXiv ${num} is not in the atlas yet. `, a, "."); }
+        else none.textContent = `No pages contain “${input.value.trim()}”. Check the spelling, or browse the concepts and topics.`;
+      };
+      new MutationObserver(check).observe(box, { childList: true, subtree: true });
+      input.setAttribute("aria-label", "Search the atlas");
+      input.addEventListener("input", update);
+      box.querySelector(".pagefind-ui__search-clear")?.addEventListener("click", () => setTimeout(update));
+      const q = new URLSearchParams(location.search).get("q");
+      if (q) { ui.triggerSearch(q); input.value = q; update(); }
+      if (matchMedia("(hover: hover)").matches) input.focus();
+    });
+  </script>
+  <style is:global>
+    #search { --pagefind-ui-text:var(--text); --pagefind-ui-primary:var(--link); --pagefind-ui-background:var(--bg-raised);
+      --pagefind-ui-border:var(--border-strong); --pagefind-ui-tag:var(--code-bg); --pagefind-ui-border-width:1px;
+      --pagefind-ui-border-radius:8px; --pagefind-ui-scale:0.9; --pagefind-ui-font:var(--font-body); }
+    #search .pagefind-ui__search-input::placeholder { opacity:1; color:var(--text-muted); font-weight:400; }
+    #search mark { background:color-mix(in srgb, var(--section-unified) 28%, transparent); color:var(--text); border-radius:2px; padding:0 0.1em; }
+    #search .pagefind-ui__result-excerpt { color:var(--text-muted); }
+    #search .pagefind-ui__search-clear { border:0; background:none; color:var(--text-muted); cursor:pointer; }
+    #search.no-real .pagefind-ui__results-area { display:none; }
+    .direct { padding-top:1.4rem; }
+    .direct ul { list-style:none; margin:0; padding:0; }
+    .direct li { display:flex; justify-content:space-between; gap:1rem; align-items:baseline; padding:0.5rem 0; border-bottom:1px solid var(--border); }
+    .direct li span { color:var(--text-muted); font-size:0.82rem; white-space:nowrap; }
+  </style>
+</Base>

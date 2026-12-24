@@ -1,0 +1,315 @@
+---
+import InPaths from "../../components/InPaths.astro";
+import Base from "../../layouts/Base.astro";
+import { cite } from "../../lib/cite";
+import Status from "../../components/Status.astro";
+import { TIER_GROUP, brief } from "../../lib/text";
+import { medicalLines, medicalPapers, allProblems, nodeById, isMedical } from "../../lib/graph";
+
+const lines = medicalLines();
+const papers = medicalPapers();
+const problems = allProblems().filter((p) => (p.sections ?? []).includes("medical"));
+
+// group lines by the space they generate in, which is the axis that actually organizes
+// this domain — the split is by task constraint, not by era
+const bySpace = lines.filter((l) => l.data.primary_axis === "representation");
+const other = lines.filter((l) => l.data.primary_axis !== "representation");
+
+const TIER_ORDER = ["landmark", "core", "strong-followup", "emerging", "watchlist"];
+// The page is about medical imaging, so the "Medical: " prefix of the line names is not needed here.
+const lineName = (l: { data: Record<string, any> }) => {
+  const n = String(l.data.name).replace(/^Medical:\s*/, "");
+  return n.charAt(0).toUpperCase() + n.slice(1);
+};
+const path = nodeById("medical-image-generation");
+
+// Each task with one first paper; an id that is not in the atlas is left out.
+// `href` and `name` are for a first paper outside the atlas.
+const START: { task: string; id?: string; href?: string; name?: string; why: string }[] = [
+  { task: "Reconstruct an image from scanner data", id: "chung-ye-2021", why: "A learned model of MRI images is combined with the scanner's own measurements, so fewer measurements are needed." },
+  { task: "Translate one scan type into another", id: "syndiff-2022", why: "For example MRI into CT, trained without paired images of the same patient." },
+  { task: "Make an image from a text or a label", id: "roentgen-2022", why: "Stable Diffusion, fine-tuned on chest X-rays and their reports." },
+  { task: "Make a 3D volume", id: "maisi-2024", why: "Large CT volumes, with control over the anatomy." },
+  { task: "Show what would change", id: "ribeiro-2023", why: "Counterfactual images: the same patient with one thing changed, such as age or a disease." },
+  { task: "Find what is abnormal", href: "https://arxiv.org/abs/2203.04306", name: "Wolleb et al. (2022)", why: "The model turns a scan with disease into a healthy-looking one, and the difference marks the abnormal area. Tested on brain MRI and chest X-rays." },
+  { task: "Judge the result", id: "synthrad-2024", why: "A large comparison of synthetic CT methods, scored both on image similarity and on radiotherapy dose." },
+].filter((x) => x.href || nodeById(x.id!));
+
+const byTier = TIER_ORDER.map((t) => ({ tier: t, papers: papers.filter((p) => p.tier === t) }))
+  .filter((g) => g.papers.length > 0);
+---
+<Base
+  title="Medical imaging"
+  description="Generative models for clinical images: the main tasks, where generation happens, how results are judged, and what is still open."
+  accent="medical"
+>
+  <div style="border-left:3px solid var(--section-medical); padding-left:1.25rem; margin-bottom:2.5rem;">
+    <p class="badge" style="margin-bottom:0.6rem; border-color:var(--section-medical); color:var(--section-medical);">
+      Medical imaging
+    </p>
+    <h1 style="font-size:2.1rem; margin:0 0 0.75rem; color:var(--section-medical);">Generative models for clinical images</h1>
+    <p class="measure" style="font-size:1.08rem; margin:0 0 0.75rem;">
+      Medical imaging has its own page because the tasks and the standard of evidence are different.
+    </p>
+    <p class="measure" style="color:var(--text-muted); margin:0;">
+      A better image score is not enough here. What counts is whether the image is faithful to the patient or
+      to the stated condition, whether a clinical task improves on real test data, and whether the model has
+      memorized a patient. This page covers models that make or reconstruct images. Medical vision-language models, which
+      read images and answer questions, are not covered yet.
+    </p>
+  </div>
+
+  <section class="card" style="margin-bottom:2.5rem; border-left:3px solid var(--section-medical);" aria-label="Caution">
+    <h2 class="card-title">Before you use any of this</h2>
+    <p class="measure" style="margin:0 0 0.75rem;">
+      Nothing here is medical advice. Generated and reconstructed images can add or remove findings, and a good
+      score does not show that a model is safe for patients.
+    </p>
+    <p class="measure" style="margin:0;">
+      This error is called <strong>hallucination</strong>: the image looks real but shows something that is not
+      in the patient, or hides something that is. <a href="https://arxiv.org/abs/1805.08841" target="_blank" rel="noopener">Cohen
+      et al. (2018)</a> showed how it can happen when a model learns to match the look of a target set of images. If
+      that set has more or fewer tumors than the real patients, the model can add or remove them. The authors advise
+      against using such translated images for direct interpretation, for example by doctors. Reconstruction has the same
+      risk: a learned model that does not fit the patient can add false structures
+      (<a href="https://arxiv.org/abs/2012.00646" target="_blank" rel="noopener">Bhadra et al., 2021</a>).
+    </p>
+  </section>
+
+  <section class="card section-border" style="--section-color: var(--section-medical); margin-bottom:1rem;">
+    <h2 class="card-title">New to this area? Start here</h2>
+    <p class="measure" style="margin:0 0 0.75rem;">The main tasks, each with one paper to read first:</p>
+    <ul style="margin:0 0 0.75rem; padding-left:1.2rem;">
+      {START.map((x) => {
+        const p = x.id ? nodeById(x.id) : undefined;
+        return (
+          <li style="margin-bottom:0.45rem;">
+            <strong>{x.task}:</strong> {p
+              ? <a href={`/papers/${p.id}`}>{p.data.short ?? p.label}</a>
+              : <a href={x.href} target="_blank" rel="noopener">{x.name}</a>}. {x.why}
+          </li>
+        );
+      })}
+    </ul>
+    <p class="measure" style="margin:0 0 0.4rem;">Data that many of these papers use, and how you get it:</p>
+    <ul style="margin:0 0 0.75rem; padding-left:1.2rem;">
+      <li><a href="https://fastmri.med.nyu.edu/" target="_blank" rel="noopener">fastMRI</a>: raw MRI data for reconstruction. You apply and accept an agreement; research and education only.</li>
+      <li><a href="https://physionet.org/content/mimic-cxr/" target="_blank" rel="noopener">MIMIC-CXR</a>: chest X-rays with reports. You need a PhysioNet account with credentials, a training course and a signed agreement.</li>
+      <li><a href="https://aimi.stanford.edu/datasets/chexpert-chest-x-rays" target="_blank" rel="noopener">CheXpert</a>: chest X-rays from Stanford. Free for non-commercial research under the owner's terms; commercial use needs a license.</li>
+      <li><a href="https://huggingface.co/datasets/ibrahimhamamci/CT-RATE" target="_blank" rel="noopener">CT-RATE</a>: chest CT volumes with reports. You log in and accept the terms; academic, research and educational use only.</li>
+      <li><a href="https://github.com/BMEII-AI/RadImageNet" target="_blank" rel="noopener">RadImageNet</a>: labelled 2D radiology images. You request access.</li>
+    </ul>
+    <p class="measure" style="margin:0;">
+      To try the methods in code, use <a href="https://github.com/Project-MONAI/MONAI" target="_blank" rel="noopener">MONAI</a>,
+      an open-source toolkit for medical imaging. Since version 1.4 it includes the parts first published
+      as <a href="/papers/monai-gen-2023">MONAI Generative Models</a>, whose own repository is now archived. For a broad overview, read the
+      survey <a href="https://arxiv.org/abs/2211.07804" target="_blank" rel="noopener">Diffusion Models for Medical Image
+      Analysis</a> (2022).
+    </p>
+  </section>
+  {path && (
+    <a class="card" href={`/paths/${path.id}`} style="display:block; margin-bottom:2.5rem;">
+      <span class="badge" style="margin-right:0.5rem;">Learning path</span>
+      <strong>{path.data.title}</strong>
+      <span style="color:var(--text-muted);"> · a guided reading order through this topic &rarr;</span>
+    </a>
+  )}
+
+  <section class="card section-border" style="--section-color: var(--section-medical); margin-bottom:2.5rem;">
+    <h2 class="card-title">The main design question: where to generate</h2>
+    <p class="measure" style="margin:0 0 0.75rem;">
+      A model can generate in pixels or in the compressed space of an autoencoder (a <strong>latent</strong>). Here the
+      choice follows the <strong>task more than the year</strong>. Most reconstruction work in this atlas stays in pixel
+      space, because the solver can apply the scanner's measurement model directly to the image. An early example that
+      covers CT as well as MRI is <a href="https://arxiv.org/abs/2111.08005" target="_blank" rel="noopener">Song et al.
+      (2021)</a>. <a href="https://arxiv.org/abs/2209.14687" target="_blank" rel="noopener">Diffusion Posterior Sampling</a>{" "}
+      (2022) is a general method for noisy measurements, tested on photographs. Latent-space solvers
+      exist too, such as <a href="https://arxiv.org/abs/2307.08123" target="_blank" rel="noopener">ReSample</a>. Most 3D work
+      compresses the volume first, because full-resolution 3D needs too much memory. Much 2D work borrows an
+      autoencoder trained on photographs, which saves training a new one.
+    </p>
+    <p class="measure" style="margin:0 0 0.5rem;">
+      Is a borrowed autoencoder safe for medical images? Four studies compare natural-image autoencoders
+      with <a href="/papers/medvae-2025">MedVAE</a>, which was trained on more than one
+      million medical images. The answer depends on the task and the measure:
+    </p>
+    <ul style="margin:0 0 0.75rem; padding-left:1.2rem;">
+      <li style="margin-bottom:0.35rem;">
+        <strong>Diagnosis from the latent</strong> (tested by MedVAE's own authors): classifiers trained on MedVAE latents
+        were <a href="/papers/medvae-2025">better on average</a> than classifiers
+        trained on two natural-image latents.
+      </li>
+      <li style="margin-bottom:0.35rem;">
+        <strong>Super-resolution of MRI and X-ray:</strong> MedVAE
+        gave <a href="/papers/medvae-sr-2026">2.9 to 3.3 dB higher PSNR</a> (closeness to
+        the true image). Its latent held three times as many values, so the test was not at equal size. The natural-image
+        autoencoder had the better FID on the two larger test sets, and on these two sets simple bicubic resizing scored
+        higher PSNR than both.
+      </li>
+      <li style="margin-bottom:0.35rem;">
+        <strong>2D radiology generation:</strong> at equal latent size, the natural-image autoencoder gave
+        a <a href="/papers/natural-to-medical-denoiser-transfer-2026">better FID</a> (19.15 against 21.33, lower is better).
+      </li>
+      <li>
+        <strong>3D CT generation:</strong> a frozen autoencoder trained on natural images and video gave
+        a <a href="/papers/foundation-vae-2026">much better FID</a> than MedVAE (2.19 against 11.28 on
+        normal scans).
+      </li>
+    </ul>
+    <p class="measure" style="margin:0;">
+      FID compares sets of images through the features of a trained network. In the two 2D studies that network was
+      trained on photographs, so it may miss clinical detail; the 3D study used one trained on radiology images. None
+      of the four studies asks radiologists to compare images generated through the two kinds of autoencoder.
+    </p>
+  </section>
+
+  <section style="margin-bottom:3rem;">
+    <h2 class="sec-h">Where medical generation happens</h2>
+    <p style="color:var(--text-muted); font-size:0.92rem; margin:0 0 1.25rem;">
+      Four answers. Some are argued for in the papers; others are simply inherited.
+    </p>
+    <div style="display:flex; flex-direction:column; gap:1rem;">
+      {bySpace.map((l) => (
+        <a class="card section-border" style="--section-color: var(--section-medical); display:block;" href={`/lines/${l.id}`}>
+          <div style="display:flex; align-items:baseline; gap:0.6rem; flex-wrap:wrap; margin-bottom:0.4rem;">
+            <h3 class="card-title">{lineName(l)}</h3>
+            <Status status={l.data.status} />
+            <span style="font-size:0.8rem; color:var(--text-muted);">since {l.data.since}</span>
+          </div>
+          <p style="margin:0 0 0.5rem;">{l.data.one_line}</p>
+          <p style="margin:0; font-size:0.88rem; color:var(--text-muted);">
+            <strong>The idea behind it:</strong> {l.data.core_bet}
+          </p>
+        </a>
+      ))}
+    </div>
+  </section>
+
+  {other.length > 0 && (
+    <section style="margin-bottom:3rem;">
+      <h2 class="sec-h">Other approaches</h2>
+      <div style="display:flex; flex-direction:column; gap:1rem;">
+        {other.map((l) => (
+          <a class="card section-border" style="--section-color: var(--section-medical); display:block;" href={`/lines/${l.id}`}>
+            <div style="display:flex; align-items:baseline; gap:0.6rem; margin-bottom:0.35rem;">
+              <h3 class="card-title">{lineName(l)}</h3>
+              <Status status={l.data.status} />
+            </div>
+            <p style="margin:0;">{l.data.one_line}</p>
+          </a>
+        ))}
+      </div>
+    </section>
+  )}
+
+  <section class="card" style="margin-bottom:3rem;">
+    <h2 class="card-title" id="judge" style="scroll-margin-top:2rem;">How to judge a medical generator</h2>
+    <ul style="margin:0; padding-left:1.2rem;">
+      <li style="margin-bottom:0.45rem;">
+        <strong>Do not trust image similarity alone.</strong> In <a href="/papers/synthrad-2024">SynthRAD2023</a>, scores such as
+        PSNR and SSIM had only a low correlation with radiotherapy dose accuracy (on average 0.40 for photon and 0.47 for
+        proton plans), and the authors report no significant correlation.
+      </li>
+      <li style="margin-bottom:0.45rem;">
+        <strong>Do not trust standard FID alone.</strong> Its features come from photographs. <a href="/papers/frd-2024">Fréchet
+        Radiomic Distance</a> uses features from radiology and detected images from another scanner, MRI sequence or scan type better on
+        average over four datasets (AUC 0.94 against 0.79), though not on brain MRI (0.76 against 0.91).
+        Medical features are not always better. In <a href="https://arxiv.org/abs/2311.13717" target="_blank" rel="noopener">Woodland
+        et al. (2024)</a>, features from photographs agreed with human judgment better than features from a radiology network.
+        Report more than one distance.
+      </li>
+      <li style="margin-bottom:0.45rem;">
+        <strong>Test a real clinical task.</strong> <a href="/papers/ktena-2024">Ktena et al.</a> trained diagnostic models with
+        synthetic images added, and measured them on real ones.
+      </li>
+      <li style="margin-bottom:0.45rem;">
+        <strong>Split by patient, not by image.</strong> If slices or scans of one patient are in both the training and the
+        test set, the score is too high. In <a href="https://doi.org/10.1038/s41598-021-01681-w" target="_blank" rel="noopener">one
+        study of brain MRI classifiers</a> (Yagis et al., 2021), splitting by slice raised test accuracy by 29% to 55%. The
+        generator must follow the same split: if it was trained on test patients, its synthetic images carry them into the
+        training set.
+      </li>
+      <li style="margin-bottom:0.45rem;">
+        <strong>Ask what the readers were asked.</strong> Looking real is not the same as being correct or useful.
+        In <a href="/papers/pcgm-2025">PCGM</a>, three experts could not tell synthetic brain scans from real ones, but
+        that test did not check the change the model was asked to make. Look for the number of readers, whether they were
+        blinded, and whether the task was a diagnosis or only a rating.
+      </li>
+      <li>
+        <strong>Check for copied patients.</strong> <a href="/papers/dar-memorization-2023">Dar et al.</a> found that 3D
+        latent diffusion models can reproduce training scans, which can leak patient data. A larger{" "}
+        <a href="/papers/medical-ldm-memorization-2024">follow-up study</a> (Nature Biomedical
+        Engineering, 2025) on CT, MRI and X-ray used an automatic detector. On average it flagged 37.2% of the training data as memorized
+        and 68.7% of the synthetic images as copies. Experts did not confirm every copy.
+      </li>
+      <li style="margin-top:0.45rem;">
+        <strong>Read the data agreement first.</strong> Not every public dataset is open. MIMIC-CXR, used by RoentGen and
+        BiomedJourney, needs an approved account, a training course and a signed agreement. The agreement does not allow
+        sharing the data with third parties. That <a href="https://physionet.org/news/post/gpt-responsible-use" target="_blank" rel="noopener">includes
+        pasting it into ChatGPT or sending it to an ordinary AI service</a>; the same page names cloud services that can be used.
+      </li>
+    </ul>
+  </section>
+
+  {problems.length > 0 && (
+    <section style="margin-bottom:3rem;">
+      <h2 class="sec-h">Open problems</h2>
+      {problems.map((p) => (
+        <>
+        <div class="card" id={p.id} style="margin-bottom:1rem; scroll-margin-top:2rem;">
+          <div style="display:flex; align-items:center; gap:0.6rem; margin-bottom:0.5rem;">
+            <span class="badge">{p.data.status === "open" ? "Open" : "Partly addressed"}</span>
+          </div>
+          <h3 class="card-title">{p.data.title ?? p.data.statement}</h3>
+          {p.data.title && <p class="lead" style="margin:0 0 0.75rem;">{p.data.statement}</p>}
+          <p style="margin:0 0 0.75rem;" set:html={cite(p.data.why_it_matters)} />
+          {p.data.candidate_approaches?.length > 0 && (
+            <>
+              <h4 class="label">
+                What has been tried
+              </h4>
+              <ul style="margin:0; padding-left:1.2rem; font-size:0.93rem;">
+                {p.data.candidate_approaches.map((c: string) => <li style="margin-bottom:0.25rem;" set:html={cite(c)} />)}
+              </ul>
+            </>
+          )}
+        </div>
+        <InPaths id={p.id} />
+        </>
+      ))}
+    </section>
+  )}
+
+  <section>
+    <h2 class="sec-h">Papers ({papers.length})</h2>
+    <p style="color:var(--text-muted); font-size:0.92rem; margin:0 0 1.25rem;">
+      Grouped by importance to the field, not by strength of clinical evidence.
+    </p>
+    {byTier.map(({ tier, papers: group }) => (
+      <div style="margin-bottom:1.75rem;">
+        <h3 class="sub-h">
+          {TIER_GROUP[tier]}
+        </h3>
+        <div style="display:flex; flex-direction:column; gap:0.75rem;">
+          {group.map((p) => (
+            <div style="border-left:2px solid var(--border); padding-left:1rem;">
+              <p style="margin:0 0 0.15rem;">
+                <a href={`/papers/${p.id}`} style="font-weight:500;">{p.data.short ?? p.label}</a>
+                <span style="color:var(--text-muted); font-size:0.85rem;"> · {p.date}</span>
+                {(p.data.lines ?? []).map((lid: string) => {
+                  const l = nodeById(lid);
+                  return l && isMedical(l) ? (
+                    <a href={`/lines/${lid}`} class="badge" style="margin-left:0.4rem;">{lineName(l)}</a>
+                  ) : null;
+                })}
+              </p>
+              <p style="margin:0; font-size:0.9rem; color:var(--text-muted);">
+                {brief(p.data.summary, 240)}
+              </p>
+            </div>
+          ))}
+        </div>
+      </div>
+    ))}
+  </section>
+</Base>

@@ -1,0 +1,136 @@
+---
+id: line-distillation
+title: Distillation for few-step sampling
+---
+
+## The question
+
+A diffusion model starts from noise and removes it in small steps. Each step runs the full network, and early models
+needed hundreds or thousands of steps. Better samplers cut this to tens of steps, as the [guidance and
+sampling](/lines/line-guidance-sampling) story explains. With ten steps or fewer, quality still dropped.
+
+This line asks a different question. If we already have a good slow model, can we train a second model to give
+similar images in one to eight steps? The slow model is the **teacher**, the fast one is the **student**, and the
+training is called [distillation](/concepts/few-step-distillation). The neighbour line, [natively few-step
+objectives](/lines/line-one-step-objectives), tries to do it without a teacher.
+
+## The first idea: copy the path
+
+At sampling time, a diffusion model can follow a fixed path from noise to image. The path is the solution of a
+differential equation (ODE), and more steps follow it more exactly.
+
+[Progressive distillation](/papers/progressive-distillation-2022) trains a student to do in one step what the teacher
+does in two. The student then becomes the next teacher, and the number of steps is halved again. On CIFAR-10 (images
+of 32x32 pixels), the student gets FID 3.00 with 4 steps, but 9.12 with one. (FID compares generated and real images,
+and lower is better.)
+
+[Consistency models](/papers/consistency-models-2023) avoid the repeated halving. The network learns to jump from
+any point on the path to its end, and all points on one path must give the same answer. With the same teacher on
+ImageNet 64x64, one step gives FID 6.20, against 15.39 for progressive distillation. The teacher gets 2.44 with 79
+network calls. This paper also trains a version without a teacher, which is where the neighbour line starts.
+
+## What changed, and why
+
+**Text-to-image.** Consistency models worked on pixels and had no text input. [LCM](/papers/lcm-2023) moved the idea
+into the compressed latent space of Stable Diffusion. It also removed a second cost. [Classifier-free
+guidance](/concepts/cfg), which makes images follow the prompt better, needs two network calls per step. [Earlier
+work](https://arxiv.org/abs/2210.03142) had given the guidance strength to the student as an input, so that one call is enough,
+but it needed two training stages. LCM does it in one. Two to four steps worked. One step was
+clearly worse: FID 35.36, against 11.10 with four steps (512x512).
+
+**Blur.** The authors of [ADD](/papers/add-2023) observed that earlier few-step methods often give blurry images.
+They added an adversarial loss: a second network, the discriminator, learns to tell real images from generated ones,
+and the student learns to fool it. A frozen teacher gives a second training signal. In their user study at 512x512,
+the four-step student was preferred to its teacher, SDXL with 50 steps, in most comparisons. Its images were
+slightly less varied.
+
+**Freedom from the path.** Copying the exact image that the teacher makes from each noise sample is hard. The
+authors of [DMD](/papers/dmd-2023) argue that it is also not necessary: the student's images only need to have the
+same distribution as the teacher's. Two diffusion models give the direction. One describes the target images and the
+other describes the student's current images, and the difference between them tells the student how to change.
+
+**Errors of the teacher.** DMD still needed many noise and image pairs made by the teacher, so that the student did
+not lose variety. [DMD2](/papers/dmd2-2024) removes the pairs, which are expensive for a large model, and adds an
+adversarial loss on real images. Now the student sees real data and can correct some mistakes of its teacher. On
+ImageNet 64x64, one step gives FID 1.28, against 1.36 for the best teacher result, with 511 calls. For the larger
+SDXL model, its authors still need four steps to match the teacher.
+
+**Memory and resolution.** ADD's discriminator works on pixels and at most at 518x518. [LADD](/papers/ladd-2024)
+uses the teacher's own internal features instead, so everything stays in the latent space.
+[SANA-Sprint](/papers/sana-sprint-2025) combines this loss with a consistency loss. In its two-step test, the
+consistency loss alone gives FID 8.93, the adversarial loss alone 12.20 with unstable training, and both together
+8.11.
+
+**A second look at the cause.** [Z-Image-Turbo](/papers/z-image-2025) uses a changed form of DMD to go from about
+100 network calls to 8. Its authors split the DMD signal into two parts. They say that the part from guidance does
+most of the work, and that matching distributions mainly keeps training stable.
+
+**Back to the path.** [Parallel decoding distillation](/papers/parallel-decoding-distill-2026) (PDD, July 2026)
+returns to copying the teacher. One network call predicts several small steps at once instead of one large step. It
+needs no adversarial loss and no extra network trained beside the student. Its authors claim the best results at
+four to eight calls.
+
+## Copy the path or match the distribution?
+
+Our reading: this choice explains most differences between the methods.
+
+| Aspect | Copy the path | Match the distribution |
+|---|---|---|
+| The student learns | Where each noise sample should end | Which images should be likely |
+| Examples | Progressive distillation, LCM, PDD | DMD, ADD, LADD |
+| Usual strength | Variety stays closer to the teacher | Sharp images in very few steps |
+| Usual problem | Weak at one step | Loss of variety, less stable training |
+
+PDD gives one direct comparison, on Qwen-Image, a model with 20 billion parameters. The students use four calls. The
+diversity score of the OneIG benchmark is 0.200 for the teacher, 0.174 and 0.192 for two versions of PDD, and 0.095
+for a public DMD2-based student. The DMD2 student wins on both human preference scores. These tests come from the PDD
+authors, who chose their checkpoints on some of the same benchmarks.
+
+The path also depends on the latent space. In the features of a [representation
+encoder](/lines/line-representation-latent), the teacher's paths curve much more than in the latent space of a normal
+image autoencoder (VAE). [Distilling RAE](/papers/distilling-rae-2026) therefore does not follow them. It uses a
+[drifting](/concepts/drifting) objective, which pulls generated samples toward real ones and pushes them away from
+each other. On ImageNet 256x256, one step gives FID 1.74. A cheap form of guidance at sampling time improves it to
+1.48. The teacher gets 1.13 with 50 guided steps.
+
+## How strong is the evidence?
+
+It is strong that four to eight steps can come close to a large teacher. Several groups show it on different models,
+some of them with human raters. "Close" does not mean equal in everything. Raters found the image quality of
+SD3-Turbo (LADD, four steps) equal to its 50-step teacher, but it followed prompts slightly less well.
+
+One step is less certain. On small 64x64 images, one-step DMD2 beats its teacher on FID. With SDXL, one step also gets
+a slightly better FID than the teacher (19.01 against 19.36), but the authors say that they need four steps to match
+the teacher's quality. So FID is not enough. Another test in the paper shows the same: a four-step SDXL student
+trained without distribution matching gets a better FID, but worse text alignment and visual quality.
+
+Scores for one model also change between papers. One-step SANA-Sprint 1.6B reports 0.76 on
+[GenEval](/concepts/detector-compositional-eval), a test of prompt following. A [later
+paper](https://arxiv.org/abs/2612.06311) measures 0.73 for the same model, also with one step.
+
+## Who disagrees
+
+The neighbour line says the second training stage should not be needed. Late-2026 text-to-image models trained from
+scratch reach 0.82 to 0.86 on GenEval in one step. In the later paper above, Qwen-Image-Lightning, a distilled version of the 20B
+Qwen-Image, also scores 0.86 in one step. On a second prompt test and on a score that predicts human preference, it beats the
+from-scratch models in the same table. But it is more than twenty times larger than they are, so the test does not
+show which training method is better. These scores also do not measure variety. The authors of a competing method,
+[TwinFlow](https://arxiv.org/abs/2512.05150), report in December 2025 that Qwen-Image-Lightning makes almost the same image
+from every noise sample.
+
+## Where it stands today
+
+Distillation is the usual way to make a large text-to-image model fast. Choose it when you already have a strong
+many-step model and can use four to eight steps. Our reading: prefer a path method when variety matters most, and
+test an adversarial or distribution method when sharp images in one to four steps matter most. Check variety and
+prompt following, not only FID. Consider the neighbour line when you have no teacher.
+
+## What is still open
+
+- **One step at large scale.** Can one step keep the prompt following and variety of a large teacher?
+- **Guidance.** DMD2 fixes the guidance strength during training, so users cannot change it later. LCM and
+  SANA-Sprint give it to the student as an input.
+- **Curved paths.** Is it better to make the paths [straighter](/problems#transport-path-straightness), or to ignore
+  them?
+- **Total cost.** Is a teacher plus a student better than [one training run](/problems#few-step-without-teacher) at
+  the same total cost?

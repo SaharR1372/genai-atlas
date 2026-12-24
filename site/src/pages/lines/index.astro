@@ -1,0 +1,79 @@
+---
+import Base from "../../layouts/Base.astro";
+import Status from "../../components/Status.astro";
+import { STATUS_HELP } from "../../lib/text";
+import { generalLines, medicalLines, papersInLine } from "../../lib/graph";
+
+const lines = generalLines();
+const nMedical = medicalLines().length;
+
+// encoder pretraining and generation spaces share one axis but answer different questions
+const isEncoder = (l: any) => l.sections?.[0] === "vfm";
+const groupOf = (l: any) => (l.data.primary_axis === "representation" && isEncoder(l) ? "encoder" : l.data.primary_axis);
+const byAxis = ["objective", "representation", "architecture", "inference", "conditioning", "training-signal", "encoder", "evaluation"]
+  .map((axis) => ({ axis, lines: lines.filter((l) => groupOf(l) === axis) }))
+  .filter((g) => g.lines.length > 0);
+
+const AXIS_NAME: Record<string, string> = {
+  representation: "Generation space", encoder: "Vision encoders", objective: "Objective", "training-signal": "Training signal", inference: "Sampling",
+  conditioning: "Conditioning & control", architecture: "Architecture", evaluation: "Evaluation",
+};
+const AXIS_LABEL: Record<string, string> = {
+  representation: "Where the model generates: pixels, a compressed latent, tokens or an encoder's features",
+  encoder: "How the pretrained image encoders behind many of these systems are trained",
+  objective: "What to train the model to predict",
+  "training-signal": "What shapes the model beyond the base objective",
+  inference: "What happens at sampling time",
+  conditioning: "How the condition reaches the generator",
+  architecture: "How the network is built and its parts arranged",
+  evaluation: "How progress is measured",
+};
+---
+<Base title="Research lines" description="The families of work in modern generative vision, each defined by one core design bet.">
+  <h1 style="font-size:1.9rem; margin:0 0 0.6rem;">Research lines</h1>
+  <p class="measure" style="color:var(--text-muted); margin-bottom:2.5rem;">
+    A line is a family of work sharing one core bet. Lines are grouped below by the design question
+    the bet answers. A paper can belong to more than one line. Lines under the same question are usually
+    alternatives; each line page names its competitors.
+  </p>
+  <dl class="card" style="margin:0 0 1.25rem; display:grid; grid-template-columns:max-content 1fr; gap:0.35rem 1rem; font-size:0.9rem;">
+    {Object.entries(STATUS_HELP).map(([k, v]) => (<><dt><Status status={k} /></dt><dd style="margin:0; color:var(--text-muted);">{v}</dd></>))}
+  </dl>
+  <p class="card section-border" style="--section-color: var(--section-medical); margin-bottom:2.5rem;">
+    Medical imaging is kept as a separate domain with its own {nMedical} lines, because its
+    constraints and its evidence bar are different. <a href="/medical">Go to medical imaging &rarr;</a>
+  </p>
+
+  {byAxis.map(({ axis, lines: group }) => (
+    <section style="margin-bottom:3rem;">
+      <h2 class="sec-h">
+        {AXIS_NAME[axis]}
+      </h2>
+      <p style="margin:0 0 1.25rem; font-family:var(--font-heading); font-size:1.2rem;">
+        {AXIS_LABEL[axis]}
+      </p>
+      <div style="display:flex; flex-direction:column; gap:1rem;">
+        {group.map((l) => {
+          const n = papersInLine(l.id).length;
+          const sectionKey = l.sections?.[0] ?? "generation";
+          return (
+            <a
+              class="card section-border"
+              style={`--section-color: var(--section-${sectionKey}); display:block;`}
+              href={`/lines/${l.id}`}
+            >
+              <div style="display:flex; align-items:baseline; gap:0.6rem; flex-wrap:wrap; margin-bottom:0.4rem;">
+                <h3 class="card-title">{l.data.name}</h3>
+                <Status status={l.data.status} />
+                <span style="font-size:0.8rem; color:var(--text-muted);">
+                  {n} paper{n === 1 ? "" : "s"}{l.data.since ? ` · since ${l.data.since}` : ""}
+                </span>
+              </div>
+              <p style="margin:0;">{l.data.one_line}</p>
+            </a>
+          );
+        })}
+      </div>
+    </section>
+  ))}
+</Base>

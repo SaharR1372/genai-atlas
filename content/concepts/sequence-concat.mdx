@@ -1,0 +1,36 @@
+---
+id: sequence-concat
+title: In-context sequence concatenation
+---
+
+## The idea
+
+To edit a photo or keep a subject, the generator has to see the reference image. The simplest way is to turn the reference into tokens and put them next to the tokens being generated. Attention then copies or changes what it needs. No separate conditioning network is required, because the model reads the reference in the same way as it reads its own image.
+
+## How it works
+
+The reference image goes through the same path as the image being generated: the same VAE encoder and the same patch embedding. In the notation of [OminiControl](/papers/ominicontrol-2024), the model then processes one sequence
+
+$$Z=[\,X;\; C_T;\; C_I\,],$$
+
+where $X$ are the noisy image tokens, $C_T$ the text tokens, $C_I$ the tokens of the reference (condition) image, and $[\,\cdot\,;\,\cdot\,]$ joins token lists. Ordinary [joint attention](/concepts/joint-attention) runs over $Z$, so every token can attend to every other. The model is trained to denoise $X$, while the reference stays clean.
+
+[Position indices](/concepts/position-encoding) tell the model how the two images relate:
+
+- **Aligned tasks.** For edge maps or depth maps, OminiControl gives each condition token the same position as the matching image token.
+- **Non-aligned tasks.** For subject-driven generation, it shifts the condition tokens to positions that do not overlap with the image.
+- **Editing and reference images.** [FLUX.1 Kontext](/papers/kontext-2025) gives all tokens of a reference image a constant offset on an extra position axis, like a virtual time step. This also extends to several reference images.
+
+## Where it shows up
+
+- [OmniGen](/papers/omnigen-2024) (2024-09) encodes input images with a VAE and places them in one sequence with the text, for editing, subject-driven generation and other tasks.
+- [OminiControl](/papers/ominicontrol-2024) (2024-11) is an early example for adding control to an existing DiT. It trains a small LoRA (low-rank weight updates), adding only about 0.1% parameters relative to the base model.
+- [ICEdit](/papers/icedit-2025) and [FLUX.1 Kontext](/papers/kontext-2025) (both 2025) apply the idea to instruction editing; see [the in-context editing line](/lines/line-in-context-editing). Kontext reports that joining the images along the channel dimension worked worse in initial experiments.
+- [BAGEL](/papers/bagel-2025) and [Qwen-Image](/papers/qwen-image-2025) also place the tokens of the input image in the sequence for editing.
+
+## Trade-offs and limits
+
+- **Training cost varies.** The mechanism adds no network, but the backbone must learn to use the new tokens. OminiControl trains 14.5M parameters on the 12B FLUX.1 model. ICEdit trains about 0.2B (1.8% of its 12B backbone). Kontext fine-tunes the pretrained model itself. [Adapter conditioning](/concepts/adapter-conditioning) instead adds a trained module next to the backbone.
+- **Longer sequences.** A reference image of the same size doubles the number of image tokens, and attention cost grows with the square of the total length. OminiControl names this as a limitation.
+- **One mechanism, many tasks.** The same design covers aligned control, subject reference, style and editing. Only the position indices and the training data change.
+- **No guarantee of preservation.** Nothing in the mechanism forces unedited regions to stay the same. The model has to learn this from data; see [edit-region preservation](/problems#edit-region-preservation).

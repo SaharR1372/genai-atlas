@@ -1,0 +1,41 @@
+---
+id: position-encoding
+title: Position encoding (RoPE and its 2D form)
+---
+
+## The idea
+
+[Attention](/concepts/transformer-and-vit) compares the contents of tokens. It does not know where a token sits. Without extra help, a transformer would treat a sentence and the same words in another order alike, or a picture and the same patches shuffled. Position encoding adds the missing information. The older way adds a vector to each token that says "I am number 7". A newer way, rotary position embedding (RoPE), turns the vectors that attention compares by an angle that depends on the position. The positions then enter a score only through the offset between the two tokens (how far apart they are, and in which direction), and not through where the pair sits.
+
+## How it works
+
+**Added vectors.** The first [transformer](https://arxiv.org/abs/1706.03762) (2017) adds a fixed vector made of sine and cosine waves of different lengths to each token. The [Vision Transformer](/papers/vision-transformer-vit-2020) (ViT) learns one vector for each patch position. It numbers the patches in one long row, and its authors saw no significant gain from vectors that know about rows and columns.
+
+**RoPE.** [Su et al.](https://arxiv.org/abs/2104.09864) (2021) change the queries and keys instead. Split a query or key of length $d$ into $d/2$ pairs of numbers. Each pair is a point in a plane. For a token at position $n$, rotate pair $i$ by the angle $n\,\theta_i$:
+
+$$R(n\theta_i)=\begin{pmatrix}\cos n\theta_i&-\sin n\theta_i\\ \sin n\theta_i&\cos n\theta_i\end{pmatrix},\qquad \theta_i=10000^{-2(i-1)/d},\quad i=1,\dots,d/2.$$
+
+The first pairs turn fast and the last ones turn slowly, like the hands of a clock. Now take the query $q$ of a token at position $m$ and the key $k$ of a token at position $n$. For each pair, the two rotations combine into one:
+
+$$\big(R(m\theta_i)\,q\big)^{\!\top}\big(R(n\theta_i)\,k\big)=q^\top R\big((n-m)\,\theta_i\big)\,k .$$
+
+Only the difference $n-m$ is left. The values are not rotated, and nothing new has to be learned.
+
+**The 2D form.** An image patch has a column $p^x$ and a row $p^y$. The common solution, called axial, splits the pairs into two halves. One half is rotated by $p^x\theta_i$ and the other by $p^y\theta_i$. The positions then enter the score only through the horizontal and the vertical offset between two patches.
+
+**More axes.** The same trick works for any list of coordinates. A video adds time. Several images in one sequence need a coordinate that says which image a token belongs to. Text has no row or column, so each model must also decide where to place the words.
+
+## Where it shows up
+
+- **Language models that see.** [Qwen2-VL](/papers/qwen2vl-2024) splits RoPE into time, height and width (M-RoPE). For text, the three numbers are equal, which gives ordinary RoPE.
+- **Image generators.** [LlamaGen](/papers/llamagen-2024) uses 2D RoPE in each layer. [Qwen-Image](/papers/qwen-image-2025) places the text on the diagonal of the image grid (MSRoPE), so that text tokens are not confused with a row of image tokens.
+- **Reference images.** [FLUX.1 Kontext](/papers/kontext-2025) gives each token three coordinates $(t,h,w)$. The new image has $t=0$, and reference image number $i$ has $t=i$. [OmniGen2](/papers/omnigen2-2025) has a similar scheme. [OminiControl](/papers/ominicontrol-2024) shifts the positions of a reference subject so that they do not overlap with the new image. See [sequence concatenation](/concepts/sequence-concat).
+- **Different patch sizes.** [HyperDiT](/papers/hyperdit-2026) places patches of two sizes on one coordinate grid.
+
+## Trade-offs and limits
+
+- **New image sizes.** Learned vectors fit one grid, and ViT must interpolate them for another. RoPE can be computed for any position. In a [test on ImageNet classification](https://arxiv.org/abs/2403.13298) (2024), ViT-S models trained at 224x224 were run at 512x512. Learned vectors gave 75.4% accuracy, axial 2D RoPE 76.1%, and a variant that mixes the two axes 79.1%.
+- **Axial RoPE treats the axes separately.** The authors of that test argue that it cannot express diagonal directions. Their variant gives each pair a learned mix of both axes.
+- **The split matters.** The [Qwen3-VL](/papers/qwen3vl-2025) authors say that giving each axis its own block of pairs leaves the axes with unequal ranges of rotation speeds, which hurts the understanding of long videos. They spread the axes evenly over the pairs.
+- **The gain is not uniform.** In Qwen2-VL's own comparison with ordinary RoPE, M-RoPE helps on the three video benchmarks. On images it is better on some benchmarks and equal or slightly worse on others.
+- **The layout is a design choice.** For subject-driven generation, OminiControl reports faster convergence and better results when the reference does not share positions with the new image. For edge maps, sharing positions works well.

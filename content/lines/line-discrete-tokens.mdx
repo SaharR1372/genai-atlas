@@ -1,0 +1,94 @@
+---
+id: line-discrete-tokens
+title: Discrete-token generation
+---
+
+## The question
+
+Language models generate text by predicting one token after another from a fixed vocabulary. This line asks
+whether images can be generated in the same way. If they can, image generation can reuse the models, the training
+methods and the software built for text.
+
+## The first idea
+
+An image has no natural vocabulary, so one must be learned. [VQ-VAE](/papers/vq-vae-2017) does this with an
+autoencoder. It replaces each encoder output with the nearest entry in a learned table, called a codebook. This
+step is called quantization. An image becomes a grid of integers, and a second model learns to generate the grid.
+
+[VQGAN](/papers/vqgan-2020) made the recipe practical. The cost of attention grows with the square of the
+sequence length, so the grid must be small. VQGAN adds a perceptual loss and an adversarial loss, which keep
+images sharp under stronger compression. A transformer then predicts the tokens row by row.
+
+[DALL-E](/papers/zero-shot-text-to-image-2021) and [Parti](/papers/parti-2022) scaled this to text-to-image.
+Parti grew to 20B parameters and reported a zero-shot FID of 7.23 on MS-COCO, next to 7.27 for the diffusion model
+Imagen. (FID compares generated and real images, and lower is better.) Parti chose the best of 16 samples for each
+prompt, so this is not a fully matched comparison.
+
+## Problem one: the order
+
+Row by row is slow, because each token needs its own step. It also fits images badly: a pixel depends on its
+neighbors on all sides, not only on those before it. Two answers appeared.
+
+[MaskGIT](/papers/maskgit-2022) hides random tokens in training and learns to fill them in. To generate, it starts
+with everything hidden, predicts all tokens at once, keeps the most confident ones and repeats.
+[Muse](/papers/muse-2023) brought this to text-to-image. [VAR](/papers/var-2024) keeps prediction in sequence, but
+changes the unit. It predicts a whole small token map first, then larger and larger maps.
+
+| Order | Example | Steps for a 256x256 image | FID on ImageNet 256 |
+|---|---|---|---|
+| Row by row | VQGAN, retrained by the MaskGIT authors | 256 | 18.65 |
+| Fill in masked tokens | MaskGIT | 8 | 6.18 |
+| Small map to large map | VAR (2.0B) | 10 | 1.92 |
+
+The first two rows are a fair pair: same tokenizer, same size (227M), no guidance. VAR is much larger and uses
+guidance and its own tokenizer, so its FID cannot be compared directly with the others.
+
+[LlamaGen](/papers/llamagen-2024) disagrees that the order is the main problem. It keeps the simple row-by-row
+order in a plain Llama-style model and improves the tokenizer instead. With 3.1B parameters and guidance it
+reaches FID 2.18, against 2.27 for the diffusion transformer DiT-XL/2 (675M). It generates at 384x384 and
+resizes to 256x256 for this score.
+
+## Problem two: the vocabulary
+
+Quantization throws information away. A larger codebook should keep more, but it makes prediction harder.
+[MAGVIT-v2](/papers/magvit-v2-2023) showed this clearly. With ordinary quantization, a larger vocabulary improved
+reconstruction, while generation first improved and then got worse. Its fix, [lookup-free
+quantization](/concepts/lookup-free-quantization), removes the table and builds each token from simple yes-or-no
+values. Then both kept improving in its tests, and it uses a vocabulary of about 262,000 tokens.
+
+The conflict returned when tokenizers grew. [GigaTok](/papers/gigatok-2025) found that a larger tokenizer
+reconstructs better but gives tokens that are harder to predict. Aligning the tokenizer with a frozen vision
+encoder (DINOv2) reduced the problem.
+
+The layout of the tokens can change too. [TiTok](/papers/titok-2024) drops the 2D grid and codes a 256x256 image as a
+short sequence of as few as 32 tokens. GigaTok also uses such 1D tokenizers, because they scaled better than 2D ones
+in its tests.
+
+[Masked Bit Modeling](/papers/masked-bit-2026) (BAR) offers a different diagnosis. It argues that discrete tokens
+were weaker mainly because they were given fewer bits. A normal output layer cannot handle billions of possible
+tokens, so BAR predicts each token bit by bit. Its largest model (1.1B) reaches FID 0.99 on ImageNet 256 with
+guidance. Even so, more bits are not always better. In its ablation, going from 16 to 64 bits improves
+reconstruction FID from 1.02 to 0.50, but generation FID gets worse, from 1.19 to 1.67.
+
+## Who disagrees
+
+The strongest objection comes from [MAR](/papers/mar-2024): predicting tokens in sequence does not require
+discrete tokens. It tested both kinds with the same architecture, size and training length on ImageNet 256. For
+masked prediction with guidance, continuous tokens gave FID 1.98 and discrete ones 3.69. For the row-by-row order
+the gap was small, 4.69 against 4.92. This started the [continuous-token line](/lines/line-continuous-tokens).
+BAR's reply is that such gaps come from the number of bits, not from discreteness itself.
+
+There is also a question about understanding. Discrete tokens let one model read and write text and images, as in
+[Chameleon](/papers/chameleon-2024) and [Emu3](/papers/emu3-2024). But Chameleon's authors say that their
+tokenizer reconstructs images with much text badly, which limits reading tasks. [Show-o](/papers/show-o-2024)
+understands images better with continuous CLIP features (1232.9 against 1097.2 on the MME benchmark). This is not
+only about discreteness. With one and the same tokenizer, and after joint pretraining, its discrete and continuous
+versions score almost the same (948.4 and 947.8 in a smaller test). What the encoder learned seems to matter more.
+
+## What is still open
+
+- **How many bits are enough?** The best size for reconstruction is still not the best size for generation. This is
+  the [reconstruction and generation trade-off](/problems#reconstruction-generation-dilemma).
+- **Does the ImageNet result carry over?** BAR and GigaTok were tested on class labels, not on free text.
+- **Is one vocabulary worth its cost?** The [unified-model line](/lines/line-unified-models) compares designs that
+  share everything with designs that keep images and text more separate.

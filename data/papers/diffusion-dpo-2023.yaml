@@ -1,0 +1,130 @@
+id: diffusion-dpo-2023
+type: paper
+title: Diffusion Model Alignment Using Direct Preference Optimization
+short: Diffusion-DPO
+arxiv: '2311.12908'
+date: 2023-11
+venue:
+  name: CVPR
+  status: conference
+  year: 2024
+orgs:
+- Salesforce Research
+- Stanford University
+authors:
+- Bram Wallace
+- Meihua Dang
+- Rafael Rafailov
+- Linqi Zhou
+- Aaron Lou
+- Senthil Purushwalkam
+- Stefano Ermon
+- Caiming Xiong
+- Shafiq Joty
+- Nikhil Naik
+tier: core
+sections:
+- generation
+axes:
+  training-signal:
+  - direct-preference-optimization
+  evaluation:
+  - preference-reward-score
+lines:
+- line-rl-alignment
+links:
+  code: https://github.com/SalesforceAIResearch/DiffusionDPO
+  weights: https://github.com/SalesforceAIResearch/DiffusionDPO#model-checkpoints
+  project: null
+  pdf: https://arxiv.org/pdf/2311.12908
+status:
+  code: released
+  weights: released
+  verified: true
+  verified_on: '2026-12-16'
+  added_on: '2026-12-14'
+  verified_by: 'audit 2026-12-16: sonnet revised from full text, haiku re-checked'
+summary: Diffusion-DPO fine-tunes text-to-image models directly on pairs of images that people ranked,
+  with no separate reward model or reinforcement learning. It adapts Direct Preference Optimization (DPO),
+  known from language models. Applied to SDXL, people preferred its images over the original 70% of the
+  time on PartiPrompts, and over the larger base-plus-refiner pipeline 69% of the time.
+explanation: null
+explained:
+  before: Text-to-image diffusion models were typically trained in one stage on web-scale text-image pairs,
+    sometimes followed by fine-tuning on a curated high-quality dataset or on images an aesthetics classifier
+    scored highly. Methods that did use reward signals had limits. RL approaches such as DPOK and DDPO
+    worked on limited prompt sets, and their efficacy fell as the vocabulary grew. Reward-backpropagation
+    methods such as DRaFT and AlignProp (gradients of a reward pushed back through the sampler) lacked
+    stability and suffered mode collapse with overtraining. The paper's supplement cites DRaFT as reporting
+    that it could not improve image-text alignment using CLIP as the reward.
+  problem: 'LLMs get a second alignment stage using human comparison data. For text-to-image diffusion,
+    the paper says none of the recent reward-based methods (DRaFT, AlignProp, DPOK, DDPO) had demonstrated
+    stable generalization to a fully open-vocabulary setting across an array of feedback. The paper presents
+    learning from human preference pairs in that setting as its contribution. Vanilla DPO from language
+    models could not be applied directly, because the diffusion model''s likelihood of an output is intractable:
+    it requires marginalizing over all diffusion paths that lead to it.'
+  idea: Define the preference reward over the whole denoising path and derive a simple bound that can
+    be trained, replacing the reverse process, which cannot be computed, with the forward noising process.
+    The resulting loss makes the model improve at denoising the preferred image more than the rejected
+    one, relative to a frozen copy of itself.
+  method: The loss compares noise-prediction errors of the trained model and a frozen reference model
+    on the noised winning and losing images at a shared random timestep. The forward noising process q
+    stands in for the intractable reverse process. For each image, take the trained model's error minus
+    the reference model's error. The loss is the negative log-sigmoid of minus beta times (this difference
+    for the winner minus the same difference for the loser). Minimizing the loss lowers the trained model's
+    error on preferred images, relative to the reference, more than on rejected ones. The paper factors
+    the constant T into beta. The authors fine-tune Stable Diffusion 1.5 (SD1.5) and the SDXL-1.0 base
+    model. Pick-a-Pic v2 has 851,293 pairs after dropping about 12% ties, covering 58,960 unique prompts.
+    Training used an effective batch of 2048 pairs on 16 A100 GPUs. For the human-preference runs they
+    use beta 2000 for SD1.5 and 5000 for SDXL, with the learning rate scaled inversely with beta. The
+    supplement also derives the same objective as an off-policy multi-step RL method and as a noise-aware
+    preference model. A variant, which the paper describes as learning from AI feedback, ranks generated
+    pairs with pretrained scoring networks instead of human labels. These are PickScore and HPSv2 (both
+    learned human-preference scorers), CLIP, and an aesthetics predictor. It is run on SD1.5 only.
+  evidence: 'In human evaluation (five raters per comparison), the tuned SDXL (DPO-SDXL, 3.5B parameters)
+    was preferred over SDXL base 70.0% of the time on PartiPrompts and 64.7% on HPSv2 prompts. It also
+    beat the SDXL base plus refiner pipeline (6.6B parameters) 69% and 64% of the time. In image editing,
+    raters preferred it in 65% of comparisons against 24% for SDXL.
+
+
+    Using an automatic preference scorer (PickScore) to label pairs instead of the human labels raised
+    SD1.5''s win rate from 59.8% to 63.3%. Tuning on an aesthetics score raised aesthetics but hurt prompt
+    alignment.
+
+
+    The trained model also predicts human preferences: it agreed with validation labels 72.0% of the time,
+    against 64.2% for PickScore. To match a single DPO sample by drawing many images from the untuned
+    model and keeping the best by PickScore needs about 10 times more compute on average. Plain supervised
+    fine-tuning made SDXL worse.'
+  limitations: 'The paper says Diffusion-DPO is an offline algorithm and expects online learning methods
+    to drive future performance. Preferences are not universal: the learned preference leans toward energetic,
+    dramatic imagery, and tuning to individuals or groups is left to future work. The method can learn
+    and propagate the biases of labelers, on top of biases in the pretrained model, so a diverse and representative
+    labeler pool is essential. The paper names harmful, hateful, fake or sexually explicit generations
+    as risks. Pick-a-Pic includes overtly sexual prompts, even innocuous prompts may give suggestive images,
+    and generated images will not always match the prompt. The authors will not release the model until
+    extra safety filtering is added. Training only on the Dreamlike subset (15% of Pick-a-Pic) gave only
+    a small gain, perhaps because the subset is small. The AI-feedback variant was tested only on SD1.5,
+    and aesthetics-only feedback improved aesthetics at the expense of CLIP-measured text-image alignment.'
+  why_it_matters: 'This is the basic recipe for preference alignment of diffusion models: an offline loss
+    over preferred and rejected images, with the reward defined implicitly against a frozen reference.
+    The frozen reference and the weight beta limit how far the model drifts, a control that the paper
+    says reward-maximization methods lack. Later work that changes the labels, the loss or the reinforcement
+    learning can be compared with its SDXL setup (beta 5000, batches of 2048 pairs).'
+  depth: full-text
+abstract: Large language models (LLMs) are fine-tuned using human comparison data with Reinforcement Learning
+  from Human Feedback (RLHF) methods to make them better aligned with users' preferences. In contrast
+  to LLMs, human preference learning has not been widely explored in text-to-image diffusion models; the
+  best existing approach is to fine-tune a pretrained model using carefully curated high quality images
+  and captions to improve visual appeal and text alignment. We propose Diffusion-DPO, a method to align
+  diffusion models to human preferences by directly optimizing on human comparison data. Diffusion-DPO
+  is adapted from the recently developed Direct Preference Optimization (DPO), a simpler alternative to
+  RLHF which directly optimizes a policy that best satisfies human preferences under a classification
+  objective. We re-formulate DPO to account for a diffusion model notion of likelihood, utilizing the
+  evidence lower bound to derive a differentiable objective. Using the Pick-a-Pic dataset of 851K crowdsourced
+  pairwise preferences, we fine-tune the base model of the state-of-the-art Stable Diffusion XL (SDXL)-1.0
+  model with Diffusion-DPO. Our fine-tuned base model significantly outperforms both base SDXL-1.0 and
+  the larger SDXL-1.0 model consisting of an additional refinement model in human evaluation, improving
+  visual appeal and prompt alignment. We also develop a variant that uses AI feedback and has comparable
+  performance to training on human preferences, opening the door for scaling of diffusion model alignment
+  methods.

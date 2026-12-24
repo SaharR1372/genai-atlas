@@ -1,0 +1,33 @@
+---
+id: preference-reward-score
+title: Learned human-preference scores (ImageReward, PickScore, HPS)
+---
+
+## The idea
+
+What people want from a text-to-image model mixes prompt-following, realism and taste. No formula captures that, but people can easily say which of two images for the same prompt they prefer. Collect many such choices, train a model to predict them, and the model becomes an automatic judge. It outputs one number per image, so it can rank whole models, pick the best of several samples, or serve as a reward during training.
+
+## How it works
+
+The three scores in common use differ mainly in their data and backbone.
+
+**[ImageReward](/papers/imagereward-refl-2023)** is trained on 136,892 compared image pairs over 8,878 prompts, annotated with the help of a professional annotation company. It uses BLIP as the backbone, combines image and text features with cross-attention, and maps them to a scalar $f_\theta(T,x)$ for prompt $T$ and image $x$ with an MLP. For each annotated pair in which $x_i$ was preferred over $x_j$, training minimizes
+
+$$\mathcal L(\theta)=-\,\mathbb E_{(T,x_i,x_j)}\Big[\log\sigma\big(f_\theta(T,x_i)-f_\theta(T,x_j)\big)\Big],$$
+
+where $\sigma$ is the logistic function, so the preferred image is pushed to score higher.
+
+**PickScore** ([Kirstain et al., 2023](https://arxiv.org/abs/2305.01569)) fine-tunes CLIP-H on Pick-a-Pic, preferences collected from real users of a text-to-image web app, with an objective modeled on InstructGPT's reward model. The authors report 70.5% accuracy at predicting a user's choice, against 68.0% for human annotators and 60.8% for zero-shot CLIP-H.
+
+**[HPS v2](https://arxiv.org/abs/2306.09341)** (2023) fine-tunes CLIP on HPD v2, 798,090 human choices over 433,760 image pairs.
+
+## Where it shows up
+
+ImageReward's paper used its own score as a training loss (ReFL), backpropagating through a late denoising step. Since then, preference scores have served as both rewards and benchmarks in [the RL-alignment line](/lines/line-rl-alignment). [DDPO](/papers/ddpo-2023), [Flow-GRPO](/papers/flow-grpo-2025) and [DiffusionNFT](/papers/diffusionnft-2025) use them as rewards in [online RL](/concepts/online-rl). [Diffusion-DPO](/papers/diffusion-dpo-2023) is different: it trains offline on a fixed set of preference pairs instead of running RL against a reward model (see [direct preference optimization](/concepts/direct-preference-optimization)). Its AI-feedback variant uses PickScore, HPSv2 and other scorers to rank the pairs instead of human labels. [HiDream-I1](/papers/hidream-2025) reports HPSv2.1 next to GenEval and DPG-Bench. Flow-GRPO's PickScore task raises PickScore from 21.72 to 23.31 on SD3.5-Medium, with a KL penalty to the original model.
+
+## Trade-offs and limits
+
+- **Reward hacking.** A score used for training can be gamed. Flow-GRPO reports that without the KL penalty the reward on the PickScore task stays similar while visual diversity collapses. It adds that the lack of a quality drop there is likely due to overlap between PickScore and the metrics used to check quality.
+- **Circular evaluation.** A model trained on a preference score and then evaluated on the same or a closely related score has partly been graded by its own training signal. Read gains on held-out judges and human studies instead.
+- **One number for several things.** [GenEval](/papers/geneval-2023)'s authors note that preference models fold aesthetics, realism and alignment into one value, so a higher score does not say which property improved. Detector checks ([GenEval-style](/concepts/detector-compositional-eval)) and [question-answering scores](/concepts/vqa-alignment-score) isolate alignment.
+- **Whose preferences.** Each score reflects its annotators and prompts: annotators recruited through a professional annotation company for ImageReward, web-app users for PickScore. The PickScore authors recommend their own prompts over MS-COCO captions for evaluation.

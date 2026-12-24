@@ -1,0 +1,43 @@
+---
+id: mask-based-editing
+title: Mask-based editing and inpainting
+---
+
+## The idea
+
+Often you want to change one part of a picture and keep the rest: remove a sign, replace a hat, repair a scratch. A mask says where. It is a black-and-white image of the same size as the picture, and it marks the region to change. The model fills that region with new content, and the content must fit the surroundings. This is called inpainting. When a prompt describes the new content, it is text-guided editing with a mask. When the region lies outside the old border, so that the picture grows, it is called outpainting.
+
+## How it works
+
+Let $x_0$ be the original image and $m$ the mask, with $m=1$ in the region to change and $m=0$ elsewhere. There are two main ways to use it, and a third for models that work on tokens.
+
+**1. Paste the known region back at every step.** This needs no training. A normal [diffusion model](/concepts/diffusion-objective) makes one denoising step for the whole image. Then the part outside the mask is replaced by the original image, with noise added to the same level:
+
+$$x_{t-1}=m\odot x^{\text{new}}_{t-1}+(1-m)\odot x^{\text{known}}_{t-1}.$$
+
+Here $x^{\text{new}}_{t-1}$ comes from the model, $x^{\text{known}}_{t-1}$ is the noised original, and $\odot$ multiplies pixel by pixel. [Blended Diffusion](https://arxiv.org/abs/2111.14818) (2021) does this with a text prompt. It uses [CLIP](/concepts/contrastive-pretraining), a model that scores how well an image fits a text, to steer the result. (The formula follows its convention for $m$.)
+
+Pasting alone can fail. [RePaint](https://arxiv.org/abs/2201.09865) (2022) observed that the new region then matches the texture around it but is often wrong in meaning. Its remedy is to go back and forth: add noise to the blended image, denoise it again, and repeat, so that the two parts can adapt to each other.
+
+**2. Train the model to see the mask.** During training, random regions of the images are erased. The model receives the remaining image and the mask as extra input channels, next to the noisy image. [GLIDE](/papers/glide-2021) (2021) fine-tuned its text-to-image model this way, with four new input channels whose weights start at zero: three for the remaining image and one for the mask. Its authors say that this is similar to [Palette](https://arxiv.org/abs/2111.05826) (2021), an earlier diffusion model that was trained for inpainting, without text. Their reason is that pasting shows the model only a noisy version of the surroundings. In their early experiments this sometimes left visible errors at the edges. FLUX.1 Fill also joins the image, the mask and the noisy [latent](/concepts/vae-latent) along the channels, as the [ACE++](/papers/acepp-2025) paper describes.
+
+**3. Hide only some tokens.** A [masked token model](/concepts/masked-token-prediction) is trained to fill in hidden image tokens. For inpainting, [MaskGIT](/papers/maskgit-2022) hides the tokens inside the region and keeps the others. The model needs no special training for this task.
+
+## Where it shows up
+
+- [Sohl-Dickstein et al.](/papers/diffusion-probabilistic-models-2015) (2015) already filled in part of an image with a diffusion model.
+- [SDEdit](/papers/sdedit-2021) (2021) has a version with a mask, which keeps the pixels outside the region intact.
+- [Latent diffusion](/papers/ldm-2022) trained an inpainting model. On the Places dataset its best version reports [FID](/concepts/fid) 1.50 over all samples (lower is better), against 2.23 for LaMa, a specialized inpainting model.
+- [KV-Edit](/papers/kv-edit-2025) (2025) uses no training. It stores the [attention](/concepts/transformer-and-vit) keys and values of the background tokens and generates only the tokens inside the mask.
+- [ICEdit](/papers/icedit-2025) (2025) turns an inpainting model into an editor that follows instructions. The source image fills the left half of the canvas, and the masked right half becomes the edited image.
+- [MedEdit](/papers/mededit-2024) adds stroke lesions to brain scans with inpainting in the style of RePaint.
+
+## Trade-offs and limits
+
+- **Seams.** Methods that only paste the background can give results that do not fit together, because the base model knows little about the border of the mask. The [BrushNet](https://arxiv.org/abs/2403.06976) authors (2024) make this point. Their own method trains a separate branch that reads the masked image.
+- **Many steps cost time.** RePaint's authors say that running the diffusion process for each image is significantly slower than GAN-based and autoregressive methods.
+- **A latent model can still change the background.** The [VAE](/concepts/vae-latent) does not rebuild an image exactly, so the kept region also changes a little. On PIE-Bench, KV-Edit reports a background [PSNR](/concepts/reconstruction-metrics) of 35.87 dB for its own method and 32.53 dB for FLUX Fill. Encoding and decoding the image with no edit gives 37.65 dB.
+- **Thin masks are hard in a latent space.** The latent grid is coarser than the image. [Blended Latent Diffusion](https://arxiv.org/abs/2206.02779) (2022) starts with a wider mask and shrinks it during sampling.
+- **The mask is also a limit.** Our reading: an edit can have effects outside its region, such as a shadow, and a tight mask forbids them. MedEdit widens the lesion mask on purpose, so that nearby tissue can change too.
+
+[Instruction-based editing](/concepts/instruction-based-editing) needs no mask, but then nothing forces the rest of the image to stay the same. See [edit-region preservation](/problems#edit-region-preservation).

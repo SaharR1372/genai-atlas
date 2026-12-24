@@ -1,0 +1,36 @@
+---
+id: subject-personalization
+title: Subject personalization
+---
+
+## The idea
+
+A pretrained text-to-image model knows what dogs look like, but not your dog. Subject personalization teaches it one specific subject from a handful of photos (the papers use 3-5), so that a prompt like "your dog on the beach" produces that particular animal in a new scene. There are two basic ways to do it. You can leave the model alone and learn a new word whose embedding stands for the subject. Or you can fine-tune the model itself so it binds the subject to a rare identifier. A third family avoids per-subject training altogether by reading the reference photo with an encoder.
+
+## How it works
+
+[Textual Inversion](/papers/textual-inversion-2022) keeps the whole latent diffusion model frozen and optimizes a single new embedding $v_*$ for a placeholder word $S_*$. The objective is the usual latent diffusion loss, minimized over $v_*$ only:
+
+$$v_*=\arg\min_{v}\ \mathbb{E}_{z\sim\mathcal{E}(x),\,y,\,\epsilon\sim\mathcal{N}(0,1),\,t}\Big[\big\|\epsilon-\epsilon_\theta\big(z_t,t,c_\theta(y)\big)\big\|_2^2\Big],$$
+
+where $\mathcal{E}$ is the autoencoder encoder, $z_t$ the noised latent, $c_\theta$ the text encoder and $y$ a neutral prompt such as "A photo of $S_*$". Both $c_\theta$ and $\epsilon_\theta$ are fixed, so the learned word can be dropped into any prompt.
+
+[DreamBooth](/papers/dreambooth-2022) instead fine-tunes the model, with all layers in the paper's best-fidelity setting. Training images are captioned "a [identifier] [class noun]", for example "a [V] dog", where the identifier is a rare token so it carries little prior meaning. Fine-tuning on a few images invites language drift (the model forgetting how to generate other members of the class) and loss of diversity, so DreamBooth adds a class-specific prior preservation loss: the frozen model first generates its own samples $x_{\text{pr}}$ from "a [class noun]", and training also reconstructs them:
+
+$$\mathbb{E}\Big[w_t\big\|\hat x_\theta(\alpha_t x+\sigma_t\epsilon,c)-x\big\|^2+\lambda\,w_{t'}\big\|\hat x_\theta(\alpha_{t'}x_{\text{pr}}+\sigma_{t'}\epsilon',c_{\text{pr}})-x_{\text{pr}}\big\|^2\Big].$$
+
+The first term fits the subject images $x$ with their identifier prompt $c$. The second term, weighted by $\lambda$, anchors the class prior. The paper reports about 1000 iterations with $\lambda=1$ for both Imagen and Stable Diffusion (learning rates $10^{-5}$ and $5\times10^{-6}$ respectively).
+
+Both methods need an optimization run per subject. [InstantID](/papers/instantid-2024) and [PuLID](/papers/pulid-2024) are tuning-free for faces: a one-time training on many identities yields an adapter that takes one reference photo at inference. See [identity-preserving face conditioning](/concepts/identity-preserving-conditioning) and [adapter-based conditioning](/lines/line-adapter-conditioning).
+
+## Where it shows up
+
+Textual Inversion and DreamBooth (both August 2022) start [the personalization line](/lines/line-personalization), building on [cross-attention conditioning](/concepts/cross-attention), the path by which the prompt's embeddings reach the image. InstantID and PuLID (2024) are its tuning-free direction for faces. Textual Inversion says it introduces the task of personalized text-to-image generation. DreamBooth frames its work as subject-driven generation, says it is, to the authors' knowledge, the first technique for that task, and names Textual Inversion as concurrent work.
+
+## Trade-offs and limits
+
+- **One embedding holds little.** Textual Inversion changes no weights, so it is limited to what the frozen model can already express. The paper also reports trouble with two learned concepts in one image, such as placing them side by side.
+- **Fine-tuning is stronger but costs more.** DreamBooth keeps the subject better, but needs a training run and a changed model for each subject. The paper lists its failures: the requested scene is missing, subject and scene mix, or the model repeats the training photos.
+- **Storage.** [LoRA](/concepts/lora) freezes the pretrained weights and trains only a small update. Each subject then costs a small file, not a full model copy.
+- **Methods without tuning.** They remove the cost per subject, but InstantID and PuLID work only for faces. They must also avoid disturbing the base model, which is the problem that PuLID's alignment loss targets.
+- **No single ranking.** Comparisons depend on the base model, the dataset and the metric.

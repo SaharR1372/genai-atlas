@@ -1,0 +1,29 @@
+---
+id: vlm-text-encoder
+title: Vision-language model as text encoder
+---
+
+## The idea
+
+[CLIP's text encoder](/concepts/clip-text-encoder) and [T5](/concepts/t5-text-encoder) only read text. A vision-language model (VLM) can also look at images, so the same encoder can read a prompt and, for editing, the source picture. Its output embeddings become the generator's condition. This choice is about where the condition comes from. How it enters the generator, for example through [joint attention](/concepts/joint-attention), is a separate choice.
+
+## How it works
+
+The prompt, with a source image if there is one, goes through the VLM in a single forward pass. The generator does not use the text the VLM would write. It uses the hidden states, the vectors inside the network at each token position. A small trained module usually maps them to the generator's input size. Three systems show the main variants:
+
+- **[Step1X-Edit](/papers/step1x-edit-2025)** sends the reference image and the edit instruction through a Qwen-VL model. It drops the embeddings of the fixed prefix, passes the rest through a small connector, and gives them to a diffusion transformer. The average of the embeddings also serves as one global guidance vector.
+- **[OmniGen2](/papers/omnigen2-2025)** uses the last-layer hidden states of a VLM that is frozen for most of the training. It keeps only the states at text positions, because fine image detail comes from a separate VAE.
+- **[Qwen-Image](/papers/qwen-image-2025)** uses the last-layer hidden states of a frozen Qwen2.5-VL. For editing, the source image enters twice: through the VLM for its meaning, and through the VAE for its exact appearance.
+
+The two image paths have different jobs. The VLM helps the generator understand what to change. The VAE tokens, often added by [sequence concatenation](/concepts/sequence-concat), help it keep the rest.
+
+## Where it shows up
+
+Step1X-Edit used a Qwen-VL model this way for editing a few months before Qwen-Image; see [the unified editing line](/lines/line-editing-unified). Qwen-Image uses it for both text-to-image generation and editing. Its authors chose Qwen2.5-VL over a language-only model such as Qwen3 because its language and visual spaces are already aligned. [FLUX.2](https://bfl.ai/blog/flux-2) follows the same pattern: Black Forest Labs says it couples the Mistral-3 24B vision-language model with a rectified flow transformer.
+
+## Trade-offs and limits
+
+- **Size.** The encoder can be very large, as the 24B model in FLUX.2 shows. The prompt has to be encoded only once per image and not at every denoising step, but the weights still need memory.
+- **The benefit is hard to isolate.** Systems with a VLM encoder also change the data, the backbone and the training. Qwen-Image, for example, credits its text rendering mainly to its data pipeline and to a curriculum that goes from simple to complex text.
+- **Inherited errors.** If the VLM misreads the prompt or the source image, the generator receives a wrong condition.
+- **All hidden states or a few queries.** The systems above pass a sequence whose length depends on the prompt. A [query bridge](/concepts/query-bridge) passes a fixed number of tokens instead. OmniGen2's authors argue that such a fixed set can become an information bottleneck, while the MetaQueries paper reports no such loss in its own ablation.

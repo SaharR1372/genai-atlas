@@ -1,0 +1,142 @@
+---
+id: line-one-step-objectives
+title: Natively few-step objectives
+---
+
+## The question
+
+A diffusion or [flow matching](/concepts/flow-matching) model makes an image in many small steps. The usual way to
+make it fast is [distillation](/lines/line-distillation): train the slow model first, then train a fast student to
+imitate it. That needs two training stages, and the student often inherits the limits of its teacher.
+
+This line asks if the slow model is needed at all. Can we change the training objective so that one training run
+gives a model that works in one or a few steps?
+
+## Why one big step fails
+
+A flow model learns a velocity: the direction from noise to image at each moment. At pure noise, many different
+images are still possible, so the best answer is their average direction. One big step in that direction lands near
+the average of the dataset, which is a blurry image. The [Shortcut](/papers/shortcut-2024) paper points out that
+this happens even when the model is trained perfectly. So more training does not help. The objective itself must
+change.
+
+## The first idea: all points on a path agree
+
+[Consistency models](/papers/consistency-models-2023) learn to jump from any point on a path to its end. Two points
+on the same path must give the same image. A teacher can supply the neighbouring points, but the paper shows that
+training also works without one.
+
+At first the teacher helped a lot. On ImageNet 64x64 with one step, FID was 6.20 with a teacher and 13.0 without. (FID
+compares generated and real images, and lower is better.) Seven months later, [improved
+training](https://arxiv.org/abs/2310.14189) reached 3.25 without a teacher, with a network twice as deep (4.02 with
+the normal depth). But [later work](https://arxiv.org/abs/2410.11081) from OpenAI found that at large model sizes the
+version without a teacher had more training noise, and the distilled version was more reliable.
+
+## What changed, and why
+
+**Tell the network the step size.** Shortcut models get the step size as an input. The rule is simple: one large
+step must equal two half steps. For very small steps, the model learns normal flow matching. One model then works
+with one step or many. The one-step result was still weak: FID 10.6 on ImageNet 256x256, against 3.8 with 128 steps.
+
+**Compare groups instead of single samples.** [IMM](/papers/imm-2025) says that consistency training is unstable
+because it compares one sample with one sample. It compares small groups, so the model learns whole distributions.
+In its tests, training collapsed with groups of one or two and worked well with four. FID on ImageNet 256x256 is
+1.99 with 8 steps, but 8.05 with one.
+
+**Give the network a true target.** Earlier methods add a rule about how the network should behave.
+[MeanFlow](/papers/meanflow-2025) instead defines what it should learn: the [average
+velocity](/concepts/mean-velocity) between two moments. This quantity exists whether or not there is a network. One
+step with the average velocity can cover the whole path. FID falls to 3.43 with one network call. The follow-up
+[improved MeanFlow](https://arxiv.org/abs/2512.02012) reaches 1.72. The better objective is only part of that gain.
+The rest comes from more flexible guidance, a new architecture and longer training.
+
+**Remove the decoder.** Most of these models work in the latent space of a separate autoencoder. [Pixel
+MeanFlow](/papers/pixel-meanflow-2026) goes from noise to pixels in one call and gets FID 2.22.
+[CrossFlow](/papers/crossflow-2026) starts from noisy latents and outputs pixels, with FID 1.62. Both also need
+losses from pretrained networks, and CrossFlow adds an adversarial loss.
+
+**Leave the path.** [Drifting models](/papers/drifting-2026) do not follow a path at sampling time. The movement
+happens during training. Real images attract the generated samples, and other generated samples push them away. FID
+is 1.54 in a VAE latent and 1.61 in pixels. The price is a pretrained feature encoder that measures which images are
+similar. Without it, the authors could not make the method work on ImageNet.
+
+| Method | Date | One-step FID | What else it needs |
+|---|---|---|---|
+| Shortcut | October 2024 | 10.60 | Nothing extra |
+| MeanFlow | May 2025 | 3.43 | Nothing extra |
+| Improved MeanFlow | December 2025 | 1.72 | Longer training (800 epochs) |
+| Drifting | February 2026 | 1.54 | A pretrained feature encoder and longer training (1,280 epochs) |
+
+All rows are for ImageNet 256x256 in a VAE latent, with guidance built into the model or its training. The last model
+has 463M parameters and the others 610M to 676M. Shortcut and MeanFlow train for 250 and 240 epochs (passes over the
+data), much less than the other two. So the table shows progress, not a fair race.
+
+## From class labels to text
+
+Until late 2026, most results used ImageNet class labels. Text is harder to match as a distribution, because each
+caption usually comes with only one real image. Three preprints now train small one-step text-to-image models
+without a teacher:
+
+- [Priming models](https://arxiv.org/abs/2610.20331) first learn to repair noisy images, then match real images in the
+  features of frozen encoders. The generator has 258M parameters and works at 512 pixels. It gets 0.828 on
+  [GenEval](/concepts/detector-compositional-eval), a test of prompt following where higher is better.
+- [Scalable Beckmann Maps](https://arxiv.org/abs/2611.28286) learn directly where each path ends. They use a flow
+  whose direction at each point stays the same over time. The result is 0.856 at 256 pixels. That is the best of four
+  random seeds, and the mean is 0.848. The authors also chose some sampling settings on GenEval itself.
+- [S3](https://arxiv.org/abs/2612.06311) teaches its one-step output to match its own four-step output. It has 918M
+  parameters and gets 0.82 at 512 pixels.
+
+"Without a teacher" does not mean "without pretrained parts". Priming uses frozen encoders in training, and the
+other two work in the latent space of a frozen image encoder. All three also use a pretrained text encoder.
+
+## How strong is the evidence?
+
+It is strong that one step without a teacher works on ImageNet 256x256. Several groups with different methods report
+FID below 2. This does not mean that the images equal real ones. The Beckmann authors measured the distance to real
+images with other encoders, and found large gaps that FID does not show.
+
+For text, the evidence is new and narrow. The models are small, and none of the three good scores comes from above
+512 pixels. In the S3 paper's tests, the 1024-pixel model TiM gets only 0.66. Counting objects and drawing readable
+text stay weak.
+
+## Who disagrees
+
+**Is a teacher still better?** On ImageNet 256x256, not clearly. Distilling a model in the latent space of a
+representation encoder gives [FID 1.48](/papers/distilling-rae-2026) in one step. Priming models, described above,
+report 1.19 in pixels without a teacher, but with pretrained encoders in the training loss. In text-to-image, one
+test comes close to a fair comparison. At similar training cost, Priming scores 0.83 with one step. A distilled
+MeanFlow model scores 0.55 with one step and 0.84 with four. The Priming authors took the MeanFlow scores from
+another project.
+
+**Are many steps still better?** On ImageNet the gap is now small. A strong 50-step model with guidance reports FID
+1.13. For text the gap is clearer. In the Beckmann paper, 100-step models with similar training compute score 0.03 to
+0.04 higher on GenEval. In the Priming paper the gap is smaller, 0.015, because its authors got a lower score (0.843)
+when they trained the 100-step model themselves.
+
+**Does it need a pretrained start?** [Three-body matching](/papers/three-body-2026) gets FID 1.63 in one step, but
+it starts from a trained many-step model. Its authors did not test a random start at ImageNet scale.
+[TwinFlow](https://arxiv.org/abs/2512.05150) (December 2025) does something similar at large scale. It starts from the trained
+20B Qwen-Image and needs no frozen teacher. In the S3 paper's test, it scores 0.83 on GenEval with one call, against 0.86
+for the original with 100. Our reading:
+such methods stand between the two lines.
+
+## Where it stands today
+
+One-step FID on ImageNet 256x256 went from above 10 to below 2 in little more than a year. But we found no large
+text-to-image model that was trained from scratch in this way.
+
+Choose it when you train a model from the beginning, when one call per image is a hard limit, and when the model is
+small or the domain is narrow. If you already have a strong many-step model, or need high resolution and long
+prompts, [distillation](/lines/line-distillation) is the safer choice today.
+
+## What is still open
+
+- **A fair test.** Is one run better than [a teacher plus a student](/problems#few-step-without-teacher) at the same
+  total cost? The Shortcut paper tested this on ImageNet 256x256 with a small model. At one step, progressive
+  distillation was better than Shortcut (FID 35.6 against 40.3), but two other distillation methods were worse than
+  Shortcut. We found no such test of the newer methods on both ImageNet and text.
+- **Scale.** The from-scratch text-to-image models we found have at most 1.4 billion parameters.
+- **Fine detail.** [One paper](/papers/second-order-drifting-2026) finds that drifting models learn fine detail
+  slowly. Its fix is tested on handwritten digits, simple synthetic data and robot control, but not on large image
+  datasets.
+- **Dependence on encoders.** Can the best results be kept without pretrained features in the training loss?

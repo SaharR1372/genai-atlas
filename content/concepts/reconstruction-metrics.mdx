@@ -1,0 +1,42 @@
+---
+id: reconstruction-metrics
+title: 'Reconstruction metrics: PSNR, SSIM and LPIPS'
+---
+
+## The idea
+
+Sometimes there is a correct answer to compare against. An autoencoder should give back the image it was given. An edit should leave the unedited region alone. A synthetic CT should match the patient's real CT. In these cases, quality means closeness to a target image, measured pair by pair rather than between distributions as [FID](/concepts/fid) does. Three measures dominate. PSNR compares pixels, SSIM compares local structure, and LPIPS compares deep-network features.
+
+## How it works
+
+The [SynthRAD2023 challenge](/papers/synthrad-2024) writes down the first two precisely, for a reference CT and a synthetic CT (sCT) over the voxels $\mathcal B$ inside the body contour.
+
+**PSNR** (peak signal-to-noise ratio) is the mean squared error expressed in decibels relative to the largest possible signal, with $Q$ the dynamic range of the intensities:
+
+$$\mathrm{PSNR}=10\log_{10}\!\left(\frac{Q^2}{\frac{1}{|\mathcal B|}\sum_{i\in\mathcal B}(\mathrm{CT}_i-\mathrm{sCT}_i)^2}\right).$$
+
+Higher is better. Each halving of the squared error adds about 3 dB.
+
+**SSIM** (structural similarity) compares the local mean $\mu$, variance $\sigma^2$ and covariance $\sigma_{xy}$ of the two images in a small window around each position $i$:
+
+$$\mathrm{SSIM}_i(x,y)=\frac{(2\mu_x^i\mu_y^i+c_1)(2\sigma_{xy}^i+c_2)}{\big((\mu_x^i)^2+(\mu_y^i)^2+c_1\big)\big((\sigma_x^i)^2+(\sigma_y^i)^2+c_2\big)},$$
+
+averaged over positions. The small constants $c_1=(0.01L)^2$ and $c_2=(0.03L)^2$, with $L$ the dynamic range, keep the ratio stable. SSIM is 1 for identical images.
+
+**LPIPS** ([Zhang et al., 2018](https://arxiv.org/abs/1801.03924)) passes both images through a pretrained network $\mathcal F$, such as AlexNet or VGG. It normalizes the activations $\hat y^l$ of each layer $l$ across channels, scales them channel by channel with weights $w_l$, and sums the squared differences, averaged over spatial positions:
+
+$$d(x,x_0)=\sum_l\frac{1}{H_lW_l}\sum_{h,w}\big\lVert w_l\odot(\hat y^l_{hw}-\hat y^l_{0hw})\big\rVert_2^2 .$$
+
+In the standard "lin" version the network stays frozen and only the weights $w_l$ are fitted, to a dataset of human perceptual similarity judgments. Lower is better.
+
+## Where it shows up
+
+Tokenizer papers in [the VAE-latent](/lines/line-vae-latent) and [representation-latent](/lines/line-representation-latent) lines report PSNR, and often SSIM or LPIPS, next to rFID. [VA-VAE](/papers/vavae-2025), for example, shows that aligning its latent to DINOv2 moves PSNR from 28.59 to 27.96 dB at f16d32, which the paper calls a minimal cost to reconstruction. Editing and inversion papers such as [Null-text inversion](/papers/null-text-inversion-2022) and [KV-Edit](/papers/kv-edit-2025) use the metrics to check that content which should be preserved is preserved. Medical image-translation work such as [SynDiff](/papers/syndiff-2022) reports PSNR and SSIM as primary scores, and SynthRAD reports them alongside dose metrics. LPIPS also serves as a training loss: [DMD](/papers/dmd-2023) adds an LPIPS regression to teacher outputs.
+
+## Trade-offs and limits
+
+- **They need a target.** None of them can score a free generation, because there is no reference image to compare against.
+- **PSNR and SSIM disagree with people.** Zhang et al. call them shallow functions that miss many nuances of human perception, and LPIPS was built to agree better.
+- **Alignment matters.** Because all three compare positions, shifting the same texture by a few pixels is penalized ([Ding et al., 2020](https://arxiv.org/abs/2004.07728)).
+- **Image similarity is not clinical quality.** SynthRAD2023 found that image-similarity scores such as PSNR and SSIM had only a low correlation with radiotherapy dose accuracy (0.40 to 0.47 on average), so a synthetic CT can score well and still be wrong where it matters for radiotherapy planning.
+- **Better reconstruction is not better generation.** Papers such as [VA-VAE](/papers/vavae-2025) find that better reconstruction (lower rFID) fails to give better generation (lower gFID). That is why the [comparison page](/compare) treats reconstruction as a separate question.

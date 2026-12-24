@@ -1,0 +1,34 @@
+---
+id: cross-attention
+title: Cross-attention conditioning
+---
+
+## The idea
+
+While it draws, the image network needs to look things up in the prompt. Cross-attention lets every image position ask a question (a query) and collect an answer from the words of the prompt (keys and values). The position that will become the dog can attend to the word "dog". The prompt does not have to be text: any condition that can be written as a list of vectors can be read the same way.
+
+## How it works
+
+The [transformer](/concepts/transformer-and-vit) of [Vaswani et al.](https://arxiv.org/abs/1706.03762) (2017) already used this layer to let a decoder read an encoder. [Latent diffusion](/papers/ldm-2022) (LDM) added such layers to the [UNet](/concepts/unet) of a diffusion model. Let $h$ be the image features inside the network, one row per position. Let $c$ be the output of a separate encoder for the condition, one row per prompt token. The layer computes
+
+$$\mathrm{Attn}(Q,K,V)=\mathrm{softmax}\!\Big(\frac{QK^\top}{\sqrt d}\Big)V,\qquad Q=h\,W_Q,\quad K=c\,W_K,\quad V=c\,W_V.$$
+
+$W_Q$, $W_K$ and $W_V$ are learned projection matrices, and $d$ is the length of each query and key vector. The softmax turns each image position's scores into weights that sum to one over the prompt tokens. The output for that position is the weighted average of the values.
+
+The weights $M=\mathrm{softmax}(QK^\top/\sqrt d)$ are called the attention map. Entry $M_{ij}$ says how much image position $i$ reads from token $j$, so one column of $M$ is a rough picture of where one word is being drawn.
+
+Information flows one way. The image reads the prompt in each of these layers, but the prompt vectors $c$ are never updated by the image.
+
+## Where it shows up
+
+- **Text-to-image UNets.** LDM trained its text model with its own transformer encoder. The Stable Diffusion models built on it read text from a pretrained [CLIP text encoder](/concepts/clip-text-encoder). Imagen reads the [T5](/concepts/t5-text-encoder) token sequence this way.
+- **Transformers.** [PixArt-α](/papers/pixart-2023) adds a cross-attention layer to each [DiT](/concepts/dit) block to read text.
+- **Image prompts.** [IP-Adapter](/papers/ip-adapter-2023) adds a second set of keys and values for a reference image; see [decoupled cross-attention](/concepts/decoupled-cross-attention).
+- **Editing.** [Prompt-to-Prompt](/papers/prompt-to-prompt-2022) reuses the maps $M$ from one generation in another to keep the layout; see [attention control](/concepts/attention-control).
+
+## Trade-offs and limits
+
+- **Easy to extend.** The condition enters through a few well-defined layers, so a new condition can be added to a frozen model by training new keys and values only.
+- **Cheaper than one long sequence.** For $N$ image positions and $L$ text tokens the layer computes $N\times L$ attention weights. [Joint attention](/concepts/joint-attention) computes $(N+L)^2$, although a cross-attention model still needs self-attention among the image positions.
+- **One-way reading can cost quality.** In the [SD3](/papers/sd3-2024) comparison of backbones trained on CC12M, the authors report: "Our MM-DiT variant significantly outperforms the cross-attention and vanilla variants." MM-DiT uses joint attention. This is one study on one dataset.
+- **Weak binding.** The layer does not force a color word to land on the right object. Checks such as [GenEval](/concepts/detector-compositional-eval) measure this kind of error.

@@ -1,0 +1,122 @@
+---
+import Base from "../layouts/Base.astro";
+import { allProblems, nodeById, allLines, isMedical, generalPapers, resultsForBenchmark } from "../lib/graph";
+import { spaceOfResult } from "../lib/space";
+import { plain } from "../lib/text";
+import { citeLinks } from "../lib/cite";
+
+const problems = allProblems().filter((p) => !isMedical(p)).sort((a, b) => {
+  const order = ["open", "partially-solved", "solved-by"];
+  return order.indexOf(a.data.status) - order.indexOf(b.data.status);
+});
+
+const linesAttacking = (problemId: string) =>
+  allLines().filter((l) => (l.data.open_questions ?? []).includes(problemId));
+
+const STATUS_LABEL: Record<string, string> = { open: "Open", "partially-solved": "Partly addressed", "solved-by": "Resolved" };
+
+// Entries that start with these words are not approaches; they get their own place.
+const GAP = "Still missing: ", TEST = "What would settle it: ";
+const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1) + (/[.?!]$/.test(t) ? "" : ".");
+const pick = (p: any, prefix: string) => (p.data.candidate_approaches ?? []).filter((c: string) => c.startsWith(prefix)).map((c: string) => cap(c.slice(prefix.length)));
+const tried = (p: any) => (p.data.candidate_approaches ?? []).filter((c: string) => !c.startsWith(GAP) && !c.startsWith(TEST)).map(cap);
+
+// Paper names in the text become links: distinctive names everywhere, short ones only where the paper is listed.
+const names = generalPapers().map((p) => ({ id: p.id, name: plain(p.data.short) })).filter((x) => x.name);
+const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const linker = (own: string[]) => {
+  const use = names.filter((x) => own.includes(x.id) || (x.name.length >= 4 && /[A-Z].*[A-Z0-9]/.test(x.name.slice(1)))).sort((a, b) => b.name.length - a.name.length);
+  const map = new Map(use.map((x) => [x.name, x.id]));
+  const re = new RegExp(`(?<![\\w-])(${use.map((x) => esc(x.name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})(?![\\w]|-[A-Z\\d])`, "g");
+  return (t: string) => {
+    const seen = new Set<string>();
+    return esc(t).replace(re, (m) => { const id = map.get(m.replace(/&amp;/g, "&")); if (!id || seen.has(id)) return m; seen.add(id); return `<a href="/papers/${id}">${m}</a>`; });
+  };
+};
+
+const best = (space: (k: string | null) => boolean) => resultsForBenchmark("imagenet256-gfid").find((r) => r.data.guidance !== "none" && space(spaceOfResult(r)));
+const bestPixel = best((k) => k === "pixels"), bestLatent = best((k) => !!k && /latent$/.test(k));
+const short = (r: any) => nodeById(r.data.paper)?.data.short;
+---
+<Base title="Open problems" description="What is still unsolved in image generation: the evidence so far, what is missing, and what would settle each question.">
+  <h1 style="font-size:1.9rem; margin:0 0 0.6rem;">Open problems</h1>
+  <p class="measure" style="color:var(--text-muted); margin-bottom:2rem;">
+    Questions the field has not answered. For each one you find why it matters, what has been tried, and what would settle it.
+    “Partly addressed” means that there is real progress but no agreed answer.
+  </p>
+
+  <nav class="card" aria-label="All open problems" style="margin-bottom:1.5rem;">
+    <p class="label">{problems.length} problems</p>
+    {Object.keys(STATUS_LABEL).map((k) => ({ k, own: problems.filter((p) => p.data.status === k) })).filter((g) => g.own.length > 0).map((g) => (
+      <>
+        <h2 class="grp">{STATUS_LABEL[g.k]} ({g.own.length})</h2>
+        <ul class="idx">
+          {g.own.map((p) => <li><a href={`#${p.id}`}>{p.data.title ?? p.data.statement}</a></li>)}
+        </ul>
+      </>
+    ))}
+  </nav>
+  <p class="measure" style="margin-bottom:2.5rem; color:var(--text-muted);">
+    Medical imaging has its own open problems, because they depend on clinical evidence. <a href="/medical">See medical imaging &rarr;</a>
+  </p>
+
+  {problems.map((p) => {
+    const own = p.data.attacked_by ?? [];
+    const link = linker(own), cite = (t: string) => citeLinks(link(t));
+    const attackers = own.map((id: string) => nodeById(id)).filter(Boolean);
+    const lines = linesAttacking(p.id);
+    const approaches = tried(p), gaps = pick(p, GAP), tests = pick(p, TEST);
+    const sectionKey = p.sections?.[0] ?? "generation";
+    return (
+      <section id={p.id} style="margin-bottom:2rem; scroll-margin-top:2rem;">
+        <div class="card section-border" style={`--section-color: var(--section-${sectionKey});`}>
+          <span class="badge">{STATUS_LABEL[p.data.status] ?? p.data.status}</span>
+          <h2 class="card-title" style="font-size:1.35rem; margin-top:0.6rem;">{p.data.title ?? p.data.statement}</h2>
+          {p.data.title && <p class="lead" style="margin:0 0 1rem;" set:html={cite(p.data.statement)} />}
+          {p.id === "latent-vs-pixel-space" && bestPixel && bestLatent && (
+            <p>
+              <strong>Best guided ImageNet 256 results in this atlas:</strong> <a href={`/papers/${bestLatent.data.paper}`}>{short(bestLatent)}</a> with
+              FID {bestLatent.data.value.toFixed(2)} in a latent, <a href={`/papers/${bestPixel.data.paper}`}>{short(bestPixel)}</a> with {bestPixel.data.value.toFixed(2)} in pixels.
+              They differ in training length, size and guidance. <a href="/compare#guided">See the table</a>
+            </p>
+          )}
+          <h3 class="label">Why it matters</h3>
+          <p style="margin:0 0 1rem;" set:html={cite(p.data.why_it_matters)} />
+
+          {approaches.length > 0 && (
+            <details class="tried">
+              <summary>What has been tried ({approaches.length})</summary>
+              <ul>{approaches.map((c: string) => <li set:html={cite(c)} />)}</ul>
+            </details>
+          )}
+          {gaps.length > 0 && <><h3 class="label">Still missing</h3>{gaps.map((c: string) => <p style="margin:0 0 1rem;" set:html={cite(c)} />)}</>}
+          {tests.length > 0 && <><h3 class="label">What would settle it</h3>{tests.map((c: string) => <p style="margin:0 0 1rem;" set:html={cite(c)} />)}</>}
+
+          <div style="display:flex; gap:0.8rem 2rem; flex-wrap:wrap; font-size:0.9rem;">
+            {attackers.length > 0 && (
+              <div>
+                <h3 class="label">Papers working on it</h3>
+                <p style="margin:0;">{attackers.map((a: any, i: number) => <>{i > 0 && ", "}<a href={`/papers/${a.id}`}>{plain(a.data.short ?? a.label)}</a></>)}</p>
+              </div>
+            )}
+            {lines.length > 0 && (
+              <div>
+                <h3 class="label">Research lines affected</h3>
+                <p style="margin:0;">{lines.map((l: any, i: number) => <>{i > 0 && ", "}<a href={`/lines/${l.id}`}>{l.data.name}</a></>)}</p>
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+    );
+  })}
+  <style>
+    .grp { font-size: 0.95rem; margin: 0.9rem 0 0.4rem; }
+    .idx { margin: 0; padding-left: 1.1rem; columns: 2 300px; column-gap: 2rem; }
+    .idx li { break-inside: avoid; margin-bottom: 0.3rem; line-height: 1.6; }
+    .tried { margin: 0 0 1rem; }
+    .tried summary { cursor: pointer; font-weight: 600; font-size: 0.95rem; padding: 0.3rem 0; color: var(--link); }
+    .tried ul { margin: 0.4rem 0 0; padding-left: 1.2rem; }
+    .tried li { margin-bottom: 0.45rem; }
+  </style>
+</Base>

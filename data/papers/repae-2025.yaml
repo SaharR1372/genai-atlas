@@ -1,0 +1,111 @@
+id: repae-2025
+type: paper
+title: 'REPA-E: Unlocking VAE for End-to-End Tuning with Latent Diffusion Transformers'
+short: REPA-E
+arxiv: '2504.10483'
+date: 2025-04
+venue:
+  name: ICCV
+  status: conference
+  year: 2025
+orgs:
+- Australian National University
+- Data61 CSIRO
+- New York University
+authors:
+- Xingjian Leng
+- Jaskirat Singh
+- Yunzhong Hou
+- Zhenchang Xing
+- Saining Xie
+- Liang Zheng
+tier: core
+sections:
+- rae
+- generation
+axes:
+  representation:
+  - vae-latent
+  training-signal:
+  - representation-alignment
+  evaluation:
+  - fid
+  - reconstruction-metrics
+problems:
+- reconstruction-generation-dilemma
+links:
+  code: https://github.com/End2End-Diffusion/REPA-E
+  weights: https://huggingface.co/REPA-E
+  project: null
+  pdf: null
+status:
+  code: released
+  weights: released
+  verified: true
+  verified_on: '2026-12-12'
+  added_on: '2026-09-09'
+  verified_by: 'audit 2026-12-12: sonnet revised from full text, haiku re-checked'
+summary: REPA-E trains the VAE and the diffusion transformer together. Doing this naively collapses the latent
+  space, so the diffusion loss is blocked from the VAE's encoder, which is updated by the REPA alignment loss
+  and the VAE's own reconstruction losses. Training becomes over 17x faster than REPA, and ImageNet 256x256
+  FID reaches 1.12 with guidance.
+explanation: null
+lines:
+- line-aligned-vae-latent
+explained:
+  before: REPA applies the alignment loss to the diffusion model and VA-VAE applies it to the VAE. In
+    both cases the tokenizer and the diffusion model were still trained in separate stages, with the VAE
+    frozen before the diffusion model ever sees it.
+  problem: The paper asks directly whether the VAE and the diffusion model can be trained end to end together,
+    and shows the naive answer is no. Backpropagating the plain diffusion loss into the VAE collapses
+    the latent space, since the denoiser can trivially lower its loss by shrinking spatial variance until
+    the task degenerates into predicting a near-constant bias term. The paper measures this collapse directly,
+    with spatial variance falling from 17.06 to 0.02 and total variation from 6627.35 to 89.80 under naive
+    end-to-end training.
+  idea: Diffusion loss cannot safely reach back into the VAE, but the REPA alignment loss can. Route only
+    the REPA gradient into the VAE's encoder while stopping the diffusion loss's gradient at the latent,
+    and joint training becomes stable and beneficial to both halves.
+  method: Training jointly optimizes a VAE and a diffusion transformer (SiT-XL in the main results, Tab.
+    1 and 9) under three losses. They are an ordinary diffusion loss, a REPA loss aligning diffusion hidden
+    states to a frozen DINOv2, and the VAE's usual reconstruction regularizers (KL, MSE, LPIPS, adversarial).
+    A stop-gradient blocks the diffusion loss from reaching the VAE encoder, so only the REPA loss and
+    the VAE's own reconstruction losses update it. The VAE's latent statistics keep shifting as it is
+    updated. A batch-norm layer between the VAE and the diffusion model therefore keeps the diffusion
+    model's input normalization stable. This layer has no learned scale and shift, and it tracks its running
+    statistics with an exponential moving average (EMA). In the ablation (Tab. 6, SiT-L, 100K iterations,
+    no classifier-free guidance), removing the stop-gradient makes generation FID (gFID) explode to 444.1,
+    and removing batch-norm gives 18.1 against 16.3 for the full recipe.
+  evidence: 'Joint training works much faster and better. On SiT-XL without guidance, REPA-E reaches generation
+    FID 12.83, 7.17 and 4.07 at 20, 40 and 80 epochs, against 19.40, 11.10 and 7.90 for REPA. At 800 epochs
+    it reaches 1.69 unguided and 1.12 with classifier-free guidance, using class-balanced sampling, which
+    the paper says gives slightly better FID than its usual protocol. The speed-up is over 17x against
+    REPA and over 45x against plain training.
+
+
+    The tuned VAE is also better on its own (reconstruction FID 0.28). As a frozen VAE it lowers generation
+    FID from 19.82 to 6.75 for DiT-XL and from 17.20 to 5.26 for SiT-XL, compared with the original SD-VAE.
+    Compared with VA-VAE, which it was tuned from, it gives no gain for DiT-XL (6.74 against 6.75) and
+    a gain for SiT-XL (5.93 to 5.26).'
+  limitations: 'The paper has no limitations section. Text-to-image is tested in only one experiment,
+    which evaluates the tuned VAE.
+
+
+    Our reading: there is no formal analysis of why the alignment gradient avoids the collapse, no systematic
+    report of extra time or memory, and U-Net models are not tested.'
+  why_it_matters: 'The VAE stops being a fixed preprocessing step: the diffusion model''s training signal,
+    routed carefully, keeps improving the latent space during training, and both the tokenizer and the
+    generator get better.'
+  depth: full-text
+abstract: 'In this paper we tackle a fundamental question: "Can we train latent diffusion models together
+  with the variational auto-encoder (VAE) tokenizer in an end-to-end manner?" Traditional deep-learning
+  wisdom dictates that end-to-end training is often preferable when possible. However, for latent diffusion
+  transformers, it is observed that end-to-end training both VAE and diffusion-model using standard diffusion-loss
+  is ineffective, even causing a degradation in final performance. We show that while diffusion loss is
+  ineffective, end-to-end training can be unlocked through the representation-alignment (REPA) loss --
+  allowing both VAE and diffusion model to be jointly tuned during the training process. Despite its simplicity,
+  the proposed training recipe (REPA-E) shows remarkable performance; speeding up diffusion model training
+  by over 17x and 45x over REPA and vanilla training recipes, respectively. Interestingly, we observe
+  that end-to-end tuning with REPA-E also improves the VAE itself; leading to improved latent space structure
+  and downstream generation performance. In terms of final performance, our approach sets a new state-of-the-art;
+  achieving FID of 1.12 and 1.69 with and without classifier-free guidance on ImageNet 256 x 256. Code
+  is available at https://end2end-diffusion.github.io.'

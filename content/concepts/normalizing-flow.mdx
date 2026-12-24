@@ -1,0 +1,40 @@
+---
+id: normalizing-flow
+title: Normalizing flow
+---
+
+## The idea
+
+A normalizing flow turns a simple distribution, such as Gaussian noise, into the data distribution through a chain of steps that can each be undone exactly. Because every step is invertible, we can run it forward (image to noise) to score how likely an image is, and backward (noise to image) to generate one. Training is straightforward maximum likelihood, with no adversarial game and no variational bound: the model gives the exact probability of every image. The price is that every layer must be built so that it is invertible and its change of volume can be computed cheaply, which restricts what architectures are allowed.
+
+## How it works
+
+Let $f$ be an invertible map from data $x$ to a latent $h=f(x)$ of the same dimension, with a simple prior $p_H$ (a Gaussian). The change-of-variables rule gives the exact density, as written in [NICE](https://arxiv.org/abs/1410.8516) (Dinh et al., 2014):
+
+$$p_X(x)=p_H\big(f(x)\big)\,\Big|\det\frac{\partial f(x)}{\partial x}\Big|.$$
+
+Training maximizes $\log p_X(x)$ on data. The design problem is making both the inverse and the Jacobian determinant cheap. NICE used *coupling layers*; [RealNVP](https://arxiv.org/abs/1605.08803) (Dinh et al., 2016) generalized them to the affine coupling layer: split the input into $x_{1:d}$ and $x_{d+1:D}$, keep the first part, and transform the rest by
+
+$$y_{1:d}=x_{1:d},\qquad y_{d+1:D}=x_{d+1:D}\odot\exp\big(s(x_{1:d})\big)+t(x_{1:d}),$$
+
+with $s$ and $t$ arbitrary networks. The Jacobian is triangular, so its determinant is $\exp\big(\sum_j s(x_{1:d})_j\big)$, and the inverse is immediate, however complex $s$ and $t$ are. RealNVP stacks such layers with checkerboard and channel-wise masks and a multi-scale structure. [Glow](https://arxiv.org/abs/1807.03039) (Kingma and Dhariwal, 2018) adds an activation normalization layer and an invertible $1\times1$ convolution in each step. Sampling runs the inverse from a draw of the prior.
+
+**Continuous flows.** The chain of layers can be replaced by a differential equation that moves $x$ along a learned velocity field. This is a continuous normalizing flow ([Chen et al., 2018](https://arxiv.org/abs/1806.07366)). The network no longer needs a special invertible form, but maximum-likelihood training must simulate the equation, which is slow. [Flow matching](/concepts/flow-matching) trains the same kind of model without this simulation.
+
+## Where it shows up
+
+The recent papers are in [the normalizing-flow line](/lines/line-normalizing-flows).
+
+- **[TarFlow](/papers/tarflow-2024)** (2024) makes each flow block a causal Vision Transformer over image patches. Each token is shifted and scaled using only the tokens before it, and the order changes between blocks. It adds noise in training, a denoising step after sampling, and guidance. On class-conditional ImageNet 64x64 it reports FID 2.66 to 2.90, inside the 1.55 to 2.92 range of the diffusion models in its table. At 128x128 a gap remains.
+- **[STARFlow](/papers/starflow-2025)** (2025) works in the latent space of a pretrained autoencoder to reach high resolution. On ImageNet 256x256, moving from pixels to the latent lowers FID from 4.69 to 2.40.
+- **[STARFlow2](/papers/starflow2-2026)** (2026) connects a TarFlow stream to a frozen vision-language model, so that one causal model handles text and images.
+- **[Score SDE](/papers/score-sde-2020)** links flows to diffusion. Its probability flow ODE is a continuous invertible map, and gives exact likelihoods for a diffusion model.
+
+## Trade-offs and limits
+
+- **Exact likelihood and an exact inverse.** The inverse is useful for editing and inverse problems. Standard diffusion training optimizes only a bound on the likelihood. In STARFlow the exact value holds for the latent, not for the pixels, because the encoder is a separate frozen network.
+- **Sequential sampling.** TarFlow must sample one token after another. Its authors say that efficient sampling was not their focus.
+- **Extra parts.** STARFlow needs noise in training and a decoder that is fine-tuned separately.
+- **Narrow evidence.** Flows are much less tested than diffusion at large scale. TarFlow, STARFlow and STARFlow2 all come from one company, Apple, with a university partner on STARFlow2.
+
+Compare [diffusion](/concepts/diffusion-objective) and [flow matching](/concepts/flow-matching), which also turn noise into data but do not need an invertible architecture.

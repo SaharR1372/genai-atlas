@@ -1,0 +1,42 @@
+---
+id: contrastive-pretraining
+title: Contrastive image-text pretraining
+---
+
+## The idea
+
+The web is full of images with captions. A caption says what matters in its image, so it can replace hand-made labels. Contrastive pretraining turns captions into a matching game. Take a batch of image-caption pairs, mix them up, and ask the model which caption belongs to which image. To win, an image encoder and a text encoder must place matching pairs close together in one shared space, and mismatched pairs far apart. The result is an image encoder that knows what things are called.
+
+## How it works
+
+Take a batch of $N$ pairs. The image encoder (in CLIP, a ResNet or a [Vision Transformer](/concepts/transformer-and-vit)) turns image $i$ into a vector $x_i$, and the text encoder turns caption $j$ into $y_j$. Both are scaled to length one, so $x_i\cdot y_j$ is their cosine similarity.
+
+**The softmax loss.** [CLIP](/papers/clip-2021) computes all $N\times N$ similarities. For each image it treats the $N$ captions as classes, and the real caption is the right answer:
+
+$$\mathcal L_{\text{img}}=-\frac1N\sum_{i=1}^{N}\log\frac{\exp(t\,x_i\cdot y_i)}{\sum_{j=1}^{N}\exp(t\,x_i\cdot y_j)}.$$
+
+The number $t>0$ is learned and controls how sharp the comparison is. A second loss of the same form lets each caption choose among the images, and the two are averaged. The method was adapted from earlier work, ConVIRT ([Zhang et al., 2020](https://arxiv.org/abs/2010.00747)), which the CLIP paper credits.
+
+**The sigmoid loss.** [SigLIP](/papers/siglip-2023) replaces the $N$-way choice with $N^2$ separate yes-or-no questions:
+
+$$\mathcal L=-\frac1N\sum_{i=1}^{N}\sum_{j=1}^{N}\log\frac{1}{1+\exp\big(-z_{ij}(t\,x_i\cdot y_j+b)\big)}.$$
+
+Here $z_{ij}=1$ if image $i$ and caption $j$ belong together and $-1$ otherwise, and $b$ is a learned bias. Most pairs do not match, so $b$ starts at $-10$. A pair that does not match then has a loss close to zero at the start, which keeps the first updates small. (The formula follows the paper's pseudocode. The paper's printed formula has the opposite sign for $b$.) No term needs a sum over the whole batch, which makes the loss simpler to split across many machines.
+
+**Zero-shot use.** To classify an image, write each class name as a caption and choose the caption with the highest similarity. The largest CLIP model reached 76.2% ImageNet accuracy this way, without training on ImageNet labels.
+
+## Where it shows up
+
+- **Text conditioning.** Image generators use CLIP's text side as a [prompt encoder](/concepts/clip-text-encoder).
+- **Eyes for language models.** Many vision-language models start from a CLIP or SigLIP image encoder; see [the visual connector](/concepts/vlm-visual-connector).
+- **Metrics.** [CLIPScore](/concepts/clip-score) uses the similarity directly.
+- **Latent spaces.** Some generators work in the features of such an encoder; see [semantic latents](/concepts/semantic-latent).
+
+[SigLIP 2](/papers/siglip2-2025) and [Perception Encoder](/papers/perception-encoder-2025) continue the idea. The history is in [the contrastive line](/lines/line-contrastive-language).
+
+## Trade-offs and limits
+
+- **It needs a lot of data.** CLIP used 400 million pairs. Its authors say that the method does not fix the poor data efficiency of deep learning, and only makes up for it with scale.
+- **Batch size.** Each pair is compared with the rest of its batch. SigLIP finds that its loss is clearly better than softmax at batches below 16k, and that both level off near 32k.
+- **Weak on counting and fine distinctions.** The CLIP paper reports poor zero-shot results on counting objects, satellite images and other specialized tasks.
+- **Weak spatial detail.** One vector per image is trained, so nothing asks each patch to be precise. SigLIP 2 adds a captioning decoder, self-distillation and masked prediction to improve localization and dense features. Perception Encoder finds that the best features for many tasks are in the middle layers, not at the output.

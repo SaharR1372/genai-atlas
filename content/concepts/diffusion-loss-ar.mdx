@@ -1,0 +1,29 @@
+---
+id: diffusion-loss-ar
+title: Diffusion-loss autoregression
+---
+
+## The idea
+
+An autoregressive model predicts the next token from the previous ones. When tokens are continuous vectors there is no finite list of choices to put probabilities on, so the usual softmax and cross-entropy do not apply. [MAR](/papers/mar-2024) fills that gap with a small diffusion model attached to each token position. The transformer reads the tokens so far and outputs a conditioning vector. A tiny denoising network, conditioned on that vector, learns to turn noise into the next token. The transformer models how tokens depend on each other, while the diffusion head models the distribution of a single token.
+
+## How it works
+
+Let $x\in\mathbb{R}^d$ be the ground-truth continuous token at a position and $z\in\mathbb{R}^D$ the vector the autoregressive network produces there, $z=f(\text{previous tokens})$. The head is a noise-prediction network $\varepsilon_\theta$ trained with the standard [denoising objective](/concepts/diffusion-objective), but with $z$ as its condition:
+
+$$\mathcal{L}(z,x)=\mathbb{E}_{\varepsilon,t}\Big[\big\|\varepsilon-\varepsilon_\theta(x_t\mid t,z)\big\|^2\Big],\qquad x_t=\sqrt{\bar\alpha_t}\,x+\sqrt{1-\bar\alpha_t}\,\varepsilon.$$
+
+Here $\varepsilon\sim\mathcal{N}(0,I)$, $t$ is a noise-schedule step and $\bar\alpha_t$ the schedule's cumulative signal level. Gradients flow through $z$ into the transformer, so one loss trains both parts jointly. Because the head is small, MAR samples $t$ four times per image in training without recomputing $z$. The head is a small MLP of residual blocks (3 blocks, width 1024 by default) conditioned through AdaLN, with $z$ added to the time embedding.
+
+To sample a token, run the usual reverse DDPM chain from $x_T\sim\mathcal{N}(0,I)$ using $\varepsilon_\theta(\cdot\mid t,z)$, then pass the result on as the next input. Temperature, which controls diversity in a softmax, is reproduced by scaling the injected noise $\sigma_t\delta$ by $\tau$. The loss also supports [classifier-free guidance](/concepts/cfg). MAR applies it to raster-style causal AR and to masked autoregression, which predicts several tokens per step in random order.
+
+## Where it shows up
+
+[MAR](/papers/mar-2024) introduced it, and [Fluid](/papers/fluid-2024) scaled it to text-to-image with random-order continuous tokens. Both are in [the continuous-token line](/lines/line-continuous-tokens). It is an output-layer choice that makes [continuous tokens](/concepts/continuous-tokens) workable, as an alternative to the Gaussian-mixture head in [GIVT](/papers/givt-2023). It borrows its loss from [DDPM](/papers/ddpm-2020). The "autoregressive over tokens, diffusion within a token" split contrasts with [latent diffusion](/papers/ldm-2022), where diffusion models the joint distribution of the whole latent.
+
+## Trade-offs and limits
+
+- **Extra sampling cost.** Each token needs a short reverse diffusion, which costs more than one softmax. MAR keeps the head tiny. It reports under 0.3 seconds per image at FID below 2.0 on ImageNet 256x256, with its masked version and guidance.
+- **No categorical likelihood.** MAR describes the denoising loss as behaving like score matching.
+- **Better than discrete tokens in one controlled test.** With about 400M parameters and 400 epochs on ImageNet 256x256, diffusion loss with continuous tokens beat cross-entropy with discrete tokens in all the autoregressive and masked variants tested. Quality is still limited by the tokenizer.
+- **Not compared with GIVT here.** The papers cited on this page do not test the diffusion head and [GIVT's Gaussian mixture](/papers/givt-2023) under equal conditions.

@@ -1,0 +1,212 @@
+---
+import { SPACES, spaceOfResult } from "../../lib/space";
+import InPaths from "../../components/InPaths.astro";
+import Base from "../../layouts/Base.astro";
+import { TIER_LABEL } from "../../lib/text";
+import Status from "../../components/Status.astro";
+import LineTimeline from "../../components/LineTimeline.astro";
+import { getEntry, render } from "astro:content";
+import {
+  allLines, nodeById, papersInLine, resultsForPaper, allBenchmarks, problemHref, nodesByType, lowerIsBetter } from "../../lib/graph";
+
+export function getStaticPaths() {
+  return allLines().map((l) => ({ params: { id: l.id } }));
+}
+
+const { id } = Astro.params;
+const line = nodeById(id as string)!;
+const d = line.data;
+
+const entry = await getEntry("lines", id as string);
+const { Content } = entry ? await render(entry) : { Content: null };
+const sectionKey = line.sections?.[0] ?? "generation";
+
+const ROLE_LABEL: Record<string, string> = {
+  precursor: "Before",
+  origin: "The idea",
+  evidence: "Evidence",
+  improvement: "Improvement",
+  scaling: "At scale",
+  hybrid: "Combination",
+  challenge: "Challenge",
+  open: "Still open",
+};
+const ROLE_ORDER = ["precursor", "origin", "evidence", "improvement", "scaling", "hybrid", "challenge", "open"];
+
+const arc = (d.arc ?? []) as { paper: string; role: string; note: string }[];
+
+// group the arc into the problem -> idea -> evidence -> limitation narrative the atlas promises
+const arcGroups = ROLE_ORDER
+  .map((role) => ({ role, steps: arc.filter((s) => s.role === role)
+    .sort((a, b) => String(nodeById(a.paper)?.date ?? "").localeCompare(String(nodeById(b.paper)?.date ?? ""))) }))
+  .filter((g) => g.steps.length > 0);
+
+// how the wider field changed around this line: transitions sharing at least two of its papers
+const shifts = nodesByType("transitions").filter((t) => t.data.narrative
+  && (t.data.key_papers ?? []).filter((p: string) => arc.some((s) => s.paper === p)).length >= 2);
+const members = papersInLine(line.id);
+const competitors = (d.competes_with ?? []).map((cid: string) => nodeById(cid)).filter(Boolean);
+const problems = (d.open_questions ?? []).map((pid: string) => nodeById(pid)).filter(Boolean);
+
+// headline benchmark numbers for papers in this line
+const lineResults = members
+  .flatMap((p) => resultsForPaper(p.id).map((r) => ({ r, p })))
+  .sort((a, b) => (a.r.data.benchmark ?? "").localeCompare(b.r.data.benchmark ?? ""));
+const benchName = (bid: string) => nodeById(bid)?.data.name ?? bid;
+---
+<Base title={`${d.name}: research line`} description={d.one_line} accent={sectionKey}>
+  <p style="margin:0 0 0.75rem; display:flex; gap:0.4rem;"><a class="badge" href="/lines" data-pagefind-ignore>Research line</a><Status status={d.status} /></p>
+  <h1 style={`font-size:2rem; margin:0 0 0.6rem; color:var(--section-${sectionKey});`}>{d.name}</h1>
+  <p class="measure" style="font-size:1.1rem; margin:0 0 1.5rem;">{d.one_line}</p>
+
+  <div class="card section-border" style={`--section-color: var(--section-${sectionKey}); margin-bottom:2.5rem;`}>
+    <h2 class="label">
+      The core bet
+    </h2>
+    <p style="margin:0;">{d.core_bet}</p>
+  </div>
+
+  <h2 class="sec-h">The line at a glance</h2>
+  <LineTimeline arc={arc} />
+
+  {Content && (
+    <article class="measure" style="font-size:1.03rem; margin-bottom:3rem;">
+      <Content />
+    </article>
+  )}
+
+  {arcGroups.length > 0 && (
+    <section style="margin-bottom:3rem;">
+      <h2 class="sec-h">How the line developed</h2>
+      <p style="color:var(--text-muted); font-size:0.9rem; margin:0 0 1.5rem;">
+        Papers are grouped by the part they play in the story, oldest first in each group.
+      </p>
+      {arcGroups.map(({ role, steps }) => (
+        <div style="margin-bottom:1.75rem;">
+          <h3 class="sub-h">
+            {ROLE_LABEL[role]}
+          </h3>
+          <div style="display:flex; flex-direction:column; gap:0.85rem;">
+            {steps.map((s) => {
+              const p = nodeById(s.paper);
+              return (
+                <div style="border-left:2px solid var(--border); padding-left:1rem;">
+                  <p style="margin:0 0 0.2rem;">
+                    <a href={`/papers/${s.paper}`} style="font-weight:500;">
+                      {p?.data.short ?? p?.label ?? s.paper}
+                    </a>
+                    <span style="color:var(--text-muted); font-size:0.85rem;"> · {p?.date}</span>
+                    {p?.data.tier && (
+                      <span class="badge" style={`margin-left:0.4rem; border-color:var(--tier-${p.data.tier}); color:var(--tier-${p.data.tier});`}>
+                        {TIER_LABEL[p.data.tier] ?? p.data.tier}
+                      </span>
+                    )}
+                  </p>
+                  <p style="margin:0; color:var(--text);">{s.note}</p>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+    </section>
+  )}
+
+  <section style="display:grid; grid-template-columns:repeat(auto-fit, minmax(280px,1fr)); gap:1.25rem; margin-bottom:3rem;">
+    {d.strengths && (
+      <div class="card">
+        <h2 class="card-title">What it gets right</h2>
+        <ul style="margin:0; padding-left:1.2rem;">
+          {d.strengths.map((s: string) => <li style="margin-bottom:0.4rem;">{s}</li>)}
+        </ul>
+      </div>
+    )}
+    {d.weaknesses && (
+      <div class="card">
+        <h2 class="card-title">Where it is weak</h2>
+        <ul style="margin:0; padding-left:1.2rem;">
+          {d.weaknesses.map((s: string) => <li style="margin-bottom:0.4rem;">{s}</li>)}
+        </ul>
+      </div>
+    )}
+  </section>
+
+  {/* The atlas stores no editing scores, so an editing line shows no table. */}
+  {lineResults.length > 0 && d.sections?.[0] !== "editing" && (
+    <section style="margin-bottom:3rem;">
+      <h2 class="sec-h">Reported numbers</h2>
+      <p style="color:var(--text-muted); font-size:0.9rem; margin:0 0 1rem;">
+        Benchmark results that the atlas holds for the papers in this line, as published. They describe the whole paper, so some
+        do not measure what this line is about. See{" "}
+        <a href="/compare">the comparison page</a> for why these cannot be ranked naively.
+      </p>
+      <div class="scroll" tabindex="0" role="region" aria-label="Reported numbers">
+        <table>
+          <thead>
+            <tr><th>Paper</th><th>Benchmark and setting</th><th>Value</th><th>Generates in</th><th>Guidance</th><th>Training</th><th>Size</th></tr>
+          </thead>
+          <tbody>
+            {lineResults.map(({ r, p }) => (
+              <tr>
+                <td><a href={`/papers/${p.id}`}>{p.data.short ?? p.label}</a></td>
+                <td style="font-size:0.85rem;">{benchName(r.data.benchmark)}{r.data.nfe ? ` (NFE=${r.data.nfe})` : ""}{r.data.setting && <small class="setting">{r.data.setting}</small>}</td>
+                <td style="font-family:var(--font-mono);">{r.data.value}{lowerIsBetter(r.data.benchmark) !== undefined && <small class="dir">{lowerIsBetter(r.data.benchmark) ? "lower is better" : "higher is better"}</small>}</td>
+                <td style="font-size:0.82rem; color:var(--text-muted);">{SPACES[spaceOfResult(r) ?? ""]?.label ?? "—"}</td>
+                <td style="font-size:0.82rem; color:var(--text-muted);">{r.data.guidance ?? "not recorded"}</td>
+                <td style="font-size:0.82rem; color:var(--text-muted);">{r.data.budget ?? "not recorded"}</td>
+                <td style="font-size:0.82rem; color:var(--text-muted);">{r.data.params ?? "not recorded"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  )}
+
+  <section style="display:grid; grid-template-columns:repeat(auto-fit, minmax(260px,1fr)); gap:1.25rem;">
+    {competitors.length > 0 && (
+      <div>
+        <h2 class="sec-h">Competing answers</h2>
+        <ul style="margin:0; padding-left:1.2rem;">
+          {competitors.map((c: any) => (
+            <li style="margin-bottom:0.35rem;">
+              <a href={`/lines/${c.id}`}>{c.data.name}</a>
+            </li>
+          ))}
+        </ul>
+      </div>
+    )}
+    {shifts.length > 0 && (
+      <div>
+        <h2 class="sec-h">How the field changed</h2>
+        <ul style="margin:0; padding-left:1.2rem;">
+          {shifts.map((t) => <li style="margin-bottom:0.35rem;"><a href={`/transitions/${t.id}`}>{t.data.title}</a></li>)}
+        </ul>
+      </div>
+    )}
+  </section>
+
+    {problems.length > 0 && (
+      <section class="measure" style="margin-top:2.5rem;">
+        <h2 class="sec-h">Open problems it has not solved</h2>
+        <ul style="margin:0; padding-left:1.2rem;">
+          {problems.map((p: any) => (
+            <li style="margin-bottom:0.35rem;"><a href={problemHref(p)}><strong>{p.data.title ?? p.data.statement}</strong></a>{p.data.title && <><br /><span style="color:var(--text-muted); font-size:0.92rem;">{p.data.statement}</span></>}</li>
+          ))}
+        </ul>
+      </section>
+    )}
+
+  {members.length > arc.length && (
+    <section style="margin-top:2.5rem;">
+      <h2 class="sec-h">Also in this line</h2>
+      <p style="margin:0;">
+        {members
+          .filter((m) => !arc.some((s) => s.paper === m.id))
+          .map((m, i) => (<>{i > 0 && ", "}<a href={`/papers/${m.id}`}>{m.data.short ?? m.label}</a></>))}
+      </p>
+    </section>
+  )}
+
+  <div style="margin-top:2.5rem;"><InPaths id={id} /></div>
+</Base>

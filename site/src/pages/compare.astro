@@ -1,0 +1,213 @@
+---
+import Base from "../layouts/Base.astro";
+import ScoreTable from "../components/ScoreTable.astro";
+import { resultsForBenchmark, nodeById } from "../lib/graph";
+import { SPACES, spaceOfResult } from "../lib/space";
+import { plain } from "../lib/text";
+
+const imagenet = resultsForBenchmark("imagenet256-gfid");
+// One- and few-step samplers are a separate contest; a full-length sampler's steps are just a column.
+const FEW_STEP_MAX_NFE = 8;
+const isFew = (r: any) => r.data.nfe != null && r.data.nfe <= FEW_STEP_MAX_NFE;
+// A result whose guidance the paper does not state goes with the guided rows, where the guidance
+// column says so; only an explicit "none" counts as unguided.
+const guided = imagenet.filter((r) => r.data.guidance !== "none" && !isFew(r));
+const unguided = imagenet.filter((r) => r.data.guidance === "none" && !isFew(r));
+const fewStep = imagenet.filter(isFew);
+const rfid = resultsForBenchmark("imagenet256-rfid");
+const geneval = resultsForBenchmark("geneval");
+const onReward = geneval.filter((r) => r.data.protocol === "benchmark-reward");
+const genevalRest = geneval.filter((r) => r.data.protocol !== "benchmark-reward");
+const dpg = resultsForBenchmark("dpg-bench");
+
+// The best guided result of each space, taken from the table below so that this list stays current.
+const bestBySpace = Object.keys(SPACES).map((k) => guided.find((r) => spaceOfResult(r) === k)).filter(Boolean) as any[];
+bestBySpace.sort((a, b) => a.data.value - b.data.value);
+const close = bestBySpace.filter((r) => r.data.value < 2);
+const f = (x: any, d = 2) => Number(x?.data?.value ?? x).toFixed(d);
+const val = (id: string) => f(nodeById(id));
+const shown = Object.entries(SPACES).filter(([k]) => [...imagenet, ...geneval, ...dpg].some((r) => spaceOfResult(r) === k));
+---
+<Base title="Which approach is actually better?" description="ImageNet and text-to-image results side by side, with guidance, training length, size and prompt handling shown for every score.">
+  <h1 style="font-size:1.9rem; margin:0 0 0.6rem;">Which approach is actually better?</h1>
+  <p class="measure" style="color:var(--text-muted); margin-bottom:2rem;">
+    The published numbers do not support a clean ranking, because papers differ in guidance, model size, training length and
+    test prompts at the same time. Each row below shows these settings, so you can see which scores can be compared. New to the
+    metrics? See <a href="/concepts/fid">FID (gFID, rFID)</a>, <a href="/concepts/detector-compositional-eval">GenEval</a>,{" "}
+    <a href="/concepts/vqa-alignment-score">DPG-Bench</a>, or <a href="/axes/evaluation">every evaluation metric</a>.
+  </p>
+
+  <div class="card section-border" style="--section-color: var(--section-vfm); margin-bottom:1.25rem;">
+    <h2 class="card-title">What you can conclude</h2>
+    <ul class="points">
+      <li>
+        <strong>A latent with more meaning speeds up training.</strong> Inside one paper, with the same generator, alignment to a
+        vision encoder and frozen-encoder latents both cut the training needed for a given quality by large factors. These claims are the
+        most reliable ones, because the baseline is trained under the same conditions.
+      </li>
+      <li>
+        <strong>No space is far ahead on ImageNet.</strong> The best guided results in the table below lie between {f(close[0])} and {f(close[close.length - 1])}:{" "}
+        {close.map((r, i) => <>{i > 0 && ", "}{SPACES[spaceOfResult(r)!].label.replace(/^[A-Z](?![A-Z])/, (c) => c.toLowerCase())} <a href={`/papers/${r.data.paper}`}>{f(r)}</a></>)}.
+        A paper outside this atlas can do better than the best one listed for its space: <a href="https://arxiv.org/abs/2504.05741">DDT-XL</a> reports 1.26 on the
+        plain VAE latent of Stable Diffusion.
+      </li>
+      <li>
+        <strong>Better reconstruction does not mean better generation.</strong> In <a href="/papers/rae-2025">RAE</a>, the MAE encoder rebuilds images
+        best (rFID {val("res-rae-rfid-mae")}), but the DINOv2 encoder (rFID {val("res-rae-rfid-dino")}) gives the best generated images.
+      </li>
+    </ul>
+  </div>
+
+  <div class="card section-border" style="--section-color: var(--section-unified); margin-bottom:2rem;">
+    <h2 class="card-title">What you cannot conclude</h2>
+    <ul class="points">
+      <li>
+        <strong>That one family beats another.</strong> Guidance, model size and training length change together between papers,
+        and each of them alone can move a score by more than the gap in question.
+      </li>
+      <li>
+        <strong>That guidance is a detail.</strong> <a href="/papers/raev2-2026">RAEv2</a> reports the same trained generator at 1.65 without
+        guidance, 1.49 with classifier-free guidance, 1.14 with AutoGuidance and 1.06 with its own method. This difference of 0.59
+        comes from guidance alone.
+      </li>
+      <li>
+        <strong>That two text-to-image scores were measured in the same way.</strong> The same public model, FLUX.1-dev, gets 0.66 on GenEval in{" "}
+        <a href="/papers/hidream-2025">HiDream-I1</a> and 0.82 in <a href="/papers/bagel-2025">BAGEL</a>, <a href="/papers/chimera-2026">Chimera</a>{" "}
+        and <a href="/papers/svg-t2i-2025">SVG-T2I</a>. BAGEL and SVG-T2I say that this row uses prompts rewritten by a language model, and Chimera prints
+        the same row. Check how the prompts were handled before you compare two scores.
+      </li>
+    </ul>
+  </div>
+
+  <nav class="card" aria-label="Tables on this page" style="margin-bottom:1.5rem;">
+    <p class="label">Tables</p>
+    <ul class="jump">
+      <li><a href="#guided">ImageNet with guidance</a></li><li><a href="#unguided">ImageNet without guidance</a></li><li><a href="#few-step">Few steps</a></li>
+      <li><a href="#reconstruction">Reconstruction</a></li><li><a href="#geneval">GenEval</a></li><li><a href="#dpg">DPG-Bench</a></li>
+    </ul>
+    <label class="pick" hidden>Show only models that generate in
+      <select id="f-space"><option value="">any space</option>{shown.map(([k, s]) => <option value={k}>{s.label}</option>)}</select>
+    </label>
+  </nav>
+
+  <p class="measure" style="font-size:0.9rem; color:var(--text-muted);">
+    “Steps” is the number of sampling steps. Guidance usually adds a second network pass at each step, and so does the Heun sampler, so each can double the cost.
+    “Not stated” means that the paper does not give the value, and “not recorded” that this atlas does not have it. Every score is the one reported by the paper’s own authors, unless its note says otherwise.
+  </p>
+
+  <section>
+    <h2 class="sec-h" id="guided">ImageNet 256, with guidance</h2>
+    <p>
+      <a href="/concepts/fid">gFID</a> measures how close 50,000 generated images are to real ones. Lower is better. Read the guidance
+      column first: it is the reason why this table is not a ranking.
+    </p>
+    <ScoreTable rows={guided} metric="gFID" cols={["guidance", "budget", "params", "nfe"]} label="ImageNet 256 results with guidance" />
+  </section>
+
+  <section>
+    <h2 class="sec-h" id="unguided">ImageNet 256, without guidance</h2>
+    <p>
+      A cleaner comparison, because the largest difference between papers is gone. Fewer papers report it.
+    </p>
+    <ScoreTable rows={unguided} metric="gFID" cols={["budget", "params", "nfe"]} label="ImageNet 256 results without guidance" />
+    <p class="measure" style="font-size:0.95rem; margin-top:1rem;">
+      Guidance hides much of the difference between latents. <a href="/papers/sit-2024">SiT</a> on a plain VAE latent goes from {val("res-sit-gfid-ng")} to {val("res-sit-gfid")} with
+      guidance, while <a href="/papers/rae-2025">RAE</a> starts at {val("res-rae-gfid-ng")} and ends at {val("res-rae-gfid")}. The latent is not the only way to get there:{" "}
+      <a href="/papers/reg-2025">REG</a> reaches {val("res-reg-2025-gfid-ng")} without guidance on the same plain VAE latent.
+    </p>
+  </section>
+
+  <section>
+    <h2 class="sec-h" id="few-step">One step and few steps</h2>
+    <p>
+      Models that need {FEW_STEP_MAX_NFE} or fewer network evaluations per image, instead of dozens. Check the notes: some are trained from scratch, others are
+      distilled from a finished many-step model.
+    </p>
+    <ScoreTable rows={fewStep} metric="gFID" cols={["nfe", "guidance", "budget", "params"]} label="ImageNet 256 results with few steps" />
+    <p class="measure" style="font-size:0.95rem; margin-top:1rem;">
+      <a href="/papers/drifting-2026">Drifting Models</a> reports {val("res-drifting-gfid")} in a latent and {val("res-drifting-gfid-pixel")} in pixels. The two runs differ in patch size,
+      training length and feature encoder, so this is a sign that pixels can come close, not a controlled test. Lower one-step scores exist
+      outside this atlas: the comparison table in <a href="/papers/three-body-2026">TBSM</a> lists 0.75 for FD-loss, a model that works on pixels.
+    </p>
+  </section>
+
+  <section>
+    <h2 class="sec-h" id="reconstruction">Reconstruction quality of the tokenizer</h2>
+    <p>
+      <a href="/concepts/fid">rFID</a> measures how closely the tokenizer alone can rebuild real images. No generator is involved, lower is better, and it does not
+      predict the generation scores above.
+    </p>
+    <ScoreTable rows={rfid} metric="rFID" space={false} label="ImageNet 256 reconstruction results" />
+  </section>
+
+  <section>
+    <h2 class="sec-h" id="geneval">GenEval: does the image show what the prompt asks?</h2>
+    <p>
+      Short prompts about objects, counts, colours and positions, checked by an object detector. Higher is better, 1.00 is the maximum. Prompts that a language
+      model has rewritten into longer ones give higher scores, so compare rows with the same prompt handling.
+    </p>
+    <ScoreTable rows={genevalRest} metric="GenEval" lower={false} cols={["protocol", "params", "guidance"]} label="GenEval results" />
+    <h3 class="sub-h" id="geneval-reward">Trained on GenEval itself</h3>
+    <p class="measure">
+      These models used the GenEval score as a reward during training. Their numbers show how well the training method works.
+      They cannot be compared with the table above.
+    </p>
+    <ScoreTable rows={onReward} metric="GenEval" lower={false} cols={["params", "guidance"]} label="GenEval results of models trained on GenEval" />
+  </section>
+
+  <section style="margin-bottom:2rem;">
+    <h2 class="sec-h" id="dpg">DPG-Bench: long, detailed prompts</h2>
+    <p>
+      A vision-language model answers questions about each image. Higher is better, 100 is the maximum. Some rows are small experiments and
+      not finished models; their notes say so.
+    </p>
+    <ScoreTable rows={dpg} metric="DPG-Bench" lower={false} cols={["protocol", "params", "guidance"]} label="DPG-Bench results" />
+  </section>
+
+  <div class="card">
+    <h2 class="card-title">How to read a claim in this field</h2>
+    <p class="measure" style="margin:0;">
+      When a paper says that it beats a baseline, compare three things first: guidance, training length and model size. If one of them
+      differs, the gap may not come from the new idea. Look for the test inside the paper where all three are the same. It usually
+      shows a smaller gain, and it tells you more.
+    </p>
+  </div>
+
+  <style>
+    .points { margin: 0; padding-left: 1.2rem; }
+    .points li { margin-bottom: 0.5rem; }
+    .jump { list-style: none; display: flex; flex-wrap: wrap; gap: 0.4rem 1.2rem; margin: 0; padding: 0; }
+    .pick { display: block; margin-top: 0.8rem; font-size: 0.88rem; color: var(--text-muted); }
+    .pick[hidden] { display: none; }
+    .pick select { font: inherit; min-height: 2.4rem; margin-left: 0.3rem; max-width: 100%; padding: 0.2em 0.4em; background: var(--bg-raised); color: var(--text); border: 1px solid var(--border-strong); border-radius: 6px; }
+  </style>
+  <script is:inline>
+    (function () {
+      const tables = Array.from(document.querySelectorAll("table.score"));
+      const sel = document.getElementById("f-space");
+      document.querySelector(".pick").hidden = false;
+      const state = tables.map((t) => ({ t, open: false, btn: t.closest(".scroll").nextElementSibling?.matches("button.all") ? t.closest(".scroll").nextElementSibling : null }));
+      function draw(s) {
+        const first = Number(s.t.dataset.first), hasSpace = s.t.tHead.textContent.includes("Generates in");
+        let n = 0;
+        for (const r of s.t.tBodies[0].rows) {
+          const ok = !hasSpace || !sel.value || r.dataset.space === sel.value;
+          r.hidden = !ok;
+          r.classList.toggle("extra", ok && ++n > first);
+        }
+        s.t.classList.toggle("short", !s.open);
+        let none = s.t.parentElement.querySelector(".none");
+        if (!none) { none = document.createElement("p"); none.className = "none"; none.textContent = "No result in this table for the chosen space."; s.t.after(none); }
+        none.hidden = n > 0;
+        if (s.btn) { s.btn.hidden = n <= first; s.btn.textContent = s.open ? "Show fewer" : "Show all " + n + " rows"; s.btn.setAttribute("aria-expanded", String(s.open)); }
+      }
+      state.forEach((s) => { s.btn?.addEventListener("click", () => { s.open = !s.open; draw(s); if (!s.open) s.t.closest("section").scrollIntoView(); }); draw(s); });
+      const wanted = new URLSearchParams(location.search).get("space");
+      if (wanted && [...sel.options].some((o) => o.value === wanted)) { sel.value = wanted; state.forEach(draw); }
+      sel.addEventListener("change", () => {
+        state.forEach(draw);
+        const u = new URL(location.href); if (sel.value) u.searchParams.set("space", sel.value); else u.searchParams.delete("space"); history.replaceState(null, "", u);
+      });
+    })();
+  </script>
+</Base>

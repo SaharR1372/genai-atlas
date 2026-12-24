@@ -1,0 +1,31 @@
+---
+id: mmdit
+title: MM-DiT (dual-stream joint attention)
+---
+
+## The idea
+
+Words and image patches are very different kinds of input. MM-DiT gives each kind its own transformer weights, but lets all tokens look at each other in every attention layer. Text and image are therefore processed separately, and they exchange information only through attention. The text is not a fixed input: its representation is updated in each block, together with the image. Because there are two parallel sets of weights, this design is also called *dual-stream* or *double-stream*.
+
+## How it works
+
+[SD3](/papers/sd3-2024) introduced MM-DiT as an extension of the [DiT](/concepts/dit). Let $X$ be the image tokens and $C$ the text tokens in one block. Each modality computes queries, keys and values with its own projection matrices:
+
+$$Q=[\,X W_Q^{\text{img}};\; C W_Q^{\text{txt}}\,],\quad K=[\,X W_K^{\text{img}};\; C W_K^{\text{txt}}\,],\quad V=[\,X W_V^{\text{img}};\; C W_V^{\text{txt}}\,],$$
+
+where $[\,\cdot\,;\,\cdot\,]$ joins two token lists into one sequence. Attention then runs over the joined sequence, $\operatorname{softmax}(QK^\top/\sqrt{d})\,V$, with $d$ the key dimension. This step is [joint attention](/concepts/joint-attention). The output is split again, and each part goes through its own MLP. SD3 describes the result as two independent transformers that join their sequences for the attention operation, so that both representations "can work in their own space yet take the other one into account".
+
+## Where it shows up
+
+- [SD3](/papers/sd3-2024) introduced the design for text-to-image generation. [The backbones line](/lines/line-diffusion-backbones) follows the wider history.
+- [Qwen-Image](/papers/qwen-image-2025) uses a standard double-stream MM-DiT and takes its text features from a [vision-language model](/concepts/vlm-text-encoder).
+- Many systems combine the two designs. [FLUX.1](/papers/kontext-2025) and [HiDream-I1](/papers/hidream-2025) start with dual-stream blocks, then concatenate the tokens and finish with [single-stream](/concepts/single-stream-dit) blocks. In FLUX.1 there are 38 single-stream blocks.
+- [Mixture-of-transformers](/concepts/mixture-of-transformers) uses the same principle in unified models, where the model also writes text.
+
+## Trade-offs and limits
+
+- **Parameters.** At the same width and depth, two sets of weights need roughly twice the block parameters of one shared set.
+- **Quality vs. efficiency.** Separate weights add capacity but also parameters. Single-stream designs give up that capacity to get a smaller model.
+- **Evidence.** SD3 tested this directly on CC12M (Sec. 5.2.3). MM-DiT clearly beat a DiT that runs the same joint sequence through one shared set of weights. The paper does not say that the two had equal parameter counts, so part of the gain may be extra capacity. A third set of weights, which separates the CLIP tokens from the T5 tokens, gave only a small further gain.
+- **It is not the only good choice.** [Lumina-Image 2.0](/papers/lumina2-2025) later reported strong results with a 2.6B single-stream model. This is not a matched comparison with SD3, because data, text encoder and training also differ.
+- **Attention cost.** Attention runs over text and image tokens together, so its cost grows with the square of the total length.

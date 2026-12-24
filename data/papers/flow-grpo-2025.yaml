@@ -1,0 +1,113 @@
+id: flow-grpo-2025
+type: paper
+title: 'Flow-GRPO: Training Flow Matching Models via Online RL'
+short: Flow-GRPO
+arxiv: '2505.05470'
+date: 2025-05
+venue:
+  name: NeurIPS
+  status: conference
+  year: 2025
+orgs:
+- CUHK MMLab
+- Tsinghua University
+- Kuaishou Technology
+- Nanjing University
+- Shanghai AI Laboratory
+authors:
+- Jie Liu
+- Gongye Liu
+- Jiajun Liang
+- Yangguang Li
+- Jiaheng Liu
+- Xintao Wang
+- Pengfei Wan
+- Di Zhang
+- Wanli Ouyang
+tier: core
+sections:
+- generation
+axes:
+  training-signal:
+  - online-rl
+  evaluation:
+  - detector-compositional-eval
+  - preference-reward-score
+  architecture:
+  - lora
+  objective:
+  - flow-matching
+lines:
+- line-rl-alignment
+links:
+  code: https://github.com/yifan123/flow_grpo
+  weights: https://huggingface.co/collections/jieliu/sd35m-flowgrpo-68298ec27a27af64b0654120
+  project: null
+  pdf: null
+status:
+  code: released
+  weights: released
+  verified: true
+  verified_on: '2026-12-12'
+  added_on: '2026-09-09'
+  verified_by: 'audit 2026-12-12: sonnet revised from full text, haiku re-checked'
+summary: Flow-GRPO applies online reinforcement learning to flow-matching image generators. It turns their
+  deterministic sampler into a random one with the same output distribution, so policy-gradient training
+  (GRPO) can be used. On SD3.5-Medium, GenEval accuracy rises from 63% to 95%. The authors claim to be
+  the first to do this.
+explanation: null
+explained:
+  before: Flow matching models like SD3.5-Medium are trained with a velocity-prediction objective and
+    sampled with a deterministic ODE solver. They therefore generate by numerically integrating a fixed
+    trajectory from noise to data, with no stochasticity beyond the initial seed. Online policy-gradient
+    RL methods such as GRPO, which had driven RL post-training gains in language models, need a stochastic
+    sampling policy with tractable per-step log-probabilities to compute importance ratios. A deterministic
+    ODE cannot provide that, so GRPO could not be applied to flow matching directly.
+  problem: The paper addresses two coupled obstacles to online RL for flow models. The deterministic ODE
+    conflicts with the stochastic exploration that GRPO-style methods require, and even once made stochastic,
+    many-step iterative sampling makes online rollouts too slow to be practical for RL training.
+  idea: Convert the deterministic sampling equation (ODE) into a random one (SDE) with the same distribution
+    at every time step. Each step then has a computable probability, which policy-gradient methods need.
+    Training rollouts use fewer denoising steps to save time, while inference keeps the original number.
+  method: The base model is SD3.5-Medium, a flow-matching model whose pretrained objective regresses a
+    velocity field toward the ground-truth velocity v = x1 - x0. Flow-GRPO fine-tunes it with LoRA, rank
+    32 and alpha 64, with the base transformer frozen. After the ODE-to-SDE conversion each reverse step
+    becomes an isotropic Gaussian policy, so GRPO-style group-relative policy gradients apply directly.
+    For each prompt a group of 24 samples is generated, and rewards are normalized within the group into
+    an advantage. The objective is a clipped importance-ratio policy gradient over the reverse trajectory.
+    It also has a KL penalty against a reference policy, computed in closed form since both policies are
+    Gaussian. Training uses 10 denoising steps while inference keeps 40, giving roughly a 4x rollout speedup
+    without changing the deployed sampler.
+  evidence: 'On SD3.5-Medium, GenEval accuracy rises from 63% to 95% (counting 50% to 95%, position 24%
+    to 99%), above the reported GPT-4o score of 84%. Text rendering accuracy rises from 59% to 92%, and
+    PickScore from 21.72 to 23.31.
+
+
+    A penalty that keeps the model near the original (KL) matters: without it, rewards are similar but
+    image quality drops on GenEval and text rendering, and variety collapses on PickScore. Other quality
+    scores did not fall with the penalty on the PickScore task.
+
+
+    Using 10 instead of 40 steps in training makes it over 4x faster. A model trained on 2 to 4 objects
+    also counts better with 5 to 6 (0.13 to 0.48) and 12 objects (0.02 to 0.12).'
+  limitations: 'The authors state that better methods for preventing reward hacking are worth exploring:
+    KL regularization helps significantly but requires longer training, and reward hacking still occurs
+    for certain prompts. The paper is scoped to text-to-image generation and explicitly flags video generation
+    as unresolved. It cites the difficulty of defining video reward models, of balancing objectives such
+    as realism and temporal coherence, and the higher resource cost of video rollouts.'
+  why_it_matters: It makes GRPO, a reinforcement learning method proven for language models, usable for
+    flow-matching image generators without retraining them from scratch. The paper presents itself as
+    the first to do this.
+  depth: full-text
+abstract: 'We propose Flow-GRPO, the first method to integrate online policy gradient reinforcement learning
+  (RL) into flow matching models. Our approach uses two key strategies: (1) an ODE-to-SDE conversion that
+  transforms a deterministic Ordinary Differential Equation (ODE) into an equivalent Stochastic Differential
+  Equation (SDE) that matches the original model''s marginal distribution at all timesteps, enabling statistical
+  sampling for RL exploration; and (2) a Denoising Reduction strategy that reduces training denoising
+  steps while retaining the original number of inference steps, significantly improving sampling efficiency
+  without sacrificing performance. Empirically, Flow-GRPO is effective across multiple text-to-image tasks.
+  For compositional generation, RL-tuned SD3.5-M generates nearly perfect object counts, spatial relations,
+  and fine-grained attributes, increasing GenEval accuracy from 63% to 95%. In visual text rendering,
+  accuracy improves from 59% to 92%, greatly enhancing text generation. Flow-GRPO also achieves substantial
+  gains in human preference alignment. Notably, very little reward hacking occurred, meaning rewards did
+  not increase at the cost of appreciable image quality or diversity degradation.'

@@ -1,0 +1,72 @@
+name: Living update
+
+# The scheduled living update runs on the maintainer's machine (scripts/living_update.sh, launchd or cron),
+# because curation uses the maintainer's locally signed-in Claude and Codex command-line tools through their CLIs,
+# which cannot sign in from GitHub's runners. This workflow is a manual fallback
+# for discovery only: it refreshes the candidate queue without curating anything.
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "Days back to sweep (blank = since the last run, minimum 4)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # data/monitor (queue, review logs, discovery state) lives only on the queue branch; main
+      # ignores it. Without carrying it over, candidates still awaiting review and the run
+      # history used to size the sweep window would be lost.
+      - name: Carry over the open review queue
+        run: |
+          mkdir -p data/monitor
+          if git ls-remote --exit-code --heads origin living-update/candidates >/dev/null; then
+            git fetch origin living-update/candidates
+            git archive FETCH_HEAD data/monitor | tar -x || true
+            echo "Carried over $(ls data/monitor/candidates 2>/dev/null | wc -l) queued candidates"
+          else
+            echo "No open queue branch; starting from main"
+          fi
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install PyYAML "jsonschema<5" requests
+
+      - name: Validate the atlas before touching anything
+        run: python scripts/validate.py
+
+      - name: Discover and score new candidates
+        env:
+          DAYS: ${{ github.event.inputs.days }}
+        run: |
+          if [ -n "$DAYS" ]; then
+            python -m pipeline.run --days "$DAYS"
+          else
+            python -m pipeline.run
+          fi
+
+      - name: Validate again (candidates must satisfy the paper schema)
+        run: python scripts/validate.py
+
+      # The queue branch is a working area that is never merged (the maintainer's machine rebuilds it
+      # from main the same way on every run), so the queue is pushed to it directly.
+      - name: Push the queue to its branch
+        run: |
+          git config user.name "Atlas living update"
+          git config user.email "SaharR1372@users.noreply.github.com"
+          git checkout -B living-update/candidates
+          git add -A -f data/monitor
+          git diff --cached --quiet || git commit -q -m "Living update queue: manual discovery $(date +%F)"
+          git push -f origin living-update/candidates

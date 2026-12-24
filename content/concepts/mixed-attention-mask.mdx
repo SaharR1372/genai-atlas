@@ -1,0 +1,25 @@
+---
+id: mixed-attention-mask
+title: Mixed causal and full attention mask
+---
+
+## The idea
+
+A language model reads and writes text one token at a time, so each token may only look at the tokens before it: its attention is *causal*. An image has no natural left-to-right order, and image generators usually let every part of the image look at every other part: their attention is *full* (bidirectional). A unified model that handles text and images in one sequence has to decide which rule to use. The mixed mask uses both at once. Text tokens keep causal attention, and the tokens that make up one image attend to each other fully, while the sequence as a whole still runs in order. One transformer can then learn to predict the next word and to model a whole image. Generating an image still takes several denoising or unmasking passes.
+
+## How it works
+
+Attention in a transformer is computed as $\operatorname{softmax}\!\big(QK^\top/\sqrt{d} + M\big)V$, where $Q$, $K$, $V$ are the query, key and value projections of the tokens, $d$ is the key dimension, and $M$ is a mask: $M_{ij} = 0$ if token $i$ may attend to token $j$ and $-\infty$ if it may not. A causal mask allows $j \le i$. The mixed mask allows $j \le i$ for every pair, *and also* allows every pair $i, j$ that lie inside the same image, so later patches of an image can inform earlier ones.
+
+[Transfusion](/papers/transfusion-2024) states it this way: causal attention for every element of the sequence, plus bidirectional attention among the elements of each individual image. Its text tokens are trained with next-token prediction and its continuous image patches with a diffusion loss, summed into one objective. [Show-o](/papers/show-o-2024) calls its version *omni-attention*: text tokens use causal attention, discrete image tokens use full attention, and the pattern adapts to the format of the input. In understanding, text can attend to all preceding image tokens; in text-to-image generation, image tokens can attend to all preceding text tokens; with text alone it reduces to ordinary causal attention. Show-o's loss is $\mathcal{L} = \mathcal{L}_{\text{MTP}} + \alpha\,\mathcal{L}_{\text{NTP}}$, a [masked-token-prediction](/concepts/masked-token-prediction) term on image tokens plus a weighted next-token term on text.
+
+## Where it shows up
+
+Both Transfusion and Show-o appeared in August 2024 and sit in [the unified-models line](/lines/line-unified-models) as "one transformer, two losses" designs. [OmniGen](/papers/omnigen-2024) applies the same pattern to a single image generator that reads interleaved text and images: causal attention across the sequence, bidirectional attention within each image.
+
+## Trade-offs and limits
+
+- **The full part of the mask matters.** Transfusion tested this with 0.76B-parameter models. With simple linear patch encoders, causal attention inside each image raised MS-COCO FID from 20.3 to 61.3.
+- **But it depends on the encoder.** With U-Net patch encoders the gap was small (16.8 causal against 16.7 bidirectional). The paper explains that the U-Net blocks have bidirectional attention of their own.
+- **The mask does not decide what is shared.** Text and image tokens still use the same weights, and the two losses can pull them in different directions. A [mixture-of-transformers](/concepts/mixture-of-transformers) keeps the shared attention but gives each modality its own weights.
+- **Alternatives.** A purely causal model such as [Chameleon](/papers/chameleon-2024) has one rule for everything, but it must generate an image token by token. [Joint attention](/concepts/joint-attention) and [MM-DiT](/concepts/mmdit) use full attention everywhere.

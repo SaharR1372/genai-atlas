@@ -1,0 +1,32 @@
+---
+id: adapter-conditioning
+title: Adapter-based spatial conditioning
+---
+
+## The idea
+
+Words are poor at saying exactly where things go. An adapter lets you hand the model a sketch, a depth map or a pose. The big text-to-image model stays frozen. A small trained side network reads the control image and adds hints to the big model's features. Because the original weights never change, the model cannot forget what it knew, and one base model can serve many kinds of control.
+
+## How it works
+
+[ControlNet](/papers/controlnet-2023) copies part of the frozen network and trains the copy. Let $F(x;\Theta)$ be a frozen block with weights $\Theta$ applied to features $x$, and let $c$ be the features of the control image. The controlled block outputs
+
+$$y=F(x;\Theta)+Z_2\big(F(x+Z_1(c);\,\Theta_{\text{copy}})\big).$$
+
+- $\Theta_{\text{copy}}$ starts as a copy of $\Theta$ and is trained.
+- $Z_1$ and $Z_2$ are "zero convolutions": $1\times1$ convolutions whose weights and biases start at zero.
+
+At the first training step both $Z$ terms are zero, so $y=F(x;\Theta)$ and the model behaves exactly as before. The control signal then grows from nothing, which protects the pretrained features from random noise early in training. For Stable Diffusion, ControlNet copies the UNet's 12 encoder blocks and its middle block, and adds the results to the decoder's skip connections and to the middle block.
+
+[T2I-Adapter](/papers/t2i-adapter-2023), from the same month, does not copy the encoder. A light convolutional network of about 77M parameters extracts features from the control image at several scales and adds them to the UNet encoder's features. It runs once per image, not once per denoising step.
+
+## Where it shows up
+
+Both methods start [the adapter line](/lines/line-adapter-conditioning). ControlNet shows edges, depth, segmentation maps, human pose, scribbles and more, each with its own trained network. T2I-Adapter combines several controls as a weighted sum of their features. [IP-Adapter](/papers/ip-adapter-2023) brings the frozen-base idea to image prompts with [decoupled cross-attention](/concepts/decoupled-cross-attention), and identity methods such as [InstantID](/papers/instantid-2024) combine both ideas.
+
+## Trade-offs and limits
+
+- **Size of the side network.** The [OminiControl](/papers/ominicontrol-2024) paper counts about 361M extra parameters for ControlNet on Stable Diffusion 1.5, against 860M in the base model. The ControlNet authors report about 23% more GPU memory and 34% more time per training iteration than training the base model without it.
+- **One adapter per control.** Each new kind of control needs its own training data and its own adapter.
+- **Tied to the base model.** The features are added at fixed places in one architecture. The T2I-Adapter authors show that a trained adapter still works on custom models fine-tuned from the same base, but it does not fit a different network.
+- **A lighter rival in transformers.** OminiControl puts the control image's tokens into the sequence of a diffusion transformer ([sequence concatenation](/concepts/sequence-concat)) and trains only a small [LoRA](/concepts/lora), about 0.1% extra parameters. It matches or beats the FLUX.1 ControlNet and IP-Adapter baselines on most of the metrics it reports.

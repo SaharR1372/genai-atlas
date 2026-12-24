@@ -1,0 +1,110 @@
+---
+id: line-diffusion-backbones
+title: Transformer backbones for diffusion
+---
+
+## The question
+
+A diffusion model calls one network again and again. The network receives a noisy image and predicts how to clean
+it. This network is called the *backbone*. The training method does not say what it must look like. So which design
+is best, and which one keeps improving when we give it more compute?
+
+## The first answer: the UNet
+
+[DDPM](/papers/ddpm-2020) used a [UNet](/concepts/unet). It is built mainly from convolutions, which are small
+filters that look at neighboring pixels. The first half shrinks the image step by step, so that deep layers see
+large regions. The second half enlarges it again. *Skip connections* carry fine detail from the first half directly
+to the second.
+
+This suits the task. Nearby pixels belong together, and the output needs both the global layout and exact detail.
+[ADM](/papers/adm-classifier-guidance-2021) then tested the parts one by one on ImageNet (photos in 1,000 classes):
+more attention heads, attention at more resolutions, better blocks for resizing. Most changes helped, and they helped
+together. [Latent diffusion](/papers/ldm-2022) kept the UNet, moved it to compressed images, and added
+[cross-attention](/concepts/cross-attention) so that image positions can read the words of a prompt.
+
+But as these tests show, the UNet has many settings to tune. Other fields had moved to one general design, the
+[transformer](/concepts/transformer-and-vit). It treats its input as a list of *tokens*, and *attention* lets every
+token look at every other token. [ViT](/papers/vision-transformer-vit-2020) had already shown that cutting an image
+into patches and treating them as tokens works very well for recognition, if there is enough training data. Was the
+UNet really needed for diffusion?
+
+## The transformer enters
+
+Two papers from late 2022 answered no, in different ways.
+
+[U-ViT](/papers/u-vit-2022) turns everything into tokens: the image patches, the noise level and the condition (a
+class or a text). It drops the shrinking and enlarging, but keeps long skip connections. Its authors found these connections crucial.
+
+[DiT](/papers/dit-2023) stays closer to a standard transformer and has no long skips. The noise level and the class
+control each block through [adaptive normalization](/concepts/adaln-modulation). The main result is about scaling.
+The authors trained 12 models of different sizes and patch sizes. Models that used more compute per call had better
+FID, in a regular way. (FID compares generated and real images, and lower is better.) The largest reached 2.27 on
+ImageNet 256x256 with [guidance](/concepts/cfg), against 3.60 for the latent diffusion UNet.
+
+Our reading: this is why the result mattered. DiT offered a simple rule: spend more
+compute per call, get better images.
+
+## What changed, and why
+
+**From classes to text.** DiT knew only 1,000 class labels. How should a prompt enter? The models below give three
+answers.
+
+| Model | How text meets image | Reason given |
+|---|---|---|
+| [PixArt-alpha](/papers/pixart-2023) | Cross-attention added to each block | Can start from a trained class-conditional DiT |
+| [SD3](/papers/sd3-2024), called [MM-DiT](/concepts/mmdit) | Separate weights for text and image, one shared attention | Text and image are different kinds of data |
+| [Z-Image](/papers/z-image-2025), [single stream](/concepts/single-stream-dit) | Shared weights for all tokens in the main blocks | Uses parameters more efficiently |
+
+PixArt-alpha reported 12% of the training time of Stable Diffusion 1.5. The gain does not come from the network
+alone, because the captions and the training stages changed too. SD3 made a cleaner test, with the same data for
+each network. A plain DiT with shared weights did worse than a hybrid of UNet and transformer. Cross-attention did
+better than the hybrid, and separate weights did best. Our reading: a transformer alone was not enough. The way
+text enters mattered as well.
+
+**Too many tokens.** If the image has twice the width and height, it has four times the tokens, and attention costs
+about sixteen times more. This happens because every token looks at every other one. [HDiT](/papers/hdit-2024) brings
+back the U shape inside a transformer. It uses full attention only at low resolution, and local attention elsewhere,
+so the cost grows in line with the number of pixels. [Sana](/papers/sana-2024) uses *linear attention*, a cheaper form
+that does not compare all pairs. This has a price. In its test at 256x256 pixels, FID went from 18.7 to 21.5, and
+small convolutions brought it back to 18.9. Most of the speed came from another change: an autoencoder (the network
+that compresses images) that leaves four times fewer tokens. At 1024x1024, linear attention with convolutions and
+faster code takes 2,139 ms per call, against 2,250 ms for full attention. The new autoencoder brings this to 748 ms.
+
+Our reading: the transformer won, but parts of the UNet came back. Several levels, and convolutions for local
+detail, are useful again when images are large.
+
+## Who disagrees
+
+The case against the UNet is not closed. In 2023 [SDXL](/papers/sdxl-2023) briefly tried transformers, saw no
+immediate benefit, and trained a UNet with 2.6B parameters. Its authors still expected that transformers could
+scale to much larger models after careful tuning.
+
+[EDM2](/papers/edm2-2023) makes a stronger case. It kept the UNet structure of ADM and repaired its training:
+the sizes of activations and weights had been growing without control. On ImageNet 512x512 with guidance, its small
+model reaches FID 2.23 with 280M parameters. DiT-XL/2 has 3.04 with 675M. The two were trained and sampled in
+different ways, so this is not a test of the network alone. Our reading: some of the old limits came from training
+problems, not from the UNet design.
+
+## Where it stands today
+
+The newest large text-to-image models in this atlas use transformers. They still differ in how text and image share
+weights. [Qwen-Image](/papers/qwen-image-2025), with 20B parameters, uses separate weights in every block.
+[FLUX.1](/papers/kontext-2025) starts with separate weights and then shares them. Z-Image shares almost everything,
+with 6B parameters.
+
+## What is still open
+
+- **How can models grow without costing more per image?** One way is *mixture of experts*: many sub-networks, of which
+  each token uses only a few. [Repr-MoE](/papers/repr-moe-2026) finds that adding experts stops helping after a point,
+  unless the model also learns from the features of a pretrained vision encoder.
+- **What replaces full attention?** [Chimera](/papers/chimera-2026) uses linear attention in most layers and global
+  attention in some. With the network design alone, its authors reach the same training loss as a full-attention
+  video model with 1.7 times less training compute. This is a preprint, and the comparison is the authors' own.
+- **Does the same design work in richer latents?** A standard DiT trains badly on the [high-dimensional
+  features](/problems#high-dim-latent-diffusion) of vision encoders. [RAE](/papers/rae-2025) found that the
+  network must carry at least as many numbers per token as the features have, and it also changed the noise schedule.
+  [RJF](/papers/rjf-2026) disputes the first point. It says the main cause is that the features lie on a sphere, and
+  it trains a standard DiT on them by following that sphere.
+- **What would a fair comparison show?** Papers that compare backbones often change the data, the training length
+  or the sampler at the same time. We found no paper in this line with a large text-to-image test that changes only the
+  backbone, from a pure UNet to a transformer.

@@ -1,0 +1,197 @@
+---
+import Base from "../layouts/Base.astro";
+const COLORS = [["generation", "Image generation"], ["rae", "Latent space"], ["editing", "Editing"], ["unified", "Unified models"], ["vfm", "Vision encoders"], ["vlm", "Vision-language models"], ["medical", "Medical"]];
+---
+<Base title="Research graph" description="How the papers in the atlas build on, improve and challenge each other, as an interactive graph.">
+  <h1 style="font-size:1.9rem; margin:0 0 0.5rem;">Research graph</h1>
+  <p class="measure" style="color:var(--text-muted); margin:0 0 1rem;">
+    Each dot is a paper and each arrow is a stated relation, for example "builds on" or "competes
+    with". An arrow points from a paper to the one it builds on or answers. Bigger dots have more relations. Pick a dot, or search for a paper, to see what it came
+    from and what followed. Each relation comes with its evidence on the paper's page: usually a sentence quoted
+    from the paper, otherwise a short note.
+  </p>
+  <p class="measure" style="color:var(--text-muted); margin:0 0 1rem; font-size:0.9rem;">
+    Papers with no recorded relation are not drawn, so the graph has fewer papers than the atlas. Medical papers are under “Area”.
+  </p>
+
+  <form id="gf" class="gf" onsubmit="return false">
+    <label>Find a paper <input id="g-find" list="g-names" placeholder="for example DiT" autocomplete="off" /></label>
+    <datalist id="g-names"></datalist>
+    <label>Relation <select id="g-type"><option value="">all</option></select></label>
+    <label>Area <select id="g-domain"><option value="general">general vision</option><option value="medical">medical imaging</option><option value="all">both</option></select></label>
+    <button id="g-reset" type="button">Reset view</button>
+    <span id="g-count" role="status"></span>
+  </form>
+
+  <div class="card" style="padding:0; overflow:hidden;">
+    <svg id="graph-svg" width="100%" role="group" aria-label="Graph of papers and their relations. Use the Find a paper box to select one." style="display:block; background:var(--bg-raised);"></svg>
+  </div>
+  <ul class="gl" aria-label="Colours">
+    {COLORS.map(([k, n]) => <li><span style={`background:var(--section-${k})`}></span>{n}</li>)}
+  </ul>
+  <div id="node-detail" class="card" style="margin-top:1rem;" aria-live="polite">
+    <p style="margin:0; color:var(--text-muted);">Select a paper to see its relations here.</p>
+  </div>
+
+  <script>
+    import * as d3 from "d3";
+
+    const root = import.meta.env.BASE_URL.replace(/\/$/, "");
+    const graph = await (await fetch(`${root}/graph.json`)).json();
+    const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+    const REL: Record<string, [string, string]> = {
+      builds_on: ["builds on", "is built on by"], improves: ["improves", "is improved by"], combines: ["combines", "is combined by"],
+      uses_objective_from: ["uses the objective of", "lends its objective to"], uses_architecture_from: ["uses the architecture of", "lends its architecture to"],
+      uses_representation_from: ["uses the representation of", "lends its representation to"], competes_with: ["competes with", "competes with"],
+      challenges: ["challenges", "is challenged by"], replaces: ["replaces", "is replaced by"], enables: ["enables", "is enabled by"], addresses: ["addresses", "is addressed by"], evaluates_on: ["tests", "is tested by"],
+    };
+    const papers = new Map<string, any>(graph.nodes.filter((n: any) => n.nodeType === "papers").map((n: any) => [n.id, n]));
+    const edges = graph.edges.filter((e: any) => papers.has(e.from) && papers.has(e.to));
+    const degree = new Map<string, number>();
+    for (const e of edges) for (const id of [e.from, e.to]) degree.set(id, (degree.get(id) ?? 0) + 1);
+    const name = (n: any) => String(n.data?.short ?? n.label);
+    const medical = (n: any) => (n.sections ?? []).includes("medical");
+    const color = (n: any) => `var(--section-${n.sections?.[0] ?? "generation"})`;
+    const radius = (n: any) => 3.5 + Math.sqrt(degree.get(n.id) ?? 1) * 1.7;
+
+    for (const t of [...new Set<string>(edges.map((e: any) => e.type))].sort()) $<HTMLSelectElement>("g-type").add(new Option(REL[t]?.[0] ?? t, t));
+    for (const n of [...papers.values()].sort((a, b) => name(a).localeCompare(name(b)))) $("g-names").append(new Option(name(n)));
+
+    const svg = d3.select<SVGSVGElement, unknown>("#graph-svg");
+    const width = () => svg.node()!.clientWidth || 900;
+    const narrow = () => width() < 600, height = () => svg.node()!.clientHeight || 640;
+    svg.append("defs").append("marker").attr("id", "arrow").attr("viewBox", "0 -4 8 8").attr("refX", 8).attr("markerWidth", 6).attr("markerHeight", 6).attr("orient", "auto")
+      .append("path").attr("d", "M0,-4L8,0L0,4").attr("fill", "var(--text-muted)");
+    const g = svg.append("g"), gl = g.append("g"), gn = g.append("g"), gt = g.append("g");
+    const zoom = d3.zoom<SVGSVGElement, unknown>().scaleExtent([0.2, 5]).on("zoom", (ev) => { g.attr("transform", ev.transform); cancelAnimationFrame(frame); frame = requestAnimationFrame(labels); });
+    let frame = 0;
+    svg.call(zoom);
+    // A click or tap selects the nearest dot, so small dots are easy to hit.
+    svg.on("click", (ev) => {
+      const t = d3.zoomTransform(svg.node()!), [x, y] = t.invert(d3.pointer(ev, svg.node()));
+      const hit = d3.least(nodes, (d) => Math.max(0, Math.hypot(d.x - x, d.y - y) - radius(d)));
+      if (hit && (Math.hypot(hit.x - x, hit.y - y) - radius(hit)) * t.k < 16) pick(hit.id);
+    });
+
+    let nodes: any[] = [], links: any[] = [], picked: string | null = null, hovered: string | null = null;
+
+    function fit() {
+      if (!nodes.length) return;
+      const [x0, x1] = d3.extent(nodes, (d) => d.x) as [number, number], [y0, y1] = d3.extent(nodes, (d) => d.y) as [number, number];
+      const all = Math.min(2, 0.9 / Math.max((x1 - x0 + 60) / width(), (y1 - y0 + 40) / height()));
+      // On a phone the whole graph would be too small to read: start closer, on the middle of the dots.
+      const k = narrow() ? Math.max(all, 0.7) : all;
+      const [cx, cy] = k > all ? [d3.median(nodes, (d) => d.x)!, d3.median(nodes, (d) => d.y)!] : [(x0 + x1) / 2, (y0 + y1) / 2];
+      svg.call(zoom.transform, d3.zoomIdentity.translate(width() / 2 - k * cx, height() / 2 - k * cy).scale(k));
+    }
+    // Names keep one size on screen. A name that would cover another one is left out; the best connected papers go first.
+    const pen = document.createElement("canvas").getContext("2d")!;
+    function labels() {
+      const t = d3.zoomTransform(svg.node()!), k = t.k, focus = hovered ?? picked, near = new Set<string>(focus ? [focus] : []);
+      if (focus) for (const l of links) { if (l.from === focus) near.add(l.to); if (l.to === focus) near.add(l.from); }
+      pen.font = `11px ${getComputedStyle(svg.node()!).fontFamily}`;
+      const want = nodes.filter((d) => !focus || near.has(d.id)).sort((a, b) => Number(b.id === focus) - Number(a.id === focus) || (degree.get(b.id) ?? 0) - (degree.get(a.id) ?? 0));
+      const placed: number[][] = [], shown: any[] = [], max = focus ? 60 : narrow() ? 12 : 30;
+      for (const d of want) {
+        const x = t.applyX(d.x) + radius(d) * k + 3, y = t.applyY(d.y);
+        const b = [x, y - 7, x + pen.measureText(name(d)).width + 2, y + 6];
+        if (b[2] < 0 || b[0] > width() || b[3] < 0 || b[1] > height()) continue;
+        if (placed.some((p) => b[0] < p[2] && b[2] > p[0] && b[1] < p[3] && b[3] > p[1])) continue;
+        placed.push(b); shown.push(d);
+        if (shown.length === max) break;
+      }
+      gt.selectAll("text").data(shown, (d: any) => d.id).join("text")
+        .attr("x", (d) => d.x + radius(d) + 3 / k).attr("y", (d) => d.y + 4 / k).attr("font-size", 11 / k).attr("stroke-width", 3 / k)
+        .attr("fill", "var(--text)").attr("stroke", "var(--bg-raised)").attr("paint-order", "stroke").style("pointer-events", "none").text((d) => name(d));
+    }
+    function paint() {
+      const focus = hovered ?? picked;
+      const near = new Set<string>(focus ? [focus] : []);
+      if (focus) for (const l of links) { if (l.from === focus) near.add(l.to); if (l.to === focus) near.add(l.from); }
+      const end = (l: any) => { const dx = l.target.x - l.source.x, dy = l.target.y - l.source.y, m = Math.hypot(dx, dy) || 1, r = radius(l.target) + 2; return [l.target.x - dx / m * r, l.target.y - dy / m * r]; };
+      gl.selectAll("line").data(links, (d: any) => `${d.from}>${d.to}>${d.type}`).join("line")
+        .attr("x1", (d) => d.source.x).attr("y1", (d) => d.source.y).attr("x2", (d) => end(d)[0]).attr("y2", (d) => end(d)[1])
+        .attr("stroke", "var(--text-muted)").attr("marker-end", "url(#arrow)")
+        .attr("opacity", (d) => !focus ? 0.28 : d.from === focus || d.to === focus ? 0.9 : 0.06);
+      gn.selectAll("circle").data(nodes, (d: any) => d.id).join((en) => en.append("circle").style("cursor", "pointer")
+          .on("mouseenter", (_, d: any) => { hovered = d.id; paint(); }).on("mouseleave", () => { hovered = null; paint(); })
+          .call((s) => s.append("title").text((d: any) => d.label)))
+        .attr("cx", (d) => d.x).attr("cy", (d) => d.y).attr("r", radius).attr("fill", color)
+        .attr("stroke", (d) => d.id === picked ? "var(--text)" : "var(--bg-raised)").attr("stroke-width", (d) => d.id === picked ? 2.5 : 1)
+        .attr("opacity", (d) => !focus || near.has(d.id) ? 1 : 0.18);
+      labels();
+    }
+    function apply() {
+      const type = $<HTMLSelectElement>("g-type").value, dom = $<HTMLSelectElement>("g-domain").value;
+      const ok = (id: string) => dom === "all" || medical(papers.get(id)) === (dom === "medical");
+      links = edges.filter((e: any) => ok(e.from) && ok(e.to) && (!type || e.type === type)).map((e: any) => ({ ...e, source: e.from, target: e.to }));
+      nodes = [...new Set(links.flatMap((l) => [l.from, l.to]))].map((id) => ({ ...papers.get(id) }));
+      if (picked && !nodes.some((n) => n.id === picked)) { picked = null; $("node-detail").textContent = "Select a paper to see its relations here."; }
+      // The layout is settled before it is drawn, so the graph does not swim on screen.
+      d3.forceSimulation(nodes).force("link", d3.forceLink(links).id((d: any) => d.id).distance(48).strength(0.4))
+        .force("charge", d3.forceManyBody().strength(-120)).force("x", d3.forceX().strength(0.05)).force("y", d3.forceY().strength(0.08))
+        .force("collide", d3.forceCollide((d: any) => radius(d) + 5)).stop().tick(320);
+      $("g-count").textContent = `${nodes.length} papers, ${links.length} relations`;
+      fit(); paint();
+    }
+    function pick(id: string) {
+      picked = id; hovered = null; paint();
+      const d = papers.get(id), box = $("node-detail"); box.textContent = "";
+      const h = document.createElement("h2"); h.className = "card-title";
+      const a = document.createElement("a"); a.href = `${root}/papers/${id}/`; a.textContent = d.label; h.append(a, ` (${String(d.date ?? "").slice(0, 4)})`); box.append(h);
+      const ul = document.createElement("ul"); ul.style.cssText = "margin:0; padding-left:1.2rem; font-size:0.92rem;";
+      // One row per paper and direction, oldest first: "builds on DDPM" or "JUICE builds on it".
+      const rows = new Map<string, { o: any; out: boolean; verbs: string[] }>();
+      for (const e of edges.filter((e: any) => e.from === id || e.to === id)) {
+        const out = e.from === id, o = papers.get(out ? e.to : e.from), k = `${o.id} ${out}`, verb = (REL[e.type] ?? [e.type])[0];
+        const row = rows.get(k) ?? { o, out, verbs: [] }; if (!row.verbs.includes(verb)) row.verbs.push(verb); rows.set(k, row);
+      }
+      for (const { o, out, verbs } of [...rows.values()].sort((a, b) => String(a.o.date ?? "").localeCompare(String(b.o.date ?? "")))) {
+        const li = document.createElement("li"), b = document.createElement("a"), year = ` (${String(o.date ?? "").slice(0, 4)})`, what = verbs.join(" and ");
+        b.href = `${root}/papers/${o.id}/`; b.textContent = name(o);
+        if (out) li.append(`${what} `, b, year); else li.append(b, `${year} ${verbs.map((v) => (/ of$/.test(v) ? v.replace(/ the (\w+) of$/, " its $1") : `${v} it`)).join(" and ")}`); ul.append(li);
+      }
+      box.append(ul);
+    }
+    // The chosen filters live in the address, so a view can be shared and survives a reload.
+    const KEYS = { relation: $<HTMLSelectElement>("g-type"), field: $<HTMLSelectElement>("g-domain") };
+    for (const [k, e] of Object.entries(KEYS)) {
+      const v = new URLSearchParams(location.search).get(k), start = e.value;
+      if (v !== null && [...e.options].some((o) => o.value === v)) e.value = v;
+      e.addEventListener("change", () => {
+        apply();
+        const u = new URL(location.href); if (e.value === start) u.searchParams.delete(k); else u.searchParams.set(k, e.value); history.replaceState(null, "", u);
+      });
+    }
+    $("g-reset").addEventListener("click", () => { picked = null; $("node-detail").textContent = "Select a paper to see its relations here."; fit(); paint(); });
+    $("g-find").addEventListener("change", (ev) => {
+      const q = (ev.target as HTMLInputElement).value.trim().toLowerCase(); if (!q) return;
+      const hit = [...papers.values()].find((n) => name(n).toLowerCase() === q || String(n.label).toLowerCase() === q);
+      if (!hit || !degree.has(hit.id)) {
+        picked = hovered = null; paint();
+        const p = document.createElement("p"), a = document.createElement("a"), box = $("node-detail"); p.style.margin = "0";
+        if (hit) { a.href = `${root}/papers/${hit.id}/`; a.textContent = name(hit); p.append(a, " is in the atlas, but it has no recorded relation to another paper yet, so it is not drawn."); }
+        else { a.href = `${root}/search/?q=${encodeURIComponent(q)}`; a.textContent = "Search the whole site"; p.append("No paper in the atlas has exactly this name. ", a, "."); }
+        box.replaceChildren(p);
+        return;
+      }
+      if (!nodes.some((n) => n.id === hit.id)) { $<HTMLSelectElement>("g-type").value = ""; $<HTMLSelectElement>("g-domain").value = "all"; apply(); }
+      pick(hit.id);
+      const n = nodes.find((x) => x.id === hit.id);
+      if (n && narrow()) svg.call(zoom.translateTo, n.x, n.y);
+    });
+    let lastWidth = width();
+    addEventListener("resize", () => { if (width() !== lastWidth) { lastWidth = width(); fit(); paint(); } });
+    apply();
+  </script>
+  <style>
+    #graph-svg { height: 640px; font-family: var(--font-body); }
+    @media (max-width: 660px) { #graph-svg { height: 380px; } }
+    .gf { display:flex; gap:0.6rem 1rem; flex-wrap:wrap; align-items:center; margin-bottom:0.9rem; font-size:0.88rem; color:var(--text-muted); }
+    .gf input, .gf select, .gf button { font:inherit; margin-left:0.3rem; padding:0.35rem 0.55rem; color:var(--text); background:var(--bg-raised); border:1px solid var(--border-strong); border-radius:6px; max-width:100%; }
+    .gf button { margin-left:0; cursor:pointer; }
+    .gl { list-style:none; display:flex; flex-wrap:wrap; gap:0.3rem 1.1rem; margin:0.8rem 0 0; padding:0; font-size:0.82rem; color:var(--text-muted); }
+    .gl li { display:flex; align-items:center; gap:0.4rem; }
+    .gl span { width:10px; height:10px; border-radius:50%; }
+  </style>
+</Base>

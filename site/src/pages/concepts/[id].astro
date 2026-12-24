@@ -1,0 +1,158 @@
+---
+import InPaths from "../../components/InPaths.astro";
+import Base from "../../layouts/Base.astro";
+import { getEntry, render } from "astro:content";
+import { nodesByType, nodeById, allNodes } from "../../lib/graph";
+import { byReadingOrder } from "../../lib/axes";
+
+export function getStaticPaths() {
+  return nodesByType("concepts").map((c) => ({ params: { id: c.id } }));
+}
+
+const { id } = Astro.params;
+const concept = nodeById(id as string)!;
+const d = concept.data;
+
+const entry = await getEntry("concepts", id as string);
+const { Content } = entry ? await render(entry) : { Content: null };
+
+const introducedBy = (d.introduced_by ?? []).map((pid: string) => nodeById(pid)).filter(Boolean);
+const origin = (d.origin ?? []) as { label: string; url: string }[];
+
+// every paper that lists this concept on any axis
+const users = allNodes().filter(
+  (n) =>
+    n.nodeType === "papers" &&
+    Object.values((n.data.axes ?? {}) as Record<string, string[]>).some((ids) => ids.includes(concept.id))
+);
+
+// other concepts on the same design axis
+const siblings = nodesByType("concepts").filter(
+  (c) => c.data.axis === d.axis && c.id !== concept.id
+).sort(byReadingOrder);
+
+const prereqs = (d.prerequisites ?? []).map((cid: string) => nodeById(cid)).filter(Boolean);
+const leadsTo = nodesByType("concepts").filter((c) => (c.data.prerequisites ?? []).includes(concept.id));
+
+const shifts = nodesByType("transitions").filter((t) => t.data.narrative
+  && [t.data.from_option, t.data.to_option].flat().includes(concept.id));
+
+const sectionKey = concept.sections?.[0] ?? "generation";
+const AXIS_LABEL: Record<string, string> = {
+  representation: "Representation", objective: "Objective", architecture: "Architecture",
+  conditioning: "Conditioning & control", "training-signal": "Training signal", evaluation: "Evaluation",
+  inference: "Inference", background: "Background",
+};
+---
+<Base title={d.name} description={d.one_line} accent={sectionKey}>
+  <p class="badge" data-pagefind-ignore style="margin-bottom:0.75rem;">
+    {d.axis === "background" ? "Background concept" : d.axis === "evaluation" ? "Evaluation metric" : `${AXIS_LABEL[d.axis] ?? d.axis} option`}
+  </p>
+  <h1 style={`font-size:1.85rem; margin:0 0 0.6rem; color:var(--section-${sectionKey});`}>{d.name}</h1>
+  <p class="measure" style="font-size:1.06rem; margin:0 0 2rem;">{d.one_line}</p>
+
+  {prereqs.length > 0 && (
+    <p class="measure card" style="padding:0.7rem 1rem; margin:0 0 2rem; font-size:0.93rem;">
+      <strong>Read first:</strong>{" "}
+      {prereqs.map((c: any, i: number) => (
+        <>{i > 0 && ", "}<a href={`/concepts/${c.id}`}>{c.data.name}</a></>
+      ))}
+    </p>
+  )}
+
+  {Content && (
+    <article class="measure" style="font-size:1.02rem; margin-bottom:2.5rem;">
+      <Content />
+    </article>
+  )}
+
+  <h2 class="sec-h">Where it fits in the atlas</h2>
+  <section style="display:grid; grid-template-columns:repeat(auto-fit, minmax(250px,1fr)); gap:1.5rem; margin-bottom:2rem;">
+    {introducedBy.length + origin.length > 0 && (
+      <div>
+        <h2 class="label">
+          Introduced by
+        </h2>
+        <ul style="margin:0; padding-left:1.2rem;">
+          {introducedBy.map((p: any) => (
+            <li><a href={`/papers/${p.id}`}>{p.data.short ?? p.label}</a> <span style="color:var(--text-muted); font-size:0.85rem;">{p.date}</span></li>
+          ))}
+          {origin.map((o) => <li><a href={o.url} target="_blank" rel="noopener">{o.label}</a></li>)}
+        </ul>
+      </div>
+    )}
+
+    {users.length > 0 && (
+      <div>
+        <h2 class="label">
+          Example papers ({users.length})
+        </h2>
+        <p style="margin:0;">
+          {users.slice(0, 20).map((p, i) => (
+            <>
+              {i > 0 && ", "}
+              <a href={`/papers/${p.id}`}>{p.data.short ?? p.label}</a>
+            </>
+          ))}
+        </p>
+        {users.length > 20 && (
+          <details class="more">
+            <summary>Show all {users.length}</summary>
+            <p style="margin:0.4rem 0 0;">
+              {users.slice(20).map((p, i) => (
+                <>
+                  {i > 0 && ", "}
+                  <a href={`/papers/${p.id}`}>{p.data.short ?? p.label}</a>
+                </>
+              ))}
+            </p>
+          </details>
+        )}
+      </div>
+    )}
+
+    {leadsTo.length > 0 && (
+      <div>
+        <h2 class="label">
+          Leads to
+        </h2>
+        <p style="margin:0;">
+          {leadsTo.map((c, i) => (
+            <>{i > 0 && ", "}<a href={`/concepts/${c.id}`}>{c.data.name}</a></>
+          ))}
+        </p>
+      </div>
+    )}
+
+    {shifts.length > 0 && (
+      <div>
+        <h2 class="label">How the field changed</h2>
+        <p style="margin:0;">{shifts.map((t, i) => <>{i > 0 && ", "}<a href={`/transitions/${t.id}`}>{t.data.title}</a></>)}</p>
+      </div>
+    )}
+    {siblings.length > 0 && d.axis !== "background" && (
+      <div>
+        <h2 class="label">
+          {d.axis === "evaluation" ? "Other metrics" : "Also on this axis"}
+        </h2>
+        <p style="margin:0;">
+          {siblings.map((c, i) => (
+            <>
+              {i > 0 && ", "}
+              <a href={`/concepts/${c.id}`}>{c.data.name}</a>
+            </>
+          ))}
+        </p>
+      </div>
+    )}
+  </section>
+
+  <InPaths id={concept.id} />
+
+  <p style="font-size:0.88rem;">
+    <a href={d.axis === "background" ? "/concepts#background" : `/axes/${d.axis}`}>
+      &larr; All {AXIS_LABEL[d.axis] ?? d.axis} {d.axis === "background" ? "concepts" : d.axis === "evaluation" ? "metrics" : "options"}
+    </a>
+    {" · "}<a href="/concepts">All concepts</a>
+  </p>
+</Base>

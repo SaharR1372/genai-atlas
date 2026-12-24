@@ -1,0 +1,31 @@
+---
+id: masked-token-prediction
+title: Masked token prediction
+---
+
+## The idea
+
+[Raster-order autoregression](/concepts/raster-ar) produces image tokens one at a time, which is slow and lets each token see only part of the image. Masked token prediction borrows BERT's training task instead. Hide a random subset of an image's discrete tokens and train a transformer, which can look in all directions, to fill them in. To generate, start with every token hidden, predict all of them at once, keep the ones the model is most sure about, hide the rest again, and repeat. An image appears in a handful of passes instead of hundreds of sequential steps.
+
+## How it works
+
+Let $Y=(y_1,\dots,y_N)$ be an image's tokens from a VQGAN-style tokenizer and $M$ a binary mask, with $m_i=1$ meaning token $i$ is replaced by a special [MASK] symbol. [MaskGIT](/papers/maskgit-2022) trains with the negative log-likelihood of the masked tokens, given the visible ones:
+
+$$\mathcal{L}_{\text{mask}}=-\mathbb{E}_{Y}\Big[\sum_{i:\,m_i=1}\log p\big(y_i \mid Y_{\overline{M}}\big)\Big],$$
+
+where $Y_{\overline{M}}$ is the partly masked sequence. The masking ratio is drawn from a schedule: sample $r\in[0,1]$ and mask $\lceil\gamma(r)N\rceil$ randomly chosen tokens, where $\gamma$ is the mask scheduling function.
+
+Decoding runs $T$ iterations. At step $t$ the model predicts a distribution for every masked position in parallel, samples a token at each, and records the sampled token's probability as its confidence (already-fixed tokens get confidence 1). Then $n=\lceil\gamma(t/T)\,N\rceil$ of the lowest-confidence positions are masked again and the rest are kept. Because $\gamma$ decreases to zero, all tokens are fixed by step $T$. MaskGIT's ablation compared linear, concave and convex schedules and found cosine best; more iterations were not always better, with a sweet spot in $T$. The paper's Figure 2 example uses $T=8$.
+
+[Muse](/papers/muse-2023) uses the same idea for text-to-image, conditioned on frozen T5-XXL embeddings. It samples the training mask rate from a truncated arccos distribution (expected rate 0.64, biased toward high rates) and decodes 256 tokens in 24 steps, with an 8-step super-resolution model for 4096 tokens. Filling many tokens at once rests on one assumption: many tokens are independent of each other, given the tokens already known. The Muse paper also relates the scheme to [discrete diffusion](https://arxiv.org/abs/2107.03006). In the form meant here, the noise is not Gaussian. Step by step, tokens are replaced by [MASK]. A masked token stays masked, so [MASK] is called an absorbing state.
+
+## Where it shows up
+
+[MaskGIT](/papers/maskgit-2022) (2022) introduced it for class-conditional ImageNet; the paper reports a better FID than the VQGAN transformer and decoding 30 to 64 times faster. [Muse](/papers/muse-2023) (2023) scaled it to text-to-image. Both sit in [the discrete-token line](/lines/line-discrete-tokens). Masking also gives editing for free: fixing some tokens and masking others yields inpainting and outpainting without architectural changes or task-specific training. [MAR](/papers/mar-2024) later combined the masked, parallel schedule with [continuous tokens and a diffusion loss](/concepts/diffusion-loss-ar).
+
+## Trade-offs and limits
+
+- **Tokens drawn together are treated as independent.** This is only roughly true for tokens decoded in the same step. MaskGIT found that decoding everything in one pass works badly, because it does not match the training task.
+- **Settings found by testing.** Quality depends on the schedule $\gamma$ and on the number of steps $T$.
+- **The codebook sets a limit.** The loss is a cross-entropy over a finite codebook, so the tokenizer's quantization error stays.
+- **The alternative.** [Next-scale autoregression](/concepts/next-scale-ar) also decodes many tokens per step, but in a fixed coarse-to-fine order.

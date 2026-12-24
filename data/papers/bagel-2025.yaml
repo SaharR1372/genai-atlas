@@ -1,0 +1,146 @@
+id: bagel-2025
+type: paper
+title: Emerging Properties in Unified Multimodal Pretraining
+short: BAGEL
+arxiv: '2505.14683'
+date: 2025-05
+venue:
+  name: arXiv
+  status: preprint
+orgs:
+- ByteDance Seed
+- Shenzhen Institutes of Advanced Technology
+- Monash University
+- Hong Kong University of Science and Technology
+- UC Santa Cruz
+authors:
+- Chaorui Deng
+- Deyao Zhu
+- Kunchang Li
+- Chenhui Gou
+- Feng Li
+- Zeyu Wang
+- Shu Zhong
+- Weihao Yu
+- Xiaonan Nie
+- Ziang Song
+- Guang Shi
+- Haoqi Fan
+tier: core
+sections:
+- unified
+- editing
+axes:
+  representation:
+  - vae-latent
+  objective:
+  - flow-matching
+  architecture:
+  - mixture-of-transformers
+  conditioning:
+  - joint-attention
+  - sequence-concat
+  - prompt-rewriting-and-search
+  evaluation:
+  - detector-compositional-eval
+  - mllm-judge-score
+  - vlm-benchmarks
+lines:
+- line-editing-unified
+- line-unified-models
+links:
+  code: https://github.com/ByteDance-Seed/Bagel
+  weights: https://huggingface.co/ByteDance-Seed/BAGEL-7B-MoT
+  project: null
+  pdf: null
+status:
+  code: released
+  weights: released
+  verified: true
+  verified_on: '2026-12-16'
+  added_on: '2026-09-10'
+  verified_by: 'audit 2026-12-16: sonnet revised from full text, haiku re-checked'
+summary: BAGEL is one open model that both understands and generates images. It has two expert networks,
+  one for understanding and one for generation, that share attention over one token sequence, and it is
+  trained on large amounts of mixed text, image, video and web data. It reaches 0.88 on GenEval with a
+  prompt rewriter, and editing needs far more training than other skills.
+explanation: null
+explained:
+  before: The paper groups earlier unified models into three designs. Quantized-autoregressive models
+    such as Janus and Emu3 predict discrete image tokens with the next-token paradigm, but the paper says
+    their generation quality is empirically inferior to diffusion models and inference is slowed by sequential
+    decoding. External-diffuser designs such as MetaQuery connect an LLM to a diffusion module through
+    a small number of latent tokens, which the paper argues creates an information bottleneck between
+    understanding and generation. Integrated-transformer designs such as Transfusion and LlamaFusion put
+    the LLM and diffusion inside one transformer, which keeps a bottleneck-free context but demands substantially
+    higher training compute than external diffusers; the paper picks this third design.
+  problem: Can one unified model, trained at scale on carefully selected mixed data (text, images, video
+    and web pages), close the gap to proprietary systems such as GPT-4o and Gemini 2.0? Its design puts
+    image generation by diffusion inside the same transformer as the language model, so no small adapter
+    limits what passes between understanding and generation.
+  idea: 'Train one model with two experts on trillions of mixed text, image, video and web tokens, with
+    no narrow bottleneck between understanding and generation. Abilities then appear in a consistent order:
+    understanding and generation first, then basic editing, then editing that requires reasoning.'
+  method: 'BAGEL is a mixture-of-transformer-experts model, not one set of weights. The understanding
+    expert is the original Qwen2.5 language model. The generation expert is a full copy of its trainable
+    parameters and processes only VAE (image generation) tokens, while text and ViT image tokens go to
+    the understanding expert. This gives 7B active and 14B total parameters.
+
+
+    What the experts share is self-attention: both work on the same token sequence at every layer. Later
+    tokens can attend to the clean VAE and ViT tokens of earlier images, which act as conditioning, but
+    not to their noised tokens. Understanding uses features from a SigLIP2 ViT encoder at native resolutions
+    up to 980x980. Generation uses continuous latents from a frozen FLUX VAE, with no vector quantization.
+
+
+    Text is trained with next-token cross-entropy and images with a rectified-flow (MSE) loss, weighted
+    0.25 to 1 to balance their different learning needs. Training covers about 5.2 trillion tokens in
+    four stages (alignment, pretraining, continued training, supervised fine-tuning). Mixed (interleaved)
+    data makes up 25% to 60% of the samples, rising in later stages.'
+  evidence: 'BAGEL reaches MMBench 85.0, MMMU 55.3 and MM-Vet 67.2, ahead of Janus-Pro-7B by 5.8, 14.3
+    and 17.1 points, but behind Qwen2.5-VL-7B and MetaQuery-XL on MMMU (both 58.6). On GenEval (text-to-image)
+    it scores 0.82, or 0.88 with a prompt rewriter, against 0.82 for FLUX.1-dev and 0.80 for Janus-Pro-7B.
+    On GEdit-Bench-EN (editing) its overall score is 6.52, slightly below Step1X-Edit''s 6.70, although
+    it leads on semantic consistency (7.36 against 7.09).
+
+
+    On IntelligentBench, the authors'' own 350-item test of reasoning-heavy editing, it scores 44.9, or
+    55.3 when it reasons first (self-CoT). This is far above Step1X-Edit''s 14.9 and well below GPT-4o''s
+    78.9.
+
+
+    A smaller 1.5B ablation finds that two separate experts reach lower training loss than one dense network,
+    though they hold about twice the parameters. Editing reaches 85% of peak performance only after 2.64T
+    tokens, against 0.18T for understanding and 0.68T for generation.'
+  limitations: 'The paper concedes that several tasks remain persistently difficult: special-IP generation,
+    complex text rendering, intricate human poses, operations like swapping the positions of objects,
+    and generating multiple distinct instances at once. The authors report that text-rendering ability only emerges between roughly
+    1.5 and 4.5 trillion training tokens. Even with self-CoT reasoning, BAGEL''s IntelligentBench score
+    of 55.3 trails the private GPT-4o''s 78.9 by a wide margin, and the model stays close to a copy-the-input
+    fallback before about 3.5 trillion tokens. The paper also acknowledges that its evaluation metrics
+    may not linearly capture the model''s true capabilities. This could lead to spurious signs of emergence,
+    which it calls unlikely. Its architecture, data-ratio and learning-rate ablations are run at 1.5B
+    only.'
+  why_it_matters: At the 1.5B scale tested, a fully dense shared network reaches higher training loss
+    than a design with separate capacity per task, which holds about twice the parameters at the same
+    compute. Removing the ViT tokens costs 16% on IntelligentBench with little effect on GEdit-Bench,
+    which the paper reads as evidence that ViT features supply meaning. Editing needs far more training
+    than other skills. Reasoning helps at inference time, but the paper does not test training data with
+    reasoning added.
+  depth: full-text
+abstract: Unifying multimodal understanding and generation has shown impressive capabilities in cutting-edge
+  proprietary systems. In this work, we introduce BAGEL, an open-source foundational model that natively
+  supports multimodal understanding and generation. BAGEL is a unified, decoder-only model pretrained
+  on trillions of tokens curated from large-scale interleaved text, image, video, and web data. When scaled
+  with such diverse multimodal interleaved data, BAGEL exhibits emerging capabilities in complex multimodal
+  reasoning. As a result, it significantly outperforms open-source unified models in both multimodal generation
+  and understanding across standard benchmarks, while exhibiting advanced multimodal reasoning abilities
+  such as free-form image manipulation, future frame prediction, 3D manipulation, and world navigation.
+  In the hope of facilitating further opportunities for multimodal research, we share the key findings,
+  pretraining details, data creation protocal, and release our code and checkpoints to the community.
+  The project page is at https://bagel-ai.org/
+capabilities:
+- text-to-image
+- image-editing
+- image-understanding
+openness: open-weights

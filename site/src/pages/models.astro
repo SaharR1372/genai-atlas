@@ -1,0 +1,272 @@
+---
+import Base from "../layouts/Base.astro";
+import { allNodes, isMedical, nodesByType } from "../lib/graph";
+import { SPACES, spaceOfPaper } from "../lib/space";
+import { plain } from "../lib/text";
+
+const systems = nodesByType("systems").sort((a, b) => a.label.localeCompare(b.label));
+const has = (p: any, c: string) => (p.data.capabilities ?? []).includes(c);
+
+// Rows from the makers' own pages: one per release.
+// A note that starts with "Shut down on" or "Shuts down on" and a date carries the maker's announced end of service.
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const today = new Date().toISOString().slice(0, 10);
+const endOf = (note?: string) => {
+  const m = note?.match(/^Shuts? down on (\d{1,2}) ([A-Z][a-z]+) (\d{4})/);
+  return m ? `${m[3]}-${String(MONTHS.indexOf(m[2]) + 1).padStart(2, "0")}-${m[1].padStart(2, "0")}` : undefined;
+};
+const releases = systems.flatMap((s) => (s.data.releases ?? []).filter((r: any) => r.source).map((r: any) => ({
+  group: r.current ? "current" : "earlier", name: r.version, maker: (s.data.org ?? []).join(", "), date: r.date,
+  caps: r.capabilities ?? [], refs: r.max_references, space: r.generates_in ?? null, encoder: r.text_encoder, params: r.params,
+  availability: r.availability, licence: r.licence, commercial: r.commercial_use, source: r.source, paper: r.paper, note: r.notes, end: endOf(r.notes),
+})));
+// Size of a research model, from its recorded text-to-image results.
+const sizeOf = (id: string) => nodesByType("results").find((r) => r.data.paper === id && r.data.params && ["geneval", "dpg-bench"].includes(r.data.benchmark))?.data.params;
+const covered = new Set(releases.map((r) => r.paper).filter(Boolean));
+
+// Papers that describe a text-to-image or editing model and are not already a row above.
+const papers = allNodes().filter((n) => n.nodeType === "papers" && !isMedical(n));
+const research = papers.filter((p) => !covered.has(p.id) && (has(p, "text-to-image") || has(p, "image-editing"))).map((p) => ({
+  group: "research", name: p.data.short ?? p.label, maker: (p.data.orgs ?? []).slice(0, 2).join(", ") + ((p.data.orgs ?? []).length > 2 ? " and others" : ""),
+  date: p.date ?? "", caps: p.data.capabilities, refs: undefined, space: spaceOfPaper(p), encoder: undefined, params: sizeOf(p.id),
+  availability: p.data.openness ?? (p.data.links?.weights ? "open-weights" : "unknown"), licence: undefined, commercial: undefined,
+  source: p.data.arxiv ? `https://arxiv.org/abs/${p.data.arxiv}` : undefined, paper: p.id, note: undefined, openNote: p.data.openness_note,
+}));
+const rows: any[] = [...releases, ...research].sort((a, b) => b.date.localeCompare(a.date) || a.name.localeCompare(b.name));
+
+// Models that take an ImageNet class label and no text prompt: scored on ImageNet, without a text or editing ability.
+const classOnly = [...new Set(nodesByType("results").filter((r) => r.data.benchmark === "imagenet256-gfid").map((r) => r.data.paper))]
+  .map((id) => papers.find((p) => p.id === id)).filter((p: any) => p && !has(p, "text-to-image") && !has(p, "image-editing"))
+  .sort((a: any, b: any) => (a.data.short ?? a.label).localeCompare(b.data.short ?? b.label)) as any[];
+
+const current = releases.filter((r) => r.group === "current");
+const open = current.filter((r) => r.availability === "open-weights");
+const free = open.filter((r) => r.commercial === "yes");
+const both = current.filter((r) => r.caps.includes("text-to-image") && r.caps.includes("image-editing"));
+const closed = current.filter((r) => r.availability !== "open-weights");
+const closedHidden = closed.filter((r) => !r.space);
+const count = (g: string) => rows.filter((r) => r.group === g).length;
+
+const CAP: Record<string, string> = { "text-to-image": "text to image", "image-editing": "editing", "multi-reference": "several reference images", "image-understanding": "image understanding" };
+const ORDER = ["text-to-image", "image-editing", "multi-reference", "image-understanding"];
+const does = (r: any) => {
+  const t = ORDER.filter((c) => r.caps.includes(c)).map((c) => (c === "multi-reference" && r.refs ? `up to ${r.refs} reference images` : CAP[c])).join(", ");
+  return t.charAt(0).toUpperCase() + t.slice(1);
+};
+const AVAIL: Record<string, string> = { "open-weights": "Open weights", "open-code-only": "Code only", "api-only": "Closed, API", "app-only": "Closed, own app", closed: "No public weights", unknown: "Not recorded" };
+const COMMERCIAL: Record<string, string> = { yes: "commercial use allowed", limited: "commercial use with conditions", no: "no commercial use" };
+const MONTH = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const when = (d: string) => `${MONTH[Number(d.slice(5, 7)) - 1] ?? ""} ${d.slice(0, 4)}`;
+const usedSpaces = Object.keys(SPACES).filter((k) => rows.some((r) => r.space === k));
+---
+<Base
+  title="Image models: who makes them, what they do, how open they are"
+  description="Current image generation and editing models, open and closed: maker, release date, abilities, the space they generate in, text encoder, size, licence and source."
+>
+  <h1 style="font-size:1.9rem; margin:0 0 0.6rem;">Which model does what</h1>
+  <p class="measure" style="color:var(--text-muted); margin:0 0 1.5rem;">
+    The main image models you can use today, open and closed. Choose “earlier versions” or “research models” to see the rest; some earlier
+    versions have been shut down by their maker, and the table says so.
+    “Generates in” is the space the model works in, which shapes many of its strengths and failures.
+  </p>
+
+  <div class="card" style="margin-bottom:2rem;">
+    <ul style="margin:0; padding-left:1.2rem;">
+      <li><strong>{open.length} of the {current.length}</strong> current models have open weights, and {free.length} of these allow commercial use without special conditions.</li>
+      <li><strong>{both.length} of {current.length}</strong> both generate and edit images.</li>
+      <li>{closedHidden.length === closed.length ? `None of the ${closed.length} closed models comes` : `${closedHidden.length} of the ${closed.length} closed models come without`}{closedHidden.length === closed.length && " with"} a public description of the space {closedHidden.length === closed.length ? "it generates in" : "they generate in"}.</li>
+    </ul>
+  </div>
+
+  <div class="controls" role="group" aria-label="Filter the table">
+    <label>Show
+      <select id="f-group">
+        <option value="current">current models ({count("current")})</option>
+        <option value="earlier">earlier versions ({count("earlier")})</option>
+        <option value="research">research models ({count("research")})</option>
+        <option value="">all ({rows.length})</option>
+      </select>
+    </label>
+    <label>Ability
+      <select id="f-cap">
+        <option value="">any</option>
+        <option value="text-to-image">text to image</option>
+        <option value="image-editing">editing</option>
+        <option value="text-to-image image-editing">generates and edits</option>
+        <option value="multi-reference">several reference images</option>
+        <option value="image-understanding">image understanding</option>
+      </select>
+    </label>
+    <label>Generates in
+      <select id="f-space">
+        <option value="">any space</option>
+        {usedSpaces.map((k) => <option value={k}>{SPACES[k].label}</option>)}
+        <option value="none">not disclosed</option>
+      </select>
+    </label>
+    <label>Availability
+      <select id="f-open">
+        <option value="">any</option>
+        <option value="open">open weights</option>
+        <option value="yes">open, commercial use allowed</option>
+        <option value="limited">open, commercial use with conditions</option>
+        <option value="code">code only</option>
+        <option value="closed">closed</option>
+        <option value="unknown">not recorded</option>
+      </select>
+    </label>
+  </div>
+  <p id="row-count" class="count" aria-live="polite"></p>
+
+  <div class="scroll" tabindex="0" role="region" aria-label="Image models table">
+    <table id="models-table">
+      <thead>
+        <tr>
+          <th data-sort="name"><button type="button">Model</button></th>
+          <th data-sort="date" aria-sort="descending"><button type="button">Released</button></th>
+          <th>What it does</th>
+          <th>Generates in</th>
+          <th>Text encoder</th>
+          <th>Size</th>
+          <th>Availability and licence</th>
+          <th>Source</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r) => {
+          const s = r.space ? SPACES[r.space] : null;
+          const gone = r.end && r.end <= today;
+          const gap = r.group === "research" ? "see the paper" : "not disclosed";
+          return (
+            <tr data-group={r.group} data-caps={r.caps.join(" ")} data-space={r.space ?? "none"} data-open={gone ? "retired" : r.availability === "open-weights" ? "open" : r.availability === "unknown" ? "unknown" : r.availability === "open-code-only" ? "code" : "closed"} data-commercial={r.commercial ?? ""} data-date={r.date} data-name={r.name.toLowerCase()}>
+              <td>
+                {r.paper ? <a href={`/papers/${r.paper}`}><strong>{plain(r.name)}</strong></a> : <strong>{plain(r.name)}</strong>}
+                <span class="sub">{r.maker}</span>
+                <span class="sub small-only">{gone ? "Shut down" : AVAIL[r.availability] ?? r.availability}{!gone && r.commercial && <>, {COMMERCIAL[r.commercial]}</>}</span>
+                {r.note && <details class="n"><summary>Note</summary><p>{r.note}</p></details>}
+              </td>
+              <td class="nowrap">{when(r.date)}{r.group === "research" && <span class="sub">paper</span>}</td>
+              <td>{does(r)}</td>
+              <td>{s ? <a href={`/lines/${s.line}`} style={`color:${s.color};`}>{s.label}</a> : <span class="gap">{gap}</span>}</td>
+              <td>{r.encoder ?? <span class="gap">{gap}</span>}</td>
+              <td>{r.params ?? <span class="gap">{gap}</span>}</td>
+              <td>
+                <span class={r.availability === "open-weights" ? "open" : ""}>{gone ? `Shut down ${when(r.end)}` : AVAIL[r.availability] ?? r.availability}</span>
+                {r.end && !gone && <span class="sub">shuts down {when(r.end)}</span>}
+                {r.openNote && <span class="sub">{r.openNote}</span>}
+                {r.licence && <span class="sub">{r.licence}{r.commercial && <>: {COMMERCIAL[r.commercial]}</>}</span>}
+              </td>
+              <td>{r.source && <a href={r.source} style="position:relative;">{r.source.includes("arxiv.org") ? "arXiv" : r.source.includes("huggingface.co") ? "Model card" : "Maker’s page"}<span style="position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap;">: {plain(r.name)}</span></a>}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  </div>
+  <p id="no-match" class="card" hidden>No model matches these filters. For most research models the licence is not recorded here; look at the code page of the paper. <button type="button" id="clear">Clear filters</button></p>
+
+  <p class="measure foot">
+    Values come from the maker’s own page, model card or paper, last read in December 2026. “Not disclosed” means that we did
+    not find the value there. “Not recorded” means that this atlas has no answer yet. Licences are summarised in a few words: read the licence itself before you use a model in a product.
+    Size is that of the image generator, without the text encoder, unless one model does both.
+  </p>
+
+  <h2 class="sec-h" id="spaces">What “generates in” means</h2>
+  <dl class="spaces">
+    {usedSpaces.map((k) => <div><dt><a href={`/lines/${SPACES[k].line}`} style={`color:${SPACES[k].color};`}>{SPACES[k].label}</a></dt><dd>{SPACES[k].help}</dd></div>)}
+  </dl>
+
+  <h2 class="sec-h" id="families">The model families</h2>
+  <dl class="families">
+    {systems.map((s) => <div id={s.id}><dt>{s.label} <span class="sub">{(s.data.org ?? []).join(", ")}</span></dt><dd>{s.data.summary}</dd></div>)}
+  </dl>
+
+  <h2 class="sec-h" id="class-label">Models that take a class label, not a prompt</h2>
+  <p class="measure">
+    {classOnly.length} more papers in this atlas test an idea on ImageNet, where the model gets one of 1,000 class labels and no text.
+    They are not tools to make pictures with, so they are not in the table. Their scores are on the <a href="/compare">comparison page</a>.
+  </p>
+  <details class="more">
+    <summary>Show the {classOnly.length} papers</summary>
+    <p>{classOnly.map((p, i) => <>{i > 0 && ", "}<a href={`/papers/${p.id}`}>{plain(p.data.short ?? p.label)}</a></>)}</p>
+  </details>
+  <p class="measure" style="color:var(--text-muted);">Medical models are listed under <a href="/medical">medical imaging</a>.</p>
+
+  <style>
+    .controls { display: flex; gap: 0.7rem 1.1rem; flex-wrap: wrap; margin-bottom: 0.6rem; }
+    .controls label { font-size: 0.85rem; color: var(--text-muted); display: grid; gap: 0.2rem; }
+    .controls select { font: inherit; font-size: 0.9rem; min-height: 2.4rem; max-width: 100%; padding: 0.25em 0.4em; background: var(--bg-raised); color: var(--text); border: 1px solid var(--border-strong); border-radius: 6px; }
+    .count { font-size: 0.85rem; color: var(--text-muted); margin: 0 0 0.6rem; }
+    @media (max-width: 720px) { .controls { display: grid; grid-template-columns: 1fr 1fr; } .controls label { min-width: 0; } .controls select { width: 100%; } }
+    table { font-size: 0.88rem; line-height: 1.45; }
+    td { vertical-align: top; }
+    th { white-space: nowrap; }
+    th button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 0.25em; }
+    th[aria-sort="descending"] button::after { content: " ↓"; }
+    th[aria-sort="ascending"] button::after { content: " ↑"; }
+    td:first-child { min-width: 10.5rem; }
+    td:nth-child(6) { min-width: 6.5rem; }
+    .small-only { display: none !important; }
+    @media (max-width: 900px) { .small-only { display: block !important; } }
+    .sub { display: block; font-size: 0.8rem; color: var(--text-muted); font-weight: 400; }
+    .gap { color: var(--text-muted); font-style: italic; }
+    .open { color: var(--section-vfm); font-weight: 600; }
+    .nowrap { white-space: nowrap; }
+    .n { font-size: 0.8rem; margin-top: 0.15rem; }
+    .n summary { cursor: pointer; color: var(--link); }
+    .n p { margin: 0.2rem 0 0; }
+    #clear { font: inherit; color: var(--link); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
+    .foot { font-size: 0.85rem; color: var(--text-muted); margin-top: 1rem; }
+    dl { margin: 0; }
+    dl > div { margin-bottom: 0.7rem; scroll-margin-top: 1.5rem; }
+    dt { font-weight: 600; }
+    dt .sub { display: inline; margin-left: 0.4rem; }
+    dd { margin: 0; color: var(--text-muted); font-size: 0.95rem; }
+    .families { columns: 2 340px; column-gap: 2.5rem; }
+    .families > div { break-inside: avoid; margin-bottom: 1rem; }
+    .spaces { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 0.2rem 2rem; }
+  </style>
+
+  <script is:inline>
+    (function () {
+      const $ = (id) => document.getElementById(id);
+      const sel = { group: $("f-group"), cap: $("f-cap"), space: $("f-space"), open: $("f-open") };
+      const body = document.querySelector("#models-table tbody");
+      const rows = Array.from(body.rows);
+      // The chosen filters live in the address, so a view can be shared and survives a reload.
+      const KEYS = { show: sel.group, ability: sel.cap, space: sel.space, access: sel.open };
+      const load = () => { const q = new URLSearchParams(location.search); for (const k in KEYS) { const e = KEYS[k], v = q.get(k); if (v !== null && [...e.options].some((o) => o.value === v)) e.value = v; } };
+      const keep = () => { const u = new URL(location.href); for (const k in KEYS) { const e = KEYS[k], d = [...e.options].find((o) => o.defaultSelected) ?? e.options[0]; if (e.value === d.value) u.searchParams.delete(k); else u.searchParams.set(k, e.value); } history.replaceState(null, "", u); };
+      function apply() {
+        let shown = 0;
+        for (const r of rows) {
+          const d = r.dataset, caps = d.caps.split(" "), o = sel.open.value;
+          const ok = (!sel.group.value || d.group === sel.group.value)
+            && (!sel.cap.value || sel.cap.value.split(" ").every((c) => caps.includes(c)))
+            && (!sel.space.value || d.space === sel.space.value)
+            && (!o || (o === "yes" || o === "limited" ? d.commercial === o : d.open === o));
+          r.hidden = !ok;
+          if (ok) shown++;
+        }
+        const pool = rows.filter((r) => !sel.group.value || r.dataset.group === sel.group.value).length;
+        $("row-count").textContent = shown === pool ? shown + " models" : shown + " of " + pool + " models";
+        $("no-match").hidden = shown > 0;
+        document.querySelector(".scroll").hidden = shown === 0;
+      }
+      Object.values(sel).forEach((s) => s.addEventListener("change", () => { apply(); keep(); }));
+      $("clear").addEventListener("click", () => {
+        sel.cap.value = sel.space.value = sel.open.value = "";
+        apply(); keep();
+        if ($("no-match").hidden) sel.cap.focus();
+      });
+      document.querySelectorAll("th[data-sort]").forEach((th) => th.querySelector("button").addEventListener("click", () => {
+        const key = th.dataset.sort, was = th.getAttribute("aria-sort");
+        const dir = was ? (was === "ascending" ? "descending" : "ascending") : key === "date" ? "descending" : "ascending";
+        document.querySelectorAll("th[data-sort]").forEach((x) => x.removeAttribute("aria-sort"));
+        th.setAttribute("aria-sort", dir);
+        rows.sort((a, b) => a.dataset[key].localeCompare(b.dataset[key]) * (dir === "ascending" ? 1 : -1)).forEach((r) => body.append(r));
+      }));
+      load(); apply();
+    })();
+  </script>
+</Base>

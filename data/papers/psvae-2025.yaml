@@ -1,0 +1,143 @@
+id: psvae-2025
+type: paper
+title: 'Both Semantics and Reconstruction Matter: Making Representation Encoders Ready for Text-to-Image
+  Generation and Editing'
+short: PS-VAE
+arxiv: '2512.17909'
+date: 2025-12
+venue:
+  name: ICML
+  status: conference
+  year: 2026
+orgs:
+- University of Hong Kong
+- Adobe Research
+- University of Chinese Academy of Sciences
+authors:
+- Shilong Zhang
+- He Zhang
+- Zhifei Zhang
+- Chongjian Ge
+- Shuchen Xue
+- Shaoteng Liu
+- Mengwei Ren
+- Soo Ye Kim
+- Yuqian Zhou
+- Qing Liu
+- Daniil Pakhomov
+- Kai Zhang
+- Zhe Lin
+- Ping Luo
+tier: strong-followup
+sections:
+- rae
+- editing
+axes:
+  representation:
+  - semantic-latent
+  evaluation:
+  - fid
+  - reconstruction-metrics
+  - detector-compositional-eval
+  - vqa-alignment-score
+  - mllm-judge-score
+lines:
+- line-editing-representation-latent
+problems:
+- semantic-latent-detail-loss
+links:
+  code: null
+  weights: null
+  project: https://jshilong.github.io/PS-VAE-PAGE/
+  pdf: null
+status:
+  code: none
+  weights: none
+  verified: true
+  verified_on: '2026-12-13'
+  added_on: '2026-09-10'
+  verified_by: 'audit 2026-12-13: sonnet revised from full text, haiku re-checked'
+summary: PS-VAE turns the features of a pretrained encoder (DINOv2 or SigLIP2) into a compact latent for
+  image generation and editing. It then also trains the encoder itself on pixel reconstruction, which
+  recovers fine detail. Reconstruction improves strongly over RAE, which keeps the encoder frozen (PSNR
+  28.79 against 19.20).
+explanation: null
+explained:
+  before: Representation encoders such as DINOv2 and SigLIP2 give excellent features for understanding
+    but were not built to be used as generation latents. RAE generates directly in their feature space
+    with a frozen encoder and reports strong ImageNet results. For text-to-image and editing, however,
+    the paper finds RAE falls short of VAE baselines. Its reconstruction is weak (PSNR 19.20 against 26.18
+    for MAR-VAE), and its high-dimensional, unregularized features let diffusion models produce distorted
+    objects.
+  problem: Adapt an understanding-oriented representation encoder's features into a generative latent
+    that meets two needs at once. It must be well regularized, so diffusion stays on-manifold, and capable
+    of state-of-the-art pixel reconstruction. Then build a unified text-to-image and editing model on
+    top of it.
+  idea: Representation-encoder features become usable as a generative latent when a compact, KL-regularized
+    latent is trained with both semantic and pixel reconstruction objectives. First, a dedicated semantic
+    encoder-decoder compresses DINOv2 or SigLIP2 features into a 96-channel latent. In a second stage
+    the representation encoder itself is unfrozen, so a pixel-reconstruction loss pushes gradients back
+    into it. A semantic-consistency loss against its original, frozen features holds it in place.
+  method: 'Stage one (S-VAE) freezes DINOv2 or SigLIP2 and trains an encoder and decoder that compress
+    its features (768 dimensions for DINOv2-B) into a regularized 96-channel latent. Regularizing keeps
+    the diffusion model on valid latents.
+
+
+    Stage two (PS-VAE) unfreezes the pretrained encoder, so the pixel reconstruction loss now updates
+    it. A semantic loss against the original frozen features keeps its meaning structure intact.
+
+
+    The editing model is a shared transformer (Transfusion-style) that receives the input image latents,
+    the instruction text and the noisy target latents as one sequence. There is no mask or other mechanism
+    to protect regions the instruction did not mention; consistency with the input depends only on what
+    the model has learned.'
+  evidence: 'Reconstruction and editing both improve over RAE. On ImageNet at 256x256, PS-VAE with 96
+    channels (DINOv2-B) reaches reconstruction FID 0.203, PSNR 28.79 and SSIM 0.817, against RAE''s 0.619,
+    19.20 and 0.436, and MAR-VAE''s 0.534, 26.18 and 0.715 (Table 2).
+
+
+    On text-to-image, with the same training budget, it scores GenEval 0.766 and DPG-Bench 83.62, against
+    RAE''s 0.713 and 81.72.
+
+
+    On instruction editing it scores 0.222 on the EditingReward metric, against 0.059 for RAE and 0.056
+    for MAR-VAE, on the GEdit-Bench editing subtasks.
+
+
+    The backbone is small (based on a 0.5B-parameter Qwen model).'
+  limitations: The authors note that the reconstruction models are trained only on ImageNet-1K and that
+    larger, more diverse datasets could help; text-to-image uses CC12M-LLaVA-NeXT and editing uses OmniEdit.
+    They train and evaluate only at 256x256 resolution and leave higher resolutions to future work. At
+    the Qwen-0.5B scale PS-VAE 96c is slightly behind PS-VAE 32c on DPG-Bench (83.62 vs 84.25) and Editing
+    Reward (0.222 vs 0.274), though slightly ahead on GenEval (76.56 vs 76.22). The authors say this is
+    likely due to limited model capacity. In the channel ablation the DPG-Bench score drops by about 0.6
+    points at 112 channels. Under equal loss weighting, SigLIP2 reconstruction saturates earlier than
+    DINOv2's, so the authors changed the semantic-to-pixel loss weighting from 0.1:1 to 0.05:1. With the
+    SigLIP2 encoder swapped into Bagel and the LLM frozen, MME-P decreases from 1685 to 1652 and VBench
+    from 85.0 to 84.7, and the authors did not jointly train with the LLM.
+  why_it_matters: 'It follows up RAE: representation features stay the generative space, while the two
+    weaknesses (no regularization and weak reconstruction) are addressed. The paper argues that leaving
+    the valid latent region is the main bottleneck for generation, and that weak reconstruction limits
+    detail and consistency in editing. Unfreezing the encoder improves reconstruction greatly (PSNR 17.78
+    to 28.79) with little loss of semantic quality (linear-probe accuracy 81.1 to 79.5).'
+  depth: full-text
+abstract: 'Modern Latent Diffusion Models (LDMs) typically operate in low-level Variational Autoencoder
+  (VAE) latent spaces that are primarily optimized for pixel-level reconstruction. To unify vision generation
+  and understanding, a burgeoning trend is to adopt high-dimensional features from representation encoders
+  as generative latents. However, we empirically identify two fundamental obstacles in this paradigm:
+  (1) the discriminative feature space lacks compact regularization, making diffusion models prone to
+  off-manifold latents that lead to inaccurate object structures; and (2) the encoder''s inherently weak
+  pixel-level reconstruction hinders the generator from learning accurate fine-grained geometry and texture.
+  In this paper, we propose a systematic framework to adapt understanding-oriented encoder features for
+  generative tasks. We introduce a semantic-pixel reconstruction objective to regularize the latent space,
+  enabling the compression of both semantic information and fine-grained details into a highly compact
+  representation (96 channels with 16x16 spatial downsampling). This design ensures that the latent space
+  remains semantically rich and achieves state-of-the-art image reconstruction, while remaining compact
+  enough for accurate generation. Leveraging this representation, we design a unified Text-to-Image (T2I)
+  and image editing model. Benchmarking against various feature spaces, we demonstrate that our approach
+  achieves state-of-the-art reconstruction, faster convergence, and substantial performance gains in both
+  T2I and editing tasks, validating that representation encoders can be effectively adapted into robust
+  generative components.'
+capabilities:
+- text-to-image
+- image-editing
