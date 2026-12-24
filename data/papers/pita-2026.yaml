@@ -1,0 +1,137 @@
+id: pita-2026
+type: paper
+title: 'PITA: Unified Multimodal Flow Modeling in Raw Pixel Space'
+short: PITA
+arxiv: '2612.30448'
+date: 2026-12
+venue:
+  name: arXiv
+  status: preprint
+orgs:
+- University of Science and Technology of China
+- National University of Singapore
+- Hong Kong University of Science and Technology (Guangzhou)
+authors:
+- Yi Zhang
+- Run Luo
+- Xiaohao Liu
+- Jiaheng Wei
+- Lu Wang
+- Xiaobo Xia
+tier: emerging
+sections:
+- generation
+- rae
+- unified
+axes:
+  representation:
+  - pixels
+  objective:
+  - flow-matching
+  conditioning:
+  - joint-attention
+  - t5-text-encoder
+  training-signal:
+  - representation-alignment
+  evaluation:
+  - detector-compositional-eval
+  - vqa-alignment-score
+  - vlm-benchmarks
+  - nfe
+lines:
+- line-pixel-space
+- line-unified-models
+links:
+  code: null
+  weights: null
+  project: null
+  pdf: https://arxiv.org/pdf/2612.30448
+status:
+  code: none
+  weights: none
+  verified: true
+  verified_on: '2026-12-24'
+  added_on: '2026-12-24'
+  verified_by: pipeline (Claude sonnet drafted, GPT via Codex checked); held, resolved and published by
+    Opus
+summary: PITA is one transformer that both understands and generates images in raw pixels, with no external
+  image encoder or decoder at inference. During training only, one middle layer learns to match two pretrained
+  vision models, DINOv2 and SigLIP2 (an image-text model). On GenEval, a text-to-image test, it scores
+  0.886 (0.883 averaged over five random seeds), against 0.883 for the encoder-based model JUICE-2B-DINO,
+  while calling the network 25 times per image instead of 50.
+explanation: null
+explained:
+  before: Some unified models handle images and text in one flow-matching transformer. Flow matching trains
+    a network to turn noise into data step by step. JUICE and MF-1 are two such unified models, trained
+    without a pretrained language model. But their strong versions work on features from a frozen image
+    encoder and need a separate decoder to get pixels back. A raw-pixel version explored in JUICE fell
+    far behind.
+  problem: A frozen encoder and decoder add parameters and running cost. They lose some image detail and
+    fix the input size. One encoder also has to balance spatial layout against meaning. Removing them
+    is hard. Raw pixels carry little high-level meaning, pixel training can be unstable, and the model
+    can answer from the text alone without looking at the image.
+  idea: Use pretrained vision models as teachers during training, not as frozen parts of the final model.
+    One middle layer learns to match both DINOv2 (for spatial structure) and SigLIP2 (an image-text model,
+    for meaning), on noisy images used for generation and clean images used for understanding. The teachers
+    are then thrown away.
+  method: A single transformer is trained from scratch on public data, at 199 million, 665 million and
+    2.1 billion parameters. No pretrained language model serves as its backbone, but a small pretrained
+    text encoder, Flan-T5-Small, is used and stays frozen. The DINOv2 and SigLIP2 teachers are frozen
+    too, and a small projection network connects the middle layer to them. The model predicts clean pixels
+    and clean text vectors directly. A pixel module without convolutions handles fine detail inside each
+    image patch. Guidance (pushing the image to follow the prompt) is built into training, so each sampling
+    step needs one network pass instead of two. Extra noise on the text makes it harder to answer from
+    the text alone, which pushes the model to use the image. A separate head turns text vectors into words.
+    The largest model is pretrained on 256 pixel images and fine-tuned at 384. For longer text, an optional
+    decoding method first waits for the overall sentence structure to settle. It then locks the tokens
+    (words or word pieces) it is most sure of while it keeps refining the rest.
+  evidence: 'At 2.1 billion parameters, PITA scores 0.886 on GenEval and 85.38 on DPG-Bench, another text-to-image
+    test. Averaged over five random seeds, these are 0.883 and 85.4. JUICE-2B-DINO scores 0.883 and 84.38,
+    and JUICE-2B-SigLIP2 0.866 and 85.22, using 50 network evaluations per image against PITA''s 25. In
+    paired tests on the authors'' reruns, PITA is not significantly different from JUICE-2B-DINO on GenEval
+    or from JUICE-2B-SigLIP2 on DPG-Bench. It beats JUICE-2B-DINO on all eight visual understanding benchmarks
+    and, on published scores, JUICE-2B-SigLIP2 on six. In reruns it trails the latter on VQAv2 and GQA,
+    not significantly. On one NVIDIA H200 GPU, with each model at its default settings, PITA generates
+    images 1.6 times as fast as both JUICE-2B versions. It answers visual questions 6.5 times as fast
+    as the DINO version and 6.6 times as fast as the SigLIP2 version, mainly by using 4 network evaluations
+    instead of 32. In a 665 million parameter, 30,000 step ablation, removing teacher alignment drops
+    POPE, an object hallucination test, from 80.4 to 53.0. In local editing on PIE-Bench++, patches the
+    edit mask does not touch stay exactly unchanged. Background PSNR (closeness to the source, higher
+    is better) is 29.17 dB, against 22.05 dB for JUICE-2B-DINO. The higher PSNR comes from patches that
+    the mask only partly covers: their unmasked pixels are steered toward the source at every sampling
+    step but the last. Without this steering PITA gets 22.04 dB, and the untouched patches still stay
+    exact.'
+  limitations: 'The paper concedes that, without a pretrained language backbone, efficiency gains mainly
+    appear at inference. Training remains costly: all training and timing runs together took about 10,000
+    GPU hours. The model still trails language-initialized models on knowledge-heavy and text-heavy benchmarks.
+    It targets single-turn understanding, captions and short structured outputs, not multi-turn dialogue
+    or long generation that interleaves text and images. Pixel token counts grow quadratically with resolution.
+    Training still needs the vision teachers, and tests cover only still images. Our reading: the frozen
+    Flan-T5-Small encoder matters a lot. Swapping it for a learned table lowers POPE from 80.4 to 53.2
+    on the 665 million model. On COCO, a common image dataset, FID (distance from real images, lower is
+    better) is 37.04, worse than 33.15 and 33.18 for the two JUICE-2B models. The main comparison also
+    uses 384 pixel images for PITA and 224 for JUICE-2B. Run at 256 pixels without retraining, which matches
+    JUICE-2B''s image token count, PITA scores 0.858 on GenEval, below both JUICE-2B scores.'
+  why_it_matters: 'It points toward unified models that ship without a separate image encoder and decoder,
+    and local edits that keep every patch outside the edit mask''s reach exactly as it was. In image generation,
+    the result so far is parity rather than a clear win: PITA is level with JUICE-2B-DINO on GenEval and
+    with JUICE-2B-SigLIP2 on DPG-Bench.'
+  depth: full-text
+abstract: Unified continuous multimodal flows model images and text inside a single flow-matching Transformer,
+  yet existing methods still operate in frozen latent spaces through external visual codecs. This design
+  imposes a single-encoder trade-off between spatial structure and semantics, adds deployment overhead,
+  and relies on lossy fixed-resolution representations. In this work, we propose PITA, a unified continuous
+  multimodal flow operating directly on raw pixels without external visual encoders or decoders at inference.
+  During training, PITA internalizes complementary geometric and semantic priors into a middle Transformer
+  layer through bidirectional dual-teacher alignment, paired with stabilized single-pass pixel-text flow
+  modeling and confidence-gated parallel text decoding. Controlled comparisons show that training-time
+  dual-teacher supervision breaks the single-encoder trade-off of frozen codecs with less than half the
+  deployed parameters, improves steadily with model scale, and also boosts the weaker modality of frozen-codec
+  backbones. Trained from scratch without pretrained language models, PITA matches or surpasses strong
+  generation-only, LLM-initialized, and latent-flow baselines on text-to-image generation at half the
+  sampling evaluations, while leading non-LLM unified models across most visual understanding benchmarks.
+  Combining zero visual-codec overhead with single-pass guided generation and few-step parallel decoding,
+  it runs 1.6× faster on generation and 6.5× faster on visual question answering than JUICE-2B on a single
+  GPU with far fewer deployed parameters. Operating directly in pixel space further enables local image
+  editing with bit-exact preservation outside edited patches, order-free coupled spatial planning, and
+  zero-shot resolution and aspect-ratio extrapolation.
