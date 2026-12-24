@@ -30,6 +30,7 @@ DEPLOY_KEY="${DEPLOY_KEY:-$HOME/.ssh/genai_atlas_deploy}"
 QUEUE_BRANCH="living-update/candidates"
 LOG_DIR="${LOG_DIR:-$HOME/.local/state/genai-atlas-updater}"
 PUSH_RETRY_WAIT="${PUSH_RETRY_WAIT:-120}"   # seconds between tries when GitHub cannot be reached
+PUSH_TRIES="${PUSH_TRIES:-15}"              # with the wait above: up to about 28 minutes per git call
 MIN_HOURS="${MIN_HOURS:-70}"
 
 # launchd and cron start with a bare PATH; claude, codex and python live in user locations.
@@ -207,7 +208,7 @@ if [ -n "$(git status --porcelain -- data/papers data/lines data/concepts data/p
     for attempt in 1 2 3; do
       if git push -q origin main 2>/dev/null; then return 0; fi
       echo "push to main failed (attempt $attempt); looking for newer commits on main"
-      scripts/retry.sh 3 "$PUSH_RETRY_WAIT" git fetch -q origin main || { echo "GitHub could not be reached"; return 1; }
+      scripts/retry.sh "$PUSH_TRIES" "$PUSH_RETRY_WAIT" git fetch -q origin main || { echo "GitHub could not be reached"; return 1; }
       before=$(git rev-parse HEAD)
       if ! git rebase -q origin/main; then git rebase --abort || true; return 2; fi
       [ "$(git rev-parse HEAD)" = "$before" ] && continue   # main had not moved: it was the network
@@ -242,7 +243,7 @@ fi
 if [ "${NO_PUSH:-0}" = "1" ]; then
   echo "NO_PUSH=1, not pushing $QUEUE_BRANCH"
 else
-  scripts/retry.sh 3 "$PUSH_RETRY_WAIT" git push -q -f origin "$QUEUE_BRANCH" || { echo "queue push failed"; CHECKS_FAILED=1; }
+  scripts/retry.sh "$PUSH_TRIES" "$PUSH_RETRY_WAIT" git push -q -f origin "$QUEUE_BRANCH" || { echo "queue push failed"; CHECKS_FAILED=1; }
 fi
 git checkout -q main
 echo "=== done $(now) ==="
