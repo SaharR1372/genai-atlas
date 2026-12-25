@@ -1,369 +1,535 @@
 ---
-// Home-page sky map. Every paper in the atlas is a star: x is its date, its row is its
-// topic. A paper with several topics has a star in each of their rows, joined by a faint tie.
-// Threads join consecutive papers of a research line; light moves along them forward in time.
-// In each line, the most-cited paper of the line's own (not precursor, not challenger) is named.
-// Built from graph.json at build time, so a newly published paper is a new star on the next deploy.
+// Home-page sky map. Every paper is one star: x is its date, its row is its topic. The largest topic,
+// image generation, is a group of rows, one per question its research lines answer (primary_axis).
+//
+// Row of a paper: its first section. For image generation, the line it belongs to decides: lines whose
+// first section is generation come first, then the line where its role is strongest (origin, then
+// members, then precursor, then challenge), then the row most of its lines share. A paper that is only
+// about inference (such as a sampler that needs no training) goes to the sampling row when it has a line there.
+//
+// Named stars: per row, one paper per age band (under 2, 2 to 4, over 4 years before the newest paper):
+// landmarks first, then most cited, never a line's precursor or challenger unless nothing else is there.
+// The bands move with time, so nothing here is picked by hand. Citation counts only choose names.
+//
+// Research lines are drawn only for the star, row or line the reader picks. Built from graph.json at
+// build time, so a newly published paper is a new star on the next deploy.
 import { nodesByType, allLines } from "../lib/graph";
+import { pack, WIDE, NARROW } from "../lib/sky";
 
 const ROWS = [
-  { id: "vfm", name: "Vision encoders", short: "Vision encoders" },
-  { id: "vlm", name: "Vision-language models", short: "Vision-language" },
-  { id: "unified", name: "Unified models", short: "Unified models" },
-  { id: "rae", name: "Latent space", short: "Latent space" },
-  { id: "generation", name: "Image generation", short: "Image generation" },
-  { id: "editing", name: "Image editing", short: "Image editing" },
-  { id: "medical", name: "Medical imaging", short: "Medical imaging" },
+  { id: "g-space", group: true, name: "Where to generate", note: "VAE latents, tokens or pixels", axes: ["representation"], c: "generation" },
+  { id: "g-train", group: true, name: "How to train", note: "objectives and networks", axes: ["objective", "architecture"], c: "generation" },
+  { id: "g-control", group: true, name: "How to steer", note: "conditions and preferences", axes: ["conditioning", "training-signal"], c: "generation" },
+  { id: "g-sample", group: true, name: "How to sample", note: "guidance and distillation", axes: ["inference"], c: "generation" },
+  { id: "g-measure", group: true, name: "How to measure", note: "metrics and benchmarks", axes: ["evaluation"], c: "generation" },
+  { id: "rae", name: "Latent space", note: "latents that carry meaning", c: "rae" },
+  { id: "editing", name: "Image editing", note: "change a given image", c: "editing" },
+  { id: "unified", name: "Unified models", note: "understand and generate", c: "unified" },
+  { id: "vfm", name: "Vision encoders", note: "turn images into features", c: "vfm" },
+  { id: "vlm", name: "Vision-language", note: "language models that see", c: "vlm" },
+  { id: "medical", name: "Medical imaging", note: "generation for medicine", c: "medical" },
 ];
-const rowOf = (s: string) => ROWS.findIndex((r) => r.id === s);
 const TIERS = ["landmark", "core", "strong-followup", "emerging", "watchlist"];
+const rowOfLine = (l: any) => {
+  const s = ((l.data.sections ?? []) as string[])[0] ?? "generation";
+  const r = s === "generation"
+    ? ROWS.findIndex((x) => x.axes?.includes(String(l.data.primary_axis)))
+    : ROWS.findIndex((x) => x.id === s);
+  return Math.max(0, r);
+};
 
 const papers = nodesByType("papers")
   .filter((p) => p.date)
-  .sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  .sort((a, b) => String(a.date).localeCompare(String(b.date)) || a.id.localeCompare(b.id));
 const index = new Map(papers.map((p, i) => [p.id, i]));
-const yearOf = (d: string) => {
-  const [y, m] = String(d).split("-").map(Number);
-  return y + ((m || 1) - 1) / 12;
+// Dates are known to the month. Inside a month, papers are spread out in the order of their arXiv numbers.
+const months = new Map<string, string[]>();
+papers.slice().sort((a, b) => String(a.data.arxiv ?? "~").localeCompare(String(b.data.arxiv ?? "~")))
+  .forEach((p) => months.set(String(p.date).slice(0, 7), [...(months.get(String(p.date).slice(0, 7)) ?? []), p.id]));
+const yearOf = (d: string, id: string) => {
+  const [y, m] = String(d).split("-").map(Number), same = months.get(String(d).slice(0, 7))!;
+  return +(y + ((m || 1) - 1 + (same.indexOf(id) + 0.5) / same.length) / 12).toFixed(4);
 };
 
 const lines = allLines();
-const linesOf = new Map<string, string[]>();
-const labelled = new Set<string>();
-const LINES = lines.map((l) => {
+const lineIdx = new Map(lines.map((l, i) => [l.id, i]));
+const roles = new Map<string, string>();
+const LINES = lines.map((l, i) => {
   const arc = ((l.data.arc ?? []) as { paper: string; role: string }[]).filter((a) => index.has(a.paper));
-  arc.forEach((a) => linesOf.set(a.paper, [...(linesOf.get(a.paper) ?? []), String(l.data.name ?? l.label)]));
-  const own = arc.filter((a) => a.role !== "precursor" && a.role !== "challenge");
-  // Most-cited first. A landmark whose count is not known yet ranks first: "landmark" is the
-  // atlas's own judgment that a paper is well known, and a missing count must not demote it.
-  const score = (id: string) => {
-    const p = papers[index.get(id)!];
-    if (p.citations == null) return p.tier === "landmark" ? Number.MAX_SAFE_INTEGER : -1;
-    return p.citations * 10 + (p.tier === "landmark" ? 5 : 0);
+  arc.forEach((a) => roles.set(`${i}|${a.paper}`, a.role));
+  return {
+    id: l.id, name: String(l.data.name ?? l.label), row: rowOfLine(l), about: String(l.data.one_line ?? "").trim(),
+    arc: arc.map((a) => [index.get(a.paper)!, a.role === "challenge" ? 1 : 0]).sort((a, b) => a[0] - b[0]),
   };
-  const best = own.map((a) => a.paper).filter((id) => !labelled.has(id)).sort((a, b) => score(b) - score(a))[0];
-  if (best) labelled.add(best);
-  const row = rowOf(((l.data.sections ?? []) as string[])[0] ?? "generation");
-  const order = arc.map((a) => index.get(a.paper)!).sort((a, b) => a - b);
-  return { row: row < 0 ? 4 : row, arc: order };
 });
+const RANK: Record<string, number> = { origin: 0, precursor: 2, challenge: 3 };
 
 const PAPERS = papers.map((p) => {
-  const rows = ((p.sections ?? []) as string[]).map(rowOf).filter((r) => r >= 0);
+  const all = ((p.data.lines ?? []) as string[]).map((id) => lineIdx.get(id)).filter((i): i is number => i != null);
+  const role = (i: number) => roles.get(`${i}|${p.id}`);
+  const rank = (i: number) => RANK[role(i) ?? ""] ?? 1;
+  const section = ((p.sections ?? []) as string[])[0] ?? "generation";
+  let row = ROWS.findIndex((r) => r.id === section), home = all.find((i) => LINES[i].row === row);
+  if (section === "generation") {
+    const axes = Object.keys(p.axes ?? {}).filter((a) => a !== "evaluation");
+    const sampling = axes.length === 1 && axes[0] === "inference" ? all.filter((i) => ROWS[LINES[i].row].axes?.includes("inference")) : [];
+    const own = sampling.length ? sampling : all.filter((i) => ROWS[LINES[i].row].group);
+    const cand = own.length ? own : all;
+    const share = (i: number) => cand.filter((j) => LINES[j].row === LINES[i].row).length;
+    home = cand.slice().sort((a, b) => rank(a) - rank(b) || share(b) - share(a) || cand.indexOf(a) - cand.indexOf(b))[0];
+    row = home == null ? 0 : LINES[home].row;
+  }
+  const inArcs = LINES.map((l, i) => (l.arc.some((a) => a[0] === index.get(p.id)) ? i : -1)).filter((i) => i >= 0);
   return {
     id: p.id,
     t: String(p.data.title ?? p.label),
     s: String(p.data.short ?? ""),
-    y: yearOf(String(p.date)),
-    r: rows.length ? [...new Set(rows)] : [4],
+    y: yearOf(String(p.date), p.id),
+    m: new Date(`${String(p.date).slice(0, 7)}-15T12:00:00Z`).toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" }),
+    r: Math.max(0, row),
     k: Math.max(0, TIERS.indexOf(String(p.tier))),
     c: p.citations ?? null,
-    l: labelled.has(p.id) ? 2 : p.tier === "landmark" ? 1 : 0,
-    n: (linesOf.get(p.id) ?? []).slice(0, 3),
+    // The home line first: it is the one drawn strongest.
+    n: [...new Set([...(home != null && inArcs.includes(home) ? [home] : []), ...inArcs])]
+      .sort((a, b) => Number(role(a) === "challenge") - Number(role(b) === "challenge")),
+    b: home != null && ["precursor", "challenge"].includes(role(home) ?? "") ? 1 : 0,
+    l: 0,
   };
 });
-// A text version of the map: each topic's named papers (each line's most-cited, plus landmarks),
-// for keyboard and screen-reader users and anyone who prefers a list.
+// Rows are packed oldest first; line arcs keep pointing at the paper's index in this list.
+const newest = Math.max(...PAPERS.map((p) => p.y));
+const maxY = newest + 0.25;
+ROWS.forEach((_, r) => {
+  for (const [lo, hi] of [[-1, 2], [2, 4], [4, 99]]) {
+    const band = PAPERS.filter((p) => p.r === r && p.k <= 1 && p.s && newest - p.y >= lo && newest - p.y < hi);
+    const good = band.filter((p) => !p.b);
+    const best = (good.length ? good : band.filter((p) => p.k === 0)).sort((a, b) => a.k - b.k || (b.c ?? 0) - (a.c ?? 0))[0];
+    if (best) best.l = 1;
+  }
+});
+
+const heightAt = (w: number, z: typeof WIDE) =>
+  Math.round(ROWS.reduce((h, _, r) => h + pack(PAPERS.filter((p) => p.r === r).sort((a, b) => a.y - b.y), w, maxY, z).h, 0));
 const NAMED = ROWS.map((row, r) => ({
-  name: row.name,
-  papers: PAPERS.filter((p) => p.l > 0 && p.r[0] === r)
-    .sort((a, b) => a.y - b.y)
-    .map((p) => ({ id: p.id, s: p.s || p.t, y: Math.floor(p.y) })),
+  name: row.group ? `Image generation, ${row.name.toLowerCase()}` : row.name,
+  papers: PAPERS.filter((p) => (p.l || p.k === 0) && p.r === r).map((p) => ({ id: p.id, s: p.s || p.t, y: Math.floor(p.y) })),
 })).filter((g) => g.papers.length);
-const payload = JSON.stringify({ rows: ROWS.map((r) => r.short), papers: PAPERS, lines: LINES, base: import.meta.env.BASE_URL });
+const payload = JSON.stringify({ rows: ROWS.map((r) => ({ c: r.c, g: !!r.group })), papers: PAPERS, lines: LINES, maxY, base: import.meta.env.BASE_URL });
 const count = PAPERS.length;
+const base = import.meta.env.BASE_URL.replace(/\/?$/, "/");
 ---
 <section class="sky" aria-label="Sky map of the atlas">
   <canvas class="sky-canvas" role="img"
-    aria-label={`Sky map: ${count} papers placed by date and topic, joined by their research lines.`}></canvas>
-  <div class="sky-inner container">
-    <div class="sky-text">
-      <slot />
-    </div>
-    <div class="sky-plot" tabindex="0" role="group"
-      aria-label="Sky map. Use the arrow keys to move between papers: left and right in time, up and down between topics. Press Enter to open the paper."></div>
-  </div>
-  <p class="sky-caption container">
-    Each star is a paper, placed by year (the years before 2020 are drawn closer together) and topic; threads join the papers of one research line.
-    Hover or tap a star to see it, click to open it, or focus the map and use the arrow keys.
-  </p>
-  <div class="sky-foot container">
-    <ul class="sky-legend" aria-label="Legend">
-      <li><span class="lg-star"></span> landmark paper</li>
-      <li><span class="lg-dot"></span> other paper, coloured by topic</li>
-      <li><span class="lg-line"></span> research line, oldest to newest</li>
-      <li><span class="lg-tie"></span> same paper in two topics</li>
-    </ul>
-    <details class="sky-list">
-      <summary>The named papers as a list</summary>
-      {NAMED.map((g) => (
-        <p><strong>{g.name}:</strong>{" "}
-          {g.papers.map((p, i) => (<>{i > 0 && ", "}<a href={`/papers/${p.id}/`}>{p.s}</a> ({p.y})</>))}
-        </p>
+    aria-label={`Sky map: ${count} papers placed by date and topic.`}></canvas>
+  <div class="container sky-inner">
+    <slot />
+    <p class="sky-how">Each star is one paper, placed by month: older on the left, newer on the right.
+{" "}<span class="on-mouse">Point at a star to see its research line, or click a row name for all its lines.</span><span class="on-touch">Tap a star to see its research line, or a row name for all its lines.</span>
+    </p>
+    <div class="sky-map" style={`--h-wide:${heightAt(980, WIDE) + 62}px; --h-narrow:${heightAt(340, NARROW) + 62}px`}>
+      <p class="sky-group" aria-hidden="true">Image generation</p>
+      {ROWS.map((r, i) => (
+        <button type="button" class="sky-row" data-row={i} aria-pressed="false" style={`--c:var(--sky-${r.c})`}
+          aria-label={`${r.group ? "Image generation: " : ""}${r.name}, ${PAPERS.filter((p) => p.r === i).length} papers`}>
+          <span class="sky-row-name">{r.name} <i>{PAPERS.filter((p) => p.r === i).length}</i></span>
+          <span class="sky-row-note">{r.note}</span>
+        </button>
       ))}
-    </details>
+      <div class="sky-plot" tabindex="0" role="group"
+        aria-label="Sky map. Use the arrow keys to move between papers: left and right in time, up and down between rows. Press Enter to open the paper, Escape to leave."></div>
+    </div>
+    <div class="sky-foot">
+      <ul class="sky-legend" aria-label="Legend">
+        <li><span class="lg-star"></span> landmark: changed how the field works</li>
+        <li><span class="lg-dot"></span> other paper, coloured by topic</li>
+        <li class="when-lit"><span class="lg-dash"></span> dashed: a paper that challenges the line</li>
+      </ul>
+      <div class="sky-lines" hidden>
+        {ROWS.map((r, i) => (
+          <p data-lines={i} hidden><strong>{r.name}</strong>{" "}
+            {LINES.map((l, k) => l.row === i && <button type="button" data-line={k} aria-pressed="false">{l.name}</button>)}
+          </p>
+        ))}
+        <p class="sky-about" aria-live="polite"><span></span> <a href={`${base}lines/`} hidden>Open this line</a></p>
+      </div>
+      <details class="sky-list">
+        <summary>The main papers as a list</summary>
+        {NAMED.map((g) => (
+          <p><strong>{g.name}:</strong>{" "}
+            {g.papers.map((p, i) => (<>{i > 0 && ", "}<a href={`/papers/${p.id}/`}>{p.s}</a> ({p.y})</>))}
+          </p>
+        ))}
+        <p>Each paper is shown once, in its main topic. The topic pages count a paper in every topic it touches. Citation counts come from OpenAlex and Semantic Scholar.</p>
+      </details>
+    </div>
   </div>
-  <div class="sky-tip" role="status" aria-live="polite" hidden></div>
+  <div class="sky-tip" hidden>
+    <div class="sky-tip-body" role="status" aria-live="polite"></div>
+    <a class="sky-tip-open" href={base}>Open paper</a>
+  </div>
+  <noscript><style is:inline>.sky-map, .sky-how, .sky-legend { display: none !important; }</style></noscript>
   <script type="application/json" class="sky-data" set:html={payload}></script>
 </section>
 
 <style>
   .sky {
+    --sky-generation: #8fb0e8; --sky-rae: #c1a8ec; --sky-editing: #7fd0c4; --sky-unified: #e3b563;
+    --sky-vfm: #7fce93; --sky-vlm: #b3b8c4; --sky-medical: #e78ca3;
     position: relative;
     width: 100vw;
     margin-left: calc(50% - 50vw);
     margin-top: -2rem;
     margin-bottom: 2.5rem;
-    background: #0b0d14;
+    background:
+      radial-gradient(ellipse 55% 60% at 74% 34%, rgba(64, 84, 150, 0.24), transparent 70%),
+      radial-gradient(ellipse 40% 45% at 14% 88%, rgba(120, 78, 160, 0.13), transparent 70%),
+      #0b0d14;
     color: #eceef0;
     overflow: hidden;
   }
   .sky-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-  .sky-inner {
-    position: relative;
-    display: grid;
-    grid-template-columns: minmax(0, 5fr) minmax(0, 8fr);
-    gap: 2rem;
-    min-height: 34rem;
-    padding-top: 3.5rem;
+  .sky-inner { position: relative; padding-top: 2.2rem; padding-bottom: 1.4rem; }
+  .sky-how { margin: 0 0 0.4rem; font-size: 0.86rem; line-height: 1.5; color: #a4a9b8; }
+  .on-touch { display: none; }
+  .sky-map { position: relative; min-height: var(--h-wide); }
+  .sky-plot { position: absolute; inset: 0 0 0 11.5rem; }
+  .sky-plot:focus-visible { outline: 2px solid #8fb0e8; outline-offset: 2px; border-radius: 8px; }
+  .sky-group {
+    position: absolute; left: 0; top: 0; margin: 0; color: #8fb0e8;
+    font: 600 0.82rem/1.3 var(--font-body);
   }
-  .sky-text { position: relative; z-index: 1; pointer-events: none; }
-  .sky-text :global(a), .sky-text :global(button) { pointer-events: auto; }
-  .sky-plot { min-height: 30rem; }
-  .sky-caption {
-    position: relative;
-    margin: 1.25rem auto 0;
-    padding-bottom: 0.6rem;
-    font-family: var(--font-mono);
-    font-size: 0.74rem;
-    line-height: 1.6;
-    color: #8f95a8;
-    pointer-events: none;
+  .sky-row {
+    position: absolute; left: 0; z-index: 1; width: 11rem; padding: 0 0.4rem 0 0.7rem;
+    display: flex; flex-direction: column; justify-content: center; align-items: flex-start;
+    background: none; border: 0; border-left: 2px solid var(--c); color: #dfe3ec;
+    font: 500 0.84rem/1.25 var(--font-body); text-align: left; cursor: pointer;
   }
-  .sky-plot:focus-visible { outline: 2px solid #8fb0e8; outline-offset: 4px; border-radius: 8px; }
-  .sky-foot { position: relative; padding-bottom: 1.5rem; font-size: 0.78rem; color: #a4a9b8; }
-  .sky-legend { list-style: none; display: flex; flex-wrap: wrap; gap: 0.4rem 1.4rem; margin: 0 0 0.6rem; padding: 0; font-family: var(--font-mono); font-size: 0.72rem; }
+  .sky-row i { font: 400 0.72rem/1 var(--font-mono); color: #9299ad; margin-left: 0.2rem; }
+  .sky:not(.ready) :is(.sky-row, .sky-group) { visibility: hidden; }
+  .sky-row-note { font-size: 0.72rem; font-weight: 400; color: #9299ad; }
+  .sky-row:hover, .sky-row[aria-pressed="true"] { color: #fff; background: rgba(143, 176, 232, 0.12); }
+  .sky-row:focus-visible { outline: 2px solid #8fb0e8; outline-offset: 1px; }
+  .sky-foot { font-size: 0.8rem; color: #a4a9b8; margin-top: 0.5rem; }
+  .sky-legend { list-style: none; display: flex; flex-wrap: wrap; gap: 0.3rem 1.4rem; margin: 0; padding: 0; }
   .sky-legend li { display: flex; align-items: center; gap: 0.45rem; }
-  .lg-star { width: 9px; height: 9px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 4px rgba(143,176,232,0.25); }
+  .lg-star { width: 8px; height: 8px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1.5px #0b0d14, 0 0 0 2.5px #8fb0e8; }
   .lg-dot { width: 6px; height: 6px; border-radius: 50%; background: #8fb0e8; }
-  .lg-line { width: 22px; height: 2px; background: linear-gradient(90deg, rgba(193,168,236,0.25), #c1a8ec); }
-  .lg-tie { width: 22px; height: 1px; background: rgba(201,205,216,0.35); }
-  .sky-inner :global(a:focus-visible), .sky-inner :global(button:focus-visible), .sky-foot :is(a, summary):focus-visible { outline-color: #8fb0e8; }
+  .when-lit { visibility: hidden; }
+  .sky:global(.lit) .when-lit { visibility: visible; }
+  .lg-dash { width: 20px; border-top: 1.5px dashed #8fb0e8; }
+  .sky-lines { scroll-margin-bottom: 12px; }
+  .sky-lines p { margin: 0.6rem 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+  .sky-lines p[hidden] { display: none; }
+  .sky-lines strong { color: #eceef0; margin-right: 0.3rem; }
+  .sky-lines button { font: inherit; background: none; cursor: pointer; color: #dfe3ec; text-decoration: none; border: 1px solid #3a3f52; border-radius: 999px; padding: 0.22rem 0.7rem; }
+  .sky-lines button:hover, .sky-lines button:focus-visible { border-color: #8fb0e8; color: #fff; }
+  .sky-lines button[aria-pressed="true"] { background: #eceef0; border-color: #eceef0; color: #0b0d14; }
+  .sky-lines .sky-about { display: block; max-width: 75ch; min-height: 3.2em; line-height: 1.6; color: #c9cdd8; }
+  .sky-about a { color: #8fb0e8; white-space: nowrap; }
+  .sky-foot :is(a, summary):focus-visible { outline-color: #8fb0e8; }
+  .sky-list { margin-top: 0.6rem; }
   .sky-list summary { cursor: pointer; color: #8fb0e8; }
   .sky-list p { margin: 0.45rem 0 0; line-height: 1.6; }
   .sky-list a { color: #b6cdf3; }
   .sky-tip {
-    position: absolute;
-    z-index: 2;
-    max-width: 20rem;
-    padding: 0.55rem 0.7rem;
-    border: 1px solid #3a3f52;
-    border-radius: 8px;
-    background: #141826;
-    color: #eceef0;
-    font-size: 0.8rem;
-    line-height: 1.45;
-    pointer-events: none;
+    position: absolute; z-index: 2; scroll-margin-block: 5rem; width: max-content; max-width: min(20rem, calc(100vw - 16px)); padding: 0.55rem 0.7rem;
+    border: 1px solid #3a3f52; border-radius: 8px; background: #141826; color: #eceef0;
+    font-size: 0.8rem; line-height: 1.45; pointer-events: none;
   }
-  @media (max-width: 900px) {
-    .sky-inner { grid-template-columns: minmax(0, 1fr); min-height: 0; padding-top: 2.5rem; }
-    .sky-plot { min-height: 24rem; }
+  .sky-tip :global(.m) { color: #a4a9b8; }
+  .sky-tip :global(.ln) { color: #b6cdf3; }
+  .sky-tip-open { display: none; margin-top: 0.45rem; padding: 0.5rem 0.8rem; border-radius: 6px; background: #eceef0; color: #0b0d14; font-weight: 500; text-decoration: none; text-align: center; }
+  .sky-tip.touch {
+    pointer-events: auto; position: fixed; z-index: 30; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom));
+    width: auto; max-width: 30rem; margin: 0 auto; box-shadow: 0 6px 28px rgba(0, 0, 0, 0.55);
+  }
+  .sky-tip.touch .sky-tip-open { display: block; }
+  @media (hover: none) { .on-mouse { display: none; } .on-touch { display: inline; } }
+  @media (max-width: 900px) { .when-lit { display: none !important; } .sky:global(.lit) .when-lit { display: flex !important; } }
+  @media (max-width: 760px) {
+    .sky-inner { padding-top: 1.6rem; }
+    .sky-map { min-height: var(--h-narrow); }
+    .sky-group { top: -5px; }
+    .sky-plot { inset: 0; }
+    .sky-row { width: auto; height: 24px !important; padding: 0 0.5rem 0 0; border-left: 0; color: var(--c); font-size: 0.78rem; justify-content: flex-start; }
+    .sky-row-note { display: none; }
   }
 </style>
 
 <script>
-  const COLS = ["#7fce93", "#a7acb8", "#e3b563", "#c1a8ec", "#8fb0e8", "#7fd0c4", "#e78ca3"];
-  const TIER_R = [4.4, 3, 2.5, 2.2, 2];
+  import { axisX, pack, WIDE, NARROW } from "../lib/sky";
+  const BG = "#0b0d14";
+  const TIER = ["landmark", "core", "strong follow-up", "early result", "watchlist"];
 
-  // Stable pseudo-random from a paper id, so a star never moves when other papers are added.
   function hash(s: string, salt: number) {
     let h = 2166136261 ^ salt;
     for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
     return ((h >>> 0) % 10000) / 10000;
   }
+  type Star = { p: any; i: number; row: number; x: number; y: number; r: number };
 
   for (const sky of document.querySelectorAll<HTMLElement>(".sky")) {
-    const data = JSON.parse(sky.querySelector(".sky-data")!.textContent!);
-    const cv = sky.querySelector<HTMLCanvasElement>(".sky-canvas")!;
-    const plot = sky.querySelector<HTMLElement>(".sky-plot")!;
-    const tip = sky.querySelector<HTMLElement>(".sky-tip")!;
+    const $ = <T extends HTMLElement>(q: string) => sky.querySelector<T>(q)!;
+    const data = JSON.parse($(".sky-data").textContent!);
+    const cv = $<HTMLCanvasElement>(".sky-canvas"), map = $(".sky-map"), plot = $(".sky-plot"), tip = $(".sky-tip");
+    const tipBody = $(".sky-tip-body"), tipOpen = $<HTMLAnchorElement>(".sky-tip-open"), panel = $(".sky-lines");
+    const rowBtns = [...sky.querySelectorAll<HTMLButtonElement>(".sky-row")];
     const g = cv.getContext("2d")!;
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const base = String(data.base).replace(/\/?$/, "/");
-    const maxY = Math.max(...data.papers.map((p: any) => p.y)) + 0.6;
-    let W = 0, H = 0, stars: any[] = [], threads: any[] = [], ties: any[] = [], dust: number[][] = [];
-    let narrow = false, box = { x: 0, y: 0, w: 0, h: 0 }, hover: any = null, raf = 0, visible = true;
+    const css = getComputedStyle(sky);
+    const COL: string[] = data.rows.map((r: any) => css.getPropertyValue(`--sky-${r.c}`).trim());
+    const font = (px: number) => `500 ${px}px Inter, system-ui, sans-serif`;
 
-    // Years before 2020 are few, so they share the first sixth of the axis.
-    const ux = (y: number) => (y < 2020 ? 0.16 * Math.max(0, y - 2012) / 8 : 0.16 + 0.84 * (y - 2020) / (maxY - 2020));
-    const X = (y: number) => box.x + ux(y) * box.w;
-    const rowH = () => box.h / data.rows.length;
-    const rowY = (r: number) => box.y + (r + 0.5) * rowH();
-
-    // The topic names stand to the right of the stars, inside the plot.
-    const names = () => { g.font = "11px 'JetBrains Mono', monospace"; return Math.max(...data.rows.map((n: string) => g.measureText(n).width)); };
+    let W = 0, H = 0, narrow = false, box = { x: 0, y: 0, w: 0, h: 0 };
+    let trail: number[][] = [], stars: Star[] = [], rows: { y: number; h: number }[] = [], dust: number[][] = [];
+    let hover: Star | null = null, row = -1, line = -1, picked = -1, raf = 0, visible = true, onScreen = true, last = 0;
 
     function layout() {
-      const r = sky.getBoundingClientRect(), pr = plot.getBoundingClientRect();
-      W = r.width; H = r.height;
-      const dpr = window.devicePixelRatio || 1;
-      cv.width = W * dpr; cv.height = H * dpr;
+      const r = sky.getBoundingClientRect(), m = map.getBoundingClientRect(), pr = plot.getBoundingClientRect();
+      W = r.width; narrow = innerWidth <= 760;
+      const z = narrow ? NARROW : WIDE;
+      // The map keeps the page's left edge and runs past its right edge where the window allows.
+      const edge = m.right - r.left, x0 = pr.left - r.left + 8, right = narrow ? edge - 6 : Math.min(W - 40, edge + 170);
+      plot.style.right = `${edge - right - 12}px`;
+      box = { x: x0, y: m.top - r.top + 22, w: right - x0, h: 0 };
+      let y = box.y; stars = []; rows = [];
+      data.rows.forEach((rw: any, k: number) => {
+        if (k && !rw.g && data.rows[k - 1].g) y += 10;
+        const mine = data.papers.map((p: any, i: number) => ({ p, i })).filter((s: any) => s.p.r === k).sort((a: any, b: any) => a.p.y - b.p.y);
+        const pk = pack(mine.map((s: any) => s.p), box.w, data.maxY, z);
+        mine.forEach((s: any, j: number) => stars.push({ ...s, row: k, x: box.x + pk.placed[j].x, y: y + pk.mid + pk.placed[j].dy, r: pk.placed[j].r }));
+        rows.push({ y, h: pk.h });
+        rowBtns[k].style.top = `${y - box.y + 22 + (narrow ? -3 : 2)}px`; rowBtns[k].style.height = `${pk.h - 4}px`;
+        y += pk.h;
+      });
+      box.h = y - box.y;
+      map.style.minHeight = `${box.h + 22 + 30}px`;
+      const dpr = Math.min(2.5, devicePixelRatio || 1);
+      H = sky.getBoundingClientRect().height;
+      cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const x0 = pr.left - r.left + 10;
-      narrow = W < 760;
-      box = { x: x0, y: pr.top - r.top + 8, w: Math.max(200, narrow ? W - 24 - x0 : pr.width - 32 - names()), h: pr.height - 40 };
-      const jit = rowH() * 0.36;
-      stars = []; ties = [];
-      const at: Record<string, any[]> = {};
-      data.papers.forEach((p: any, i: number) => {
-        const x = X(p.y) + (hash(p.id, 1) - 0.5) * 8;
-        const mine = p.r.map((row: number, k: number) => ({ p, i, row, x, y: rowY(row) + (hash(p.id, 2 + k) - 0.5) * 2 * jit, ph: hash(p.id, 9) * 6.28 }));
-        at[i] = mine; stars.push(...mine);
-        for (let k = 1; k < mine.length; k++) ties.push([mine[k - 1], mine[k]]);
-      });
-      threads = [];
-      data.lines.forEach((l: any) => {
-        const pick = (i: number) => at[i].find((s: any) => s.row === l.row) ?? at[i][0];
-        for (let k = 1; k < l.arc.length; k++) {
-          const a = pick(l.arc[k - 1]), b = pick(l.arc[k]);
-          threads.push({ a, b, cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 - Math.min(40, Math.abs(b.x - a.x) * 0.2) - 6, col: COLS[l.row], ph: hash(a.p.id + b.p.id, 3) });
-        }
-      });
-      dust = Array.from({ length: Math.round(W * H / 4500) }, (_, i) => [hash("d" + i, 4) * W, hash("d" + i, 5) * H, hash("d" + i, 6) * 0.9 + 0.2, hash("d" + i, 7) * 6.28]);
+      // Background dust stays outside the plot, where it could be taken for papers.
+      dust = Array.from({ length: Math.round((W * H) / 4500) }, (_, i) => [hash("d" + i, 4) * W, hash("d" + i, 5) * H, hash("d" + i, 6) * 0.9 + 0.3, hash("d" + i, 7) * 6.28])
+        .filter(([x, yy]) => x < box.x - 190 || x > box.x + box.w + 12 || yy < box.y - 20 || yy > box.y + box.h + 30);
     }
 
-    function curve(t: any, u: number) {
-      const v = 1 - u;
-      return [v * v * t.a.x + 2 * v * u * t.cx + u * u * t.b.x, v * v * t.a.y + 2 * v * u * t.cy + u * u * t.b.y];
+    // What the reader picked, strongest first: a star, a research line, a row.
+    function focus() {
+      if (hover && picked < 0) return { lines: hover.p.n as number[], papers: new Set<number>([hover.i, ...hover.p.n.flatMap((l: number) => data.lines[l].arc.map((a: any) => a[0]))]) };
+      if (line >= 0) return { lines: [line], papers: new Set<number>(data.lines[line].arc.map((a: any) => a[0])) };
+      if (row >= 0) return { lines: [], papers: new Set<number>(stars.filter((s) => s.row === row).map((s) => s.i)) };
+      return null;
+    }
+
+    // With a row or a line picked, only its stars can be pointed at.
+    const canPick = (s: Star) => picked >= 0 ? data.lines[picked].arc.some((a: any) => a[0] === s.i) : row < 0 || s.row === row;
+
+    function names(f: ReturnType<typeof focus>) {
+      const px = narrow ? 11 : 12;
+      g.font = font(px); g.lineJoin = "round"; g.textAlign = "left";
+      const boxes: number[][] = [];
+      const onLine = (b: number[]) => trail.some(([x, y]) => x > b[0] - 2 && x < b[0] + b[2] + 2 && y > b[1] && y < b[1] + b[3]);
+      if (narrow) rowBtns.forEach((b, k) => boxes.push([box.x - 8, rows[k].y - 4, b.offsetWidth + 4, 20]));
+      const main = hover && picked < 0 ? hover.p.n[0] : line;
+      const inMain = main >= 0 ? new Set(data.lines[main]?.arc.map((a: any) => a[0])) : null;
+      const cand = stars.filter((s) => s.p.s && (hover && s.p === hover.p ? true : inMain ? inMain.has(s.i) : hover ? false : row >= 0 ? s.row === row && s.p.k <= 1 : s.p.l))
+        .sort((a, b) => Number(b === hover) - Number(a === hover) || (inMain || row >= 0 ? a.p.k - b.p.k || (b.p.c ?? 0) - (a.p.c ?? 0) : narrow ? (b.p.c ?? 0) - (a.p.c ?? 0) : b.x - a.x));
+      const free = (b: number[]) => b[0] >= box.x - 6 && b[0] + b[2] <= Math.min(W - 6, box.x + box.w + 34)
+        && !boxes.some((o) => b[0] < o[0] + o[2] + 6 && o[0] < b[0] + b[2] + 6 && b[1] < o[1] + o[3] && o[1] < b[1] + b[3]);
+      const clear = (b: number[], me: Star) => !stars.some((s) => s !== me && s.x + s.r > b[0] - 6 && s.x - s.r < b[0] + b[2] + 6 && s.y + s.r > b[1] && s.y - s.r < b[1] + b[3]);
+      const perRow = new Map<number, number>();
+      for (const s of cand) {
+        if (narrow && !f && (perRow.get(s.row) ?? 0) >= 2) continue;
+        const w = g.measureText(s.p.s).width, top = rows[s.row].y + (narrow ? 1 : 1);
+        // Beside the star when nothing is there, otherwise in the free strip at the top of the row.
+        const beside = [[s.x + s.r + 4, s.y - px / 2 - 1, w, px + 2], [s.x - s.r - 4 - w, s.y - px / 2 - 1, w, px + 2]].find((b) => free(b) && clear(b, s) && !onLine(b));
+        const strip = beside ? null : [s.x - 3, s.x - w / 2, s.x - w + 3].map((x) => [x, top, w, px + 2]).find((b) => free(b) && clear(b, s) && !onLine(b));
+        // A crossed label is still better than none for the star being pointed at.
+        const b = beside ?? strip ?? (s === hover ? [Math.min(s.x + s.r + 5, box.x + box.w + 30 - w), s.y - px / 2 - 1, w, px + 2] : null);
+        if (!b) continue;
+        boxes.push(b); perRow.set(s.row, (perRow.get(s.row) ?? 0) + 1);
+        if (strip) {
+          g.globalAlpha = 0.55; g.strokeStyle = "#dfe3ec"; g.lineWidth = 1;
+          g.beginPath(); g.moveTo(s.x, b[1] + px + 2); g.lineTo(s.x, s.y - s.r - 1.5); g.stroke();
+        }
+        g.globalAlpha = 1; g.lineWidth = 3; g.strokeStyle = BG; g.strokeText(s.p.s, b[0], b[1] + px - 1);
+        g.fillStyle = s === hover ? "#fff" : "#e6e9f0"; g.fillText(s.p.s, b[0], b[1] + px - 1);
+      }
     }
 
     function draw(ms: number) {
-      const t = ms / 1000;
-      g.clearRect(0, 0, W, H);
-      for (const [x, y, r, ph] of dust) { g.globalAlpha = 0.2 + 0.15 * Math.sin(t * 0.6 + ph); g.fillStyle = "#9aa3bd"; g.fillRect(x, y, r, r); }
-      g.font = "11px 'JetBrains Mono', monospace";
-      g.globalAlpha = 1; g.fillStyle = "#5d6478"; g.textAlign = "center";
-      let lastX = -1e9;
-      for (let y = 2013; y <= maxY - 0.6; y++) {
-        const x = X(y);
-        if (x - lastX < 42) continue;
-        lastX = x; g.fillRect(x, box.y + box.h + 4, 1, 5); g.fillText(String(y), x, box.y + box.h + 22);
-      }
-      g.textAlign = "left";
-      data.rows.forEach((name: string, r: number) => { g.globalAlpha = 0.75; g.fillStyle = COLS[r]; if (narrow) g.fillText(name, box.x, rowY(r) - rowH() / 2 + 10); else g.fillText(name, box.x + box.w + 22, rowY(r) + 4); });
-      g.lineWidth = 1;
-      for (const [a, b] of ties) { g.globalAlpha = 0.06; g.strokeStyle = "#c9cdd8"; g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke(); }
-      for (const th of threads) {
-        g.globalAlpha = 0.16; g.strokeStyle = th.col; g.beginPath(); g.moveTo(th.a.x, th.a.y); g.quadraticCurveTo(th.cx, th.cy, th.b.x, th.b.y); g.stroke();
-        if (!still) {
-          const u = (t * 0.1 + th.ph) % 1;
-          for (let k = 0; k < 5; k++) {
-            const [x, y] = curve(th, Math.max(0, u - k * 0.03));
-            g.globalAlpha = 0.75 * (1 - k / 5) * Math.sin(Math.PI * u); g.fillStyle = th.col;
-            g.beginPath(); g.arc(x, y, 1.7 - k * 0.2, 0, 6.283); g.fill();
-          }
-        }
-      }
-      const boxes: number[][] = [];
-      // On narrow screens the topic names sit inside the plot: keep paper names off them.
-      if (narrow) data.rows.forEach((name: string, r: number) => boxes.push([box.x, rowY(r) - rowH() / 2 - 1, g.measureText(name).width, 13]));
-      // Each line's named paper first, then other landmarks where there is room.
-      const named = stars.filter((s) => (narrow ? s.p.l && s.p.k === 0 : s.p.l)).sort((a, b) => b.p.l - a.p.l || (b.p.c ?? 0) - (a.p.c ?? 0));
-      for (const s of stars) {
-        const r = TIER_R[s.p.k] * (hover && hover.p === s.p ? 1.6 : 1), tw = still ? 1 : 0.75 + 0.25 * Math.sin(t * 1.2 + s.ph);
-        if (s.p.k === 0) { g.globalAlpha = 0.16 * tw; g.fillStyle = COLS[s.row]; g.beginPath(); g.arc(s.x, s.y, r * 3.2, 0, 6.283); g.fill(); }
-        g.globalAlpha = tw; g.fillStyle = s.p.k === 0 ? "#ffffff" : COLS[s.row];
-        g.beginPath(); g.arc(s.x, s.y, r, 0, 6.283); g.fill();
-      }
-      g.globalAlpha = 0.8; g.fillStyle = "#dfe3ec";
-      for (const s of named) {
-        if (s !== stars.find((o) => o.p === s.p)) continue;
-        const w = g.measureText(s.p.s).width, b = [s.x + 7, s.y - 15, w, 13];
-        if (b[0] + w > box.x + box.w + 12) { b[0] = s.x - 7 - w; }
-        if (boxes.some((o) => b[0] < o[0] + o[2] + 4 && o[0] < b[0] + b[2] + 4 && b[1] < o[1] + o[3] && o[1] < b[1] + b[3])) continue;
-        boxes.push(b);
-        g.globalAlpha = 0.9; g.lineWidth = 3; g.strokeStyle = "#0b0d14"; g.strokeText(s.p.s, b[0], s.y - 5);
-        g.fillStyle = "#e6e9f0"; g.fillText(s.p.s, b[0], s.y - 5);
-      }
-      g.globalAlpha = 1;
+      cancelAnimationFrame(raf);
       if (!still && visible) raf = requestAnimationFrame(draw);
+      if (!still && ms - last < 45 && ms > last) return;
+      last = ms;
+      const t = ms / 1000, f = focus();
+      sky.classList.toggle("lit", !!f?.lines.length);
+      g.clearRect(0, 0, W, H);
+      g.fillStyle = "#9aa3bd";
+      for (const [x, y, r, ph] of dust) { g.globalAlpha = 0.22 + (still ? 0 : 0.14 * Math.sin(t * 0.6 + ph)); g.fillRect(x, y, r, r); }
+      // Rows and years.
+      const g0 = rows[0], g1 = rows[data.rows.findLastIndex((r: any) => r.g)];
+      g.globalAlpha = 0.055; g.fillStyle = COL[0]; g.fillRect(box.x - 6, g0.y - 2, box.w + 12, g1.y + g1.h - g0.y + 4);
+      g.fillStyle = "#c9cdd8";
+      rows.forEach((r, k) => { if (k) { g.globalAlpha = 0.09; g.fillRect(box.x - 6, r.y - (data.rows[k].g || !data.rows[k - 1].g ? 0 : 5), box.w + 12, 1); } });
+      g.font = font(narrow ? 11 : 12); g.textAlign = "center";
+      const ay = box.y + box.h;
+      for (let y = 2020; y <= data.maxY; y++) {
+        const x = box.x + axisX(y, data.maxY) * box.w;
+        g.globalAlpha = 0.06; g.fillStyle = "#c9cdd8"; g.fillRect(x, box.y, 1, box.h);
+        if ((narrow && y % 2) || x - g.measureText(String(y)).width / 2 < box.x - 6 + g.measureText("before 2020").width + 8) continue;
+        g.globalAlpha = 1; g.fillStyle = "#9299ad"; g.fillText(String(y), x, ay + 18);
+      }
+      g.textAlign = "left"; g.globalAlpha = 1; g.fillStyle = "#9299ad"; g.fillText("before 2020", box.x - 6, ay + 18);
+      // Research lines of the picked star or line.
+      trail = [];
+      if (f) for (const [n, li] of f.lines.entries()) {
+        const l = data.lines[li], at = l.arc.map((a: any) => ({ ...stars.find((s) => s.i === a[0])!, out: a[1] })).sort((a: any, b: any) => a.x - b.x);
+        g.strokeStyle = COL[l.row]; g.fillStyle = COL[l.row]; g.lineWidth = n ? 1 : 1.7;
+        for (let k = 1; k < at.length; k++) {
+          const a = at[k - 1], b = at[k], cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2 - Math.min(26, Math.abs(b.x - a.x) * 0.16) - 3;
+          g.globalAlpha = n ? 0.35 : 0.9; g.setLineDash(b.out ? [3, 4] : []);
+          g.beginPath(); g.moveTo(a.x, a.y); g.quadraticCurveTo(cx, cy, b.x, b.y); g.stroke();
+          for (let u = 0.06; !n && u < 0.95; u += 0.04) trail.push([(1 - u) ** 2 * a.x + 2 * u * (1 - u) * cx + u * u * b.x, (1 - u) ** 2 * a.y + 2 * u * (1 - u) * cy + u * u * b.y]);
+        }
+        g.setLineDash([]);
+      }
+      // Stars.
+      const order = f ? [...stars].sort((a, b) => Number(f.papers.has(a.i)) - Number(f.papers.has(b.i))) : stars;
+      for (const s of order) {
+        const lit = !f || f.papers.has(s.i), big = hover?.p === s.p;
+        const r = s.r * (big ? 1.5 : 1);
+        g.globalAlpha = lit ? (s.p.k === 0 || f ? 1 : s.p.k <= 1 ? 0.95 : 0.72) : 0.16;
+        if (s.p.k === 0) {
+          if (lit) {
+            const a = g.globalAlpha, glow = g.createRadialGradient(s.x, s.y, r, s.x, s.y, r * 2.6);
+            glow.addColorStop(0, COL[s.row]); glow.addColorStop(1, "transparent");
+            g.globalAlpha = 0.34 + (still ? 0 : 0.12 * Math.sin(t * 1.1 + s.i)); g.fillStyle = glow;
+            g.beginPath(); g.arc(s.x, s.y, r * 2.6, 0, 6.283); g.fill(); g.globalAlpha = a;
+          }
+          g.fillStyle = "#fff"; g.beginPath(); g.arc(s.x, s.y, r - 0.6, 0, 6.283); g.fill();
+          g.strokeStyle = COL[s.row]; g.lineWidth = 1.1; g.beginPath(); g.arc(s.x, s.y, r + 0.5, 0, 6.283); g.stroke();
+        } else { g.fillStyle = COL[s.row]; g.beginPath(); g.arc(s.x, s.y, r, 0, 6.283); g.fill(); }
+        if (big) { g.strokeStyle = "#fff"; g.lineWidth = 1.2; g.beginPath(); g.arc(s.x, s.y, r + 3.5, 0, 6.283); g.stroke(); }
+      }
+      names(f);
+      g.globalAlpha = 1;
+    }
+    const redraw = () => { cancelAnimationFrame(raf); last = 0; draw(still ? 0 : performance.now()); };
+    const relayout = () => { layout(); redraw(); };
+    relayout(); sky.classList.add("ready");
+    let seen = W;
+    new ResizeObserver(() => { const r = sky.getBoundingClientRect(); if (r.width !== seen || Math.abs(r.height - H) > 1) { const turned = r.width !== seen; seen = r.width; relayout(); if (hover) show(turned ? null : hover, tip.classList.contains("touch")); } }).observe(sky);
+    new IntersectionObserver(([e]) => { onScreen = e.isIntersecting; visible = onScreen && !document.hidden; if (visible) redraw(); else if (hover && !onScreen) show(null); }).observe(sky);
+    document.addEventListener("visibilitychange", () => { visible = onScreen && !document.hidden; if (visible) redraw(); });
+    document.fonts?.ready.then(relayout);
+
+    function show(s: Star | null, touch = false) {
+      hover = s ? stars.find((o) => o.i === s.i)! : null;
+      if (!hover) { tip.hidden = true; redraw(); return; }
+      const p = hover.p, cites = p.c == null ? "" : ` · ${p.c.toLocaleString("en")} citations`;
+      tipBody.textContent = "";
+      const add = (tag: string, text: string, cls = "") => { const el = document.createElement(tag); el.textContent = text; el.className = cls; tipBody.append(el); };
+      add("strong", p.t);
+      add("div", `${p.m} · ${TIER[p.k]}${cites}`, "m");
+      const against = (l: number) => data.lines[l].arc.some((a: any) => a[0] === hover!.i && a[1]);
+      const list = (word: string, ls: number[]) => {
+        if (ls.length) add("div", `${word}: ${ls.slice(0, 3).map((l) => data.lines[l].name).join(" · ")}${ls.length > 3 ? ` · and ${ls.length - 3} more` : ""}`, "ln");
+      };
+      const member = p.n.filter((l: number) => !against(l));
+      list(member.length > 1 ? "Research lines" : "Research line", member);
+      list("Challenges", p.n.filter(against));
+      tipOpen.href = `${base}papers/${p.id}/`;
+      tip.classList.toggle("touch", touch);
+      tip.hidden = false;
+      if (touch) { tip.style.left = tip.style.top = ""; redraw(); return; }
+      const tw = tip.offsetWidth, th = tip.offsetHeight;
+      // Below the star's row, so the row and the lit line stay readable; above when there is no room.
+      const r = rows[hover.row];
+      let top = r.y + r.h + 6;
+      if (top + th > H - 6) top = r.y - th - 6;
+      tip.style.left = `${Math.max(8, Math.min(hover.x - 30, W - tw - 8))}px`; tip.style.top = `${Math.max(6, top)}px`;
+      redraw();
     }
 
-    function restart() { cancelAnimationFrame(raf); raf = requestAnimationFrame(draw); }
-    layout(); restart();
-    new ResizeObserver(() => { layout(); restart(); }).observe(sky);
-    new IntersectionObserver(([e]) => { visible = e.isIntersecting && !document.hidden; if (visible) restart(); }).observe(sky);
-    document.addEventListener("visibilitychange", () => { visible = !document.hidden; if (visible) restart(); });
+    function pickRow(k: number) {
+      row = row === k ? -1 : k; pickLine(-1);
+      rowBtns.forEach((b, i) => b.setAttribute("aria-pressed", String(i === row)));
+      panel.hidden = row < 0;
+      panel.querySelectorAll<HTMLElement>("[data-lines]").forEach((p) => { p.hidden = Number(p.dataset.lines) !== row; });
+      show(null);
+    }
+    rowBtns.forEach((b, k) => b.addEventListener("click", () => {
+      pickRow(k);
+      if (row >= 0) panel.scrollIntoView({ block: "nearest", behavior: still ? "auto" : "smooth" });
+    }));
+    const chips = [...panel.querySelectorAll<HTMLButtonElement>("[data-line]")];
+    const about = panel.querySelector<HTMLElement>(".sky-about span")!, aboutLink = panel.querySelector<HTMLAnchorElement>(".sky-about a")!;
+    function describe(l: number) {
+      line = l;
+      about.textContent = l < 0 ? "Pick a research line to follow it on the map." : data.lines[l].about;
+      aboutLink.hidden = l < 0;
+      if (l >= 0) aboutLink.href = `${base}lines/${data.lines[l].id}/`;
+      redraw();
+    }
+    function pickLine(l: number) {
+      picked = l; chips.forEach((c) => c.setAttribute("aria-pressed", String(Number(c.dataset.line) === l)));
+      describe(l);
+    }
+    chips.forEach((c) => {
+      const l = Number(c.dataset.line);
+      c.addEventListener("click", () => pickLine(picked === l ? -1 : l));
+      c.addEventListener("pointerenter", (ev) => { if (ev.pointerType === "mouse") describe(l); });
+      c.addEventListener("pointerleave", (ev) => { if (ev.pointerType === "mouse") describe(picked); });
+    });
 
-    function nearest(ev: MouseEvent) {
+    function nearest(ev: MouseEvent, radius: number) {
       const r = sky.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
-      let best: any = null, d = 100;
-      for (const s of stars) { const e = (s.x - x) ** 2 + (s.y - y) ** 2; if (e < d) { d = e; best = s; } }
+      let best: Star | null = null, d = radius * radius;
+      for (const s of stars) { if (!canPick(s)) continue; const e = (s.x - x) ** 2 + (s.y - y) ** 2; if (e < d) { d = e; best = s; } }
       return best;
     }
-    function show(s: any) {
-      hover = s;
-      if (!s) { tip.hidden = true; if (still) draw(0); return; }
-      const year = Math.floor(s.p.y), cites = s.p.c == null ? "" : ` · ${s.p.c.toLocaleString()} citations (OpenAlex)`;
-      tip.textContent = "";
-      const title = document.createElement("strong"); title.textContent = s.p.t; tip.append(title);
-      const meta = document.createElement("div"); meta.style.color = "#a4a9b8";
-      meta.textContent = `${year} · ${["landmark", "core", "strong follow-up", "early result", "watchlist"][s.p.k]}${cites}`; tip.append(meta);
-      if (s.p.n.length) { const ln = document.createElement("div"); ln.style.color = "#a4a9b8"; ln.textContent = s.p.n.join(" · "); tip.append(ln); }
-      tip.hidden = false;
-      const left = Math.max(8, Math.min(s.x + 14, W - 330));
-      tip.style.left = `${left}px`; tip.style.top = `${Math.max(8, s.y - 10)}px`;
-      if (still) draw(0);
-    }
-    const open = (s: any) => { location.href = `${base}papers/${s.p.id}/`; };
-    const inUi = (ev: Event) => !!(ev.target as HTMLElement).closest("a, button, summary, details, .sky-foot");
-
-    let pointer = "mouse";
-    sky.addEventListener("pointerdown", (ev) => { pointer = ev.pointerType; });
-    sky.addEventListener("mousemove", (ev) => {
-      if (pointer === "touch") return;
-      const s = nearest(ev);
-      if (s === hover) return;
+    const inUi = (ev: Event) => !!(ev.target as HTMLElement).closest("a, button, summary, details, .sky-foot, .sky-tip");
+    let pointer = "mouse", byKey = false;
+    sky.addEventListener("pointerdown", (ev) => { pointer = ev.pointerType || "mouse"; });
+    sky.addEventListener("pointermove", (ev) => {
+      if (ev.pointerType !== "mouse") return;
+      const s = inUi(ev) ? null : nearest(ev, 12);
+      if (!s && byKey) return;
+      byKey = false;
+      if (s?.i === hover?.i) return;
       sky.style.cursor = s ? "pointer" : "";
       show(s);
     });
-    sky.addEventListener("mouseleave", () => { if (pointer !== "touch") { show(null); sky.style.cursor = ""; } });
-    // Mouse: click opens. Touch: the first tap on a star shows it, a second tap on it opens it.
+    sky.addEventListener("pointerleave", (ev) => { if (ev.pointerType === "mouse") { show(null); sky.style.cursor = ""; } });
+    // Mouse: click opens. Touch: a tap shows the paper with a button that opens it.
     sky.addEventListener("click", (ev) => {
       if (inUi(ev)) return;
-      const s = nearest(ev);
-      if (!s) { show(null); return; }
-      if (pointer === "touch" && (!hover || hover.p !== s.p)) { show(s); return; }
-      open(s);
+      const touch = pointer !== "mouse", s = nearest(ev, touch ? 24 : 12);
+      if (s && !touch) { const u = `${base}papers/${s.p.id}/`; if (ev.metaKey || ev.ctrlKey) window.open(u, "_blank", "noopener"); else location.href = u; }
+      else show(s, touch);
     });
 
-    // Keyboard: left/right walk a topic's papers in date order, up/down move to the nearest paper
-    // in the next topic, Enter opens, Escape leaves the map.
-    const byRow = () => data.rows.map((_: string, r: number) => stars.filter((s) => s.row === r).sort((a, b) => a.x - b.x));
+    document.addEventListener("pointerdown", (ev) => { if (hover && !sky.contains(ev.target as Node)) show(null); });
+
+    // Keyboard: left/right walk a row in date order, up/down move to the nearest paper of the next row.
     plot.addEventListener("keydown", (ev) => {
-      const rows = byRow();
-      let cur = hover;
-      if (!cur) {
-        cur = rows.flat().find((s: any) => s.p.l === 2) ?? rows.flat()[0];
-        if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(ev.key)) { ev.preventDefault(); show(cur); return; }
-      }
-      const row = rows[cur.row], i = row.indexOf(cur);
-      let next: any = null;
-      if (ev.key === "ArrowRight") next = row[Math.min(row.length - 1, i + 1)];
-      else if (ev.key === "ArrowLeft") next = row[Math.max(0, i - 1)];
-      else if (ev.key === "ArrowUp" || ev.key === "ArrowDown") {
-        const step = ev.key === "ArrowUp" ? -1 : 1;
-        for (let r = cur.row + step; r >= 0 && r < rows.length; r += step) {
-          if (rows[r].length) { next = rows[r].reduce((b: any, s: any) => Math.abs(s.x - cur.x) < Math.abs(b.x - cur.x) ? s : b); break; }
-        }
-      } else if (ev.key === "Enter") { ev.preventDefault(); open(cur); return; }
-      else if (ev.key === "Escape") { show(null); plot.blur(); return; }
-      else return;
+      if (ev.key === "Escape") { byKey = false; show(null); plot.blur(); return; }
+      if (ev.key === "Enter") { if (hover) location.href = `${base}papers/${hover.p.id}/`; return; }
+      const dir = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, number[]>)[ev.key];
+      if (!dir) return;
       ev.preventDefault();
-      if (next) show(next);
+      const go = (s: Star) => { byKey = true; show(s); tip.scrollIntoView({ block: "nearest" }); };
+      const open = stars.filter(canPick);
+      if (!hover) { go(open.find((s) => s.p.l) ?? open[0]); return; }
+      const same = open.filter((s) => s.row === hover!.row);
+      if (dir[0]) { go(same[Math.max(0, Math.min(same.length - 1, same.indexOf(hover) + dir[0]))]); return; }
+      const later = open.filter((s) => (s.row - hover!.row) * dir[1] > 0);
+      const to = dir[1] * Math.min(...later.map((s) => s.row * dir[1]));
+      const next = later.filter((s) => s.row === to);
+      if (next.length) go(next.reduce((b, s) => (Math.abs(s.x - hover!.x) < Math.abs(b.x - hover!.x) ? s : b)));
     });
-    plot.addEventListener("blur", () => { if (pointer !== "touch") show(null); });
-    // Labels use the web fonts; redraw once they are ready so the first frame is not in a fallback.
-    document.fonts?.ready.then(() => { if (still) draw(0); else restart(); });
+    plot.addEventListener("blur", () => { byKey = false; if (pointer === "mouse") show(null); });
   }
 </script>
