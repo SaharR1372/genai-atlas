@@ -51,7 +51,11 @@ if [ -n "${REPO_URL:-}" ]; then
   :   # an explicit REPO_URL (e.g. a local clone for a dry run) wins
 elif [ -f "$DEPLOY_KEY" ]; then
   REPO_URL="git@github.com:SaharR1372/genai-atlas.git"
-  export GIT_SSH_COMMAND="ssh -i $DEPLOY_KEY -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+  if [ -x "$UPDATER_DIR/scripts/github_ssh.sh" ]; then   # port 22, or 443 when 22 does not answer
+    export DEPLOY_KEY GIT_SSH_VARIANT=ssh GIT_SSH_COMMAND="'$UPDATER_DIR/scripts/github_ssh.sh'"
+  else
+    export GIT_SSH_COMMAND="ssh -i $DEPLOY_KEY -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+  fi
 else
   REPO_URL="https://github.com/SaharR1372/genai-atlas.git"
 fi

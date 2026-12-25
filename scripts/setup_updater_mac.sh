@@ -90,11 +90,17 @@ cat > "$LAUNCHER" <<'LEOF'
 set -euo pipefail
 UPDATER_DIR="${UPDATER_DIR:-$HOME/.local/share/genai-atlas-updater}"
 KEY="${DEPLOY_KEY:-$HOME/.ssh/genai_atlas_deploy}"
-export GIT_SSH_COMMAND="ssh -i $KEY -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+if [ -x "$UPDATER_DIR/scripts/github_ssh.sh" ]; then   # port 22, or 443 when 22 does not answer
+  export DEPLOY_KEY="$KEY" GIT_SSH_VARIANT=ssh GIT_SSH_COMMAND="'$UPDATER_DIR/scripts/github_ssh.sh'"
+else
+  export GIT_SSH_COMMAND="ssh -i $KEY -o IdentitiesOnly=yes -o ConnectTimeout=20 -o StrictHostKeyChecking=accept-new"
+fi
+START_TRIES="${START_TRIES:-45}"
+START_WAIT="${START_WAIT:-60}"   # seconds between tries
 LOG_DIR="${LOG_DIR:-$HOME/.local/state/genai-atlas-updater}"
 mkdir -p "$LOG_DIR"
 # The 09:00 start often lands right after the laptop wakes, before the network is up: retry
-# for about five minutes, and if GitHub is still unreachable, record the failure where the
+# for about an hour, and if GitHub is still unreachable, record the failure where the
 # health check and the notification look, instead of exiting silently.
 fail() {
   echo "FAILED (launcher: $1) $(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$LOG_DIR/last-status"
@@ -103,13 +109,13 @@ fail() {
   exit 1
 }
 fetched=0
-for i in 1 2 3 4 5 6 7 8 9 10; do
+for i in $(seq 1 "$START_TRIES"); do
   if { [ -d "$UPDATER_DIR/.git" ] || git clone -q git@github.com:SaharR1372/genai-atlas.git "$UPDATER_DIR"; } \
      && git -C "$UPDATER_DIR" fetch -q origin main; then fetched=1; break; fi
-  echo "launcher: GitHub not reachable (attempt $i of 10); retrying in 30s"
-  sleep 30
+  echo "launcher: GitHub not reachable (attempt $i of $START_TRIES); retrying in ${START_WAIT}s"
+  sleep "$START_WAIT"
 done
-[ "$fetched" = 1 ] || fail "GitHub unreachable after 10 attempts"
+[ "$fetched" = 1 ] || fail "GitHub unreachable after $START_TRIES attempts"
 script="$(mktemp -t genai-atlas-update)"
 git -C "$UPDATER_DIR" show origin/main:scripts/living_update.sh > "$script"
 exec /bin/bash "$script" "$@"
