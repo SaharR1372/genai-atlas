@@ -11,7 +11,7 @@
 ![Research lines](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fsaharr1372.github.io%2Fgenai-atlas%2Fstats.json&query=%24.lines&label=research%20lines&color=7a5cb8)
 ![Last paper added](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fsaharr1372.github.io%2Fgenai-atlas%2Fstats.json&query=%24.last_paper_added&label=last%20paper%20added&color=2f8f83)
 
-<a href="https://saharr1372.github.io/genai-atlas/"><img src="docs/images/hero.png" alt="The atlas home page: every paper is a star placed by date and topic, joined by its research lines" width="900"></a>
+<a href="https://saharr1372.github.io/genai-atlas/"><img src="docs/images/hero.png" alt="The atlas home page: every paper is a star placed by date and topic, with image generation split into five questions" width="900"></a>
 
 </div>
 
