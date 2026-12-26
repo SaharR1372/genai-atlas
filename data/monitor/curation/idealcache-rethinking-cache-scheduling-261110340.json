@@ -1,0 +1,317 @@
+{
+  "candidate": "idealcache-rethinking-cache-scheduling-261110340",
+  "arxiv": "2611.10340",
+  "title": "IdealCache: Rethinking Cache Scheduling in Diffusion Transformers via Ideal Trajectories",
+  "started": "2026-12-26T17:03:45.742959+00:00",
+  "claude_model": "sonnet",
+  "judge_model": "haiku",
+  "final_model": "opus",
+  "rounds": [
+    {
+      "step": "claude-draft",
+      "output": {
+        "decision": "include",
+        "reason": "In scope: it speeds up image generation and editing diffusion transformers at inference time, without retraining. The idea of choosing which steps to compute by a shortest-path search can carry over to other caching methods. Evidence is limited to one base model per task, and some headline claims are stronger than the tables support. The video results are outside scope and are not the basis for inclusion.",
+        "short": "IdealCache",
+        "tier": "emerging",
+        "sections": [
+          "generation",
+          "editing"
+        ],
+        "lines": [
+          "line-guidance-sampling"
+        ],
+        "orgs": [
+          "University of Electronic Science and Technology of China"
+        ],
+        "summary": "IdealCache speeds up diffusion transformers without retraining. It searches in advance for the steps that should run the full network, while other steps reuse stored computations. On the Qwen-Image text-to-image model, it runs 5.18 times faster than 50 steps, with ImageReward (a human preference score) 2.30% lower. The caching method HyCa reaches 3.47 times with a score 4.85% lower.",
+        "explained": {
+          "before": "Diffusion transformers create an image over many denoising steps, and each full step is costly. Feature caching skips work by reusing what the network's blocks added at an earlier step. Many methods pick the full steps with a fixed rule, such as one in every few steps of a 50-step run. They judge quality by how closely they follow that full run. Some newer methods already adapt the schedule to the content, or plan it as a path through a graph.",
+          "problem": "Which steps to compute can matter as much as how to reuse them, and hand-set spacing may spend the budget in the wrong places. The authors also argue that copying the in-between states of the 50-step run makes its output a ceiling on quality.",
+          "idea": "Choose the full steps by searching a graph. Draw a straight line from noise to a target image in latent space (the model's compressed image space), and measure how far each possible reuse jump lands from that line. Then pick the path with the lowest total error that uses a fixed number of full steps.",
+          "method": "Nothing is trained. In an offline stage, a target image is mixed linearly with noise to give reference points along 50 timesteps. The target is the 50-step output for text-to-image and video, and the input picture for editing. For each pair of timesteps, the network runs once in full, reuses that result up to the later step, and records the squared distance from the reference point. These costs are averaged over many samples (1000 prompts for the image tasks, 50 for video). Dynamic programming then finds the best schedule for the chosen budget, and generation follows it. The models tested are Qwen-Image, Qwen-Image-Edit and HunyuanVideo.",
+          "evidence": "On Qwen-Image with DrawBench prompts, 9 full steps give a 5.18 times end-to-end speedup with ImageReward 1.1814, against 1.2092 for 50 steps. The caching method HyCa (interval 6) reaches 3.47 times and 1.1506. Structural similarity (SSIM) to the 50-step images is 0.755 against 0.709. With 7 full steps the speedup is 6.35 times, but ImageReward falls to 1.1068, which is 8.47% below 50 steps. HyCa (interval 8) gets 1.0419 at 5.38 times. HyCa is not behind on every measure. Its perceptual distance (LPIPS, lower is better) is slightly better in both pairs: 0.320 against 0.327, and 0.433 against 0.457.\n\nFor editing with Qwen-Image-Edit on the English GEdit-Bench set, 9 full steps give a 4.75 times speedup and an overall score of 7.62, against 7.54 for 50 steps. Simply running 10 steps scores 7.44 at 4.87 times. On the Chinese set, HyCa (interval 6) has higher semantic consistency (7.76 against 7.70).\n\nWith 9 full steps, a schedule built from one prompt, in about 80 seconds, scores close to one built from 1000 (ImageReward 1.168 against 1.181).\n\nOur reading: the editing gains over 50 steps are small, and no error bars are reported.",
+          "limitations": "The authors concede that each task is tested on only one base model. Video still needs many reference runs, so the offline cost is not always small. For generation, the target is the 50-step output, so the method cannot fix failures of the base model. Very small budgets (below 5 full steps) lose quality.\n\nOur reading: using the 50-step output as the target weakens the claim that the schedule is freed from the 50-step run. For editing, the target is the unedited input, which is not the result the user wants. The paper speaks of per-input trajectories, but the main results average them into one graph. The claim of beating all caching baselines is also too broad, since HyCa wins on some measures.",
+          "why_it_matters": "Choosing when to compute is a cheap way to speed up a large model, because it needs no training and no change to the network. If schedules built from a single prompt also work well on other models, trying this approach would cost very little."
+        }
+      }
+    },
+    {
+      "step": "judge-correctness",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "explained.idea",
+            "problem": "Check 4 failed. The idea is a list of method steps (draw a straight line, measure reuse-jump error, pick the lowest-cost path). It omits the paper's central bet: anchoring cache scheduling on a per-input ideal target result instead of imitating the 50-step vanilla trajectory's intermediate states, so the schedule is not capped by the vanilla output (Intro: 'the ceiling is no longer structurally bounded by the vanilla pipeline'). The graph search is the means, not the contribution.",
+            "suggestion": "Replace with something like: 'Anchor cache scheduling on a per-input ideal target result rather than on the vanilla 50-step trajectory, so the schedule is not capped by the vanilla output. The schedule is then found as a constrained shortest path whose edge weights are cache deviations from the straight ideal line.' Add that for text-to-image and video the target is itself the 50-step output, so the ceiling is only lifted in editing (Appendix F: generation 'is bounded by the generative capacity of the underlying Diffusion Transformer')."
+          },
+          {
+            "field": "explained.evidence (SSIM / LPIPS figures)",
+            "problem": "Check 2(d) failed: a caveat was dropped. Table 6's caption says 'SSIM and LPIPS are computed against the 50-step vanilla pipeline output', and Appendix C says that for text-to-image 'we use the 50-step vanilla output as a proxy for x0*'. So the SSIM comparison (0.755 vs 0.709) and the LPIPS comparison (0.327 vs 0.320, 0.457 vs 0.433) measure closeness to the same reference that IdealCache is built to match. These similarity scores favour IdealCache by construction. The draft presents them as ordinary evidence of quality.",
+            "suggestion": "After the SSIM sentence, add: 'SSIM and LPIPS are measured against the 50-step vanilla output, which is also the ideal-target proxy IdealCache uses for text-to-image, so these similarity scores favour it by construction. ImageReward is the independent quality measure here.'"
+          },
+          {
+            "field": "explained.evidence (Qwen-Image / DrawBench numbers and one-shot comparison)",
+            "problem": "Check 2(d) failed: the missing-variance caveat is attached only to the editing results. The paper reports no seeds, repeated runs, or error bars for Table 3 (DrawBench) or Table 5 (one-shot vs mean graph). Yet the draft states single values such as 1.1814 vs 1.1506 and 1.168 vs 1.181 as firm comparisons.",
+            "suggestion": "Extend the 'Our reading' note to cover the Qwen-Image results: 'Table 3 and the one-shot comparison in Table 5 report single values with no seeds or error bars, so small ImageReward differences (for example 1.168 vs 1.181) should be read cautiously.'"
+          },
+          {
+            "field": "lines",
+            "problem": "Check 6 failed: 'line-guidance-sampling' does not appear in the paper. The paper is about training-free feature-cache scheduling for DiTs on rectified flow, and it has no guidance-sampling content.",
+            "suggestion": "Replace with a tag that matches the paper's subject, such as feature caching or step scheduling for diffusion transformers. If no matching line exists in the taxonomy, drop the field rather than keep an unsupported label."
+          },
+          {
+            "field": "sections",
+            "problem": "Completeness/coverage failure: the paper evaluates text-to-video on HunyuanVideo (Section 4.4, Table 4, Figure 5) as one of its three modalities, and the draft's method names HunyuanVideo. The sections list omits video, and the evidence contains no video results.",
+            "suggestion": "Add 'video' to sections. Optionally add a brief evidence line from Table 4: on HunyuanVideo, IdealCache at B=10 reaches 4.32x wall-clock with LPIPS 0.206 and SSIM 0.760, and at B=14 reaches 3.24x with LPIPS 0.159 and SSIM 0.817, on the VBench 61-frame setting."
+          }
+        ],
+        "notes": "Checked every number in summary, evidence, and method against Tables 1, 3, 5 and 6, and the text in Sections 4.2 to 4.4 and Appendices C, D and F. These all match: 5.18x, 1.1814 vs 1.2092 (-2.30%), HyCa 3.47x / 1.1506 (-4.85%), 6.35x / 1.1068 (-8.47%), HyCa N=8 1.0419 at 5.38x, SSIM 0.755 vs 0.709, LPIPS 0.327 vs 0.320 and 0.457 vs 0.433, editing OS 7.62 vs 7.54, the Chinese SC 7.76 vs 7.70, the 20%-steps row at 4.87x and 7.44, and the one-shot ImageReward 1.168 vs 1.181. The method correctly describes the training-free offline pass, the target choice (50-step output for generation, source image for editing), and R=1000 for images and R=50 for video. The limitations are all traceable to Appendix F, and the draft's own observations are labelled 'Our reading'. The draft makes no 'first' or 'only' novelty claims, so Check 1 raised nothing. Check 3 (mechanisms) raised nothing: the draft does not claim frozen or quantized components. The main gaps are the idea framing, the dropped SSIM/LPIPS caveat, and the missing variance caveat for Qwen-Image. The unsupported 'lines' tag and the missing video coverage are secondary. Verdict is fix, not reject, since the paper is in scope and substantive."
+      }
+    },
+    {
+      "step": "judge-clarity",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "idea",
+            "problem": "Check 1 fails. The idea has three sentences, but the second packs a straight-line reference, a reuse error, and a fixed budget into one clause, and 'graph' and 'reuse jump' are not explained. A listener could not repeat it after one hearing.",
+            "suggestion": "Choose which steps run the full network by picking the schedule whose skipped steps stay closest to a straight path from noise to the target image."
+          },
+          {
+            "field": "summary, explained",
+            "problem": "Check 2 fails. These paper-specific names have no gloss at first use: HyCa (first appears in summary), Qwen-Image, Qwen-Image-Edit, HunyuanVideo, DrawBench, GEdit-Bench, and the parameter 'interval'.",
+            "suggestion": "HyCa (a feature-caching method); Qwen-Image (a text-to-image diffusion model); Qwen-Image-Edit (its image-editing version); HunyuanVideo (a text-to-video model); DrawBench (a text-to-image prompt benchmark); GEdit-Bench (an image-editing benchmark with English and Chinese sets); interval 6 (the cache is refreshed every 6 steps)."
+          },
+          {
+            "field": "summary",
+            "problem": "Check 3: 'HyCa reaches 3.47 times with a score 4.85% lower' does not state the baseline for the speedup, although the IdealCache sentence before it does.",
+            "suggestion": "The caching method HyCa reaches 3.47 times faster than 50 steps, with ImageReward 4.85% lower."
+          },
+          {
+            "field": "method",
+            "problem": "Clarity: 'reuses that result up to the later step' and 'records the squared distance from the reference point' do not say which output is compared with which reference.",
+            "suggestion": "For each pair of timesteps, run the network in full at the earlier step, reuse that output for every step up to the later one, and record the squared distance between the reused output and the reference image at the later step."
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 3: the Qwen-Image opening sentence holds four numbers and two comparisons, and ImageReward has no stated scale.",
+            "suggestion": "On Qwen-Image with DrawBench prompts, 9 full steps give a 5.18 times speedup over 50 steps. ImageReward (higher is better) is 1.1814, against 1.2092 for 50 steps."
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 3 and comparator: 'Structural similarity (SSIM) ... is 0.755 against 0.709' does not say which method each value belongs to. 'HyCa (interval 8) gets 1.0419 at 5.38 times' has no comparison.",
+            "suggestion": "Structural similarity (SSIM, where 1 means identical) to the 50-step images is 0.755 for IdealCache and 0.709 for HyCa at interval 6. HyCa at interval 8 reaches 5.38 times with ImageReward 1.0419, below IdealCache's 1.1814 at 5.18 times. (Author should confirm the SSIM attribution.)"
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 3: 'With 7 full steps the speedup is 6.35 times, but ImageReward falls to 1.1068, which is 8.47% below 50 steps' holds four numbers in one sentence.",
+            "suggestion": "With 7 full steps, the speedup rises to 6.35 times, but ImageReward drops to 1.1068. That is 8.47% below the 50-step score of 1.2092."
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 3: 'slightly better in both pairs' is undefined, and four numbers sit in one sentence. The reader cannot tell which values are compared.",
+            "suggestion": "On LPIPS (perceptual distance, lower is better), HyCa is slightly better in two comparisons: 0.320 against 0.327, and 0.433 against 0.457. Name the two method settings behind each pair in separate sentences."
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 3: 'a 4.75 times speedup and an overall score of 7.62, against 7.54' puts three numbers in one sentence, and the 7.62 score has no stated scale.",
+            "suggestion": "On the English GEdit-Bench set, Qwen-Image-Edit with 9 full steps runs 4.75 times faster than 50 steps. Its overall GEdit score is 7.62 on the benchmark's own scale, against 7.54 for 50 steps."
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 3: 'Simply running 10 steps scores 7.44 at 4.87 times' has no comparator, and 'Simply' hides what the baseline is.",
+            "suggestion": "A plain 10-step run scores 7.44 at 4.87 times, against 7.62 for the 9-step schedule at 4.75 times."
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 3: 'higher semantic consistency (7.76 against 7.70)' does not name the comparator, and the scale of the score is not given.",
+            "suggestion": "On the Chinese GEdit-Bench set, HyCa at interval 6 scores 7.76 on semantic consistency (out of the benchmark's scale), against 7.70 for [name the comparator: IdealCache or 50 steps]."
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 3 and Check 5: 'in about 80 seconds, scores close to one built from 1000' gives 'close to' with no number, and the 80 seconds is not compared with anything.",
+            "suggestion": "Building a schedule from one prompt takes about 80 seconds. With 9 full steps it scores ImageReward 1.168, against 1.181 for a schedule built from 1000 prompts, a gap of 0.013."
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 4: 'no error bars are reported' and 'the editing gains are small' are concessions, which belong in limitations. 'Small' is vague when the numbers are given.",
+            "suggestion": "Move 'no error bars are reported' to limitations. In evidence, replace 'the editing gains over 50 steps are small' with 'the editing gain over 50 steps is 0.08 points (7.62 against 7.54)'."
+          },
+          {
+            "field": "limitations",
+            "problem": "Check 4: 'HyCa wins on some measures' repeats 'HyCa is not behind on every measure' in evidence. The point that the 'beats all baselines' claim is too broad is made in both places.",
+            "suggestion": "Delete the HyCa sentence from limitations. Keep only the evidence sentence, and name the measures where HyCa wins (LPIPS and the Chinese semantic score)."
+          },
+          {
+            "field": "limitations",
+            "problem": "Check 4: 'For editing, the target is the unedited input' repeats the method field. The limitation that follows from it is missing.",
+            "suggestion": "For editing, the schedule is fit to reproduce the input, so it may favor keeping the input over making the requested change."
+          },
+          {
+            "field": "limitations",
+            "problem": "Check 2 and Check 5: 'per-input trajectories' is undefined, and 'Very small budgets ... lose quality' gives no number.",
+            "suggestion": "The paper describes a separate path for each input, but the main results average them into one graph. Below 5 full steps, quality drops; state the ImageReward drop at a specific budget, for example 'at 3 full steps ImageReward falls by X% from the 50-step score'."
+          },
+          {
+            "field": "limitations, problem",
+            "problem": "Check 4: the claim that copying the 50-step run's states makes its output a ceiling appears in problem. The same point returns in limitations as 'using the 50-step output as the target weakens the claim that the schedule is freed from the 50-step run.'",
+            "suggestion": "Keep the ceiling point in problem only. In limitations, state only what remains: 'the generation target is the 50-step output, so the method cannot fix failures of the base model.'"
+          },
+          {
+            "field": "why_it_matters",
+            "problem": "Check 4 and Check 5: 'without retraining' repeats summary and 'needs no training' repeats method. 'A large model', 'cheap', and 'cost very little' are vague where the evidence gives numbers.",
+            "suggestion": "If schedules built from one prompt hold up on other diffusion transformers, a team could tune the speed-quality trade-off with about 80 seconds of offline work instead of 1000 prompts."
+          }
+        ],
+        "notes": "Check 6 passes: IdealCache is the only name used for the method. No bullets, markdown, hype words, or filler openers. The summary arithmetic checks out: 2.30% and 4.85% match the ImageReward values against 1.2092, and 8.47% matches 1.1068. The verdict is fix because of the readability problems (dense idea, unglossed names, multi-number evidence sentences with missing comparators) and the repeated points across evidence, limitations, method, and why_it_matters."
+      }
+    },
+    {
+      "step": "judge-placement",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "sections",
+            "problem": "The 'editing' section is not a primary contribution. The method is a training-free caching schedule for diffusion transformers, and editing is one of three test settings (with HunyuanVideo). Its gains are small (7.62 vs 7.54 overall, no error bars), and no editing line is assigned, so the section has nothing to attach to.",
+            "suggestion": "Set sections to [\"generation\"]. Keep line-guidance-sampling as the only line."
+          }
+        ],
+        "notes": "Check 1 (uses vs. contributes), line-guidance-sampling: KEEP. The paper contributes a new inference-time rule for choosing which steps run the full network, found by a training-free shortest-path search. That matches the line's bet that sampling-time choices, including the step schedule, can gain quality and speed without retraining. One caveat: the schedule governs which steps reuse cached features, not the sampler's own timesteps, so the fit is adjacent rather than exact. It is still the closest line in the atlas.\n\nCheck 2 (missing line): The atlas has no line for feature caching or inference acceleration by reuse. Guidance-sampling is the nearest fit and is adequate. No other line's central bet matches. Distillation and few-step objectives do not apply, because the method is training-free and does not make a model natively few-step.\n\nCheck 3 (sections): 'generation' is the main section, since the primary text-to-image results are on Qwen-Image. 'editing' should be dropped (see finding). No video section is needed. HunyuanVideo is secondary, and video work is out of scope, so video results should not drive placement.\n\nCheck 4 (tier): 'emerging' fits. The results are author-reported, each task uses one base model, and there are no error bars. Against HyCa at similar speed (5.38x, 1.0419 vs 5.18x, 1.1814), the gain looks real, but it is not yet well evidenced. The draft's own arithmetic checks out: 2.30%, 4.85% and 8.47% follow from the reported ImageReward values against 1.2092.\n\nCheck 5 (duplicate): No duplicate. The guidance-sampling line has no paper with the same method.\n\nCheck 6 (scope): In scope. The main work is an image-generation acceleration method. The video experiment alone would not justify a reject.\n\nVerdict: fix, for the sections field only. The lines and tier are correct."
+      }
+    },
+    {
+      "step": "claude-revise-judges",
+      "output": {
+        "decision": "include",
+        "reason": "In scope: it speeds up image generation and editing diffusion transformers at inference time, without retraining. The idea of choosing which steps to compute by a shortest-path search may carry over to other caching methods. Evidence is limited to one base model per task.\n\nMost review points were fixed: the idea now centres on the target-anchored reference, names are glossed, evidence sentences are simpler, the closeness-to-target and error-bar caveats are added, and repeated points are removed.\n\nPoints kept or adjusted against the review:\n(1) line-guidance-sampling stays. The line covers inference-time changes such as the step schedule without retraining, which is what this paper does.\n(2) The editing section stays. Appendix C calls image editing the paper's primary setting, and Tables 1 and 2 are both about editing.\n(3) No video section or video results were added, because video is out of scope.\n(4) SSIM and LPIPS are described as closeness to the target, not as favouring IdealCache by construction. The caching baselines also try to reproduce the 50-step run.\n(5) No quality drop is quoted for budgets below 5 full steps, because the paper gives no number.\n(6) The SSIM values are confirmed from Table 3: 0.755 is IdealCache with 9 full steps and 0.709 is HyCa at interval 6.",
+        "short": "IdealCache",
+        "tier": "emerging",
+        "sections": [
+          "generation",
+          "editing"
+        ],
+        "lines": [
+          "line-guidance-sampling"
+        ],
+        "orgs": [
+          "University of Electronic Science and Technology of China"
+        ],
+        "summary": "IdealCache speeds up diffusion transformers, a kind of image generator, without retraining. It searches in advance for the steps that should run the full network, while other steps reuse stored computations. On the text-to-image model Qwen-Image, it is 5.18 times faster than 50 steps, with ImageReward (a human preference score) 2.30% lower. HyCa, an earlier caching method, is 3.47 times faster than 50 steps, with ImageReward 4.85% lower.",
+        "explained": {
+          "before": "Diffusion transformers create an image over many denoising steps, and each full step is costly. Feature caching skips work by reusing what the network's blocks added at an earlier step. Many methods pick the full steps with a fixed rule, such as one in every few steps of a 50-step run. They judge quality by how closely they follow that full run. Some newer methods already adapt the schedule to the content, or plan it as a path through a graph.",
+          "problem": "Which steps to compute can matter as much as how to reuse them, and hand-set spacing may spend the budget in the wrong places. The authors also argue that copying the in-between states of the 50-step run makes its output a ceiling on quality.",
+          "idea": "Choose which steps run the full network by checking skipped steps against a straight path from noise to a target result, not against the in-between states of a 50-step run. A search then picks the schedule with the smallest total error for a fixed number of full steps. For text-to-image the target is still the 50-step output, while for editing it is the input picture.",
+          "method": "Nothing is trained. In an offline stage, a target result is mixed linearly with noise in latent space (the model's compressed image space). This gives reference points along 50 timesteps. The target is the 50-step output for text-to-image and video, and the input picture for editing. Then each pair of timesteps is tested. Starting from the reference point at the first one, the network runs once in full. What its blocks added is reused for every step up to the second one. The cost is the squared distance between where this lands and the reference point there. Costs are averaged into one graph, using 1000 prompts for the image tasks and 50 for video. Dynamic programming, an exact search method, finds the cheapest schedule for the chosen number of full steps. The tested models are Qwen-Image (text-to-image), Qwen-Image-Edit (image editing) and HunyuanVideo (video).",
+          "evidence": "On the text-to-image model Qwen-Image, IdealCache with 9 full steps is 5.18 times faster than 50 steps. On DrawBench test prompts, its ImageReward (higher is better) is 1.1814, against 1.2092 for 50 steps. HyCa at interval 6 (a full step every 6 steps) is 3.47 times faster and scores 1.1506. With 7 full steps, IdealCache is 6.35 times faster and scores 1.1068. That is still above HyCa at interval 8 (1.0419 at 5.38 times).\n\nWith 9 full steps, IdealCache has higher SSIM (structural similarity to the 50-step images) than HyCa at interval 6: 0.755 against 0.709. HyCa is slightly better on LPIPS (visual difference, lower is better) at interval 6 (0.320 against 0.327) and interval 8 (0.433 against 0.457). Our reading: both measures only show closeness to IdealCache's own target.\n\nFor editing, Qwen-Image-Edit with 9 full steps is 4.75 times faster than 50 steps. On the English part of GEdit-Bench, an editing test, its overall score is 7.62, against 7.54 for 50 steps and 7.44 for a plain 10-step run. On the Chinese part, HyCa at interval 6 has higher semantic consistency (7.76 against 7.70).\n\nA schedule built from one prompt, in about 80 seconds, scores ImageReward 1.168 with 9 full steps, against 1.181 using 1000 prompts.",
+          "limitations": "The authors concede that video still needs many reference runs, so the offline cost is not always small. For generation, the target is the 50-step output, so the method cannot fix failures of the base model. Each task is tested on only one base model. Very small budgets, for example below 5 full steps, lose some quality, and no numbers are given for this.\n\nOur reading: no error bars are reported, so small gaps should be read with care. This includes the editing gain over 50 steps (7.62 against 7.54). For editing, the search aims at the unedited input, so it might favor keeping the input over making the change, although the overall edit scores do not drop. The paper describes references built for each input, but the main results use one schedule averaged over many prompts.",
+          "why_it_matters": "Deciding when to run the full network is a separate choice from how to reuse stored results, so this search idea might help other caching methods too. If schedules built from one prompt also hold up on other diffusion transformers, trying it on a new model would need only a short setup step."
+        }
+      }
+    },
+    {
+      "step": "gpt-review-1",
+      "output": {
+        "verdict": "revise",
+        "in_scope": true,
+        "issues": [
+          {
+            "field": "summary",
+            "problem": "Calling ImageReward a human preference score can imply that people directly rated these outputs. Identify it as a learned metric for human preferences.",
+            "paper_says": "Table 3 reports ImageReward. Appendix C cites it as a metric, and the cited work describes learning and evaluating human preferences for text-to-image generation."
+          },
+          {
+            "field": "explained.idea",
+            "problem": "Qualify “smallest total error” as the smallest sum of graph edge costs. The exact search does not establish that the selected schedule minimizes final output error.",
+            "paper_says": "Sections 3.2 and 3.3 define each edge cost using a rollout initialized on the ideal trajectory. Dynamic programming minimizes the sum of mean edge costs over paths with exactly B full evaluations."
+          },
+          {
+            "field": "explained.method",
+            "problem": "The gloss “the model's compressed image space” adds a compression claim the supplied text does not establish. Use “latent space” or describe it as the space in which the model denoises.",
+            "paper_says": "Sections 3.1 and 3.2 define the trajectory by interpolating between noise and a target latent."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "“IdealCache's own target” obscures the common evaluation reference. SSIM and LPIPS measure similarity to the same 50-step vanilla outputs for all methods, and IdealCache constructs its main planning graph from a separate set of prompts. The 80-second figure also applies specifically to building a 50-node graph.",
+            "paper_says": "Table 3 reports SSIM and LPIPS on DrawBench against the 50-step vanilla reference. Appendix C says the main image graphs use Pick-a-Pic prompts and take the vanilla output as the generation target proxy. Section 5 reports approximately 80 seconds to construct a 50-node graph from one prompt."
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "Narrow the ensemble caveat to highly heterogeneous tasks such as complex video. Describe the base-model limitation in terms of the flawed proxy target, and include the paper's concession that DrawBench ImageReward stays below vanilla at the reported budgets. The caveat below five full steps should remain unquantified.",
+            "paper_says": "Appendix F says highly heterogeneous tasks can still require an ensemble, a flawed vanilla generation becomes a flawed target, and budgets below five full evaluations can degrade aggregate quality. Section 4.3 and Table 3 report lower ImageReward than vanilla at all three tested DrawBench budgets."
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "The draft says the schedule is averaged over prompts. The method averages edge costs and then solves for a schedule at each budget. Also tie the claim that overall editing scores hold up to the reported GEdit-Bench settings rather than editing quality generally.",
+            "paper_says": "Equation 11 averages edge weights across reference trajectories, and Equation 12 finds a path for a specified budget. Table 1 reports higher Overall Scores than vanilla on both GEdit splits at B=9 and B=7. Table 2 uses different metrics on FlowEdit and reports lower ImageReward at both tested budgets."
+          },
+          {
+            "field": "reason",
+            "problem": "Prefix the prediction about transfer to other caching methods with “Our reading:” or leave it in why_it_matters, where the draft already makes the point.",
+            "paper_says": "The paper tests IdealCache against other caching methods and studies one-shot schedule transfer across inputs. It does not test integrating its search with other caching methods."
+          }
+        ],
+        "notes": "The November 2026 date satisfies the age rule for emerging, and one base model per task supports that classification. The generation and editing sections and the inference-time sampling line fit the paper. The stated SSIM comparison is correct, as is the decision to keep video benchmark results out of the entry. If orgs is intended to capture all author affiliations, the paper lists the other two authors as independent researchers in Santa Clara and Mountain View. FlowEdit offers a direct example of the editing trade-off if space permits. Background preservation rises from 0.665 to 0.687 at B=25 and 0.679 at B=10, while ImageReward falls from 1.054 to 1.049 and 0.991, respectively.",
+        "model": "codex default"
+      }
+    },
+    {
+      "step": "claude-revise-1",
+      "output": {
+        "decision": "include",
+        "reason": "In scope: it speeds up image generation and editing diffusion transformers at inference time, without retraining. Our reading: choosing which steps to compute by a shortest-path search may carry over to other caching methods, although the paper does not test this. Evidence is limited to one base model per task.\n\nAll the review points agree with the paper and were applied. ImageReward is now described as a learned score. The search objective is stated as a sum of edge costs. The compression gloss is gone. The SSIM and LPIPS reference and the 80-second graph are stated precisely. The limitations are narrowed, and the FlowEdit trade-off was added. To keep the evidence short, the Chinese semantic consistency comparison moved to limitations. orgs is unchanged because the other two authors list no institution, only independent researcher status.",
+        "short": "IdealCache",
+        "tier": "emerging",
+        "sections": [
+          "generation",
+          "editing"
+        ],
+        "lines": [
+          "line-guidance-sampling"
+        ],
+        "orgs": [
+          "University of Electronic Science and Technology of China"
+        ],
+        "summary": "IdealCache speeds up diffusion transformers, a kind of image generator, without retraining. It searches in advance for the steps that should run the full network, while other steps reuse stored computations. On the text-to-image model Qwen-Image, it is 5.18 times faster than 50 steps, with ImageReward (a learned score of human preference) 2.30% lower. HyCa, an earlier caching method running a full step every 6 steps, is 3.47 times faster, with ImageReward 4.85% lower.",
+        "explained": {
+          "before": "Diffusion transformers create an image over many denoising steps, and each full step is costly. Feature caching skips work by reusing what the network's blocks added at an earlier step. Many methods pick the full steps with a fixed rule, such as one in every few steps of a 50-step run. They judge quality by how closely they follow that full run. Some newer methods already adapt the schedule to the content, or plan it as a path through a graph.",
+          "problem": "Which steps to compute can matter as much as how to reuse them, and hand-set spacing may spend the budget in the wrong places. The authors also argue that copying the in-between states of the 50-step run makes its output a ceiling on quality.",
+          "idea": "Choose which steps run the full network by checking skipped steps against a straight path from noise to a target result, not against the in-between states of a 50-step run. Each stretch of skipped steps gets an error cost, and a search picks the schedule with the smallest sum of these costs for a fixed number of full steps. Each cost is measured from a fresh start on the path, so the sum is not the measured error of the final image. For text-to-image the target is still the 50-step output, while for editing it is the input picture.",
+          "method": "Nothing is trained. In an offline stage, a target result is mixed linearly with noise in latent space, the space in which the model denoises. This gives reference points along 50 timesteps. The target is the 50-step output for text-to-image and video, and the input picture for editing. Then each pair of timesteps is tested. Starting from the reference point at the first one, the network runs once in full. What its blocks added is reused for every step up to the second one. The cost is the squared distance between where this lands and the reference point there. Costs are averaged into one graph, using 1000 prompts for the image tasks and 50 for video. Dynamic programming, an exact search method, finds the path with the lowest total cost for the chosen number of full steps. The tested models are Qwen-Image (text-to-image), Qwen-Image-Edit (image editing) and HunyuanVideo (video).",
+          "evidence": "On the text-to-image model Qwen-Image, IdealCache with 9 full steps is 5.18 times faster than 50 steps. On DrawBench test prompts, its ImageReward (higher is better) is 1.1814, against 1.2092 for 50 steps. HyCa at interval 6 (a full step every 6 steps) is 3.47 times faster and scores 1.1506. With 7 full steps, IdealCache is 6.35 times faster and scores 1.1068, above HyCa at interval 8 (1.0419 at 5.38 times).\n\nWith 9 full steps, its SSIM (structural similarity) beats HyCa at interval 6: 0.755 against 0.709. LPIPS (visual difference, lower is better) slightly favors HyCa: 0.320 against 0.327 there, and 0.433 (interval 8) against 0.457 (7 full steps). Both measure closeness to the 50-step images.\n\nFor editing, Qwen-Image-Edit with 9 full steps is 4.75 times faster. On the English part of GEdit-Bench, an editing test, its overall score is 7.62, against 7.54 for 50 steps and 7.44 for a plain 10-step run. On another test, FlowEdit, 10 full steps preserve backgrounds better than 50 steps (0.679 against 0.665) but lower ImageReward (0.991 against 1.054).\n\nBuilding a 50-timestep graph from one prompt takes about 80 seconds. With 9 full steps, that schedule scores ImageReward 1.168, against 1.181 using 1000 prompts.",
+          "limitations": "The authors concede that tasks which vary a lot across space and time, such as complex video, still need many reference runs, so the offline cost is not always small. For generation, the target is the 50-step output. If that output is flawed, the schedule aims at the flawed result. Each task is tested on only one base model. Very small budgets, for example below 5 full steps, lose some quality, and no numbers are given for this. The authors also report that on DrawBench, ImageReward stays below the 50-step run at all three tested budgets.\n\nOur reading: no error bars are reported, so small gaps should be read with care. This includes the editing gain over 50 steps (7.62 against 7.54). On the Chinese part of GEdit-Bench, HyCa at interval 6 has a higher semantic consistency score (7.76 against 7.70). For editing, the search aims at the unedited input, so it might favor keeping the input over making the change. Still, GEdit-Bench overall scores with 9 and 7 full steps are not below the 50-step run. The method is described with references for each input, but the main results average costs over many prompts and then solve for a schedule at each budget.",
+          "why_it_matters": "Deciding when to run the full network is a separate choice from how to reuse stored results, so this search idea might help other caching methods too. If schedules built from one prompt also hold up on other diffusion transformers, trying it on a new model would need only a short setup step."
+        }
+      }
+    },
+    {
+      "step": "gpt-review-2",
+      "output": {
+        "verdict": "revise",
+        "in_scope": true,
+        "issues": [
+          {
+            "field": "explained.method",
+            "problem": "The draft describes the video graph as using 50 prompts. The paper gives 50 reference runs and does not specify that they used 50 distinct prompts.",
+            "paper_says": "Appendix C says the image-task graphs use 1,000 prompts randomly sampled from Pick-a-Pic and gives R = 50 for text-to-video. Algorithm 1 defines R as the number of reference runs."
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "“All three tested budgets” overlooks the additional DrawBench ablation at a budget of 10 full passes. Qualify the claim as applying to the three budgets with ImageReward results in Table 3.",
+            "paper_says": "Table 3 reports ImageReward below the 50-step baseline at budgets of 17, 9, and 7 full passes. Appendix D also tests 10 full passes on DrawBench and reports SSIM and LPIPS only."
+          }
+        ],
+        "notes": "The image-generation and image-editing experiments establish scope. The November 2026 preprint is under 12 months old, and the single-model evaluation per task supports the emerging tier. The affiliation explanation matches the author byline.",
+        "model": "codex default"
+      }
+    }
+  ],
+  "source": "https://arxiv.org/html/2611.10340",
+  "depth": "full-text",
+  "truncated": false,
+  "outcome": "held",
+  "reason": "still disputed after 2 reviews: The draft describes the video graph as using 50 prompts. The paper gives 50 reference runs and does not specify that they used 50 distinct prompts.; “All three tested budgets” overlooks the additional DrawBench ablation at a budget of 10 full passes. Qualify the claim as applying to the three budgets with ImageReward results in Table 3."
+}

@@ -1,0 +1,204 @@
+{
+  "paper": "pita-2026",
+  "started": "2026-12-24T22:17:22+00:00",
+  "model": "opus",
+  "needs": [
+    "arc",
+    "axes"
+  ],
+  "rounds": [
+    {
+      "step": "claude-propose",
+      "output": {
+        "placements": [
+          {
+            "line": "line-unified-models",
+            "action": "add",
+            "role": "improvement",
+            "note": "Drops the external image encoder and decoder at inference, using DINOv2 and SigLIP2 only as training teachers. At 2.1B parameters, GenEval is level with JUICE-2B-DINO (0.886 against 0.883), at 384 against 224 pixels (preprint).",
+            "reason": "It changes how a unified model is built: one raw-pixel transformer does both tasks, where the JUICE models rely on a frozen image encoder and a separate decoder. That extends the line's bet. The resolution mismatch is stated because PITA scores 0.858 at 256 pixels."
+          },
+          {
+            "line": "line-pixel-space",
+            "action": "add",
+            "role": "hybrid",
+            "note": "Takes raw-pixel generation into a unified model that also answers visual questions, by aligning one middle layer to DINOv2 and SigLIP2 during training. GenEval 0.886 at 384 pixels with 25 network evaluations; training stays costly (preprint).",
+            "reason": "It tests whether a model with no separately trained latent can also handle understanding, combining this line's bet with that of unified models."
+          },
+          {
+            "line": "line-agglomerative",
+            "action": "leave-out",
+            "role": "hybrid",
+            "note": "",
+            "reason": "It uses two teachers as an auxiliary alignment loss for a generator and does not produce a distilled vision backbone. The entry reports an ablation that removes alignment altogether, but none comparing two teachers with one, so the line's multi-teacher bet is used and not tested."
+          },
+          {
+            "line": "line-aligned-vae-latent",
+            "action": "leave-out",
+            "role": "hybrid",
+            "note": "",
+            "reason": "It aligns hidden states to pretrained encoders, but this line's bet keeps the autoencoder and PITA has none. The representation-alignment tag records the shared technique."
+          }
+        ],
+        "axes": {
+          "representation": [
+            "pixels"
+          ],
+          "objective": [
+            "flow-matching"
+          ],
+          "architecture": [],
+          "conditioning": [
+            "t5-text-encoder",
+            "mask-based-editing"
+          ],
+          "training-signal": [
+            "representation-alignment"
+          ],
+          "inference": [
+            "cfg"
+          ],
+          "evaluation": [
+            "detector-compositional-eval",
+            "vqa-alignment-score",
+            "vlm-benchmarks",
+            "nfe",
+            "reconstruction-metrics"
+          ]
+        },
+        "suggestions": "1. Reconsider the declared line-agglomerative: the entry supports multi-teacher alignment as a training aid, not a distilled backbone. If the full paper has an ablation of one teacher against two, it could join that arc as evidence.\n2. Consider a concept for guidance built into training, so that each sampling step needs one network pass. The cfg tag is the nearest match, but it describes guidance applied at sampling time.\n3. Consider a concept for predicting the clean image or clean text vectors directly. PITA does this, and it is also central to JiT in line-pixel-space.\n4. Check in the paper whether text and image tokens share all transformer weights. If so, add single-stream-dit, and possibly joint-attention; the entry says only \"a single transformer\".\n5. The t5-text-encoder definition stresses a much larger language model, while PITA uses the small Flan-T5-Small. The definition may need wording that covers small T5 encoders.",
+        "reason": "PITA contributes to two lines. It changes the design of unified models by removing the image encoder and decoder at inference, and it carries the pixel-space bet into joint understanding and generation. It only uses multi-teacher alignment, so it stays out of the agglomerative arc. The notes claim parity on GenEval, not a win, and state the image size. Axes cover raw pixels, flow matching, teacher alignment, the frozen Flan-T5-Small encoder, which matters strongly in ablation, guidance folded into training, masked local editing, and the main evaluations. FID is left untagged because it is a secondary result, and architecture is empty because the entry does not specify weight sharing."
+      }
+    },
+    {
+      "step": "review-1",
+      "output": {
+        "verdict": "revise",
+        "in_scope": true,
+        "issues": [
+          {
+            "field": "placements[line-pixel-space].note",
+            "problem": "GenEval 0.886 is given without the model size. The paper trains three sizes and this score belongs only to the largest. Other notes in this arc usually state size when it matters. Add '2.1B parameters'.",
+            "paper_says": "A single transformer is trained from scratch on public data, at 199 million, 665 million and 2.1 billion parameters. ... At 2.1 billion parameters, PITA scores 0.886 on GenEval"
+          },
+          {
+            "field": "placements[line-pixel-space].note",
+            "problem": "'Training stays costly' is vague and spends the note's last clause on something that does not bear on the line's bet. The more relevant evidence is that teacher alignment is what makes understanding work in raw pixels. Replace it with the ablation and its setting, e.g. 'without the alignment, POPE falls from 80.4 to 53.0 (665M ablation)'. If the cost is kept, give the figure and what it covers.",
+            "paper_says": "In a 665 million parameter, 30,000 step ablation, removing teacher alignment drops POPE, an object hallucination test, from 80.4 to 53.0. / all training and timing runs together took about 10,000 GPU hours"
+          },
+          {
+            "field": "placements[line-unified-models].note",
+            "problem": "The note calls GenEval 'level' and gives the 384 against 224 pixel mismatch, but not its consequence: at a matched image token count PITA falls below JUICE. The proposal's own reason relies on the 0.858 figure, but readers see only the note. Add it, e.g. 'run at 256 pixels without retraining, it scores 0.858'.",
+            "paper_says": "Run at 256 pixels without retraining, which matches JUICE-2B's image token count, PITA scores 0.858 on GenEval, below both JUICE-2B scores."
+          },
+          {
+            "field": "axes.inference (cfg)",
+            "problem": "The cfg concept is a sampling-time operation that combines conditional and unconditional predictions at each denoising step. PITA is designed to avoid that second pass, and the proposal itself calls the tag only 'the nearest match'. Remove the tag and keep the suggestion for a training-time guidance concept.",
+            "paper_says": "Guidance (pushing the image to follow the prompt) is built into training, so each sampling step needs one network pass instead of two."
+          },
+          {
+            "field": "axes.evaluation (reconstruction-metrics)",
+            "problem": "This tag rests on one background PSNR result in a side editing test, and it is not central to the method. FID was left out for being 'a secondary result', so the same rule should remove this tag.",
+            "paper_says": "In local editing on PIE-Bench++ ... Background PSNR (closeness to the source, higher is better) is 29.17 dB, against 22.05 dB for JUICE-2B-DINO. ... Without this steering PITA gets 22.04 dB"
+          }
+        ],
+        "notes": "Both adds pass the contribution test, and the roles (improvement in unified models, hybrid in pixel space) are defensible. The remaining numbers in the notes match the entry, and both notes are marked as preprints.\n\nPoints to weigh:\n1. line-agglomerative is declared in the entry's `lines` but left out of the arc. The leave-out is justified on the entry: the teachers are a training aid for a generator, and no one-teacher against two-teacher ablation is reported. It is a close call, because the entry motivates the two teachers with 'One encoder also has to balance spatial layout against meaning', which is near this line's bet. Check the full paper for a single-teacher ablation. If there is none, consider removing the line from the entry's `lines`.\n2. 'Takes raw-pixel generation into a unified model' could be read as a priority claim. The entry says a raw-pixel version was already explored in JUICE and 'fell far behind'. Neutral wording such as 'Uses raw pixels in a unified model' would be safer.\n3. mask-based-editing is borderline. It is a demonstrated capability rather than the core method, but the entry's why_it_matters features it, so keeping it is acceptable.\n4. t5-text-encoder is defined around much larger T5 models, while PITA uses Flan-T5-Small. The tag is still reasonable, because swapping the encoder for a learned table lowers POPE from 80.4 to 53.2 on the 665M model. The definition wording should be checked.\n5. The empty architecture axis is right until the paper confirms how text and image tokens share weights.",
+        "model": "claude opus (GPT unavailable: codex exited 1: ERROR: You’ve hit your usage limit. Upgrade to Pro (https://chat)"
+      }
+    },
+    {
+      "step": "claude-revise-1",
+      "output": {
+        "placements": [
+          {
+            "line": "line-unified-models",
+            "action": "add",
+            "role": "improvement",
+            "note": "Needs no image encoder or decoder at inference; DINOv2 and SigLIP2 only teach during training. At 2.1B, GenEval is 0.886 at 384 pixels (JUICE-2B-DINO: 0.883 at 224), but 0.858 at 256 without retraining (preprint).",
+            "reason": "It changes how a unified model is built: one raw-pixel transformer does both tasks, where the strong JUICE models rely on a frozen image encoder and a separate decoder. The note now shows that parity depends on the larger image size."
+          },
+          {
+            "line": "line-pixel-space",
+            "action": "add",
+            "role": "hybrid",
+            "note": "Uses raw pixels in a unified model, aligning one middle layer to DINOv2 and SigLIP2 in training. GenEval 0.886 at 384 pixels (2.1B); without alignment, the hallucination test POPE falls from 80.4 to 53.0 (665M ablation, preprint).",
+            "reason": "It tests whether a model with no separately trained latent can also handle understanding, combining this line's bet with that of unified models. The ablation shows how much this depends on teacher alignment."
+          },
+          {
+            "line": "line-agglomerative",
+            "action": "leave-out",
+            "role": "hybrid",
+            "note": "",
+            "reason": "It uses two teachers as an auxiliary alignment loss for a generator and does not produce a distilled vision backbone. The entry motivates pairing the teachers, but reports only an ablation that removes alignment altogether, none comparing two teachers with one, so the multi-teacher bet is used and not tested."
+          },
+          {
+            "line": "line-aligned-vae-latent",
+            "action": "leave-out",
+            "role": "hybrid",
+            "note": "",
+            "reason": "It aligns hidden states to pretrained encoders, but this line's bet keeps the autoencoder and PITA has none. The representation-alignment tag records the shared technique."
+          }
+        ],
+        "axes": {
+          "representation": [
+            "pixels"
+          ],
+          "objective": [
+            "flow-matching"
+          ],
+          "architecture": [],
+          "conditioning": [
+            "t5-text-encoder",
+            "mask-based-editing"
+          ],
+          "training-signal": [
+            "representation-alignment"
+          ],
+          "inference": [],
+          "evaluation": [
+            "detector-compositional-eval",
+            "vqa-alignment-score",
+            "vlm-benchmarks",
+            "nfe"
+          ]
+        },
+        "suggestions": "1. Reconsider the declared line-agglomerative: the entry supports multi-teacher alignment as a training aid, not a distilled backbone. Check the full paper for an ablation of one teacher against two. If there is one, the paper could join that arc as evidence; if not, consider removing the line from the entry's `lines`.\n2. Consider a concept for guidance built into training, so that each sampling step needs one network pass. The cfg concept describes guidance applied at sampling time, so it is not tagged here.\n3. Consider a concept for predicting the clean image or clean text vectors directly. PITA does this, and clean-image prediction is also central to JiT in line-pixel-space.\n4. Check in the paper whether text and image tokens share all transformer weights. If so, add single-stream-dit, and possibly joint-attention; the entry says only \"a single transformer\".\n5. The t5-text-encoder definition stresses a much larger language model, while PITA uses the small Flan-T5-Small. The definition may need wording that covers small T5 encoders.",
+        "reason": "PITA contributes to two lines. It changes the design of unified models by removing the image encoder and decoder at inference, and it carries the pixel-space bet into joint understanding and generation. It only uses multi-teacher alignment, so it stays out of the agglomerative arc.\n\nAll five review issues are accepted. The pixel-space note now gives the model size, and the alignment ablation replaces the vague cost remark. The unified-models note now includes the 0.858 score at 256 pixels. The cfg tag is removed because PITA's guidance is built into training, and reconstruction-metrics is removed because it rests on a side editing test. The pixel-space note also uses neutral wording, since JUICE had already explored a raw-pixel version.\n\nTwo borderline tags are kept. mask-based-editing stays because the entry's evidence and why_it_matters both feature local edits that leave untouched patches exactly unchanged. t5-text-encoder stays because swapping the frozen Flan-T5-Small for a learned table lowers POPE from 80.4 to 53.2 on the 665M model. The nfe tag stays because fewer network calls per image and per answer are a main result. FID is untagged as a secondary result, and architecture is empty because the entry does not specify weight sharing."
+      }
+    },
+    {
+      "step": "review-2",
+      "output": {
+        "verdict": "revise",
+        "in_scope": true,
+        "issues": [
+          {
+            "field": "placements[0].note (line-unified-models)",
+            "problem": "The note sets PITA's headline 0.886 against JUICE-2B-DINO's 0.883, which reads as a small win. The entry's five-seed mean equals JUICE's score, the paired test finds no significant difference, and the entry calls the result parity. The proposal's own reason says 'parity', but the note does not. Suggested wording: 'Needs no image encoder or decoder at inference; DINOv2 and SigLIP2 only teach during training. At 2.1B, GenEval is level with JUICE-2B-DINO (0.883 over five seeds at 384 pixels, against 0.883 at 224), but 0.858 at 256 without retraining (preprint).'",
+            "paper_says": "\"Averaged over five random seeds, these are 0.883 and 85.4.\" \"In paired tests on the authors' reruns, PITA is not significantly different from JUICE-2B-DINO on GenEval\". \"In image generation, the result so far is parity rather than a clear win\"."
+          },
+          {
+            "field": "axes.conditioning: mask-based-editing",
+            "problem": "This tag is not central to the method. The entry's method description never mentions masks or editing; masked editing appears as one evaluation on PIE-Bench++ and as a downstream benefit. The proposal is also inconsistent: it drops reconstruction-metrics because it 'rests on a side editing test', yet keeps this tag on the strength of the same test. Remove it.",
+            "paper_says": "\"In local editing on PIE-Bench++, patches the edit mask does not touch stay exactly unchanged.\" The method covers a single transformer, teacher alignment, clean-pixel prediction, built-in guidance, text noise and text decoding, with no editing component."
+          }
+        ],
+        "notes": "The other numbers in both notes match the entry: 0.886 at 384 pixels for the 2.1B model, 0.858 at 256 without retraining, 224 for JUICE-2B, and POPE 80.4 to 53.0 without alignment at 665M.\n\nPoints to weigh, not blocking:\n1. The pixel-space note also quotes the 0.886 headline score. It makes no comparison there, so it is acceptable, but using 0.883 (five-seed mean) in both notes would be more consistent.\n2. Both adds pass the contribution test. The roles 'improvement' (unified models) and 'hybrid' (pixel space) are defensible.\n3. Leaving out line-agglomerative is justified from the entry, which reports no one-teacher against two-teacher ablation. The line is still declared in the entry's `lines`, so the approver should check the full paper for that ablation, then either add the paper as evidence or remove the declared line.\n4. t5-text-encoder is borderline. The concept describes a 'much larger' text model, while PITA uses Flan-T5-Small. Keeping it is reasonable because replacing the encoder with a learned table drops POPE from 80.4 to 53.2 on the 665M model, but the concept wording would need to cover small encoders.\n5. Leaving architecture empty is right on this entry. single-stream-dit should be added only if the full paper confirms that text and image tokens share weights.",
+        "model": "claude opus (GPT unavailable: codex exited 1: ERROR: You’ve hit your usage limit. Upgrade to Pro (https://chat)"
+      }
+    },
+    {
+      "step": "opus-resolve",
+      "on": "2026-12-24T22:19:30+00:00",
+      "output": "Reviewer's wording used for the unified-models note; mask-based-editing dropped; joint-attention added (Sec. 2: modality-specific projections and feed-forward layers, joint self-attention); line-agglomerative removed (teachers are an auxiliary loss, no distilled backbone); DPG ablation from Table 7."
+    }
+  ],
+  "suggestions": "1. Reconsider the declared line-agglomerative: the entry supports multi-teacher alignment as a training aid, not a distilled backbone. Check the full paper for an ablation of one teacher against two. If there is one, the paper could join that arc as evidence; if not, consider removing the line from the entry's `lines`.\n2. Consider a concept for guidance built into training, so that each sampling step needs one network pass. The cfg concept describes guidance applied at sampling time, so it is not tagged here.\n3. Consider a concept for predicting the clean image or clean text vectors directly. PITA does this, and clean-image prediction is also central to JiT in line-pixel-space.\n4. Check in the paper whether text and image tokens share all transformer weights. If so, add single-stream-dit, and possibly joint-attention; the entry says only \"a single transformer\".\n5. The t5-text-encoder definition stresses a much larger language model, while PITA uses the small Flan-T5-Small. The definition may need wording that covers small T5 encoders.",
+  "outcome": "applied",
+  "reason": "held; resolved by Opus from the paper",
+  "files": [
+    "data/papers/pita-2026.yaml",
+    "data/lines/line-unified-models.yaml",
+    "data/lines/line-pixel-space.yaml"
+  ]
+}
