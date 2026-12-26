@@ -186,3 +186,33 @@ def test_add_queues_a_paper_first(tmp_path, monkeypatch):
     assert doc["_review"]["foundational"] is True
     with pytest.raises(SystemExit):
         add.add("2406.06525")  # LlamaGen is already published
+
+
+def test_which_fields_are_unpublished():
+    def rev(*fields):
+        return {"issues": [{"field": f, "problem": "p"} for f in fields]}
+    assert organize.unpublished_only(rev("suggestions[3].replacement_note", "suggestions (new concept)", "reason"))
+    assert organize.unpublished_only(rev("suggestions and reason"))
+    assert not organize.unpublished_only(rev("suggestions[0]", "axes.evaluation"))
+    assert not organize.unpublished_only(rev("axes.conditioning / reason"))
+    assert not organize.unpublished_only(rev("placements[0].reason"))
+    assert not organize.unpublished_only(rev(""))
+    assert not organize.unpublished_only(rev())
+
+
+def _suggestion_issue_chain(monkeypatch, final):
+    stub_chain(monkeypatch, proposal(), verdicts=("revise", "revise"), final=final)
+    monkeypatch.setattr(organize, "review", lambda *a: {
+        "verdict": "revise", "notes": "", "issues": [{"field": "suggestions[1]", "problem": "name the task", "paper_says": "q"}]})
+
+
+def test_open_points_on_suggestions_go_to_the_final_approver(data, monkeypatch):
+    _suggestion_issue_chain(monkeypatch, "approve")
+    log = organize.organize_one(organize.atlas(), "new-2025")
+    assert log["outcome"] == "applied" and log["rounds"][-1]["step"] == "claude-final"
+    assert "Reviewer's open points: name the task" in log["suggestions"]
+
+
+def test_final_approver_can_still_hold_them(data, monkeypatch):
+    _suggestion_issue_chain(monkeypatch, "hold")
+    assert organize.organize_one(organize.atlas(), "new-2025")["outcome"] == "held"

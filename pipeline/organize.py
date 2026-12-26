@@ -199,7 +199,10 @@ Check:
 2. Each `add` passes the "uses versus contributes" test against the line's core bet; each
    `leave-out` is justified. The role fits the paper's relation to the line's existing story.
 3. Concept tags are central to the paper's method, not generic infrastructure.
-Verdict `approve` only if nothing is wrong. `revise` with concrete issues otherwise. For each
+Only `placements` and `axes` are published. `suggestions` and `reason` are working notes for a
+person: put remarks about their wording in `notes`, not in `issues`, unless they show that a
+placement or a tag is wrong; then name that placement or tag in `field`.
+Verdict `approve` only if nothing that is published is wrong. `revise` with concrete issues otherwise. For each
 issue, quote what the entry actually says in `paper_says`. Use `notes` for anything the final
 approver should weigh."""
 
@@ -230,11 +233,24 @@ FINAL_SCHEMA = {
 
 def final(stdin: str, proposal: dict, review: dict) -> dict:
     return _claude(
-        "Final approval. The independent reviewer approved the proposal below and left these notes. "
+        "Final approval. The independent reviewer has no open issue with what the proposal below would "
+        "publish, and left these notes. "
         "You cannot edit it now. `approve` only if every note is supported by the entry and none of "
-        "the reviewer's notes points to a real problem; otherwise `hold` and say exactly what.\n\n"
+        "the reviewer's notes or open issues points to a real problem in `placements` or `axes`, the "
+        "only parts that are published; otherwise `hold` and say exactly what. Wording problems in "
+        "`suggestions` or `reason` are not grounds to hold: a person reads those later.\n\n"
         f"<proposal>\n{json.dumps(proposal, indent=2, ensure_ascii=False)}\n</proposal>\n\n"
         f"<review>\n{json.dumps(review, indent=2, ensure_ascii=False)}\n</review>", stdin, FINAL_SCHEMA)
+
+
+def unpublished_only(rev: dict) -> bool:
+    """True when every open issue is about `suggestions` or `reason`, the proposal's working notes,
+    which never reach the site. Anything unclear counts as published."""
+    def note(field: str) -> bool:
+        parts = re.split(r"[,;/&]|\band\b", re.sub(r"\([^)]*\)", "", field))
+        return all(re.match(r"(suggestions?|reason)\b", p.strip()) for p in parts)
+    issues = rev.get("issues") or []
+    return bool(issues) and all(note(str(i.get("field") or "")) for i in issues)
 
 
 def review(stdin: str, proposal: dict, rnd: int) -> dict:
@@ -360,7 +376,8 @@ def organize_one(state: dict, pid: str, dry_run: bool = False) -> dict:
     for rnd in range(1, REVIEW_ROUNDS + 1):
         rev = review(stdin, prop, rnd)
         log["rounds"].append({"step": f"review-{rnd}", "output": rev})
-        if rev["verdict"] == "approve":
+        open_notes = rnd == REVIEW_ROUNDS and rev["verdict"] != "approve" and unpublished_only(rev)
+        if rev["verdict"] == "approve" or open_notes:
             fin = final(stdin, prop, rev)
             log["rounds"].append({"step": "claude-final", "output": fin})
             outcome, reason = ("approved", fin["reason"]) if fin["decision"] == "approve" \
@@ -372,6 +389,8 @@ def organize_one(state: dict, pid: str, dry_run: bool = False) -> dict:
         else:
             reason = "still disputed: " + "; ".join(i["problem"] for i in rev["issues"][:3])
     log["suggestions"] = prop.get("suggestions", "")
+    if open_notes:   # the person who reads the suggestions also sees what the reviewer questioned
+        log["suggestions"] += "\nReviewer's open points: " + "; ".join(i["problem"] for i in rev["issues"])
     if outcome == "approved":
         adds = [p for p in prop["placements"] if p["action"] == "add"]
         axes = merged_axes(state["papers"][pid], prop)
