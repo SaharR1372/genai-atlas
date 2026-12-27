@@ -100,6 +100,12 @@ def candidates(state: dict, only: list[str] | None = None) -> list[str]:
 
 # --------------------------------------------------------------------------- prompts
 
+EVALUATION_RULE = """The `evaluation` axis is different from the other axes: it records which metrics or
+   kinds of benchmark a paper's results are measured with, or which ones it proposes or studies. Such
+   a tag does not have to be central to the method. The paper's existing evaluation tags come from a
+   separate pass over the papers: keep them, also when the entry does not name the metric, and remove
+   one only if the entry contradicts it. Add one only if the entry supports it."""
+
 PROPOSAL_SCHEMA_BASE = {
     "type": "object",
     "additionalProperties": False,
@@ -158,6 +164,7 @@ Your task, for one paper that is already published with a checked entry:
    "state of the art" or unmatched comparisons.
 3. Set `axes` to the concepts from the list that the paper uses centrally or introduces. Empty
    arrays are fine. Keep any existing tags that are still right.
+   """ + EVALUATION_RULE + """
 4. `suggestions`: anything a person should consider that you must not do yourself, such as a new
    concept this paper introduces that the list lacks, a new line, a wrong declared line, or a line
    whose status or one-line definition the paper makes stale. Empty if none.
@@ -199,6 +206,7 @@ Check:
 2. Each `add` passes the "uses versus contributes" test against the line's core bet; each
    `leave-out` is justified. The role fits the paper's relation to the line's existing story.
 3. Concept tags are central to the paper's method, not generic infrastructure.
+   """ + EVALUATION_RULE + """
 Only `placements` and `axes` are published. `suggestions` and `reason` are working notes for a
 person: put remarks about their wording in `notes`, not in `issues`, unless they show that a
 placement or a tag is wrong; then name that placement or tag in `field`.

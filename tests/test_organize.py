@@ -216,3 +216,15 @@ def test_open_points_on_suggestions_go_to_the_final_approver(data, monkeypatch):
 def test_final_approver_can_still_hold_them(data, monkeypatch):
     _suggestion_issue_chain(monkeypatch, "hold")
     assert organize.organize_one(organize.atlas(), "new-2025")["outcome"] == "held"
+
+
+def test_proposer_and_reviewer_share_the_evaluation_rule():
+    assert organize.EVALUATION_RULE in organize.SYSTEM
+    assert organize.EVALUATION_RULE in organize.REVIEW_INSTRUCTIONS
+
+
+def test_existing_metric_tags_are_kept_when_none_are_named():
+    axes = {k: [] for k in organize.AXIS_KEYS}
+    paper = {"axes": {"evaluation": ["fid"]}}
+    assert organize.merged_axes(paper, {"axes": {**axes, "objective": ["x"]}}) == {
+        "objective": ["x"], "evaluation": ["fid"]}
