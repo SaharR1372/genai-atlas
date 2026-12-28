@@ -20,9 +20,15 @@ _HEADERS = {"User-Agent": "genai-atlas-pipeline/1.0 (research atlas curation)"}
 _MIN_INTERVAL = 3.0
 _last = 0.0
 
-# Long papers are kept whole up to this size (roughly 75k tokens); beyond it the
-# appendix is cut, and the cut is stated in the text both models see.
-MAX_CHARS = 300_000
+# Long papers are kept whole up to this size (roughly 100k to 130k tokens); beyond it the
+# references and appendix are cut first. If the main text alone is longer, its middle is cut, so
+# that the discussion, limitations and conclusion at its end stay. Every cut is stated in the text
+# the models see.
+MAX_CHARS = 400_000
+TAIL_CHARS = 100_000
+CUT_END = "\n\n[TEXT CUT HERE: the remainder of the paper was not provided.]"
+CUT_MIDDLE = ("\n\n[TEXT CUT HERE: a middle part of the paper was not provided. "
+              "The end of the main text follows.]\n\n")
 
 
 @dataclass
@@ -103,13 +109,24 @@ def _pdf_text(arxiv: str) -> str | None:
     return text if len(text) > 5000 else None
 
 
+def shorten(text: str) -> tuple[str, bool]:
+    """The text within MAX_CHARS, and whether anything was cut."""
+    if len(text) <= MAX_CHARS:
+        return text, False
+    heads = [m.start() for m in re.finditer(r"^[ \t]*(?:\d+\.?[ \t]+)?(?:References|REFERENCES|Bibliography)[ \t]*$",
+                                            text, re.M)]
+    # The first heading in the body; one in a contents list at the very start does not count.
+    end = next((h for h in heads if h > len(text) // 20), None)
+    if end is None or end <= MAX_CHARS:
+        return text[:MAX_CHARS] + CUT_END, True
+    return text[:MAX_CHARS - TAIL_CHARS] + CUT_MIDDLE + text[end - TAIL_CHARS:end] + CUT_END, True
+
+
 def fetch(arxiv: str, abstract: str) -> Source:
     for getter, label in ((_html_text, "html"), (_pdf_text, "pdf")):
         text = getter(arxiv)
         if text:
-            truncated = len(text) > MAX_CHARS
-            if truncated:
-                text = text[:MAX_CHARS] + "\n\n[TEXT CUT HERE: the remainder of the paper was not provided.]"
+            text, truncated = shorten(text)
             url = f"https://arxiv.org/{label}/{arxiv}"
             return Source(text=text, depth="full-text", origin=url, truncated=truncated)
     return Source(text=abstract, depth="abstract", origin=f"https://arxiv.org/abs/{arxiv}")
