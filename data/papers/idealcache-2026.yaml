@@ -1,0 +1,117 @@
+id: idealcache-2026
+type: paper
+title: 'IdealCache: Rethinking Cache Scheduling in Diffusion Transformers via Ideal Trajectories'
+short: IdealCache
+arxiv: '2611.10340'
+date: 2026-11
+venue:
+  name: arXiv
+  status: preprint
+orgs:
+- University of Electronic Science and Technology of China
+authors:
+- Shang Xue
+- Li Zhu
+- Ping Chen
+tier: emerging
+sections:
+- generation
+- editing
+axes:
+  evaluation:
+  - preference-reward-score
+  - reconstruction-metrics
+  - mllm-judge-score
+lines:
+- line-guidance-sampling
+links:
+  code: null
+  weights: null
+  project: null
+  pdf: https://arxiv.org/pdf/2611.10340
+status:
+  code: none
+  weights: none
+  verified: true
+  verified_on: '2026-12-29'
+  added_on: '2026-12-29'
+  verified_by: pipeline (Claude sonnet drafted, Claude opus checked (GPT unavailable))
+summary: IdealCache speeds up diffusion transformers, a type of image generator, without any training.
+  It searches for which sampling steps to compute fully, while other steps reuse stored values. On Qwen-Image,
+  a text-to-image model, it reaches an ImageReward (human preference score, higher is better) of 1.1068
+  at 6.35× speedup. HyCa, an earlier caching method, reaches 1.0419 at 5.38×. Full 50-step sampling reaches
+  1.2092.
+explanation: null
+explained:
+  before: Diffusion transformers create an image over many denoising steps, and each full step is costly.
+    Feature caching saves time by reusing what the network computed in an earlier step. Many methods refresh
+    this cache at a fixed, hand-set interval within a 50-step run. The fixed-interval methods that IdealCache
+    is compared with refresh every 3 to 12 steps. Such methods usually judge quality by how closely they
+    follow the full 50-step run. Some newer methods decide at run time which steps to skip.
+  problem: If only a few full steps are allowed, it matters where they are placed. The authors argue that
+    hand-set spacing is not optimal. They also argue that copying the in-between states of the full run
+    makes that run's output a quality ceiling.
+  idea: Score each possible skip of steps against a straight path from noise to a target result, not against
+    the in-between states of the full 50-step run. The target is the full run's final output for generation,
+    or the source image for editing. A shortest-path search then picks the cheapest schedule with exactly
+    the allowed number of full steps.
+  method: 'Nothing is trained and the generator stays frozen. Take any two steps on a 50-step grid. Start
+    on the straight path at the noisier step and run one full model pass there. Then reuse its residuals
+    (what the transformer blocks add to their input) until the cleaner step. The cost of this skip is
+    the squared distance between where the reused run ends and the point on the straight path at that
+    same step.
+
+
+    Costs are averaged over 1000 prompts for image generation and editing, and over 50 reference runs
+    for video. Dynamic programming then finds the cheapest schedule for a given number of full steps.
+    This shortest-path search follows an earlier scheduling method, Chain-of-Trajectories (CoTj). The
+    new part is using the error against the straight path as the cost for planning caches. Building the
+    graph from one prompt takes about 80 seconds.'
+  evidence: 'On Qwen-Image with DrawBench (a set of test prompts), 7 full steps out of 50 give a 6.35×
+    end-to-end speedup. ImageReward is 1.1068, which is 8.47% below full sampling at 1.2092. HyCa with
+    cache interval 8 runs at 5.38× with ImageReward 1.0419. On SSIM (structural similarity to the 50-step
+    output, higher is better), IdealCache leads by 0.666 to 0.600. On LPIPS (perceptual difference, lower
+    is better), HyCa leads by 0.433 to 0.457. With 9 full steps, ImageReward is 1.1814, still 2.30% below
+    full sampling.
+
+
+    Qwen-Image-Edit, an editing model, is tested on the GEdit-Bench editing benchmark. On its English
+    set, 9 full steps give an overall score (higher is better) of 7.62 at 4.75× speedup. Full sampling
+    scores 7.54, and plain 10-step sampling scores 7.44. On the Chinese set, the semantic consistency
+    score is 7.70. HyCa with interval 6 scores higher, at 7.76.
+
+
+    At 9 full steps, a schedule built from one random prompt or image comes close to one built from 1000.
+    ImageReward is 1.168 against 1.181, and the English editing overall score is 7.58 against 7.62.
+
+
+    The paper also reports gains on video generation.'
+  limitations: 'The authors concede that on overall quality scores such as ImageReward, they stay below
+    the 50-step output at higher compression. The gap on Qwen-Image is 2.30% with 9 full steps and 8.47%
+    with 7. For text-to-image and video, the target is the model''s own 50-step output, so the method
+    cannot repair the base model''s failures. Video still needs a set of reference runs, so setup cost
+    is not always negligible. Each task is tested on only one base model. With fewer than 5 full steps,
+    the authors report some further loss of quality.
+
+
+    Our reading: the claim of beating full sampling rests mainly on editing, where the margin is small
+    (7.62 against 7.54). The claim of beating other caching methods does not hold on every metric, as
+    HyCa''s better LPIPS shows. One averaged schedule serves all inputs, so it does not adapt to each
+    prompt or image.'
+  why_it_matters: It treats the question of when to refresh a cache as its own search problem, separate
+    from how cached features are reused. If this also works with other reuse rules, which is not tested
+    here, other caching methods could adopt a searched schedule without retraining the generator.
+  depth: full-text
+abstract: 'Feature caching accelerates Diffusion Transformers by reusing intermediate computations across
+  denoising timesteps, yet existing methods share a fundamental blind spot: they treat the standard reference
+  denoising trajectory as the optimisation target, approximating its per-step states and thus inheriting
+  its output as an implicit quality ceiling. We argue that this target is arbitrary -- what truly matters
+  is the ideal result, not the intermediate path taken to reach it. We propose IdealCache, a training-free
+  framework that abandons step-wise imitation of the reference trajectory. Instead, it anchors caching
+  on a per-input ensemble of ideal trajectories constructed from candidate target results, aggregates
+  their geometry into a single graph, and discovers optimal non-uniform schedules via a constrained shortest
+  path on this graph. By decoupling from the reference process, IdealCache breaks the performance bottleneck
+  of trajectory-approximation; our schedules can attain near-lossless fidelity in generation and even
+  surpass on task-specific metrics (e.g., maintaining higher semantic consistency in image editing). Without
+  retraining, IdealCache achieves 6.35x speedup on Qwen-Image, 5.84x on Qwen-Image-Edit, and 4.32x on
+  HunyuanVideo, with competitive or superior quality across tasks.'
