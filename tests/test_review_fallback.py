@@ -69,3 +69,10 @@ def test_codex_reason_is_read_from_its_error_line(monkeypatch, tmp_path):
     with pytest.raises(fresh.UsageLimit) as e:
         fresh.codex_json("instructions", "paper", {"type": "object"})
     assert "usage limit" in str(e.value) and "paper text" not in str(e.value)
+
+
+def test_reason_starts_with_the_reset_time():
+    msg = ("codex exited 1: ERROR: You've hit your usage limit. " + "Upgrade or buy credits. " * 12
+           + "or try again at Jan 1st, 2027 3:12 PM.")
+    assert review_gpt._down_reason(msg).startswith("try again at Jan 1st, 2027 3:12 PM; codex exited 1")
+    assert review_gpt._down_reason("codex not signed in") == "codex not signed in"

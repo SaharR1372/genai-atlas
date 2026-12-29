@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 
 REVIEW_SCHEMA = {
     "type": "object",
@@ -78,6 +79,12 @@ def review(paper_text: str, draft: dict, round_no: int) -> dict:
     return second_opinion(INSTRUCTIONS, payload)
 
 
+def _down_reason(msg: str) -> str:
+    """The failure in 200 characters, starting with when GPT is back if the message says so."""
+    back = re.search(r"try again (?:at|in|after|on) [^\n]{1,60}", msg)
+    return (f"{back.group(0).rstrip(' .')}; " if back else "") + msg[:200]
+
+
 def second_opinion(instructions: str, payload: str, schema: dict | None = None) -> dict:
     """Run a review prompt on GPT (Codex CLI), falling back to Claude when GPT is unavailable.
     Shared by paper curation and by the organizer, so both get the same GPT-then-Claude
@@ -99,7 +106,7 @@ def second_opinion(instructions: str, payload: str, schema: dict | None = None) 
             result["model"] = os.environ.get("OPENAI_MODEL") or "codex default"
             return result
         except CLIError as e:  # usage limit, signed out, or a codex failure
-            _gpt_down = str(e)[:200]
+            _gpt_down = _down_reason(str(e))
             print(f"   GPT unavailable, reviewing with Claude {FALLBACK_MODEL}: {_gpt_down[:120]}")
     # claude_json raises UsageLimit itself if Claude is also out, which stops the run cleanly.
     result = claude_json(instructions, payload, "Review as instructed. Everything to review is on "
