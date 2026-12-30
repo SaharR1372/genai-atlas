@@ -261,10 +261,11 @@ def unpublished_only(rev: dict) -> bool:
     return bool(issues) and all(note(str(i.get("field") or "")) for i in issues)
 
 
-def review(stdin: str, proposal: dict, rnd: int) -> dict:
-    from .review_gpt import second_opinion
+def review(stdin: str, proposal: dict, rnd: int, previous: dict | None = None) -> dict:
+    from .review_gpt import previous_block, second_opinion
     payload = (f"{stdin}\n\nReview round {rnd}. The proposal:\n"
-               f"<proposal>\n{json.dumps(proposal, indent=2, ensure_ascii=False)}\n</proposal>")
+               f"<proposal>\n{json.dumps(proposal, indent=2, ensure_ascii=False)}\n</proposal>"
+               f"{previous_block(previous)}")
     return second_opinion(REVIEW_INSTRUCTIONS, payload)
 
 
@@ -381,8 +382,9 @@ def organize_one(state: dict, pid: str, dry_run: bool = False) -> dict:
     prop = propose(stdin, schema)
     log["rounds"].append({"step": "claude-propose", "output": prop})
     outcome, reason = "held", "reviewers did not agree within the round limit"
+    rev = None
     for rnd in range(1, REVIEW_ROUNDS + 1):
-        rev = review(stdin, prop, rnd)
+        rev = review(stdin, prop, rnd, rev)
         log["rounds"].append({"step": f"review-{rnd}", "output": rev})
         open_notes = rnd == REVIEW_ROUNDS and rev["verdict"] != "approve" and unpublished_only(rev)
         if rev["verdict"] == "approve" or open_notes:

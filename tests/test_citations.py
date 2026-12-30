@@ -81,3 +81,25 @@ def test_short_titles_and_old_zeros_are_unknown(tmp_path, monkeypatch):
     assert "DINOv3" not in calls and "d" not in got
     assert "z" not in got
     assert got["s"]["count"] == 900
+
+
+def test_refresh_stops_at_the_time_limit(tmp_path, monkeypatch, capsys):
+    papers = tmp_path / "data" / "papers"
+    papers.mkdir(parents=True)
+    for k, pid in enumerate("abc"):
+        (papers / f"{pid}.yaml").write_text(yaml.safe_dump(
+            {"id": pid, "arxiv": f"2401.0000{k}", "title": pid.upper(), "date": "2024-01"}))
+    out = tmp_path / "data" / "citations.json"
+    out.write_text(json.dumps({"a": {"count": 5, "fetched": "2001-01-01", "source": "x"},
+                               "b": {"count": 7, "fetched": "2000-01-01", "source": "x"}}))
+    clock = iter([0, 1, 700, 700, 700])   # start, first paper, then past the limit
+    monkeypatch.setattr(fc, "ROOT", tmp_path)
+    monkeypatch.setattr(fc, "OUT", out)
+    monkeypatch.setattr(fc, "_deadline", float("inf"))
+    monkeypatch.setattr(fc.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(fc, "by_doi", lambda arxivs: {"2401.00000": 60, "2401.00001": 70, "2401.00002": 80})
+    monkeypatch.setattr("sys.argv", ["fetch_citations.py"])
+    fc.main()
+    got = json.loads(out.read_text())
+    assert got["b"]["count"] == 70 and got["a"]["count"] == 5 and "c" not in got
+    assert "2 left for the next run" in capsys.readouterr().out

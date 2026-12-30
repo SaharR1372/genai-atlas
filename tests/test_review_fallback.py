@@ -76,3 +76,13 @@ def test_reason_starts_with_the_reset_time():
            + "or try again at Jan 1st, 2027 3:12 PM.")
     assert review_gpt._down_reason(msg).startswith("try again at Jan 1st, 2027 3:12 PM; codex exited 1")
     assert review_gpt._down_reason("codex not signed in") == "codex not signed in"
+
+
+def test_second_round_sees_its_own_first_review(monkeypatch):
+    seen = []
+    monkeypatch.setattr(llm_cli, "codex_json", lambda task, payload, schema: seen.append(payload) or dict(OK))
+    first = {"verdict": "revise", "issues": [{"field": "summary", "problem": "drop the tag"}], "notes": "n", "model": "m"}
+    review_gpt.review("paper", {}, 1)
+    review_gpt.review("paper", {}, 2, first)
+    assert "<your_previous_review>" not in seen[0]
+    assert "drop the tag" in seen[1] and review_gpt.PREVIOUS_RULE in seen[1]

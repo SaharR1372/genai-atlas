@@ -64,18 +64,32 @@ the errors are fixable from the text. `reject` if the paper is out of scope or n
 contribution worth an atlas entry. For each issue, quote or closely paraphrase what the paper
 actually says in `paper_says`. Use `notes` for anything else the author should weigh before
 the entry is published, even when you approve: the author reads your notes at final approval.
-In round 2 the draft has been revised in answer to your round-1 issues: check that each was
-fixed or that the author's `reason` shows the paper supports the original wording."""
+In round 2 the draft has been revised in answer to your round-1 issues, which are given in
+<your_previous_review>: check that each was fixed or that the author's `reason` shows the paper
+supports the original wording."""
+
+PREVIOUS_RULE = """This is what you wrote about the version before this one. Do not ask for the opposite of
+what you asked there, unless your earlier point was wrong; then say so in the issue."""
+
+
+def previous_block(previous: dict | None) -> str:
+    """The reviewer's own last review, so that a second round does not contradict the first."""
+    if not previous:
+        return ""
+    own = {k: previous.get(k) for k in ("verdict", "issues", "notes")}
+    return (f"\n\n{PREVIOUS_RULE}\n<your_previous_review>\n"
+            f"{json.dumps(own, indent=2, ensure_ascii=False)}\n</your_previous_review>")
 
 
 FALLBACK_MODEL = os.environ.get("REVIEW_FALLBACK_MODEL") or "opus"
 _gpt_down: str | None = None  # why GPT was given up on in this process, if it was
 
 
-def review(paper_text: str, draft: dict, round_no: int) -> dict:
+def review(paper_text: str, draft: dict, round_no: int, previous: dict | None = None) -> dict:
     """Fact-check the draft with GPT through the Codex CLI, or with Claude when GPT is unavailable."""
     payload = (f"{paper_text}\n\nReview round {round_no}. The draft entry:\n"
-               f"<draft>\n{json.dumps(draft, indent=2, ensure_ascii=False)}\n</draft>")
+               f"<draft>\n{json.dumps(draft, indent=2, ensure_ascii=False)}\n</draft>"
+               f"{previous_block(previous)}")
     return second_opinion(INSTRUCTIONS, payload)
 
 

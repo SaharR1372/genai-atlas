@@ -433,11 +433,12 @@ def curate_one(path, doc, lines, schema, system, dry_run) -> dict:
                                   by="three independent judges (correctness, clarity, placement)")
             log["rounds"].append({"step": "claude-revise-judges", "output": draft})
 
+    rev = None
     for rnd in range(1, REVIEW_ROUNDS + 1):
         if draft["decision"] == "reject":
             outcome, reason = "rejected", f"Claude: {draft['reason']}"
             break
-        rev = review_gpt.review(block["text"], draft, rnd)
+        rev = review_gpt.review(block["text"], draft, rnd, rev)
         log["rounds"].append({"step": f"gpt-review-{rnd}", "output": rev})
         if rev["verdict"] == "approve" and rev["in_scope"]:
             final = claude_final(system, block, draft, rev)

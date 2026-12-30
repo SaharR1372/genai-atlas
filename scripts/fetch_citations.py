@@ -8,6 +8,7 @@ identical and the year is within one of the paper's. Looser title matching picke
 (RAE matched a MeanFlow paper; Qwen-Image matched the 2023 Qwen language-model report).
 Semantic Scholar was tried first and refuses unauthenticated lookups at any useful rate.
 
+The whole refresh stops after --max-seconds, oldest counts first; the rest wait for the next run.
 A count younger than --max-age days is kept; a failed lookup keeps the previous count. The file
 is used only to choose which star the home-page sky map labels in each research line.
 
@@ -33,9 +34,14 @@ LOW = 50
 HEAD = {"User-Agent": "genai-atlas-citations"}
 
 
+_deadline = float("inf")
+
+
 def get(params: dict) -> list:
     url = API + "?" + urllib.parse.urlencode(params)
     for k in range(4):
+        if time.monotonic() > _deadline:
+            return []
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers=HEAD), timeout=60) as r:
                 return json.load(r)["results"]
@@ -79,7 +85,10 @@ def by_title(title: str, year: int) -> int | None:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--max-age", type=int, default=6)
+    ap.add_argument("--max-seconds", type=int, default=600)
     a = ap.parse_args()
+    global _deadline
+    _deadline = time.monotonic() + a.max_seconds
     old = json.loads(OUT.read_text()) if OUT.exists() else {}
     papers, year_month = {}, {}
     for f in sorted((ROOT / "data" / "papers").glob("*.yaml")):
@@ -89,10 +98,15 @@ def main() -> int:
             year_month[p["id"]] = str(p["date"])
     fresh = (date.today() - timedelta(days=a.max_age)).isoformat()
     due = [pid for pid in papers if not (old.get(pid) and old[pid].get("fetched", "") >= fresh)]
+    # Oldest counts first; papers without a count (new, or never found on OpenAlex) come last.
+    due.sort(key=lambda pid: (old.get(pid) or {}).get("fetched") or "9999")
     out = {pid: old[pid] for pid in papers if pid in old}
     doi = by_doi([papers[pid][0] for pid in due])
-    done, failed = 0, []
-    for pid in due:
+    done, failed, waiting = 0, [], 0
+    for i, pid in enumerate(due):
+        if time.monotonic() > _deadline:
+            waiting = len(due) - i
+            break
         arxiv, title, year = papers[pid]
         n, how = doi.get(arxiv.lower()), "openalex-arxiv-doi"
         # OpenAlex can split a paper into an arXiv record and a published one, the arXiv record
@@ -112,7 +126,8 @@ def main() -> int:
         out[pid] = {"count": n, "fetched": date.today().isoformat(), "source": how}
         done += 1
     OUT.write_text(json.dumps(dict(sorted(out.items())), indent=1) + "\n")
-    print(f"citations: {done} refreshed, {len(out)} known of {len(papers)}, {len(failed)} failed {failed[:10]}")
+    print(f"citations: {done} refreshed, {len(out)} known of {len(papers)}, {len(failed)} failed {failed[:10]}"
+          + (f", {waiting} left for the next run (time limit)" if waiting else ""))
     return 0
 
 
