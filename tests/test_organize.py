@@ -228,3 +228,8 @@ def test_existing_metric_tags_are_kept_when_none_are_named():
     paper = {"axes": {"evaluation": ["fid"]}}
     assert organize.merged_axes(paper, {"axes": {**axes, "objective": ["x"]}}) == {
         "objective": ["x"], "evaluation": ["fid"]}
+
+
+def test_proposer_and_reviewer_share_the_survey_rule():
+    assert organize.SURVEY_RULE in organize.SYSTEM
+    assert organize.SURVEY_RULE in organize.REVIEW_INSTRUCTIONS

@@ -106,6 +106,12 @@ EVALUATION_RULE = """The `evaluation` axis is different from the other axes: it 
    separate pass over the papers: keep them, also when the entry does not name the metric, and remove
    one only if the entry contradicts it. Add one only if the entry supports it."""
 
+SURVEY_RULE = """A survey or position paper with no experiments of its own joins only the arc of the line
+   whose area it reviews as its main subject. For any other line it discusses, or names as a possible
+   direction, `leave-out` is right. Its tags name the techniques that are its main subject. The
+   techniques it reviews may differ from a concept's definition in details, such as working on pixels
+   where the definition says latents: that alone is no reason to drop the tag."""
+
 PROPOSAL_SCHEMA_BASE = {
     "type": "object",
     "additionalProperties": False,
@@ -157,6 +163,7 @@ Your task, for one paper that is already published with a checked entry:
    such as out-of-scope video work, or the line belongs to another domain). Apply the "uses versus
    contributes" test: a paper joins a line's arc only if it makes, extends, tests or argues
    against that line's bet.
+   """ + SURVEY_RULE + """
 2. For `add`, give the role and a note: one sentence, at most about 35 words, in the style of the
    line's existing notes, stating what this paper adds to that line's story. Every fact in the note
    must come from the paper's entry; copy numbers with their setting; mark preprints that are new
@@ -205,6 +212,7 @@ Check:
    no "first", "only", "state of the art", or unmatched comparisons; preprints marked).
 2. Each `add` passes the "uses versus contributes" test against the line's core bet; each
    `leave-out` is justified. The role fits the paper's relation to the line's existing story.
+   """ + SURVEY_RULE + """
 3. Concept tags are central to the paper's method, not generic infrastructure.
    """ + EVALUATION_RULE + """
 Only `placements` and `axes` are published. `suggestions` and `reason` are working notes for a
