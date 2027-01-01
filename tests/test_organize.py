@@ -233,3 +233,36 @@ def test_existing_metric_tags_are_kept_when_none_are_named():
 def test_proposer_and_reviewer_share_the_survey_rule():
     assert organize.SURVEY_RULE in organize.SYSTEM
     assert organize.SURVEY_RULE in organize.REVIEW_INSTRUCTIONS
+
+
+def test_proposer_and_reviewer_share_the_role_definitions():
+    assert organize.ROLE_RULE in organize.SYSTEM
+    assert organize.ROLE_RULE in organize.REVIEW_INSTRUCTIONS
+    assert all(f"{r} (" in " ".join(organize.ROLE_RULE.split()) for r in organize.ROLES)
+
+
+def test_every_later_step_sees_the_story_of_an_undeclared_line(data, monkeypatch):
+    (data / "lines" / "line-other.yaml").write_text(
+        LINE.replace("line-test", "line-other").replace("The origin.", "The other origin."))
+    prop = proposal()
+    prop["placements"][0]["line"] = "line-other"
+    stub_chain(monkeypatch, prop)
+    seen = {}
+
+    def review(stdin, prop, rnd, previous=None):
+        seen[f"review-{rnd}"] = stdin
+        return {"verdict": "approve" if rnd == 2 else "revise", "in_scope": True, "notes": "",
+                "issues": [] if rnd == 2 else [{"field": "note", "problem": "p", "paper_says": "q"}]}
+    monkeypatch.setattr(organize, "review", review)
+    monkeypatch.setattr(organize, "revise", lambda stdin, *a: seen.update(revise=stdin) or prop)
+    monkeypatch.setattr(organize, "final", lambda stdin, *a: seen.update(final=stdin)
+                        or {"decision": "approve", "reason": "checked"})
+    state = organize.atlas()
+    assert "The other origin." not in organize.context(state, "new-2025")
+    organize.organize_one(state, "new-2025")
+    assert set(seen) == {"review-1", "revise", "review-2", "final"}
+    assert all("The other origin." in text for text in seen.values())
+
+
+def test_no_extra_story_for_declared_lines(data):
+    assert organize.other_stories(organize.atlas(), "new-2025", proposal()) == ""

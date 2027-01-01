@@ -106,6 +106,14 @@ EVALUATION_RULE = """The `evaluation` axis is different from the other axes: it 
    separate pass over the papers: keep them, also when the entry does not name the metric, and remove
    one only if the entry contradicts it. Add one only if the entry supports it."""
 
+ROLE_RULE = """The roles: precursor (before the idea), origin (the idea), evidence (tests it), improvement
+  (changes it), scaling (takes it to scale), hybrid (combines it with another line's bet), challenge
+  (a limitation or counter-evidence), open (a new direction whose value for the line its own results
+  leave unsettled). A role says what the paper does to this line's bet, so one paper can have
+  different roles in different lines. Being recent, a preprint, unreplicated or scored only by
+  automatic judges does not decide the role: the note says "(preprint)". A paper that changes how the
+  line's bet is carried out and reports a gain from it is an improvement, also as a preprint."""
+
 SURVEY_RULE = """A survey or position paper with no experiments of its own joins only the arc of the line
    whose area it reviews as its main subject. For any other line it discusses, or names as a possible
    direction, `leave-out` is right. Its tags name the techniques that are its main subject. The
@@ -150,9 +158,7 @@ sentence must be true.
 
 How the atlas is organized:
 - A research line is one shared design bet. Its `arc` tells the line's story, paper by paper,
-  each with a role: precursor (before the idea), origin (the idea), evidence (tests it), improvement
-  (changes it), scaling (takes it to scale), hybrid (combines it with another line's bet),
-  challenge (a limitation or counter-evidence), open (recent or unreplicated; still open).
+  each with a role. """ + ROLE_RULE + """
 - A concept is one technique or design option on one design axis. A paper's `axes` maps each axis
   to the concepts the paper uses or introduces as a central part of its method. Do not tag
   generic infrastructure every model uses unless the paper is about it.
@@ -179,6 +185,29 @@ Your task, for one paper that is already published with a checked entry:
 Work only from the text you are given."""
 
 
+def line_story(state: dict, pid: str, lid: str) -> str:
+    """One line's core bet and arc, and whether this paper is already in it."""
+    l = state["lines"].get(lid) or {}
+    steps = "\n".join(f"    {s['role']:11} {s['paper']} ({(state['papers'].get(s['paper']) or {}).get('date', '?')}): {s['note']}"
+                      for s in l.get("arc") or [])
+    here = [s["role"] for s in l.get("arc") or [] if s["paper"] == pid]
+    status = (f"ALREADY IN THIS ARC as {here[0]}: do not propose it again; leave it out of `placements`."
+              if here else "not yet in this arc")
+    return f"## {lid}: {l.get('name')}\nthis paper: {status}\ncore bet: {l.get('core_bet', '')}\narc:\n{steps}"
+
+
+def other_stories(state: dict, pid: str, proposal: dict) -> str:
+    """The stories of the lines a proposal names beyond the declared ones, so that the reviewer,
+    the revision and the final approval can judge the role and the note against them."""
+    declared = state["papers"][pid].get("lines") or []
+    named = dict.fromkeys(pl["line"] for pl in proposal["placements"] if pl["line"] not in declared)
+    if not named:
+        return ""
+    return ("\n\n<other_lines_in_the_proposal>\n"
+            + "\n\n".join(line_story(state, pid, lid) for lid in named)
+            + "\n</other_lines_in_the_proposal>")
+
+
 def context(state: dict, pid: str) -> str:
     p = state["papers"][pid]
     entry = {k: p.get(k) for k in ("id", "title", "short", "date", "venue", "tier", "sections",
@@ -186,15 +215,7 @@ def context(state: dict, pid: str) -> str:
     declared = p.get("lines") or []
     line_list = "\n".join(f"- {lid} [{l.get('primary_axis')}; {l.get('status')}]: {l.get('name')}. "
                           f"{l.get('one_line', '')}" for lid, l in state["lines"].items())
-    arcs = []
-    for lid in declared:
-        l = state["lines"].get(lid) or {}
-        steps = "\n".join(f"    {s['role']:11} {s['paper']} ({(state['papers'].get(s['paper']) or {}).get('date', '?')}): {s['note']}"
-                          for s in l.get("arc") or [])
-        here = [s["role"] for s in l.get("arc") or [] if s["paper"] == pid]
-        status = (f"ALREADY IN THIS ARC as {here[0]}: do not propose it again; leave it out of `placements`."
-                  if here else "not yet in this arc")
-        arcs.append(f"## {lid}: {l.get('name')}\nthis paper: {status}\ncore bet: {l.get('core_bet', '')}\narc:\n{steps}")
+    arcs = [line_story(state, pid, lid) for lid in declared]
     concepts = "\n".join(f"- {cid} [{c.get('axis')}]: {c.get('one_line', '')}"
                          for cid, c in state["concepts"].items())
     return (f"<paper_entry>\n{yaml.safe_dump(entry, sort_keys=False, allow_unicode=True, width=100)}</paper_entry>\n\n"
@@ -212,6 +233,7 @@ Check:
    no "first", "only", "state of the art", or unmatched comparisons; preprints marked).
 2. Each `add` passes the "uses versus contributes" test against the line's core bet; each
    `leave-out` is justified. The role fits the paper's relation to the line's existing story.
+   """ + ROLE_RULE + """
    """ + SURVEY_RULE + """
 3. Concept tags are central to the paper's method, not generic infrastructure.
    """ + EVALUATION_RULE + """
@@ -392,17 +414,18 @@ def organize_one(state: dict, pid: str, dry_run: bool = False) -> dict:
     outcome, reason = "held", "reviewers did not agree within the round limit"
     rev = None
     for rnd in range(1, REVIEW_ROUNDS + 1):
-        rev = review(stdin, prop, rnd, rev)
+        full = stdin + other_stories(state, pid, prop)
+        rev = review(full, prop, rnd, rev)
         log["rounds"].append({"step": f"review-{rnd}", "output": rev})
         open_notes = rnd == REVIEW_ROUNDS and rev["verdict"] != "approve" and unpublished_only(rev)
         if rev["verdict"] == "approve" or open_notes:
-            fin = final(stdin, prop, rev)
+            fin = final(full, prop, rev)
             log["rounds"].append({"step": "claude-final", "output": fin})
             outcome, reason = ("approved", fin["reason"]) if fin["decision"] == "approve" \
                 else ("held", f"Claude final: {fin['reason']}")
             break
         if rnd < REVIEW_ROUNDS:
-            prop = revise(stdin, schema, prop, rev)
+            prop = revise(full, schema, prop, rev)
             log["rounds"].append({"step": f"claude-revise-{rnd}", "output": prop})
         else:
             reason = "still disputed: " + "; ".join(i["problem"] for i in rev["issues"][:3])
