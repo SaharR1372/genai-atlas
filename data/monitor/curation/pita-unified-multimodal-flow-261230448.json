@@ -1,0 +1,410 @@
+{
+  "candidate": "pita-unified-multimodal-flow-261230448",
+  "arxiv": "2612.30448",
+  "title": "PITA: Unified Multimodal Flow Modeling in Raw Pixel Space",
+  "started": "2026-12-24T17:01:12.857648+00:00",
+  "claude_model": "sonnet",
+  "judge_model": "haiku",
+  "final_model": "opus",
+  "rounds": [
+    {
+      "step": "claude-draft",
+      "output": {
+        "decision": "include",
+        "reason": "In scope as a unified understanding and generation model that works directly on raw pixels. The idea of using two vision encoders as training-only teachers instead of deployed codecs is transferable. It is supported by controlled comparisons and ablations. It is a new paper, and its headline generation margins over the closest baseline are small, so the tier is emerging.",
+        "short": "PITA",
+        "tier": "emerging",
+        "sections": [
+          "unified",
+          "generation",
+          "rae",
+          "editing"
+        ],
+        "lines": [
+          "line-unified-models",
+          "line-pixel-space",
+          "line-flow-matching",
+          "line-editing-unified"
+        ],
+        "orgs": [
+          "University of Science and Technology of China",
+          "National University of Singapore",
+          "Hong Kong University of Science and Technology (Guangzhou)"
+        ],
+        "summary": "PITA is one transformer that both understands and generates images directly in raw pixels, with no external image encoder or decoder at inference. During training only, one middle layer learns to match two pretrained vision models, DINOv2 and SigLIP2. It scores 0.886 on GenEval, a text-to-image test, against 0.883 for JUICE-2B-DINO, a unified model that works in an encoder's feature space, using 25 sampling steps instead of 50.",
+        "explained": {
+          "before": "Some unified models handle images and text in one flow-matching transformer. Flow matching trains a network to turn noise into data step by step. Models such as JUICE and MF-1 train this way without a pretrained language model. But their competitive versions work on features from a frozen image encoder and need a separate decoder to get pixels back. A raw-pixel version explored in JUICE fell far behind.",
+          "problem": "A frozen encoder and decoder add parameters and running cost. They lose some image detail and fix the input size. One encoder also has to balance spatial layout against meaning. Removing them is hard. Raw pixels carry little high-level meaning, pixel training can be unstable, and the model can answer from the text alone without looking at the image.",
+          "idea": "Use pretrained vision models as teachers during training, not as frozen parts of the final model. One middle layer is trained to match both DINOv2 and SigLIP2, on noisy images (used for generation) and on clean images (used for understanding). The teachers are then thrown away.",
+          "method": "A single transformer is trained from scratch on public data, at 199 million, 665 million and 2.1 billion parameters. A pretrained Flan-T5-Small text encoder stays frozen. The frozen DINOv2 and SigLIP2 teachers and a small projection network are used only in training. The model predicts clean pixels and clean text vectors directly. A pixel module without convolutions handles fine detail inside each image patch. Guidance (pushing the image to follow the prompt) is built into training, so each sampling step needs one network pass instead of two. Extra noise on the text forces the model to use the image. A separate head turns text vectors into words. The largest model is pretrained on 256 pixel images and fine-tuned at 384. An optional decoder for longer text locks confident words early.",
+          "evidence": "At 2.1 billion parameters, PITA scores 0.886 on GenEval and 85.38 on DPG-Bench, another text-to-image test, with 25 sampling steps. JUICE-2B uses 50 steps and scores 0.883 or 0.866 on GenEval and 84.38 or 85.22 on DPG-Bench, depending on its encoder (DINO or SigLIP2). The paper's own statistical tests show a tie with the better version on each. On eight visual understanding benchmarks, PITA beats JUICE-2B-DINO on all eight and JUICE-2B-SigLIP2 on six. On one NVIDIA H200 GPU, it generates images 1.6 times faster than JUICE-2B and answers visual questions 6.5 times faster, mainly by using fewer steps. In a 665 million parameter test, removing the teacher alignment drops POPE, an object hallucination test, from 80.4 to 53.0. In local editing on PIE-Bench++, pixels outside edited patches stay exactly unchanged, by design. Background PSNR (higher means closer to the source) is 29.17, against 22.05 for JUICE-2B-DINO.",
+          "limitations": "The paper concedes that, without a pretrained language backbone, efficiency gains mainly appear at inference. Training remains compute intensive. The model still trails language-initialized models on knowledge-heavy and text-heavy benchmarks. It targets single-turn understanding, captions and short outputs, not long dialogue. Pixel token counts grow quadratically with resolution. Training still needs the vision teachers, and tests cover only still images. Our reading: the frozen Flan-T5-Small encoder matters a lot, since replacing it with a learned table drops POPE from 80.4 to 53.2 in the 665 million test. Image quality on COCO measured by FID (lower is better) is worse, at 37.04 against 33.15 and 33.18 for the two JUICE-2B models. The main comparison also uses 384 pixel images for PITA and 224 for JUICE-2B. At 256 pixels, PITA scores 0.858 on GenEval, below both JUICE-2B scores.",
+          "why_it_matters": "It suggests that a pretrained vision model can serve as a teacher during training instead of a part you must ship and run. That could make unified models smaller at inference and let local edits keep the original pixels. The lead over the closest baseline in image generation is small, so the stronger lesson is that raw pixels can be competitive, not that they clearly win."
+        }
+      }
+    },
+    {
+      "step": "judge-correctness",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "summary; explained.evidence",
+            "problem": "Check 2 (b, c): the draft says PITA uses '25 sampling steps instead of 50' and that 'JUICE-2B uses 50 steps'. The paper's 50 is NFE, not steps. The Table 16 caption says the 50-NFE JUICE-2B runs its default 25-step two-pass CFG. PITA's 25 NFE is 25 steps with single-pass guidance. The comparison is in evaluations, not steps.",
+            "suggestion": "Replace with: 'using 25 network evaluations (single-pass guidance) versus 50 for JUICE-2B, which runs 25 steps with two-pass classifier-free guidance (Table 16 caption).' Make the same fix in explained.evidence."
+          },
+          {
+            "field": "summary; explained.evidence",
+            "problem": "Check 2 (d): the headline 0.886 GenEval (and 85.38 DPG) is presented as a point comparison with JUICE-2B-DINO's 0.883. The appendix says that across five sampling seeds PITA gets 0.883 ± 0.004 on GenEval and 85.4 ± 0.1 on DPG-Bench. The seed-averaged value equals JUICE-2B-DINO's 0.883. The seed caveat is missing.",
+            "suggestion": "Add the caveat: 'scores 0.886 on GenEval in the reported run; averaged over five sampling seeds it is 0.883 ± 0.004, equal to JUICE-2B-DINO's 0.883 (Appendix D.4).' Keep the 85.38 DPG figure with its ± 0.1 seed spread."
+          },
+          {
+            "field": "explained.evidence (local editing sentence)",
+            "problem": "Check 2 (b, d): the 29.17 vs 22.05 background PSNR is attributed to the raw-pixel model. Table 23 shows that the 29.17 needs sub-patch trajectory pinning, which is an extra inference procedure. With patch-only pinning PITA scores 22.04 PSNR, essentially tied with JUICE-2B-DINO's 22.05. The draft omits this and implies a pixel-space advantage.",
+            "suggestion": "Write: 'Background PSNR is 29.17 with sub-patch trajectory pinning, but 22.04 with patch-only pinning, which ties JUICE-2B-DINO (22.05). The gain comes from the sub-patch step (Table 23, 161 PIE-Bench++ scenes).'"
+          },
+          {
+            "field": "explained.evidence (understanding and generation tie claims)",
+            "problem": "Check 2 (d): the 'beats JUICE-2B-SigLIP2 on six' count uses published Table 2 numbers. The paper's paired bootstrap against locally evaluated baselines (Table 27) shows PITA below SigLIP2 on VQAv2 (−0.46, p=0.731) and GQA (−0.65, p=0.120). GQA is one of the six 'wins'. The 'tie' statement also rests on the locally evaluated baselines, not the published 0.883 and 84.38/85.22 figures. The matched-harness caveat is missing.",
+            "suggestion": "Add: 'Counts use the published Table 2 numbers. Under the paper's matched local harness, PITA is not significantly ahead of JUICE-2B-SigLIP2 on VQAv2 or GQA (Table 27). The GenEval and DPG parity tests are against locally re-evaluated JUICE-2B baselines.'"
+          },
+          {
+            "field": "explained.evidence (speed sentence)",
+            "problem": "Check 2 (d): the 1.6× and 6.5× speedups are at each model's default budget. PITA runs at 384 px with 4 VQA NFE; JUICE-2B runs at 224 px with 32 VQA NFE (Table 3). The paper also says PITA's per-NFE cost is slightly higher than JUICE-2B's (64.0 vs 54.6–54.9 ms per NFE, Table 16 and D.5). The draft's 'mainly by using fewer steps' leaves out the budget and resolution mismatch.",
+            "suggestion": "Add: 'Budgets differ: PITA uses 4 VQA NFE at 384 px and JUICE-2B 32 NFE at 224 px. PITA's per-evaluation cost is slightly higher (64.0 vs 54.6–54.9 ms), so the speedup comes from fewer evaluations.'"
+          },
+          {
+            "field": "explained.limitations (last part, 256-pixel sentence)",
+            "problem": "Check 2 (d): 'At 256 pixels, PITA scores 0.858 on GenEval, below both JUICE-2B scores.' The paper reports this as zero-shot downscaling of a model fine-tuned at 384 px, at 256-token parity (Table 18, D.5). The draft drops 'zero-shot' and the parity condition.",
+            "suggestion": "Write: 'Zero-shot at 256 px, after fine-tuning at 384 px, PITA scores 0.858 GenEval at 256-token parity, below both JUICE-2B scores (Table 18).'"
+          },
+          {
+            "field": "explained.evidence (removing teacher alignment, POPE 80.4 → 53.0)",
+            "problem": "Check 2 (d): this is a controlled 665M ablation at 30k steps on a curated 1.37M-sample pool, not the 2.1B model. The draft says only 'a 665 million parameter test', so the step count and pool are not stated.",
+            "suggestion": "Add the scope: 'In a controlled 665M ablation at 30k steps on a curated 1.37M-sample pool (Table 7), removing alignment drops POPE from 80.4 to 53.0.'"
+          }
+        ],
+        "notes": "Checks passed: Check 1 (novelty): the draft makes no 'first', 'only' or 'no prior' claims, and its 'JUICE/MF-1 train without a pretrained LM' and 'raw-pixel JUICE version falls behind' statements match the paper. Check 3 (mechanisms): frozen Flan-T5-Small, teachers used only in training, convolution-free pixel interface, single-pass guidance, detached readout head, x-prediction, two-stage 256→384 pretraining and the 199M/665M/2.1B sizes are all correct. Check 4 (idea): the central bet (training-only dual-teacher alignment into one middle layer, teachers discarded) matches the paper's core contribution. Check 5 (limitations): all stated concessions appear in the paper's Section 5; the 'Our reading' items are labelled. Check 6 (unsupported facts): affiliations and the 'public data' statement match the paper; no code or weight release is claimed. Number checks that were correct: 0.886, 85.38, 0.883, 84.38, 0.866, 85.22, 80.4→53.0, 80.4→53.2, PSNR 29.17 vs 22.05, FID 37.04 vs 33.15/33.18, 0.858 at 256 px, and the 1.6× and 6.5× speedups. The metadata fields tier, sections and lines are not paper claims and were not checked."
+      }
+    },
+    {
+      "step": "judge-clarity",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "summary",
+            "problem": "Check 2: SigLIP2 is a paper-specific model name with no gloss at first use.",
+            "suggestion": "Gloss it at first mention: \"DINOv2 and SigLIP2 (a pretrained image-text vision model)\"."
+          },
+          {
+            "field": "explained.before",
+            "problem": "Check 2: JUICE and MF-1 are named without glosses at first use in this field.",
+            "suggestion": "Gloss both: \"JUICE (a family of unified image-and-text models) and MF-1 (another unified flow-matching model)\"."
+          },
+          {
+            "field": "explained.before",
+            "problem": "Check 5: \"competitive versions\" is a vague word standing in for a fact; it does not say competitive with what.",
+            "suggestion": "Replace with \"their best-scoring versions work on features from a frozen image encoder\"."
+          },
+          {
+            "field": "explained.method",
+            "problem": "Check 2: Flan-T5-Small is named without a gloss at its first use.",
+            "suggestion": "\"a pretrained Flan-T5-Small (a small instruction-tuned text encoder)\"."
+          },
+          {
+            "field": "explained.method",
+            "problem": "Check 4: The point that the teachers are used only in training is already made in idea (\"The teachers are then thrown away\"). The same point appears twice.",
+            "suggestion": "Cut \"and are used only in training\" from the method sentence, so that method only describes the teachers and projection network."
+          },
+          {
+            "field": "explained.method",
+            "problem": "Check 5: \"An optional decoder for longer text locks confident words early\" is unclear jargon; a reader cannot tell what happens.",
+            "suggestion": "State the rule in plain words, e.g. \"an optional decoder for longer text commits the words the model is most sure of first, then fills in the rest\", or cut the sentence if that is not what it does."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Check 2: PIE-Bench++, COCO and PSNR are named without glosses.",
+            "suggestion": "Gloss at first use: \"PIE-Bench++ (a local image-editing benchmark)\", \"COCO (a common image dataset)\", \"PSNR (peak signal-to-noise ratio, a pixel-fidelity score in decibels)\"."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Check 3: The first sentence holds four numbers (2.1 billion, 0.886, 85.38, 25 steps), and the DPG-Bench score 85.38 has no stated scale.",
+            "suggestion": "Split into two sentences: \"At 2.1 billion parameters, PITA scores 0.886 on GenEval.\" and \"Its DPG-Bench score is 85.38, on that benchmark's own scale, reached with 25 sampling steps.\" Give the scale of each score."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Check 3: The JUICE sentence has four scores joined by \"or\", two comparisons, and a step count. The reader cannot tell which score goes with which encoder.",
+            "suggestion": "Split into two sentences: \"JUICE-2B-DINO scores 0.883 on GenEval and 84.38 on DPG-Bench; JUICE-2B-SigLIP2 scores 0.866 and 85.22.\" Then: \"Both JUICE-2B models use 50 sampling steps.\""
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Check 5: \"show a tie with the better version on each\" does not say what is tied with what, or on which benchmark.",
+            "suggestion": "\"The paper's statistical tests find PITA statistically tied with the stronger JUICE-2B variant on both GenEval and DPG-Bench.\""
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Check 3: One sentence makes two comparisons (against JUICE-2B-DINO on eight benchmarks and against JUICE-2B-SigLIP2 on six).",
+            "suggestion": "Split: \"On eight visual understanding benchmarks, PITA beats JUICE-2B-DINO on all eight.\" Then: \"Against JUICE-2B-SigLIP2, it wins on six.\""
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Check 3: The speed sentence has two comparisons and two multipliers in one sentence.",
+            "suggestion": "Split: \"On one NVIDIA H200 GPU, PITA generates images 1.6 times as fast as JUICE-2B.\" Then: \"It answers visual questions 6.5 times as fast, mainly by using fewer sampling steps.\""
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Check 3: The POPE scores 80.4 and 53.0 have no stated scale, and the sentence packs in a parameter count and an ablation.",
+            "suggestion": "Name the POPE scale if the paper gives one (for example, accuracy in percent): \"In a 665 million parameter ablation that removes teacher alignment, the POPE score (an object-hallucination benchmark) falls from 80.4 to 53.0 on that scale.\""
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Check 3: \"Background PSNR ... is 29.17, against 22.05\" gives bare numbers with no unit.",
+            "suggestion": "\"Background PSNR is 29.17 dB for PITA against 22.05 dB for JUICE-2B-DINO (higher means closer to the source).\""
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "Check 4: The POPE ablation appears in evidence as 80.4 to 53.0, and here as 80.4 to 53.2 on a different ablation. Two nearby numbers for the same baseline are confusing and repeat the evidence pattern.",
+            "suggestion": "Name each ablation explicitly and keep one number per ablation: \"Swapping Flan-T5-Small for a learned table lowers POPE from 80.4 to 53.2 on the 665 million model.\" Or drop the sentence and rely on the evidence field."
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "Check 5: \"Training remains compute intensive\" uses a vague phrase in place of a figure.",
+            "suggestion": "Give the training cost the paper reports, such as GPU count and days, in place of \"compute intensive\"."
+          },
+          {
+            "field": "explained.why_it_matters",
+            "problem": "Check 4: The field restates idea (the vision models act as training teachers and are not shipped).",
+            "suggestion": "Make the consequence the point: \"A unified model could ship as one network with no encoder or decoder, and a local edit can leave untouched pixels exactly as they were.\""
+          },
+          {
+            "field": "explained.why_it_matters",
+            "problem": "Check 5: \"The lead ... is small\" and \"can be competitive\" are vague where numbers exist; the tie is also restated from evidence.",
+            "suggestion": "Use the figure: \"The GenEval lead over JUICE-2B-DINO is 0.003 (0.886 against 0.883), within the tie the paper reports, so the lesson is that raw pixels reach parity, not that they win.\""
+          }
+        ],
+        "notes": "Check 1 passes: the idea field has three sentences and a listener can repeat it, though it names SigLIP2 without a gloss, which is flagged under summary. Check 6 passes: PITA is used consistently with no variants. Check 5 has no markdown or hype. Most problems are density in evidence (several sentences carry many numbers and two comparisons), a few unglossed terms, one teacher point repeated across idea and method, and a why_it_matters field that restates idea and evidence. The draft is clear in its overall structure and each field mostly does its job, so the fixes are local rather than structural."
+      }
+    },
+    {
+      "step": "judge-placement",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "lines (remove line-flow-matching)",
+            "problem": "Uses-only. PITA trains with flow modeling, but the abstract and method describe no new path, sampler or regression objective. Its distinctive choice is predicting clean pixels and clean text vectors directly. That is a prediction-target argument, which the pixel-space line already covers (JiT). Nearly every modern model uses flow matching, so using it is not membership.",
+            "suggestion": "Remove line-flow-matching. Keep the clean-target point under line-pixel-space. Re-add only if the full text shows a change to the objective or path itself."
+          },
+          {
+            "field": "lines (remove line-editing-unified)",
+            "problem": "The line's bet is that understanding improves editing, especially when the edit needs reasoning. PITA does not test that. Its editing claim (bit-exact preservation outside patches, PIE-Bench++ background PSNR) follows from doing generation in pixels with patch-level edits. Nothing in the evidence isolates understanding as the cause.",
+            "suggestion": "Remove line-editing-unified. Mention local editing as a consequence of the pixel-space design in the line-pixel-space notes, if anywhere."
+          },
+          {
+            "field": "lines (add line-agglomerative)",
+            "problem": "Missing line. The central contribution is distilling two specialist foundation models (DINOv2 and SigLIP2) into one backbone during training, with the teachers discarded, so the model does not have to choose one encoder's objective. That is the line's stated bet almost word for word.",
+            "suggestion": "Add line-agglomerative as a primary line for PITA."
+          },
+          {
+            "field": "sections (remove rae)",
+            "problem": "The rae section covers representation autoencoders and semantic latents built on frozen encoders. PITA removes the frozen encoder at inference and generates in raw pixels. The RAE idea is a foil, not its primary contribution.",
+            "suggestion": "Remove the rae section."
+          },
+          {
+            "field": "sections (remove editing)",
+            "problem": "Editing is listed in the abstract as a further capability that 'further enables' local edits. It is not a primary contribution. The main results are text-to-image generation and visual understanding.",
+            "suggestion": "Remove the editing section. Keep unified and generation."
+          },
+          {
+            "field": "explained.method and summary (wording)",
+            "problem": "The abstract says PITA is trained 'without pretrained language models', but the method uses a frozen pretrained Flan-T5-Small text encoder. The entry should not imply that no pretrained component is used.",
+            "suggestion": "Reword to 'no LLM initialization; frozen Flan-T5-Small text encoder', so the entry matches the method."
+          }
+        ],
+        "notes": "Check 1, per line. line-unified-models: pass. The paper builds one model for understanding and generation, so it contributes. line-pixel-space: pass. No VAE, encoder or decoder at inference, and the one-model raw-pixel bet is tested directly. line-flow-matching: remove, as above. line-editing-unified: remove, as above.\n\nCheck 2, missing lines. line-agglomerative is the clear miss. Considered and not added: line-representation-latent (PITA argues against frozen-codec inference, but the RAE bet is generating in the frozen feature space, which PITA does not do); line-aligned-vae-latent (hidden-state teacher alignment fits its one-liner, but that line is defined as keeping an autoencoder, and PITA has none); line-guidance-sampling (single-pass guidance is moved into training, which is not central); line-native-resolution-vlm (zero-shot aspect-ratio extrapolation is a side claim).\n\nCheck 3, sections. Keep unified and generation. Remove rae and editing, as above.\n\nCheck 4, tier. Keep emerging. The GenEval gap is 0.886 against 0.883, and the paper's own tests call it a tie. The results are a single-group preprint, and the limitations concede the main gains are at inference. That is not strong-followup.\n\nCheck 5, duplicate. None. JUICE is a predecessor from the same family, not the same work.\n\nCheck 6, scope. In scope: text and image understanding and generation, with no video, 3D, audio or agent work.\n\nCorrected lines: line-unified-models, line-pixel-space, line-agglomerative. Corrected sections: unified, generation. Tier: emerging."
+      }
+    },
+    {
+      "step": "claude-revise-judges",
+      "output": {
+        "decision": "include",
+        "reason": "In scope as a unified understanding and generation model that works on raw pixels. The idea of using two vision encoders as training-only teachers is transferable and is backed by controlled comparisons and ablations. The paper is new and its GenEval margin over the closest baseline disappears across seeds, so the tier is emerging.\n\nChanges after review, checked against the paper:\n- Sampling cost is now stated as network evaluations.\n- Added the five-seed averages, the matched-harness caveat on understanding, the sub-patch pinning dependence of the editing PSNR, the ablation scope and the zero-shot condition at 256 pixels.\n- Made the clarity fixes, and replaced \"compute intensive\" with the paper's figure of about 10,000 GPU hours for all training and timing runs.\n- Removed line-flow-matching and line-editing-unified, added line-agglomerative, and dropped the editing section, since mask-based editing is a secondary capability.\n\nKept, against the review:\n- The rae section stays. line-pixel-space itself sits under rae, the raw-pixel versus frozen-codec comparison is a listed contribution, and Table 4 applies the method to RAE backbones.\n- The speedup is still described as coming \"mainly\" from fewer evaluations. The higher per-evaluation cost (64.0 against 54.6 to 54.9 ms) applies only to image generation. On visual questions, PITA is also somewhat faster at matched evaluation counts (Table 16).",
+        "short": "PITA",
+        "tier": "emerging",
+        "sections": [
+          "unified",
+          "generation",
+          "rae"
+        ],
+        "lines": [
+          "line-unified-models",
+          "line-pixel-space",
+          "line-agglomerative"
+        ],
+        "orgs": [
+          "University of Science and Technology of China",
+          "National University of Singapore",
+          "Hong Kong University of Science and Technology (Guangzhou)"
+        ],
+        "summary": "PITA is one transformer that both understands and generates images in raw pixels, with no image encoder or decoder at inference. During training only, one middle layer learns to match two pretrained vision models, DINOv2 and SigLIP2 (an image-text model). On GenEval, a text-to-image test, it scores 0.886 (0.883 averaged over five random seeds), against 0.883 for JUICE-2B-DINO, a unified model built on encoder features, while calling the network 25 times per image instead of 50.",
+        "explained": {
+          "before": "Some unified models handle images and text in one flow-matching transformer. Flow matching trains a network to turn noise into data step by step. JUICE and MF-1 are two such unified models, trained without a pretrained language model. But their strong versions work on features from a frozen image encoder and need a separate decoder to get pixels back. A raw-pixel version explored in JUICE fell far behind.",
+          "problem": "A frozen encoder and decoder add parameters and running cost. They lose some image detail and fix the input size. One encoder also has to balance spatial layout against meaning. Removing them is hard. Raw pixels carry little high-level meaning, pixel training can be unstable, and the model can answer from the text alone without looking at the image.",
+          "idea": "Use pretrained vision models as teachers during training, not as frozen parts of the final model. One middle layer learns to match both DINOv2 (for spatial structure) and SigLIP2 (an image-text model, for meaning), on noisy images used for generation and clean images used for understanding. The teachers are then thrown away.",
+          "method": "A single transformer is trained from scratch on public data, at 199 million, 665 million and 2.1 billion parameters. No pretrained language model serves as its backbone, but a small pretrained text encoder, Flan-T5-Small, is used and stays frozen. The DINOv2 and SigLIP2 teachers are frozen too, and a small projection network connects the middle layer to them. The model predicts clean pixels and clean text vectors directly. A pixel module without convolutions handles fine detail inside each image patch. Guidance (pushing the image to follow the prompt) is built into training, so each sampling step needs one network pass instead of two. Extra noise on the text forces the model to use the image. A separate head turns text vectors into words. The largest model is pretrained on 256 pixel images and fine-tuned at 384. For longer text, an optional decoder first fixes the words it is most sure of, then keeps refining the rest.",
+          "evidence": "At 2.1 billion parameters, PITA scores 0.886 on GenEval and 85.38 on DPG-Bench, another text-to-image test. Averaged over five random seeds, these are 0.883 and 85.4. JUICE-2B-DINO scores 0.883 and 84.38. JUICE-2B-SigLIP2 scores 0.866 and 85.22. Both use 50 network evaluations per image, against 25 for PITA. The paper's statistical tests against its own JUICE-2B reruns find a tie with the stronger version on each. On eight visual understanding benchmarks, PITA beats JUICE-2B-DINO on all eight. Against JUICE-2B-SigLIP2, it wins on six using published scores. In reruns, it trails that model slightly, not significantly, on VQAv2 and GQA. On one NVIDIA H200 GPU, PITA generates images 1.6 times as fast as JUICE-2B. It answers visual questions 6.5 times as fast, mainly by using 4 network evaluations instead of 32. In a 665 million parameter test with less data and 30,000 steps, removing teacher alignment drops POPE, an object hallucination test, from 80.4 to 53.0. In local editing on the PIE-Bench++ benchmark, pixels outside edited patches stay unchanged by design. Background PSNR (closeness to the source, higher is better) is 29.17 dB, against 22.05 dB for JUICE-2B-DINO. The gain needs an extra step that also holds unmasked pixels in edge patches. Without it, PITA gets 22.04 dB.",
+          "limitations": "The paper concedes that, without a pretrained language backbone, efficiency gains mainly appear at inference. Training remains costly: all training and timing runs together took about 10,000 GPU hours. The model still trails language-initialized models on knowledge-heavy and text-heavy benchmarks. It targets single-turn understanding, captions and short outputs, not long dialogue. Pixel token counts grow quadratically with resolution. Training still needs the vision teachers, and tests cover only still images. Our reading: the frozen Flan-T5-Small encoder matters a lot. Swapping it for a learned table lowers POPE from 80.4 to 53.2 on the 665 million model. On COCO, a common image dataset, FID (distance from real images, lower is better) is 37.04, worse than 33.15 and 33.18 for the two JUICE-2B models. The main comparison also uses 384 pixel images for PITA and 224 for JUICE-2B. Run at 256 pixels without retraining, which matches JUICE-2B's image token count, PITA scores 0.858 on GenEval, below both JUICE-2B scores.",
+          "why_it_matters": "It points toward unified models that ship without a separate image encoder and decoder, and local edits that can leave untouched pixels exactly as they were. In image generation, the result so far is parity with the closest baseline rather than a clear win."
+        }
+      }
+    },
+    {
+      "step": "gpt-review-1",
+      "output": {
+        "verdict": "revise",
+        "in_scope": true,
+        "issues": [
+          {
+            "field": "reason",
+            "problem": "Specify what the seed comparison shows. The five-seed PITA mean equals the published JUICE-2B-DINO score, and a separate matched-harness test finds no significant difference. The phrase “disappears across seeds” blurs those two results.",
+            "paper_says": "PITA scores 0.883 ± 0.004 on GenEval across five sampling seeds. Table 1 lists JUICE-2B-DINO at 0.883. The separate paired bootstrap against a local JUICE-2B-DINO rerun reports a +0.20 percentage-point difference with p = 0.840."
+          },
+          {
+            "field": "summary",
+            "problem": "Qualify “no image encoder or decoder” with “external.” PITA retains internal pixel encoding and decoding modules at inference.",
+            "paper_says": "PITA deploys zero external visual encoder or decoder parameters. Its internal bidirectional pixel interface includes a bottom-up pixel encoder and a top-down pixel decoder."
+          },
+          {
+            "field": "explained.method",
+            "problem": "“Extra noise on the text forces the model to use the image” turns a demonstrated improvement in visual grounding into a general guarantee.",
+            "paper_says": "Higher text noise suppresses text-only shortcuts and strengthens visual grounding. Theorem C.1 formalizes the effect for an equiprobable binary answer pair determined by the image. In Table 9, image-blind 100-way answer retrieval still succeeds 10.7% of the time at the highest tested noise scale."
+          },
+          {
+            "field": "explained.method",
+            "problem": "The decoder description gets the order of operations wrong. Manifold-Snap starts with a warmup and then locks confident subword token slots during parallel refinement.",
+            "paper_says": "Manifold-Snap delays locking until global syntax has had time to stabilize. It then locks confident slots onto their predicted clean states while continuing to refine unlocked slots. The default two-step VQA schedule triggers no locking."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Replace “find a tie” with “find no statistically significant difference,” and name the relevant JUICE variant for each benchmark.",
+            "paper_says": "Table 27 gives p = 0.840 against JUICE-2B-DINO on GenEval and p = 0.685 against JUICE-2B-SigLIP2 on DPG-Bench in the matched local evaluation."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Sub-patch guidance is applied during intermediate sampling updates. Calling it “an extra step” implies an additional sampling step, and “holds unmasked pixels” suggests those boundary pixels stay fixed through the final output.",
+            "paper_says": "Unmasked pixels in mask-straddling patches follow the source-to-noise trajectory during intermediate steps. The final step keeps the neural output for those patches. Exact preservation applies to patches fully disjoint from the mask. Table 23 reports 29.17 dB background PSNR with sub-patch guidance and 22.04 dB with patch-only pinning."
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "“Not long dialogue” omits the explicit limitation on long-horizon interleaved generation and understates the stated scope of the dialogue limitation, which covers multi-turn dialogue.",
+            "paper_says": "Section 5 limits the text branch to single-turn understanding, captioning, and short structured outputs. It identifies multi-turn dialogue and long-horizon interleaved generation as outside that design."
+          },
+          {
+            "field": "explained.why_it_matters",
+            "problem": "Specify which untouched pixels can be preserved exactly. The current wording can be read as a guarantee for every pixel outside the edit mask.",
+            "paper_says": "Remark C.4 guarantees bit-exact preservation for pixels in 16 × 16 patches fully disjoint from the mask. Patches that straddle the boundary are jointly denoised."
+          }
+        ],
+        "notes": "The December 18, 2026 preprint is within the emerging window, and its unified image generation, editing, and understanding are in scope. The supplied draft summarizes round 1 without including the review itself. The paper supports retaining the RAE section through the controlled comparisons and Table 4, where transfer yields gains on some metrics and losses on others. The supplied text does not establish the atlas taxonomy or the fit of line-agglomerative. The speedup explanation is supported under the default single-H200 budgets. Table 16 also shows that PITA costs more per generation evaluation and has a modest VQA latency advantage at matched 4- and 32-evaluation budgets.",
+        "model": "codex default"
+      }
+    },
+    {
+      "step": "claude-revise-1",
+      "output": {
+        "decision": "include",
+        "reason": "In scope as a unified understanding and generation model that works on raw pixels. The use of two vision encoders as training-only teachers is a transferable idea, backed by controlled comparisons and ablations. The tier is emerging because the paper is new and its GenEval edge over the closest baseline is not established. The five-seed PITA mean (0.883 ± 0.004) equals the published JUICE-2B-DINO score. Separately, a paired bootstrap against a local JUICE-2B-DINO rerun finds no significant difference (+0.20 points, p = 0.840).\n\nAll seven field-level points in the review hold against the paper and are fixed:\n- The summary now says no external encoder or decoder, since the internal pixel modules remain.\n- The effect of text noise is softened.\n- The Manifold-Snap order is corrected.\n- The significance results name each JUICE variant.\n- Sub-patch pinning is described as acting on intermediate steps only.\n- The dialogue limitation now includes multi-turn and interleaved generation.\n- Exact preservation is limited to patches the mask does not touch.\n\nline-agglomerative is kept. The line is defined as distilling several specialist foundation models into one backbone, which is what Dual Bi-REPA does with DINOv2 and SigLIP2.",
+        "short": "PITA",
+        "tier": "emerging",
+        "sections": [
+          "unified",
+          "generation",
+          "rae"
+        ],
+        "lines": [
+          "line-unified-models",
+          "line-pixel-space",
+          "line-agglomerative"
+        ],
+        "orgs": [
+          "University of Science and Technology of China",
+          "National University of Singapore",
+          "Hong Kong University of Science and Technology (Guangzhou)"
+        ],
+        "summary": "PITA is one transformer that both understands and generates images in raw pixels, with no external image encoder or decoder at inference. During training only, one middle layer learns to match two pretrained vision models, DINOv2 and SigLIP2 (an image-text model). On GenEval, a text-to-image test, it scores 0.886 (0.883 averaged over five random seeds), against 0.883 for the encoder-based model JUICE-2B-DINO, while calling the network 25 times per image instead of 50.",
+        "explained": {
+          "before": "Some unified models handle images and text in one flow-matching transformer. Flow matching trains a network to turn noise into data step by step. JUICE and MF-1 are two such unified models, trained without a pretrained language model. But their strong versions work on features from a frozen image encoder and need a separate decoder to get pixels back. A raw-pixel version explored in JUICE fell far behind.",
+          "problem": "A frozen encoder and decoder add parameters and running cost. They lose some image detail and fix the input size. One encoder also has to balance spatial layout against meaning. Removing them is hard. Raw pixels carry little high-level meaning, pixel training can be unstable, and the model can answer from the text alone without looking at the image.",
+          "idea": "Use pretrained vision models as teachers during training, not as frozen parts of the final model. One middle layer learns to match both DINOv2 (for spatial structure) and SigLIP2 (an image-text model, for meaning), on noisy images used for generation and clean images used for understanding. The teachers are then thrown away.",
+          "method": "A single transformer is trained from scratch on public data, at 199 million, 665 million and 2.1 billion parameters. No pretrained language model serves as its backbone, but a small pretrained text encoder, Flan-T5-Small, is used and stays frozen. The DINOv2 and SigLIP2 teachers are frozen too, and a small projection network connects the middle layer to them. The model predicts clean pixels and clean text vectors directly. A pixel module without convolutions handles fine detail inside each image patch. Guidance (pushing the image to follow the prompt) is built into training, so each sampling step needs one network pass instead of two. Extra noise on the text makes it harder to answer from the text alone, which pushes the model to use the image. A separate head turns text vectors into words. The largest model is pretrained on 256 pixel images and fine-tuned at 384. For longer text, an optional decoding method first waits for the overall sentence structure to settle. It then locks the tokens (words or word pieces) it is most sure of while it keeps refining the rest.",
+          "evidence": "At 2.1 billion parameters, PITA scores 0.886 on GenEval and 85.38 on DPG-Bench, another text-to-image test. Averaged over five random seeds, these are 0.883 and 85.4. JUICE-2B-DINO scores 0.883 and 84.38, and JUICE-2B-SigLIP2 0.866 and 85.22, using 50 network evaluations per image against PITA's 25. In paired tests on the authors' reruns, PITA is not significantly different from JUICE-2B-DINO on GenEval or from JUICE-2B-SigLIP2 on DPG-Bench. It beats JUICE-2B-DINO on all eight visual understanding benchmarks and, on published scores, JUICE-2B-SigLIP2 on six. In reruns it trails the latter on VQAv2 and GQA, not significantly. On one NVIDIA H200 GPU, PITA generates images 1.6 times as fast as JUICE-2B. It answers visual questions 6.5 times as fast, mainly by using 4 network evaluations instead of 32. In a 665 million parameter, 30,000 step ablation, removing teacher alignment drops POPE, an object hallucination test, from 80.4 to 53.0. In local editing on PIE-Bench++, patches the edit mask does not touch stay exactly unchanged. Background PSNR (closeness to the source, higher is better) is 29.17 dB, against 22.05 dB for JUICE-2B-DINO. This needs unmasked pixels in edge patches to be steered toward the source at every sampling step but the last. Without that, PITA gets 22.04 dB.",
+          "limitations": "The paper concedes that, without a pretrained language backbone, efficiency gains mainly appear at inference. Training remains costly: all training and timing runs together took about 10,000 GPU hours. The model still trails language-initialized models on knowledge-heavy and text-heavy benchmarks. It targets single-turn understanding, captions and short structured outputs, not multi-turn dialogue or long generation that interleaves text and images. Pixel token counts grow quadratically with resolution. Training still needs the vision teachers, and tests cover only still images. Our reading: the frozen Flan-T5-Small encoder matters a lot. Swapping it for a learned table lowers POPE from 80.4 to 53.2 on the 665 million model. On COCO, a common image dataset, FID (distance from real images, lower is better) is 37.04, worse than 33.15 and 33.18 for the two JUICE-2B models. The main comparison also uses 384 pixel images for PITA and 224 for JUICE-2B. Run at 256 pixels without retraining, which matches JUICE-2B's image token count, PITA scores 0.858 on GenEval, below both JUICE-2B scores.",
+          "why_it_matters": "It points toward unified models that ship without a separate image encoder and decoder, and local edits that keep every patch outside the edit mask's reach exactly as it was. In image generation, the result so far is parity with the closest baseline rather than a clear win."
+        }
+      }
+    },
+    {
+      "step": "gpt-review-2",
+      "output": {
+        "verdict": "revise",
+        "in_scope": true,
+        "issues": [
+          {
+            "field": "reason",
+            "problem": "Label the local GenEval difference as +0.20 percentage points. The summary uses a 0–1 scale, so '+0.20 points' is ambiguous.",
+            "paper_says": "Table 27 reports a +0.20 percentage-point GenEval difference against the local JUICE-2B-DINO baseline, with p = 0.840."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Name the JUICE-2B variant for the 6.5× VQA speedup or give the range across both variants. Specify that the speedups use each model's default inference budget.",
+            "paper_says": "On one NVIDIA H200 under default settings, PITA 2.1B takes 373 ms at 4 NFE for VQA. JUICE-2B-DINO takes 2429 ms and JUICE-2B-SigLIP2 takes 2474 ms, both at 32 NFE. Section 3.2 reports a 6.5×–6.6× VQA speedup and a 1.6× generation speedup over JUICE-2B."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "'This needs' overstates what the editing ablation establishes and can imply that exact preservation depends on sub-patch pinning. Attribute the measured PSNR improvement to pinning unmasked boundary pixels to their forward trajectory during intermediate steps.",
+            "paper_says": "On 161 PIE-Bench++ scenes, Table 23 reports 29.17 dB background PSNR with sub-patch guidance and 22.04 dB with patch-only pinning. Both achieve 100.0% out-of-patch exactness. Algorithm 2 applies sub-patch trajectory pinning during intermediate updates and retains the direct neural output in boundary patches at the final step."
+          },
+          {
+            "field": "why_it_matters",
+            "problem": "Limit the parity claim to GenEval against JUICE-2B-DINO, or distinguish the closest baseline on each benchmark. The current wording generalizes one comparison to image generation overall.",
+            "paper_says": "In the local paired tests, PITA has no significant GenEval difference against JUICE-2B-DINO and scores significantly higher against it on DPG-Bench (+1.03 percentage points, p = 0.024). The DPG-Bench difference against JUICE-2B-SigLIP2 is not significant (+0.19 percentage points, p = 0.685)."
+          }
+        ],
+        "notes": "The December 18, 2026 preprint qualifies for emerging. The stated definition of line-agglomerative fits Dual Bi-REPA's use of two frozen specialist teachers to supervise one backbone during training. The round-two revision correctly limits bit-exact preservation to patches disjoint from the mask and covers the paper's stated limitations.",
+        "model": "codex default"
+      }
+    },
+    {
+      "step": "opus-resolve",
+      "output": {
+        "reason": "GPT's last three points checked in the paper (Tables 3, 23 and 27, Remark C.4) and resolved: speedups are given against both JUICE-2B versions at each model's default settings; the PSNR gain is attributed to steering unmasked edge pixels, separately from exact preservation; parity is limited to the two tests and the baseline that is closest on each. The local GenEval difference is +0.20 percentage points (p = 0.840).",
+        "edits": [
+          {
+            "field": "explained.evidence",
+            "old": "On one NVIDIA H200 GPU, PITA generates images 1.6 times as fast as JUICE-2B. It answers visual questions 6.5 times as fast, mainly by using 4 network evaluations instead of 32.",
+            "new": "On one NVIDIA H200 GPU, with each model at its default settings, PITA generates images 1.6 times as fast as both JUICE-2B versions. It answers visual questions 6.5 times as fast as the DINO version and 6.6 times as fast as the SigLIP2 version, mainly by using 4 network evaluations instead of 32."
+          },
+          {
+            "field": "explained.evidence",
+            "old": "This needs unmasked pixels in edge patches to be steered toward the source at every sampling step but the last. Without that, PITA gets 22.04 dB.",
+            "new": "The higher PSNR comes from patches that the mask only partly covers: their unmasked pixels are steered toward the source at every sampling step but the last. Without this steering PITA gets 22.04 dB, and the untouched patches still stay exact."
+          },
+          {
+            "field": "explained.why_it_matters",
+            "old": "In image generation, the result so far is parity with the closest baseline rather than a clear win.",
+            "new": "In image generation, the result so far is parity rather than a clear win: PITA is level with JUICE-2B-DINO on GenEval and with JUICE-2B-SigLIP2 on DPG-Bench."
+          }
+        ]
+      },
+      "on": "2026-12-24T22:17:14+00:00"
+    }
+  ],
+  "source": "https://arxiv.org/html/2612.30448",
+  "depth": "full-text",
+  "truncated": false,
+  "retry_of_hold": "still disputed after 2 reviews: The draft asserts that code and checkpoints are currently unavailable. The paper provides a future release commitment without independently establishing their current availability.; The description of MMBench as a multiple-choice benchmark is unsupported by the supplied paper text.; The phrase 'without a language backbone' omits the qualifier 'pretrained' from the paper's stated limitation.",
+  "outcome": "published",
+  "reason": "held; resolved by Opus: GPT's last three points checked in the paper (Tables 3, 23 and 27, Remark C.4) and resolved: speedups are given against both JUICE-2B versions at each model's default settings; the PSNR gain is attributed to steering unmasked edge pixels, separately from exact preservation; parity is limited to the two tests and the baseline that is closest on each. The local GenEval difference is +0.20 percentage points (p = 0.840).",
+  "paper_id": "pita-2026"
+}

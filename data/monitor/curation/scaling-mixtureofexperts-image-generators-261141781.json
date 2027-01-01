@@ -1,0 +1,351 @@
+{
+  "candidate": "scaling-mixtureofexperts-image-generators-261141781",
+  "arxiv": "2611.41781",
+  "title": "Scaling Mixture-of-Experts Image Generators with Better Representations",
+  "started": "2026-12-18T17:00:15.872810+00:00",
+  "claude_model": "sonnet",
+  "judge_model": "haiku",
+  "final_model": "opus",
+  "rounds": [
+    {
+      "step": "claude-draft",
+      "output": {
+        "decision": "include",
+        "reason": "In scope. It is an image-generation paper on sparse MoE diffusion backbones, tied to representation alignment and semantic latents (RAE), with pixel-space text-to-image results. It makes a transferable claim backed by controlled ablations and system-level results.",
+        "short": "Repr-MoE",
+        "tier": "emerging",
+        "sections": [
+          "generation",
+          "rae"
+        ],
+        "lines": [
+          "line-diffusion-backbones",
+          "line-aligned-vae-latent",
+          "line-representation-latent",
+          "line-pixel-space"
+        ],
+        "orgs": [
+          "NVIDIA",
+          "University of Toronto"
+        ],
+        "summary": "Repr-MoE shows that sparse mixture-of-experts diffusion transformers stop improving as experts are added at fixed top-K (the \"Sparsity Ceiling\"). Grounding the generator in a frozen vision encoder, by REPA-style alignment or by generating in a semantic latent such as RAE, removes that plateau. Combined with multi-head latent experts and the MuonH optimizer, it reports ImageNet 256 FIDs of 1.32 without guidance and 0.98 with guidance, and a pixel-space text-to-image MoE that activates 1.1B of 11.2B parameters.",
+        "explained": {
+          "before": "Language models scale with sparse MoE, activating 3–10% of parameters per token. Visual generators mostly stayed dense. Prior image and video MoEs reported diminishing returns from extra experts and smaller compute savings. Representation alignment (REPA) and semantic latents (RAE and others) were known to speed up dense diffusion transformers, but nobody had tied them to MoE scaling.",
+          "problem": "With the number of activated experts held fixed, adding experts to a diffusion MoE helps at first and then plateaus. The paper calls this the Sparsity Ceiling. It asks why, and how to keep gaining from more experts without activating more of them.",
+          "idea": "The plateau is not routing collapse, since experts stay utilized. The paper argues it comes from semantically weak features learned from denoising or reconstruction alone, which leave a router little to partition. Giving the generator pretrained semantic structure lets experts specialize, and the gains from more experts continue with a standard top-K router.",
+          "method": "The denoiser is a flow-matching transformer whose FFNs are replaced by a multi-head latent MoE layer. A projection maps each token into a latent space and splits it into heads. Each head routes to its top-K narrow experts, and a shared expert is added. Load is balanced by a per-expert bias (Quantile Balancing) with no auxiliary loss. Grounding comes by one of two routes. Route one adds a REPA cosine loss that aligns one MoE block's hidden states to a frozen encoder's patch features (DINOv2 by default). Route two generates in a semantic latent (FLUX.2 VAE, REPA-E, RAE, RAEv2) with no alignment loss. Training uses MuonH (hyperball Muon) on attention, FFN and expert matrices, and AdamW on the router and the remaining parameters. Controlled studies use PixelDiT-B/16, SiT-B/2 on FLUX.1 latents, and pixel-space MiniT2I on CC12M. The system models are larger.",
+          "evidence": "Without grounding, unguided FID changes by under 1% from 256 to 1024 experts (+0.8% in both pixel and latent). With REPA across seven encoders it falls 6.6–22.7%, with DINOv2 giving about 17% in both spaces. On four semantic latents it falls 7–12% (Table 1). Expert effective-count utilization is at least 98.6% in almost all layers. Routing similarity within versus across classes is 0.53 vs 0.31 without REPA and 0.58 vs 0.08 with REPA. In text-to-image pretraining, a 512-expert MoE matches the loss of a dense model with an estimated 3.4× compute with REPA, against 2.6× without. On ImageNet, the Repr-MoE built on SiT with REPA matches a dense model's guided FID at about 1.9–2.0× its FLOPs. The RAEv2-latent model with 816M activated and 9.18B total parameters reaches FID 1.32 without guidance and 0.98 with guidance at 80 epochs, against 1.65 and 1.06 for dense RAEv2. The pixel-space Repr-MoE (PixelDiT) reaches a guided FID of 1.44 at 320 epochs. The paper reports reaching the 800-epoch FID of PixelDiT and RAE in 4.1× fewer epochs. The recipe ablation (Table 3) lowers unguided FID from 46.38 to 22.14 in pixel space and from 36.62 to 15.39 in latent space. For pixel-space text-to-image (1.1B activated of 11.2B), GenEval is 0.91 at 512 and 0.93 at 1024, and QBench is 49.1 at 512 and 56.1 at 1024. It tops all pixel-space baselines in Table 4 and is second on QBench at 1024 only to Qwen-Image-2.1. Baseline numbers are partly taken from other papers and partly measured by the authors, and training setups differ across models.",
+          "limitations": "The paper says its largest models activate only about 1.1B parameters. It leaves open whether the Sparsity Ceiling and the benefit of grounding persist at larger scales. It also notes that a separate frozen encoder may become a bottleneck as generators scale, citing Self-Flow. In the text-to-image system model, REPA is applied only in the 256² stage and turned off at higher resolutions. The explanation of the ceiling is argued from correlation with specialization measures, not proven causally. The paper concedes that the masking tests on text and portrait experts cannot rule out that the drops come from expert output removed in particular blocks. In the ablations, the last design step (latent projection) slightly raises guided FID in pixel space, from 2.72 to 2.80. With MAE-L as the encoder, pixel-space FID stalls beyond 512 experts. Baseline comparisons come from differing training setups.",
+          "why_it_matters": "It gives a concrete, tested account of why visual MoEs plateau and shows that the representation-learning lines (REPA-style alignment and RAE latents) are what enable sparse scaling. It links those lines to the diffusion-backbone and pixel-space lines, and it gives a practical recipe of multi-head latent experts plus MuonH. It also reports strong ImageNet and pixel-space text-to-image numbers at low activated parameter counts."
+        }
+      }
+    },
+    {
+      "step": "judge-correctness",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "explained.before",
+            "problem": "Check 1 (novelty claim). The draft says 'nobody had tied them to MoE scaling' (REPA and semantic latents). The paper's related work says otherwise: 'Among MoEs, MEPA [137] pairs alignment with a visual autoregressive MoE at one expert count, and Tong et al. [106] find in multimodal pre-training that diffusion loss keeps improving with experts on RAE latents but saturates on VAE latents.' ProMoE and SplitMoE also guide routers semantically, though from denoiser or VAE features and at most 100 experts.",
+            "suggestion": "Narrow the claim to the paper's own wording, e.g. 'Almost all of this work targets dense models. MEPA pairs alignment with a visual autoregressive MoE at one expert count, and Tong et al. find diffusion loss keeps improving with experts on RAE latents but saturates on VAE latents. Semantic router guidance (ProMoE, SplitMoE) uses denoiser or VAE features, not a pretrained vision encoder, and studies at most 100 experts.'"
+          },
+          {
+            "field": "explained.evidence (text-to-image compute claim)",
+            "problem": "Check 2c/2d. The 3.4× vs 2.6× figures are averages across S–XL ('Averaged across S–XL'), and they are estimates. The paper says the MoE dense-equivalent values extrapolate the power-law fit beyond the largest dense model, by up to about 3.5× in compute. The draft drops both the averaging and the extrapolation caveat.",
+            "suggestion": "Write: 'Averaged across S–XL, a 512-expert MoE matches the validation loss of a dense model with an estimated 3.4× its compute with REPA (2.6× without). Some of these values extrapolate a fitted power law beyond the largest dense model, by up to about 3.5× in compute.'"
+          },
+          {
+            "field": "explained.evidence (text-to-image QBench/GenEval claims)",
+            "problem": "Check 2d. The draft says Repr-MoE is 'second on QBench at 1024 only to Qwen-Image-2.1', but omits that Qwen-Image-2.1 is run with its official LLM prompt rewriter (marked †). BAGEL's GenEval is also rewriter-based (†). The paper also says QBench 1024 rows are not comparable with 512 rows (Q-Judger sees native resolution), and open-source QBench scores were measured by the authors themselves.",
+            "suggestion": "Add the caveats: 'second on QBench at 1024 only to Qwen-Image-2.1, which uses its official prompt rewriter; QBench scores at 512 and 1024 are not comparable with each other; open-source QBench scores were measured by the authors with the official judge.'"
+          },
+          {
+            "field": "explained.evidence (controlled ablation numbers)",
+            "problem": "Check 2c/2d. The plateau and REPA-gain numbers (+0.8%, 6.6–22.7%, 17% for DINOv2) come from controlled runs with B-scale models (PixelDiT-B/16, SiT-B/2) at 400K steps. The draft does not say so. The paper also reports a run-to-run difference of 1–1.5% for dense-B (Appendix C.3), and the claimed plateau ('less than 1%') sits inside that range. The draft presents these as firm trends.",
+            "suggestion": "Add the scale and noise caveat: 'Controlled runs use B-size models at 400K steps; the paper reports a 1–1.5% run-to-run difference for dense-B, so changes under about 1% are within that range.'"
+          },
+          {
+            "field": "summary",
+            "problem": "Check 2d. The headline 1.32 / 0.98 FIDs are for Repr-MoE on RAEv2 latents after 80 epochs, compared against dense RAEv2 at 1.65 / 1.06 (with guidance using Internal Guidance). The summary states them without the latent space, epoch count, or baseline. That reads as a general SOTA claim.",
+            "suggestion": "Write: 'On RAEv2 latents after 80 epochs, Repr-MoE reaches FID 1.32 without guidance and 0.98 with guidance, against 1.65 and 1.06 for the dense RAEv2 model at the same length.'"
+          },
+          {
+            "field": "limitations (sentence on causal explanation)",
+            "problem": "Check 5. 'The explanation of the ceiling is argued from correlation with specialization measures, not proven causally' is the atlas's own observation, presented as a paper limitation. The paper says 'We argue' and 'We conjecture', and does not state this limitation. It is not labelled as the atlas's observation.",
+            "suggestion": "Either label it clearly as the atlas's observation ('Atlas note: the paper argues the causal link from correlational specialization measures and REPA interventions; it does not state this as a limitation'), or remove it from the paper's limitations."
+          },
+          {
+            "field": "limitations (masking-test sentence)",
+            "problem": "Check 5. 'The paper concedes that the masking tests ... cannot rule out...' is in Appendix D.3, not in the paper's limitations, discussion, or conclusion. The wording is close to the paper's ('For both concepts, we cannot rule out that drops come from expert output removed in particular blocks'), but the source location is the appendix.",
+            "suggestion": "Say where it appears: 'Appendix D.3 notes that for both the text and portrait tests, the drops cannot be ruled out as coming from expert output removed in particular blocks.'"
+          },
+          {
+            "field": "limitations (REPA stage sentence)",
+            "problem": "Check 5. 'REPA is applied only in the 256² stage and turned off at higher resolutions' is a training-recipe detail (Appendix A.1), not a limitation the paper concedes. It is misfiled under limitations.",
+            "suggestion": "Move it to the method/system-model description, or remove it from the limitations list."
+          },
+          {
+            "field": "why_it_matters",
+            "problem": "Check 1/4 (overgeneralized causal claim). 'shows that the representation-learning lines (REPA-style alignment and RAE latents) are what enable sparse scaling' goes beyond the paper. The paper tests REPA and two semantic-latent routes in its own settings and says the ceiling 'stems from' weak representations as an argument. It does not test other representation lines, and its causal account is argued rather than fully proven.",
+            "suggestion": "Write: 'In the paper's settings, adding a strong pretrained representation (REPA alignment or a semantic latent) removes the sparsity plateau; the paper argues that weak representations are its cause.'"
+          },
+          {
+            "field": "method",
+            "problem": "Check 3 (mechanism scope). 'The denoiser is a flow-matching transformer whose FFNs are replaced by a multi-head latent MoE layer' implies every FFN is replaced. The paper says 'In MoE blocks, we replace the dense FFN', and the Figure 4 caption says 'a transformer block with the FFN replaced by MoE', so only some blocks are MoE.",
+            "suggestion": "Write: 'In MoE blocks, the dense FFN is replaced by a multi-head latent MoE layer; the REPA-aligned block is always an MoE block.'"
+          }
+        ],
+        "notes": "Checked the draft's mechanisms (REPA loss placement, two grounding routes, MuonH on matrices and AdamW elsewhere, quantile balancing, shared expert) against the paper, and they are accurate apart from the FFN-scope wording. The core idea (weak representations cause the Sparsity Ceiling; grounding in a pretrained representation breaks it with standard top-K routing) matches the paper. The organization labels match the paper's affiliations. The main numbers (1.32/0.98, 1.65/1.06, 1.44, 4.1×, 46.38→22.14, 36.62→15.39, 0.91/0.93 GenEval, 49.1/56.1 QBench, 1.1B/11.2B, +0.8%, 6.6–22.7%, 17%, 7–12%, 98.6%, 0.53/0.31, 0.58/0.08) match the paper's tables and text. The problems are concentrated in the 'nobody had' novelty claim, dropped caveats (averaging and extrapolation, prompt rewriter, resolution comparability, scale and noise), and limitations that are misfiled or not the paper's own."
+      }
+    },
+    {
+      "step": "judge-clarity",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "idea",
+            "problem": "Check 1 (repeat test): opens with a negation and uses 'routing collapse' and 'semantically weak features' with no gloss. The core bet sits in the third clause and would be hard to repeat after one hearing.",
+            "suggestion": "Denoising or reconstruction alone teaches weak features, so the router has little to split on. Grounding the generator in pretrained semantic features lets experts specialize, and more experts keep paying off under plain top-K routing."
+          },
+          {
+            "field": "summary",
+            "problem": "Check 2: REPA-style alignment, RAE, multi-head latent experts and MuonH appear with no gloss at first use. REPA is only expanded later, in before.",
+            "suggestion": "...by REPA-style alignment (a loss that matches the generator's hidden states to a frozen encoder's features) or by generating in a semantic latent such as RAE (a representation autoencoder). ... Combined with multi-head latent experts (each token's features are split into heads, and each head is routed to its own small experts) and the MuonH optimizer (a Muon-family optimizer), ..."
+          },
+          {
+            "field": "summary",
+            "problem": "Check 3 spirit: the ImageNet FIDs of 1.32 and 0.98 are given with no comparator, so a listener cannot tell whether they are good.",
+            "suggestion": "It reports ImageNet 256 FID of 1.32 without guidance and 0.98 with guidance (lower is better), against 1.65 and 1.06 for the dense RAEv2 baseline."
+          },
+          {
+            "field": "problem",
+            "problem": "Check 4 and 5: the last sentence is study framing in question form ('It asks why, and how to...'), and 'helps at first' is vague. The statement of the gap is buried.",
+            "suggestion": "At a fixed number of activated experts, adding experts to a diffusion MoE helps up to a point and then stops. The paper calls this plateau the Sparsity Ceiling. Its cause is unexplained, and extra experts stop paying off at a fixed top-K."
+          },
+          {
+            "field": "method",
+            "problem": "Check 2: REPA-E, RAE, RAEv2, FLUX.2 VAE, Quantile Balancing, MuonH, PixelDiT-B/16, SiT-B/2, MiniT2I and CC12M appear with no gloss at first use. 'MuonH (hyperball Muon)' names a base optimizer but does not say what MuonH is.",
+            "suggestion": "Add a short gloss at first use, for example: Quantile Balancing (a per-expert bias term that evens out expert load); FLUX.2 VAE (the autoencoder of the FLUX.2 image model); REPA-E (a method that trains the VAE end to end with REPA); RAEv2 (a later version of RAE); PixelDiT-B/16 (a base-size pixel-space diffusion transformer with 16-pixel patches); SiT-B/2 (a base-size diffusion transformer with patch size 2); MiniT2I (a small text-to-image model); CC12M (a web dataset of about 12 million image-text pairs); MuonH (a Muon-family optimizer)."
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 3: the first sentence holds four numbers and two comparisons ('under 1%', '+0.8%', 256 and 1024 experts, pixel and latent).",
+            "suggestion": "Without grounding, going from 256 to 1024 experts changes unguided FID by under 1%. The change is a 0.8% rise in both pixel and latent space."
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 3: 'With REPA across seven encoders it falls 6.6-22.7%, with DINOv2 giving about 17% in both spaces' packs a range, a single encoder and two spaces into one sentence, and never says the fall is relative to the same model without REPA.",
+            "suggestion": "With REPA across seven frozen encoders, unguided FID falls by 6.6% to 22.7% relative to the same model without REPA. DINOv2, the default encoder, gives about 17% in both pixel and latent space."
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 3: 'On four semantic latents it falls 7-12% (Table 1)' has no subject for the measure (it is FID) and points to a table a listener cannot see.",
+            "suggestion": "With REPA on four semantic latents, unguided FID falls by 7% to 12%."
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 2 and 3: 'Expert effective-count utilization is at least 98.6%' uses unexplained jargon and does not say what 98.6% is a share of.",
+            "suggestion": "In almost all layers, at least 98.6% of experts are in active use, where active means receiving a meaningful share of tokens (the paper's effective-count measure)."
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 3: 'Routing similarity within versus across classes is 0.53 vs 0.31 without REPA and 0.58 vs 0.08 with REPA' has four numbers and two comparisons, and routing similarity is not defined.",
+            "suggestion": "Routing similarity, a score for how alike two tokens' expert choices are, is 0.53 for same-class tokens and 0.31 for different-class tokens without REPA. With REPA it is 0.58 within a class and 0.08 across classes."
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 3: 'matches the loss of a dense model with an estimated 3.4x compute with REPA, against 2.6x without' can be read two ways. It is not clear whether 3.4x is compute saved or compute the dense model needs, and two comparisons are packed into one sentence.",
+            "suggestion": "In text-to-image pretraining, a 512-expert MoE reaches the loss of a dense model. With REPA, the estimated compute for the dense model to reach that loss is 3.4 times the MoE's. Without REPA the factor is 2.6. State which direction the factor runs."
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 3: 'matches a dense model's guided FID at about 1.9-2.0x its FLOPs' gives no FID value for the match and does not say whether 1.9-2.0x is the MoE's FLOPs relative to the dense model.",
+            "suggestion": "On ImageNet, Repr-MoE built on SiT with REPA matches the guided FID of the dense SiT model (give the value) using 1.9 to 2.0 times the dense model's FLOPs."
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 3: 'The RAEv2-latent model with 816M activated and 9.18B total parameters reaches FID 1.32 without guidance and 0.98 with guidance at 80 epochs, against 1.65 and 1.06 for dense RAEv2' has seven numbers in one sentence.",
+            "suggestion": "The RAEv2-latent Repr-MoE activates 816M of its 9.18B parameters. After 80 epochs it reaches FID 1.32 without guidance and 0.98 with guidance (lower is better). Dense RAEv2 reaches 1.65 without guidance and 1.06 with guidance."
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 3: 'reaches a guided FID of 1.44 at 320 epochs' has no dataset, no comparator and no direction.",
+            "suggestion": "The pixel-space variant reaches a guided FID of 1.44 on ImageNet after 320 epochs (lower is better). Name the dense baseline it is compared with, or drop the number."
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 3 and 2: 'The recipe ablation (Table 3) lowers unguided FID from 46.38 to 22.14 in pixel space and from 36.62 to 15.39 in latent space' has four numbers and two comparisons, and 'recipe' is undefined.",
+            "suggestion": "The full training recipe lowers unguided FID in pixel space from 46.38 to 22.14. In latent space it lowers FID from 36.62 to 15.39. Say in a few words what the recipe includes."
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 3 and 5: 'GenEval is 0.91 at 512 and 0.93 at 1024, and QBench is 49.1 at 512 and 56.1 at 1024' has four numbers, no unit for resolution (512 px, 1024 px), and GenEval and QBench are unglossed.",
+            "suggestion": "At 512 px, the pixel-space text-to-image model scores 0.91 on GenEval (an object-composition text-to-image benchmark) and 49.1 on QBench (a text-to-image benchmark). At 1024 px it scores 0.93 and 56.1."
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 2 and 4: 'It tops all pixel-space baselines in Table 4 and is second on QBench at 1024 only to Qwen-Image-2.1' cites a table a listener cannot see and leaves Qwen-Image-2.1 unglossed.",
+            "suggestion": "It beats every pixel-space baseline on the benchmarks reported. At 1024 px it is second on QBench, behind Qwen-Image-2.1 (a text-to-image model)."
+          },
+          {
+            "field": "evidence",
+            "problem": "Check 6: the pixel-space model has several names. 'Repr-MoE (PixelDiT)' is used for the Repr-MoE result, but PixelDiT is also the dense baseline in the next sentence, and the text-to-image system is described only as 'a pixel-space text-to-image MoE' or '(1.1B activated of 11.2B)'.",
+            "suggestion": "Name the pixel-space text-to-image system once, for example 'Repr-MoE pixel model (built on PixelDiT-B/16)', and use that name in summary, evidence and limitations. Reserve PixelDiT for the base architecture and the dense baseline only."
+          },
+          {
+            "field": "limitations",
+            "problem": "Check 4: repeats a caveat already in evidence ('Baseline numbers are partly taken from other papers... training setups differ') and again as 'Baseline comparisons come from differing training setups'.",
+            "suggestion": "Keep one statement only. Delete the sentence in limitations, and keep the fuller version in evidence."
+          },
+          {
+            "field": "limitations",
+            "problem": "Check 2 and 5: 'the masking tests on text and portrait experts' and 'the drops' are unclear. A listener cannot tell what was masked or what dropped.",
+            "suggestion": "The paper concedes that its expert-removal tests, which switch off the text or portrait experts, cannot rule out that the quality drops come from losing expert output in particular blocks."
+          },
+          {
+            "field": "limitations",
+            "problem": "Check 4 and 3: 'the last design step (latent projection) slightly raises guided FID in pixel space, from 2.72 to 2.80' is a result, not a concession, and the numbers have no direction or comparator.",
+            "suggestion": "Adding the latent projection, the final design step, slightly worsens guided FID in pixel space, from 2.72 to 2.80 (lower is better). Move the figure to evidence if it is not a stated limit."
+          },
+          {
+            "field": "limitations",
+            "problem": "Check 2: MAE-L and Self-Flow appear with no gloss.",
+            "suggestion": "With MAE-L (a large masked-autoencoder encoder) as the encoder, pixel-space FID stops improving beyond 512 experts. The paper also cites Self-Flow (a method that learns its own representations without a separate frozen encoder) when it says a separate encoder may become a bottleneck."
+          },
+          {
+            "field": "why_it_matters",
+            "problem": "Check 4 and 5: the field restates the summary and idea (the representation lines enable sparse scaling; the recipe is multi-head latent experts plus MuonH; the ImageNet and text-to-image numbers are strong). It states no consequence for the atlas. 'Strong' is hype and 'low activated parameter counts' is vague.",
+            "suggestion": "For this atlas, the entry is the test case for whether sparse scaling needs semantic grounding. A later sparse generator can be checked against its dense pairs, such as the RAEv2 comparison of 1.32 against 1.65 FID without guidance."
+          }
+        ],
+        "notes": "Verdict is fix, not reject. The text is substantively clear, but a listener would lose the thread in several places. The main problems are: the idea does not pass the repeat test cleanly; paper-specific names (REPA-E, RAEv2, Quantile Balancing, MiniT2I, GenEval, QBench, Qwen-Image-2.1, MAE-L, Self-Flow, MuonH) are unglossed at first use; several evidence sentences pack four or more numbers with two comparisons; the pixel-space model has inconsistent names, and PixelDiT is used both as the Repr-MoE label and as a dense baseline; the limitations field repeats a caveat from evidence; and why_it_matters restates summary and idea. The draft also cites tables (Table 1, 3, 4) that a listener cannot see when the text is read aloud, so those references should be dropped or replaced. I did not judge factual accuracy. Some glosses in the suggestions (for example Self-Flow, MiniT2I, RAE expansion) are inferred from the draft's own wording and should be checked against the paper."
+      }
+    },
+    {
+      "step": "judge-placement",
+      "output": {
+        "verdict": "pass",
+        "findings": [],
+        "notes": "Check 1 (uses vs contributes):\n- line-diffusion-backbones: Keep. The paper changes the denoiser's network by replacing DiT FFNs with a multi-head latent MoE layer, and it reports how backbone capacity scales with expert count. That is a backbone contribution, not just use of a transformer. The line's original bet (transformers replace UNets) is taken for granted, so this is a weaker fit than the other lines.\n- line-aligned-vae-latent: Keep. The line's one-liner covers alignment applied to \"the generator's hidden states\", and the paper's REPA route does exactly that on one MoE block. It tests seven encoders and reports that alignment is what lets experts specialize (routing similarity 0.58 vs 0.08 with REPA). That is new evidence on the alignment bet. Note for curators (not a placement change): the paper reports REPA helping PixelDiT in pixel space, which runs against PixelREPA's finding that REPA degrades JiT at 256. A contrast note on the PixelREPA entry would be useful.\n- line-representation-latent: Keep. The paper tests whether generating in a semantic latent (RAE, RAEv2, REPA-E, FLUX.2 VAE) removes the sparsity plateau, with a 7–12% FID drop across four semantic latents. The headline ImageNet numbers (1.32 / 0.98) use a RAEv2 latent, so the line's bet is being tested, not just used.\n- line-pixel-space: Keep, though borderline. The pixel-space arm is a new result: MoE scaling in pixel space (PixelDiT-based, a 1.1B-of-11.2B text-to-image model) and the observation that grounding is needed there too. The paper adds an external frozen encoder in pixel space, so it does not test the no-latent bet head-on. It still contributes to the question of whether pixel-space generators scale sparsely.\n\nCheck 2 (missing line): No atlas line covers sparse mixture-of-experts or conditional computation for generators. The nearest, diffusion-backbones, does not describe the paper's bet. The atlas has no unassigned line that plainly matches the central contribution, so no added line is required for placement. Whether to create a sparse-MoE line is a curator decision for a later pass.\n\nCheck 3 (sections): generation is the primary section. rae stays because the RAEv2 latent carries the headline result and semantic-latent grounding is one of the two claimed routes, so it is not merely a component inside a larger system.\n\nCheck 4 (tier): emerging is right. The evidence is mostly author-reported, baselines are partly taken from other papers under differing training setups, and the gain over dense RAEv2 is modest with guidance (0.98 vs 1.06). It does not reach strong-followup.\n\nCheck 5 (duplicate): None. The paper is not in any assigned line.\n\nCheck 6 (scope): Image generation only. It is in scope and not a narrow application or benchmark tweak.\n\nVerdict: pass, with the per-line tests above recorded."
+      }
+    },
+    {
+      "step": "claude-revise-judges",
+      "output": {
+        "decision": "include",
+        "reason": "In scope: an image-generation paper on sparse mixture-of-experts diffusion backbones, tied to representation alignment and semantic latents (RAE). It has pixel-space text-to-image results, controlled ablations and system-level ImageNet results. I fixed the review points the paper supports: narrowed the novelty claim, restored the dropped caveats (averaging and extrapolation, prompt rewriter, resolution comparability, B-scale and run-to-run noise), moved non-concessions out of limitations, and softened the overstated why_it_matters. I kept the direction of the FLOPs factor as the paper defines it (dense GFLOPs divided by MoE GFLOPs), and used the paper's real model names rather than the reviewer's PixelDiT-B/16 label for the text-to-image system. That system is built on MiniT2I.",
+        "short": "Repr-MoE",
+        "tier": "emerging",
+        "sections": [
+          "generation",
+          "rae"
+        ],
+        "lines": [
+          "line-diffusion-backbones",
+          "line-aligned-vae-latent",
+          "line-representation-latent",
+          "line-pixel-space"
+        ],
+        "orgs": [
+          "NVIDIA",
+          "University of Toronto"
+        ],
+        "summary": "Repr-MoE shows that sparse mixture-of-experts diffusion transformers stop improving as experts are added at a fixed number of activated experts (the paper's \"Sparsity Ceiling\"). Grounding the generator in a frozen vision encoder removes the plateau in the paper's settings. It does this either with REPA-style alignment (a loss that matches one block's hidden states to the frozen encoder's features) or by generating in a semantic latent such as RAE (a representation autoencoder). With multi-head latent experts (each token is split into heads, and each head routes to its own small experts) and the MuonH optimizer (a Muon-family optimizer), it reaches ImageNet 256 FID of 1.32 without guidance and 0.98 with guidance (lower is better) on RAEv2 latents after 80 epochs, against 1.65 and 1.06 for dense RAEv2 at the same length. It also gives a pixel-space text-to-image MoE that activates 1.1B of 11.2B parameters.",
+        "explained": {
+          "before": "Language models scale with sparse MoE, activating 3–10% of parameters per token, while most visual generators stayed dense. Prior image and video MoEs reported diminishing returns from extra experts and smaller compute savings. Representation alignment (REPA) and semantic latents (RAE and others) were known to speed up dense diffusion transformers; almost all of that work targeted dense models. The paper cites MEPA, which pairs alignment with a visual autoregressive MoE at one expert count. It also cites Tong et al., who find diffusion loss keeps improving with experts on RAE latents but saturates on VAE latents. ProMoE and SplitMoE guide the router semantically, but from denoiser or VAE features rather than a pretrained vision encoder, and at most 100 experts.",
+          "problem": "At a fixed number of activated experts, adding experts to a diffusion MoE helps up to a point and then stops. The paper calls this plateau the Sparsity Ceiling, and in its experiments it sets in while the models still activate 13–31% of their parameters. The gap is that the cause was unexplained, so extra experts stopped paying off under a fixed top-K router.",
+          "idea": "Denoising or reconstruction alone teaches weak features, so the router has little to split on. Grounding the generator in pretrained semantic features lets experts specialize, and more experts keep paying off under plain top-K routing. The paper rules out the obvious alternative, routing collapse, because experts stay well utilized.",
+          "method": "The denoiser is a flow-matching transformer. In MoE blocks, the dense FFN is replaced by a multi-head latent MoE layer, and the REPA-aligned block is always an MoE block. A projection maps each token into a latent space and splits it into heads. Each head routes to its top-K of its own narrow experts, and a shared expert is added. Load is balanced by a per-expert bias set by Quantile Balancing (a bias term that evens out expert load) with no auxiliary loss. Grounding comes by one of two routes. Route one adds a cosine REPA loss aligning one MoE block's hidden states to a frozen encoder's patch features (DINOv2 by default). Route two generates in a semantic latent with no alignment loss: the FLUX.2 VAE, REPA-E (a VAE trained with a semantic objective), RAE (frozen-encoder features as latents with a trained decoder), or RAEv2 (an improved RAE baseline). Training uses MuonH (hyperball Muon, which fixes weight and update norms) on attention, FFN and expert matrices, and AdamW on the router and most other parameters. Controlled studies use PixelDiT-B/16 (a base-size pixel-space diffusion transformer with 16-pixel patches), SiT-B/2 (a base-size diffusion transformer with patch size 2) on FLUX.1 VAE latents, and MiniT2I (a minimalist text-to-image baseline) in pixel space on CC12M (the Conceptual 12M image-text dataset). The ImageNet pixel system is built on PixelDiT-XL, with 854M activated and 6.80B total parameters. The text-to-image system is an XL MiniT2I-based MoE with 512 experts. It is pre-trained on an internal dataset at 256², 512² and 1024², and REPA is applied only in the 256² stage.",
+          "evidence": "The controlled runs use B-size models at 400K steps. The paper reports a 1–1.5% run-to-run difference for dense-B, so changes under about 1% sit within that range. Without grounding, going from 256 to 1024 experts changes unguided FID by under 1%. The change is a 0.8% rise in both pixel and latent space. With REPA across seven frozen encoders, unguided FID falls by 6.6% to 22.7% relative to the same model without REPA. DINOv2, the default encoder, gives about 17% in both pixel and latent space. With REPA on four semantic latents, unguided FID falls by 7% to 12%. Under guidance in latent space, FLUX.1 without REPA rises 2.3%, while REPA and semantic latents fall 6.7–9.8%. In almost all layers, the effective number of experts (an entropy-based measure of load balance) is at least 98.6% of N. Routing similarity, a score for how alike two images' expert choices are, is 0.53 within a class and 0.31 across classes without REPA. With REPA it is 0.58 within a class and 0.08 across classes. In text-to-image pretraining, validation loss stops improving beyond about 128 experts without REPA, and keeps improving to 512 experts at scales M to XL with REPA. Averaged across scales S to XL, a 512-expert MoE matches the validation loss of a dense model that needs an estimated 3.4 times the MoE's training compute with REPA, against 2.6 times without. Some of these dense-equivalent values extrapolate a fitted power law beyond the largest dense model, by up to about 3.5 times in compute. On ImageNet, SiT-based Repr-MoE with REPA matches dense guided FID with dense models needing about 1.86–1.99 times its FLOPs. For example, Repr-MoE-L reaches guided FID 1.65 at 179.7 GFLOPs. The RAEv2-latent model activates 816M of 9.18B parameters and reaches FID 1.32 without guidance and 0.98 with guidance after 80 epochs. Dense RAEv2 reaches 1.65 and 1.06. The ImageNet pixel model reaches guided FID 1.44 after 320 epochs, against 1.61 for PixelDiT-XL at 320 epochs and 1.54 at 800. It needs 4.1 times fewer epochs than PixelDiT and RAE to reach their 800-epoch FIDs. The full training recipe (MuonH, then MoE steps, with REPA) lowers unguided FID in pixel space from 46.38 to 22.14 and in latent space from 36.62 to 15.39. In the final design step, the latent projection, guided FID in pixel space rises slightly, from 2.72 to 2.80. For the text-to-image model (1.1B activated of 11.2B), GenEval (an object-focused text-to-image alignment benchmark) is 0.91 at 512 px and 0.93 at 1024 px. QBench (Qwen-Image-Bench, a text-to-image benchmark) is 49.1 at 512 px and 56.1 at 1024 px. Among pixel-space models it scores highest on GenEval, DPG and QBench at both resolutions. At 1024 px only Qwen-Image-2.1 (a latent text-to-image model) exceeds its QBench, at 59.2, and it uses its official prompt rewriter. QBench scores at 512 and 1024 are not comparable with each other, and the authors measured the open-source QBench scores themselves. Other baseline numbers are partly taken from other papers, and training setups differ.",
+          "limitations": "The paper says its largest models activate only about 1.1B parameters. It leaves open whether the Sparsity Ceiling and the benefit of grounding persist at larger scales. It also notes that a separate frozen encoder is not the only way to get representations. It cites Self-Flow, which argues such an encoder can become a bottleneck as generators scale. With MAE-L (a masked-autoencoder encoder) the gain is smallest and pixel-space FID stalls beyond 512 experts. The paper only conjectures that this is because its features are less semantic. Appendix D.3 notes that in the expert-masking tests, which switch off the text or portrait experts, it cannot rule out that the quality drops come from losing expert output in particular blocks. Appendix B.1 notes the router is the one part of the activated parameters that grows with N. In the B-scale ImageNet models it adds up to about 22% at 512 experts and 43% at 1024. The paper says models without REPA carry the same router and still stop improving. Atlas note: the causal account (weak representations cause the ceiling) is argued from specialization measures and REPA interventions. The paper does not list this as a limitation.",
+          "why_it_matters": "In the paper's settings, adding a strong pretrained representation (REPA alignment or a semantic latent) removes the sparsity plateau, and the paper argues weak representations are its cause. For this atlas, the entry is a test case for whether sparse scaling of image generators needs semantic grounding. A later sparse generator can be checked against its dense pairs, such as the RAEv2 comparison of 1.32 against 1.65 FID without guidance. It links the representation-alignment and semantic-latent lines to the diffusion-backbone and pixel-space lines."
+        }
+      }
+    },
+    {
+      "step": "gpt-review-1",
+      "output": {
+        "verdict": "revise",
+        "in_scope": true,
+        "issues": [
+          {
+            "field": "explained.evidence",
+            "problem": "The draft misstates what the 6.6–22.7% figure compares. It is the drop in unguided FID from N=256 to N=1024 within each REPA encoder. It is not a drop relative to the same model without REPA. The REPA-vs-no-REPA gap at a fixed N is much larger, e.g. 31.37 → 18.33 at N=256 in pixel space.",
+            "paper_says": "Appendix C.1 says: \"Without REPA, FID changes by less than 1% from 256 to 1024 experts, and with each of the seven encoders it falls by 6.6–22.7%.\" Table 4 defines Δ as \"relative change from N=256 to 1024.\""
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "The draft says \"With REPA on four semantic latents, unguided FID falls by 7% to 12%.\" The semantic-latent route uses no REPA or alignment loss. The 7–12% is also the change from N=256 to 1024, not a gain from adding REPA.",
+            "paper_says": "Sec. 4.1 says: \"Generating in a semantic latent space removes the plateau as well, without any alignment loss (Table 1)... In all four cases, FID keeps falling as we add experts, by 7–12% from 256 to 1024.\""
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "\"The controlled runs use B-size models at 400K steps\" is only true of the ImageNet expert sweeps and ablations. The text-to-image scaling study covers scales S to XL at 200K steps, and the compute-efficiency study (Fig. 6) covers SiT S to L. The run-to-run figure is also tied to a single comparison. The draft's inference that \"changes under about 1% sit within that range\" is the drafter's own reading, so it should be labelled as an atlas note rather than mixed in with the paper's evidence.",
+            "paper_says": "Sec. 4 setup: MiniT2I is trained \"on CC12M for 200K steps across scales S to XL (0.17B–1.1B activated parameters)\". Appendix C.3: \"Dense-B reaches 23.75 and 2.96 here against 23.52 and 2.92 there, a run-to-run difference of 1–1.5%.\""
+          }
+        ],
+        "notes": "I checked every other figure and found no further errors. Correct as drafted: RAEv2 1.32/0.98 against dense 1.65/1.06; 816M of 9.18B parameters; PixelDiT 1.44/1.58 against 1.61/1.54; 4.1× fewer epochs; routing similarity 0.53/0.31 and 0.58/0.08; N_eff ≥98.6%; dense-equivalent compute 3.4× against 2.6×; extrapolation up to about 3.5×; guided FLOPs factor 1.86–1.99×; Table 3 endpoints; the text-to-image GenEval, QBench and DPG claims; and the router overhead of 22% and 43%. Limitations reflect what the paper concedes, and the atlas-note label is used appropriately.\n\nTier: `emerging` is defensible, but the paper is a well-evidenced advance on established lines (REPA/RAE plus MoE DiTs). It has controlled ablations in both pixel and latent space, seven encoders, four semantic latents, and system-level results in both ImageNet and text-to-image. Consider `strong-followup`.\n\nMinor points:\n- The `reason` field refers to fixing earlier review points, but this is round 1. Clean that up before publishing.\n- \"512 experts\" for the text-to-image model is per head (12 heads, N=512, K=7 plus 1 shared). Saying so would avoid suggesting 512 experts in total.",
+        "model": "claude opus (GPT unavailable: codex exited 1: rs, such as the RAEv2 comparison of 1.32 against 1.65 FID withou)"
+      }
+    },
+    {
+      "step": "claude-revise-1",
+      "output": {
+        "decision": "include",
+        "reason": "In scope: an image-generation paper on sparse mixture-of-experts diffusion backbones, tied to representation alignment and semantic latents (RAE). It has pixel-space text-to-image results, controlled ablations and system-level ImageNet results. Reviewer corrections accepted after checking the paper. (1) The 6.6–22.7% figure is the change in unguided FID from N=256 to 1024 within each REPA encoder (Table 4), not a gain over the no-REPA model. (2) The 7–12% on semantic latents is also the N=256 to 1024 change, and that route uses no alignment loss. (3) The 400K-step B-size setup applies only to the ImageNet sweeps and ablations. The text-to-image scaling study uses scales S to XL at 200K steps, and the compute-efficiency study uses SiT S to L. The run-to-run figure is tied to one Dense-B comparison, and the inference drawn from it is now labelled as an atlas note. (4) The text-to-image model has 512 experts per head, across 12 heads, not 512 in total. I kept the tier at emerging. The paper is weeks old, the evidence comes from one group at up to about 1.1B activated parameters, and the authors themselves say persistence at larger scale is unverified. The direction of the FLOPs factor is kept as the paper defines it (dense GFLOPs divided by MoE GFLOPs).",
+        "short": "Repr-MoE",
+        "tier": "emerging",
+        "sections": [
+          "generation",
+          "rae"
+        ],
+        "lines": [
+          "line-diffusion-backbones",
+          "line-aligned-vae-latent",
+          "line-representation-latent",
+          "line-pixel-space"
+        ],
+        "orgs": [
+          "NVIDIA",
+          "University of Toronto"
+        ],
+        "summary": "Repr-MoE shows that sparse mixture-of-experts diffusion transformers stop improving as experts are added at a fixed number of activated experts (the paper's \"Sparsity Ceiling\"). Grounding the generator in a frozen vision encoder removes the plateau in the paper's settings. It does this either with REPA-style alignment (a loss that matches one block's hidden states to the frozen encoder's features) or by generating in a semantic latent such as RAE (a representation autoencoder). With multi-head latent experts (each token is split into heads, and each head routes to its own small experts) and the MuonH optimizer (a Muon-family optimizer), it reaches ImageNet 256 FID of 1.32 without guidance and 0.98 with guidance (lower is better) on RAEv2 latents after 80 epochs, against 1.65 and 1.06 for dense RAEv2 at the same length. It also gives a pixel-space text-to-image MoE that activates 1.1B of 11.2B parameters.",
+        "explained": {
+          "before": "Language models scale with sparse MoE, activating 3–10% of parameters per token, while most visual generators stayed dense. Prior image and video MoEs reported diminishing returns from extra experts and smaller compute savings. Representation alignment (REPA) and semantic latents (RAE and others) were known to speed up dense diffusion transformers; almost all of that work targeted dense models. The paper cites MEPA, which pairs alignment with a visual autoregressive MoE at one expert count. It also cites Tong et al., who find diffusion loss keeps improving with experts on RAE latents but saturates on VAE latents. ProMoE and SplitMoE guide the router semantically, but from denoiser or VAE features rather than a pretrained vision encoder, and at most 100 experts.",
+          "problem": "At a fixed number of activated experts, adding experts to a diffusion MoE helps up to a point and then stops. The paper calls this plateau the Sparsity Ceiling, and in its experiments it sets in while the models still activate 13–31% of their parameters. Routing collapse does not explain it, so the question is why extra experts stop paying off under a standard top-K router.",
+          "idea": "Denoising or reconstruction alone teaches weak features, so the router has little to split on. Grounding the generator in pretrained semantic features lets experts specialize, and more experts keep paying off under plain top-K routing. The paper rules out the obvious alternative, routing collapse, because experts stay well utilized.",
+          "method": "The denoiser is a flow-matching transformer. In MoE blocks, the dense FFN is replaced by a multi-head latent MoE layer, and the REPA-aligned block is always an MoE block. A projection maps each token into a latent space and splits it into heads. Each head routes to its top-K of its own narrow experts, and a shared expert is added. Load is balanced by a per-expert bias set by Quantile Balancing (a bias term that evens out expert load) with no auxiliary loss. Grounding comes by one of two routes. Route one adds a cosine REPA loss aligning one MoE block's hidden states to a frozen encoder's patch features (DINOv2 by default). Route two generates in a semantic latent with no alignment loss: the FLUX.2 VAE, REPA-E (a VAE trained with a semantic objective), RAE (frozen-encoder features as latents with a trained decoder), or RAEv2 (an improved RAE baseline). Training uses MuonH (hyperball Muon, which fixes weight and update norms) on attention, FFN and expert matrices, and AdamW on the router and most other parameters. Controlled studies use PixelDiT-B/16 (a base-size pixel-space diffusion transformer with 16-pixel patches) and SiT-B/2 (a base-size diffusion transformer with patch size 2) on FLUX.1 VAE latents for ImageNet, and MiniT2I (a minimalist text-to-image baseline) in pixel space on CC12M (the Conceptual 12M image-text dataset). The ImageNet pixel system is built on PixelDiT-XL, with 854M activated and 6.80B total parameters. The text-to-image system is an XL MiniT2I-based MoE with 512 experts per head (12 heads, 7 routed experts plus 1 shared per token), activating 1.1B of 11.2B parameters. It is pre-trained on an internal dataset at 256², 512² and 1024², and REPA is applied only in the 256² stage.",
+          "evidence": "The ImageNet expert sweeps and ablations use B-size models (PixelDiT-B/16 and SiT-B/2) at 400K steps. The text-to-image scaling study uses MiniT2I at scales S to XL for 200K steps on CC12M. The compute-efficiency study uses SiT-based dense and MoE models at sizes S to L (dense up to G) for 400K steps. Without grounding, going from 256 to 1024 experts changes unguided FID by under 1%; it rises 0.8% in both pixel and latent space. At N=256 in pixel space, unguided FID is 31.37 without REPA and 18.33 with DINOv2 REPA. Within each REPA encoder, going from 256 to 1024 experts lowers unguided FID by 6.6% to 22.7% across seven frozen encoders. DINOv2, the default encoder, gives about 17% in both pixel and latent space. On four semantic latents (FLUX.2, REPA-E, RAE, RAEv2), which use no alignment loss, unguided FID falls by 7% to 12% from 256 to 1024 experts. Under guidance in latent space, FLUX.1 without REPA rises 2.3% from 256 to 1024, while DINOv2 REPA and the semantic latents fall 6.7–9.8%. In almost all layers, the effective number of experts (an entropy-based measure of load balance) is at least 98.6% of N. Routing similarity, a score for how alike two images' expert choices are, is 0.53 within a class and 0.31 across classes without REPA. With REPA it is 0.58 within a class and 0.08 across classes. In text-to-image pretraining, validation loss stops improving beyond about 128 experts without REPA, and keeps improving to 512 experts at scales M to XL with REPA. Averaged across scales S to XL, a 512-expert MoE matches the validation loss of a dense model that needs an estimated 3.4 times the MoE's training compute with REPA, against 2.6 times without. Some of these dense-equivalent values extrapolate a fitted power law beyond the largest dense model, by up to about 3.5 times in compute. On ImageNet, SiT-based Repr-MoE with REPA matches dense guided FID with dense models needing about 1.86–1.99 times its FLOPs. For example, Repr-MoE-L reaches guided FID 1.65 at 179.7 GFLOPs. The paper reports that Dense-B reaches 23.75 and 2.96 in the compute-efficiency run against 23.52 and 2.92 in the ablation run, a run-to-run difference of 1–1.5%. Atlas note: differences of about 1% in these B-scale comparisons should be read with that noise in mind. The RAEv2-latent model activates 816M of 9.18B parameters and reaches FID 1.32 without guidance and 0.98 with guidance after 80 epochs. Dense RAEv2 reaches 1.65 and 1.06. The ImageNet pixel model reaches guided FID 1.44 after 320 epochs, against 1.61 for PixelDiT-XL at 320 epochs and 1.54 at 800. It needs 4.1 times fewer epochs than PixelDiT and RAE to reach their 800-epoch FIDs. The full training recipe (MuonH, then MoE steps, with REPA) lowers unguided FID in pixel space from 46.38 to 22.14 and in latent space from 36.62 to 15.39. In the final design step, the latent projection, guided FID in pixel space rises slightly, from 2.72 to 2.80. For the text-to-image model (1.1B activated of 11.2B), GenEval (an object-focused text-to-image alignment benchmark) is 0.91 at 512 px and 0.93 at 1024 px. QBench (Qwen-Image-Bench, a text-to-image benchmark) is 49.1 at 512 px and 56.1 at 1024 px. Among pixel-space models it scores highest on GenEval, DPG and QBench at both resolutions. At 1024 px only Qwen-Image-2.1 (a latent text-to-image model) exceeds its QBench, at 59.2, and it uses its official prompt rewriter. QBench scores at 512 and 1024 are not comparable with each other, and the authors measured the open-source QBench scores themselves. Other baseline numbers are partly taken from other papers, and training setups differ.",
+          "limitations": "The paper says its largest models activate only about 1.1B parameters. It leaves open whether the Sparsity Ceiling and the benefit of grounding persist at larger scales. It also notes that a separate frozen encoder is not the only way to get representations. It cites Self-Flow, which argues such an encoder can become a bottleneck as generators scale. With MAE-L (a masked-autoencoder encoder) the gain is smallest and pixel-space FID stalls beyond 512 experts. The paper only conjectures that this is because its features are less semantic. Appendix D.3 notes that in the expert-masking tests, which switch off the text or portrait experts, it cannot rule out that the quality drops come from losing expert output in particular blocks. Appendix B.1 notes the router is the one part of the activated parameters that grows with N. In the B-scale ImageNet models it adds up to about 22% at 512 experts and 43% at 1024. The paper says models without REPA carry the same router and still stop improving. Atlas note: the causal account (weak representations cause the ceiling) is argued from specialization measures and REPA interventions. The paper does not list this as a limitation.",
+          "why_it_matters": "In the paper's settings, adding a strong pretrained representation (REPA alignment or a semantic latent) removes the sparsity plateau, and the paper argues weak representations are its cause. For this atlas, the entry is a test case for whether sparse scaling of image generators needs semantic grounding. A later sparse generator can be checked against its dense pairs, such as the RAEv2 comparison of 1.32 against 1.65 FID without guidance. It links the representation-alignment and semantic-latent lines to the diffusion-backbone and pixel-space lines."
+        }
+      }
+    },
+    {
+      "step": "gpt-review-2",
+      "output": {
+        "verdict": "approve",
+        "in_scope": true,
+        "issues": [],
+        "notes": "I checked all four round-1 fixes against the paper, and each one holds. (1) The 6.6–22.7% figure is now correctly described as the change from N=256 to 1024 within each encoder (App. Table 4). (2) The 7–12% figure is described the same way, for semantic latents with no alignment loss (Table 1: −10.7, −11.8, −8.1, −7.3%). (3) The settings are now separated correctly: B-size models at 400K steps for the ImageNet sweeps and ablations, MiniT2I S–XL at 200K steps on CC12M, and SiT S–L (dense up to G) for compute efficiency. (4) The text-to-image model is described as 12 heads × 512 experts per head with K=7 and S=1, which matches App. Table 1.\n\nI also re-checked the other numbers, and all of them match the paper: 1.32/0.98 against 1.65/1.06; 816M/9.18B; 854M/6.80B; 1.44, 1.61 and 1.54; 4.1×; 31.37 against 18.33; 0.53/0.31 against 0.58/0.08; ≥98.6%; 3.4× against 2.6×; up to about 3.5× extrapolation; 1.86–1.99× guided with 1.65 at 179.7 GFLOPs; 23.75/2.96 against 23.52/2.92; 46.38→22.14 and 36.62→15.39; 2.72→2.80; GenEval 0.91/0.93; QBench 49.1/56.1; Qwen-Image-2.1 at 59.2 with its prompt rewriter; router overhead of about 22% and 43%. The pixel-space rankings at both resolutions also check out, including DPG 87.87 against 87.60 for Z-Image-Pixel. The limitations section covers what the paper concedes: scale up to about 1.1B activated parameters, the Self-Flow encoder-bottleneck point, MAE-L, the D.3 masking caveat, and router growth. The draft labels its own inferences as atlas notes, and it reasonably leaves out the paper's 'state-of-the-art' wording.\n\nOne small wording point you can take or leave. The summary says grounding is 'in a frozen vision encoder', but the semantic-latent route includes the FLUX.2 VAE and REPA-E, which are VAEs trained with a semantic objective rather than frozen-encoder features. The paper's own wording is 'pretrained vision encoder' / 'pretrained visual knowledge', so 'pretrained' would be more exact than 'frozen'. The emerging tier and the in-scope decision are both appropriate.",
+        "model": "claude opus (GPT unavailable: codex exited 1: rs, such as the RAEv2 comparison of 1.32 against 1.65 FID withou)"
+      }
+    },
+    {
+      "step": "claude-final",
+      "output": {
+        "decision": "approve",
+        "reason": "Every claim checks out against the paper.\n\n- **ImageNet results:** 1.32/0.98 against 1.65/1.06 dense RAEv2, at 816M/9.18B parameters, after 80 epochs. The pixel model is 854M/6.80B and reaches 1.44, against 1.61 at 320 epochs and 1.54 at 800. The 4.1x epoch claim also holds.\n- **Expert-count sweeps:** under 1% change without grounding (+0.8% in both spaces). With REPA, 6.6–22.7% across seven encoders, about 17% for DINOv2. 7–12% on the four semantic latents. Under guidance, +2.3% against 6.7–9.8%.\n- **Specialization:** 31.37 against 18.33; routing similarity 0.53/0.31 against 0.58/0.08; effective experts at least 98.6% of N.\n- **Text-to-image scaling and compute:** 3.4x against 2.6x, with up to about 3.5x extrapolation. Dense FLOPs 1.86–1.99x guided, with Repr-MoE-L at 1.65 and 179.7 GFLOPs. Dense-B run-to-run noise of 1–1.5%.\n- **Ablations:** 46.38→22.14 and 36.62→15.39; 2.72→2.80.\n- **Text-to-image benchmarks:** GenEval 0.91/0.93 and QBench 49.1/56.1. At both resolutions it ranks first among pixel-space models on GenEval, DPG and QBench (87.87 against 87.60 for Z-Image-Pixel on DPG). Qwen-Image-2.1 is correctly noted at 59.2 with its prompt rewriter.\n- **Limitations:** these match what the paper concedes: about 1.1B activated parameters at most, the Self-Flow encoder-bottleneck point, the MAE-L conjecture, the D.3 masking caveat, and router growth of about 22% and 43%.\n- **Atlas notes:** clearly labelled as the atlas's own inferences.\n\nThe reviewer suggested \"pretrained\" instead of \"frozen\" in the summary. This is not an error: the Figure 4 caption says \"we ground the model in a frozen pretrained encoder\".\n\nThe emerging tier is valid: the paper is dated Nov 2026, so it is under 12 months old. The orgs (NVIDIA, University of Toronto) match the author block. The four lines (diffusion backbones, aligned VAE latent, representation latent, pixel space) reflect the paper's core bets."
+      }
+    }
+  ],
+  "source": "https://arxiv.org/html/2611.41781",
+  "depth": "full-text",
+  "truncated": false,
+  "reviewer": "Claude opus checked (GPT unavailable)",
+  "paper_id": "repr-moe-2026",
+  "outcome": "published",
+  "reason": "approved by Claude opus (GPT unavailable), then by Claude at final approval"
+}

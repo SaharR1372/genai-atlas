@@ -1,0 +1,263 @@
+{
+  "candidate": "prism-bidirectional-selfteaching-for-261106343",
+  "arxiv": "2611.06343",
+  "title": "Prism: Bidirectional Self-Teaching for Unified Multimodal Models",
+  "started": "2026-12-30T17:00:17.429397+00:00",
+  "claude_model": "sonnet",
+  "judge_model": "haiku",
+  "final_model": "opus",
+  "rounds": [
+    {
+      "step": "claude-draft",
+      "output": {
+        "decision": "include",
+        "reason": "In scope as post-training for unified understanding and generation models. It offers a transferable idea, choosing the teaching direction between text and images for each sample, and tests it on two base models with ablations and routing controls. The gains are modest and some side benchmarks get worse, so it is marked as emerging.",
+        "short": "Prism",
+        "tier": "emerging",
+        "sections": [
+          "unified"
+        ],
+        "lines": [
+          "line-unified-models"
+        ],
+        "orgs": [
+          "Xi’an Jiaotong University",
+          "Qwen DianJin Team, Alibaba Cloud Computing"
+        ],
+        "summary": "Prism further trains unified multimodal models, which both understand and generate images, on their own mixed text and image outputs. A frozen copy judges the text and images separately, and the reliable side helps correct the other. On the SenseNova-U1 model, the GenEval image generation score rises from 85.8 to 89.2, and the MME understanding total from 2282.6 to 2311.6.",
+        "explained": {
+          "before": "Unified multimodal models handle both image understanding and image generation in one model. Methods that train them further often use understanding as a fixed teacher for generation. Others depend on correct example answers, reward models or external checkers. UniRL improves both tasks with self-generated images, but needs prepared question and answer pairs and follows a fixed direction.",
+          "problem": "The two abilities are uneven. A model may judge correctly whether an image matches a text, yet fail to draw an image that follows that text. In answers that alternate text and images, such as tutorials or stories, either side can be the wrong one. A fixed teaching direction cannot handle both cases.",
+          "idea": "Let each sample decide which side teaches. The model writes a multi-step answer with text and images, and the text chain and the image chain are judged separately. A good side is used to rewrite a bad side, and if both are bad, the model is pushed away from that text.",
+          "method": "A frozen copy of the base model judges each chain, rewrites the faulty one and checks the rewrite. Only the model that produces the answers is trained. If both chains pass, it learns to recover the text from the images. If one chain fails, it trains on the whole corrected answer, using a text loss and a flow matching loss for images. A rewrite gets at most four attempts before it is discarded. If both chains fail, an unlikelihood loss lowers the chance of repeating the text, with no penalty on the images. Training uses about 2.4K task prompts written by GPT-5.5, for one epoch, on 16 A800 GPUs for about 24 hours. The base models are SenseNova-U1 and BAGEL.",
+          "evidence": "On SenseNova-U1, GenEval (object-level prompt following) rises from 85.8 to 89.2 and DPG (dense prompts) from 86.1 to 87.3. The MME understanding total rises from 2282.6 to 2311.6, and MMVP from 58.0 to 62.0. On BAGEL, GenEval rises from 76.5 to 78.3, DPG from 84.0 to 85.0 and MMBench from 84.6 to 88.4. On OpenING, which compares mixed text and image answers with an automatic judge, both models win more often. BAGEL's rate of answers with no image drops from 30.7% to 14.8%. Against SRUM and UniCorn on BAGEL, Prism is the only one of the three that raises both MME and MMBench. UniCorn scores higher on GenEval (80.3) and DPG (86.2), and SRUM is slightly higher on DPG (85.2). On SenseNova-U1, Prism beats random routing of samples on all seven metrics. Updating the judge together with the model caused a collapse: 70.59% of outputs ended with no image, against 0.00% with a frozen judge. Our reading: plain training on the model's own outputs already reaches 87.7 on GenEval, so only part of the generation gain comes from the new routing and rewriting.",
+          "limitations": "The authors name these limits: the method targets tasks with interleaved text and images, it needs prompt seeds supplied from outside, and when both chains fail it penalizes the whole text chain. The judge also makes mistakes. It agreed with human labels on 79.8% of 400 chain judgments. Other tests are mixed. Image editing scores fall slightly on SenseNova-U1. On BAGEL, instruction following on TIIF-Bench falls from 0.699 to 0.664 for short prompts and to 0.681 for long ones, and the OneIG text rendering score falls from 0.366 to 0.339.",
+          "why_it_matters": "It suggests that a unified model can supply some of its own training signal, in both directions, without labeled answers. The idea of judging each modality separately and correcting the weaker one could apply to other unified models. The collapse seen with a jointly updated judge is a useful warning for anyone building self-training loops."
+        }
+      }
+    },
+    {
+      "step": "judge-correctness",
+      "output": {
+        "verdict": "pass",
+        "findings": [],
+        "notes": "I checked the draft against the paper on all six checks.\n\nCheck 1 (novelty): The draft makes no \"first\", \"only\", or \"novel\" claim about Prism. Its one comparative \"only\" (\"Prism is the only one of the three that raises both MME and MMBench\") is supported by Table 4.\n\nCheck 2 (numbers): I checked every number against its table. All match:\n- SenseNova-U1 GenEval 85.8→89.2, DPG 86.1→87.3, MME 2282.6→2311.6, MMVP 58.0→62.0.\n- BAGEL GenEval 76.5→78.3, DPG 84.0→85.0, MMBench 84.6→88.4.\n- OpenING zero-image rate 30.7%→14.8%.\n- SRUM/UniCorn values from Table 4.\n- Random-routing comparison on all seven metrics (Table 6).\n- Self-training GenEval 87.7 (Table 6).\n- Judge agreement 79.8% over 400 judgments (Table 14).\n- Frozen versus joint-judge zero-image rates, 0.00% and 70.59% (Table 17).\n- TIIF-Bench and OneIG values (Tables 9 and 10).\nThe \"Our reading\" label on the self-training remark is present and the reasoning is consistent with Table 6. The 2.4K GPT-5.5 prompt seeds, the one epoch, the 16 A800 GPUs, the 24 hours, and the four-attempt rewrite limit all match the paper.\n\nCheck 3 (mechanisms): The frozen judge and rewriter, the text-only unlikelihood loss on the failure case, the flow-matching image loss, and the text-reconstruction objective in the both-pass case are all described correctly.\n\nCheck 4 (idea): The idea field states the central bet correctly: per-sample choice of teaching direction from reliability of self-generated text and image chains.\n\nCheck 5 (limitations): The three limitations match the conclusion. The judge-error point matches Appendix C.4. The TIIF, editing, and OneIG declines are in Appendix B, which discusses them.\n\nCheck 6 (unsupported facts): Affiliations match the author block.\n\nNon-blocking observations (not findings):\n- The why_it_matters line that the judge-then-correct idea \"could apply to other unified models\" is the draft's own extrapolation. The paper only tests two backbones. It is hedged with \"could\", so I did not treat it as an error.\n- The evidence section omits that self-training alone lowers MME (2282.6→2276.3) and MMBench (86.1→85.5) in Table 6. This is an omission, not an error, and the draft does not claim otherwise."
+      }
+    },
+    {
+      "step": "judge-clarity",
+      "output": {
+        "verdict": "fix",
+        "findings": [
+          {
+            "field": "idea",
+            "problem": "Check 1 fails. The first sentence ('Let each sample decide which side teaches') does not name the sides until the next sentence. 'Chain' is never defined. The idea bundles four components (per-sample routing, separate judging, rewriting, and an unlikelihood push-back), and 'pushed away from that text' is vague.",
+            "suggestion": "Replace with: 'Judge the text and the images of each mixed answer separately, and let the part that passes correct the part that fails. If both parts fail, train the model to make that text less likely.' Also define 'chain' once in method, or use 'text part' and 'image part' throughout."
+          },
+          {
+            "field": "summary",
+            "problem": "Check 2: SenseNova-U1 and GenEval are used without a gloss at first use. GenEval is only glossed later, in evidence.",
+            "suggestion": "'On the SenseNova-U1 model (a unified multimodal model), the GenEval (an object-level text-to-image benchmark) image generation score rises from 85.8 to 89.2, and the MME understanding total from 2282.6 to 2311.6.'"
+          },
+          {
+            "field": "explained.before",
+            "problem": "Check 2: UniRL is named but not explained as a method. The sentence describes what it does but does not say what kind of method it is.",
+            "suggestion": "'UniRL (a reinforcement learning method that trains a unified model on its own generated images) improves both tasks, but needs prepared question and answer pairs and follows a fixed direction.'"
+          },
+          {
+            "field": "explained.method",
+            "problem": "Check 2: BAGEL, GPT-5.5 and 'unlikelihood loss' are used without a gloss. BAGEL's first use is in this field.",
+            "suggestion": "'The base models are SenseNova-U1 and BAGEL (a unified multimodal model),' 'prompts written by GPT-5.5 (OpenAI's model),' and 'an unlikelihood loss (a training loss that lowers the probability of the sampled text)'."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Check 2: MME, MMVP, MMBench, SRUM and UniCorn are used without a gloss. One finding for the field.",
+            "suggestion": "Gloss at first use: 'MME (a multimodal understanding benchmark)', 'MMVP (a visual-perception benchmark)', 'MMBench (a multimodal understanding benchmark)', 'SRUM and UniCorn (the two competing methods Prism is compared with on BAGEL)'."
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "Check 2: TIIF-Bench and OneIG are used without a gloss. 'Prompt seeds' is jargon with no explanation.",
+            "suggestion": "'TIIF-Bench (an instruction-following benchmark for text-to-image models)', 'OneIG (a text-to-image benchmark with a text-rendering score)', and 'starting prompts supplied from outside' in place of 'prompt seeds supplied from outside'."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Check 3: the sentence 'On SenseNova-U1, GenEval ... rises from 85.8 to 89.2 and DPG ... from 86.1 to 87.3' holds two comparisons. Neither score has a stated scale.",
+            "suggestion": "Split into two sentences and give each scale: 'On SenseNova-U1, GenEval (an object-level text-to-image benchmark) rises from 85.8 to 89.2, a gain of 3.4 points on its scale. DPG (a benchmark of dense prompts) rises from 86.1 to 87.3, a gain of 1.2 points.' State the scale in place of 'points' if it is not points."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Check 3: 'The MME understanding total rises from 2282.6 to 2311.6, and MMVP from 58.0 to 62.0' holds two comparisons. MMVP has no unit.",
+            "suggestion": "'On SenseNova-U1, the MME understanding total rises from 2282.6 to 2311.6. MMVP rises from 58.0 to 62.0 (give its unit, such as percent correct).' Put each in its own sentence."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Check 3: 'On BAGEL, GenEval rises from 76.5 to 78.3, DPG from 84.0 to 85.0 and MMBench from 84.6 to 88.4' holds three comparisons in one sentence.",
+            "suggestion": "'On BAGEL, GenEval rises from 76.5 to 78.3. DPG rises from 84.0 to 85.0. MMBench rises from 84.6 to 88.4.'"
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Check 3: 'UniCorn scores higher on GenEval (80.3) and DPG (86.2), and SRUM is slightly higher on DPG (85.2)' gives bare numbers with no Prism comparator in the same sentence. 'Slightly' is vague.",
+            "suggestion": "'On BAGEL, UniCorn scores 80.3 on GenEval against Prism's 78.3, and 86.2 on DPG against Prism's 85.0. SRUM scores 85.2 on DPG, 0.2 above Prism's 85.0.'"
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Check 3: the bare number 87.7 has no comparator. The reader cannot tell where it sits between the 85.8 base score and Prism's 89.2.",
+            "suggestion": "'Plain training on the model's own outputs, without routing or rewriting, reaches 87.7 on GenEval, against 85.8 for the unmodified SenseNova-U1 and 89.2 for Prism.'"
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "Check 5: 'both models win more often' has no win rate. 'Random routing of samples' is not explained. 'Slightly' stands in for a number.",
+            "suggestion": "Give each model's win rate as a percentage of comparisons, e.g. 'Prism wins X% of OpenING comparisons against its base model.' Define routing once: 'random routing (assigning each sample to a teaching side at random).'"
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "Check 5: 'Image editing scores fall slightly on SenseNova-U1' gives no numbers. The opener 'The authors name these limits' is filler.",
+            "suggestion": "'Image editing scores drop on SenseNova-U1, from X to Y.' Open with 'Three limits are conceded:' instead of 'The authors name these limits:'."
+          },
+          {
+            "field": "problem",
+            "problem": "Check 5: 'The two abilities are uneven' is vague. The next sentence states the actual gap.",
+            "suggestion": "'The two abilities often disagree. A model may judge that an image matches a text, yet fail to draw an image that follows it.'"
+          },
+          {
+            "field": "why_it_matters",
+            "problem": "Check 4: the field restates the idea ('judging each modality separately and correcting the weaker one') and the summary ('supply some of its own training signal'). The collapse warning repeats the 70.59% result already given in evidence.",
+            "suggestion": "State the consequence instead: 'Unified models can be repaired on their weaker ability without new labels, so the method bears on any self-training loop over a unified model. Anyone building such a loop should keep the judge frozen, since a jointly updated judge let the model stop producing images.'"
+          }
+        ],
+        "notes": "Check 6 passes: the method is called Prism throughout, and no variants are named. The draft is otherwise plain prose, with no bullets, markdown or hype. Check 4 passes for before, problem and limitations, apart from the repeated caveat noted under 'why_it_matters'. The main problems are the idea's failure of the repeat test, undefined terms and unglossed benchmark names, and evidence sentences that pack several numbers and comparisons together. The verdict is fix because these problems would make the entry hard to follow when read aloud, but the content itself is coherent."
+      }
+    },
+    {
+      "step": "judge-placement",
+      "output": {
+        "verdict": "pass",
+        "findings": [],
+        "notes": "Check 1 (uses vs. contributes), line-unified-models: Passes, though not by a wide margin. Prism does not change how much the two tasks share inside a model, which is the line's stated design axis. Its contribution is a post-training method that asks whether understanding and generation in one model can supervise each other. That is the line's core question (one system for both), and the paper tests it on two unified models (SenseNova-U1 and BAGEL) with evidence on both sides. Keep.\n\nCheck 1, line-rl-alignment (not assigned, considered): Not assigned, and I would not add it. The line's bet is fine-tuning against reward models or preference data. Prism uses no reward model. It uses a frozen VLM judge for reliability states, rewriting, a flow-matching loss, and an unlikelihood term. The abstract stresses that no external verifier is used. It is closer to self-training than to RL alignment, though a reviewer could reasonably argue for a secondary tag.\n\nCheck 1, other lines: No other line in the atlas covers post-training of existing unified models. line-self-distillation is about self-supervised visual representations, not generative self-training, so it does not fit.\n\nCheck 2 (missing line): No clearly better-matching line exists. The closest gap is a post-training or self-training line for unified models, which the atlas does not have. The draft's choice is the least-bad fit.\n\nCheck 3 (sections): \"unified\" is the correct and only section. The main contribution is a training method for unified models, not a generator, representation or editing result.\n\nCheck 4 (tier): \"emerging\" is correct. Results are author-reported on two base models, with consistent gains on understanding and generation. The paper's own analysis weakens the generation claim: plain self-training already reaches 87.7 on GenEval, so only part of the gain comes from the new routing and rewriting. The judge agreed with humans on only 79.8% of chain judgments. Image editing and some TIIF and OneIG scores drop. The paper is not yet well-evidenced enough for strong-followup.\n\nCheck 5 (duplicate): No duplicate found in line-unified-models.\n\nCheck 6 (scope): In scope. It is image generation and understanding, not video, 3D, audio or agents, and it is not a narrow application or a small benchmark tweak.\n\nDraft accuracy: The headline numbers (GenEval 85.8 to 89.2, DPG 86.1 to 87.3, MME 2282.6 to 2311.6, MMVP 58.0 to 62.0) match the abstract. The BAGEL figures in the evidence field agree with the abstract's claim of consistent gains. The author and org lines and the 2.4K prompts and GPU details cannot be checked against the abstract, so I have not judged them."
+      }
+    },
+    {
+      "step": "claude-revise-judges",
+      "output": {
+        "decision": "include",
+        "reason": "In scope as post-training for unified understanding and generation models. It offers a transferable idea, choosing the teaching direction between text and images for each sample, and tests it on two base models with ablations and routing controls. The gains are modest and some side benchmarks get worse, so it stays emerging.\n\nMost review points were correct and are fixed: the idea now names both sides, \"chain\" is replaced by \"part\", terms are glossed, packed sentences are split, win rates and editing numbers are added, and why_it_matters no longer repeats the idea. I departed from the suggested wording in these places:\n(1) GPT-5.5 is not described as OpenAI's model, because the paper does not say so.\n(2) No units such as percent are assigned to GenEval, DPG or MMVP, because the paper only calls differences \"points\". The MME maximum of 2800 is given because Appendix A supports it.\n(3) UniRL is described as using both supervised and reinforcement learning, not reinforcement learning alone.\n(4) \"Often disagree\" is not used, because the paper gives no frequency.\n(5) why_it_matters does not claim that models are \"repaired\" without new labels, which would overstate the results.",
+        "short": "Prism",
+        "tier": "emerging",
+        "sections": [
+          "unified"
+        ],
+        "lines": [
+          "line-unified-models"
+        ],
+        "orgs": [
+          "Xi’an Jiaotong University",
+          "Qwen DianJin Team, Alibaba Cloud Computing"
+        ],
+        "summary": "Prism further trains unified multimodal models, which both understand and generate images, on their own mixed text and image outputs. A frozen copy judges the text and the images separately, and the reliable part helps correct the other. On the unified model SenseNova-U1, the GenEval score (whether images follow prompts about objects) rises from 85.8 to 89.2. The MME image understanding score rises from 2282.6 to 2311.6.",
+        "explained": {
+          "before": "Unified multimodal models handle both image understanding and image generation in one model. Methods that train them further often use understanding as a fixed teacher for generation. Others depend on correct example answers, reward models that score outputs, or external checkers. UniRL, an earlier method that uses supervised and reinforcement learning, improves both tasks with self-generated images. It still needs prepared question and answer pairs and follows a fixed direction.",
+          "problem": "The two abilities do not always match. A model may judge correctly whether an image matches a text, yet fail to draw an image that follows that text. In answers that alternate text and images, such as tutorials or stories, either side can be the wrong one. A fixed teaching direction cannot handle both cases.",
+          "idea": "Judge the text and the images of each mixed answer separately, and let the part that passes correct the part that fails. If both parts fail, train the model to make that text less likely. If both pass, train it to recover the text from the images.",
+          "method": "A frozen copy of the base model judges each part, rewrites a faulty one and checks the rewrite. Only the model that produces the answers is trained. When one part fails, it trains on the whole corrected answer, using a text loss and an image generation loss called flow matching. A rewrite gets at most four attempts before it is discarded. When both parts fail, an unlikelihood loss lowers the probability of the original text. The images get no penalty. Training uses about 2.4K task prompts written by GPT-5.5, for one epoch, on 16 A800 GPUs for about 24 hours. The base models are two unified models, SenseNova-U1 and BAGEL. GenEval and DPG test image generation, with DPG using long, dense prompts. MME, MMBench and MMVP test image understanding. OpenING tests answers that mix text and images.",
+          "evidence": "On SenseNova-U1, GenEval rises from 85.8 to 89.2. DPG rises from 86.1 to 87.3. The MME total, out of 2800, rises from 2282.6 to 2311.6. MMVP rises from 58.0 to 62.0. On BAGEL, GenEval rises from 76.5 to 78.3. DPG rises from 84.0 to 85.0. MMBench rises from 84.6 to 88.4. On OpenING, an automatic judge compares answers in pairs. With ties counted as half a win, SenseNova-U1's win rate rises from 69.66% to 73.22%. BAGEL's rises from 31.47% to 35.05%. BAGEL's share of answers with no image drops from 30.7% to 14.8%. Against the earlier methods SRUM and UniCorn on BAGEL, only Prism raises both MME and MMBench. However, UniCorn reaches 80.3 on GenEval against Prism's 78.3. On DPG, UniCorn scores 86.2 and SRUM 85.2, against 85.0 for Prism. On SenseNova-U1, Prism beats a control that shuffles training actions among samples, on all seven metrics. When the judge was updated along with the model, 70.59% of outputs ended with no image. With a frozen judge the figure was 0.00%. Plain training on the model's own outputs reaches 87.7 on GenEval, but MME falls to 2276.3. Our reading: part of the GenEval gain needs no judging or rewriting.",
+          "limitations": "The authors concede three limits. The method targets tasks that mix text and images. It needs starting task prompts supplied from outside. When both parts fail, it penalizes the whole text part, not just the wrong spans. The judge also makes mistakes. It agreed with human labels on 79.8% of 400 judgments. Some other tests get worse. All three image editing scores fall on SenseNova-U1. For example, ImgEdit, scored from 1 to 5, drops from 3.58 to 3.47. On BAGEL, the TIIF-Bench instruction following score for short prompts falls from 0.699 to 0.664. For long prompts it falls from 0.699 to 0.681. Also on BAGEL, the text rendering score in OneIG, an image generation test, falls from 0.366 to 0.339.",
+          "why_it_matters": "Writing correct example answers for further training is costly. This work suggests that task prompts alone can be enough for modest gains in both understanding and generation. Teams building self-training loops should also consider keeping their judge frozen, because that choice mattered a lot here."
+        }
+      }
+    },
+    {
+      "step": "gpt-review-1",
+      "output": {
+        "verdict": "revise",
+        "in_scope": true,
+        "issues": [
+          {
+            "field": "reason",
+            "problem": "The rationale says the paper gives no frequency for cases where only one part is reliable.",
+            "paper_says": "Appendix C reports that exactly one chain was judged reliable in 794 of the 2,395 first SenseNova-U1 rollouts (33.2%). The text was judged reliable and the images flawed in 23.8%, and the reverse occurred in 9.3%."
+          },
+          {
+            "field": "explained.before",
+            "problem": "A fixed direction mischaracterizes UniRL's training procedure.",
+            "paper_says": "UniRL requires pre-constructed question–answer pairs and uses a fixed round-trip procedure with supervised fine-tuning and GRPO."
+          },
+          {
+            "field": "explained.method",
+            "problem": "The description of DPG-Bench adds an unsupported claim about prompt length.",
+            "paper_says": "Appendix A.3 describes DPG-Bench as containing 1,065 dense prompts."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "The OpenING win rates need the compact-arena qualifier because the same tie rule is also used in the full arena, which reports different rates.",
+            "paper_says": "Table 3 reports 69.66% to 73.22% for SenseNova-U1 and 31.47% to 35.05% for BAGEL in the eight-entry compact arena with half credit for ties. Appendix A.2 says win rates from the compact and full arenas are arena-relative and cannot be compared directly."
+          },
+          {
+            "field": "explained.evidence",
+            "problem": "The judge-freezing comparison should identify these figures as the final zero-image rates during online training. The phrase 'ended with no image' can also suggest that only the end of each output was checked.",
+            "paper_says": "Appendix D defines the zero-image rate as the share of interleaved trajectories containing no image anywhere. Table 17 reports final rates of 70.59% for the jointly updated judge and 0.00% for the frozen judge."
+          },
+          {
+            "field": "explained.limitations",
+            "problem": "The agreement figure needs to identify the judge and the unit of analysis.",
+            "paper_says": "Table 14 reports 79.8% pooled agreement for the frozen SenseNova-U1 judge on 400 chain-level judgments drawn from 200 sampled training rollouts."
+          }
+        ],
+        "notes": "The paper is in scope as post-training for unified image understanding and generation. The emerging tier fits the November 2026 date and the evidence from two backbones. The plain self-training result shows that GenEval can improve without judging or rewriting. It does not isolate an additive share of Prism's gain.",
+        "model": "codex default"
+      }
+    },
+    {
+      "step": "claude-revise-1",
+      "output": {
+        "decision": "include",
+        "reason": "In scope as post-training for unified understanding and generation models. It offers a transferable idea, choosing the teaching direction between text and images for each sample, and tests it on two base models with ablations and routing controls. The gains are modest and some side benchmarks get worse, so it stays emerging.\n\nAll six review points are supported by the paper and are fixed.\n(1) My earlier statement that the paper gives no frequency for one-sided reliability was wrong. Appendix C gives it, and the problem field now reports it.\n(2) UniRL is now described as using a fixed round trip procedure, not a fixed direction.\n(3) The claim that DPG prompts are long is removed.\n(4) The OpenING win rates are now tied to the eight-entry comparison.\n(5) The judge-freezing figures are now described as final shares of training outputs with no image anywhere.\n(6) The 79.8% agreement is now tied to the frozen SenseNova-U1 judge and to 400 judgments on 200 training outputs.\nFollowing the reviewer's note, the reading of the plain self-training result no longer attributes part of Prism's gain to it.",
+        "short": "Prism",
+        "tier": "emerging",
+        "sections": [
+          "unified"
+        ],
+        "lines": [
+          "line-unified-models"
+        ],
+        "orgs": [
+          "Xi’an Jiaotong University",
+          "Qwen DianJin Team, Alibaba Cloud Computing"
+        ],
+        "summary": "Prism further trains unified multimodal models, which both understand and generate images, on their own mixed text and image outputs. A frozen copy judges the text and the images separately, and the reliable part helps correct the other. On the unified model SenseNova-U1, the GenEval score (whether images follow prompts about objects) rises from 85.8 to 89.2. The MME image understanding score rises from 2282.6 to 2311.6.",
+        "explained": {
+          "before": "Unified multimodal models handle both image understanding and image generation in one model. Methods that train them further often use understanding as a fixed teacher for generation. Others depend on correct example answers, reward models that score outputs, or external checkers. UniRL, an earlier method that uses supervised and reinforcement learning, improves both tasks with self-generated images. It still needs prepared question and answer pairs and follows a fixed round trip procedure.",
+          "problem": "The two abilities do not always match. A model may judge correctly whether an image matches a text, yet fail to draw an image that follows that text. In answers that alternate text and images, such as tutorials or stories, either side can be the wrong one. The authors checked 2,395 first outputs from SenseNova-U1. The judge found only the text reliable in 23.8% of them, and only the images reliable in 9.3%. A fixed teaching direction cannot handle both cases.",
+          "idea": "Judge the text and the images of each mixed answer separately, and let the part that passes correct the part that fails. If both parts fail, train the model to make that text less likely. If both pass, train it to recover the text from the images.",
+          "method": "A frozen copy of the base model judges each part, rewrites a faulty one and checks the rewrite. Only the model that produces the answers is trained. When one part fails, it trains on the whole corrected answer, using a text loss and an image generation loss called flow matching. A rewrite gets at most four attempts before it is discarded. When both parts fail, an unlikelihood loss lowers the probability of the original text. The images get no penalty. Training uses about 2.4K task prompts written by GPT-5.5, for one epoch, on 16 A800 GPUs for about 24 hours. The base models are two unified models, SenseNova-U1 and BAGEL. GenEval and DPG test image generation, and DPG uses dense prompts. MME, MMBench and MMVP test image understanding. OpenING tests answers that mix text and images.",
+          "evidence": "On SenseNova-U1, GenEval rises from 85.8 to 89.2. DPG rises from 86.1 to 87.3. The MME total, out of 2800, rises from 2282.6 to 2311.6. MMVP rises from 58.0 to 62.0. On BAGEL, GenEval rises from 76.5 to 78.3, DPG from 84.0 to 85.0, and MMBench from 84.6 to 88.4. On OpenING, an automatic judge compares answers in pairs. In an eight entry comparison, counting ties as half a win, SenseNova-U1's win rate rises from 69.66% to 73.22%. BAGEL's rises from 31.47% to 35.05%. BAGEL's share of answers with no image drops from 30.7% to 14.8%. Against the earlier methods SRUM and UniCorn on BAGEL, only Prism raises both MME and MMBench. However, UniCorn reaches 80.3 on GenEval against Prism's 78.3. UniCorn and SRUM also score higher on DPG, at 86.2 and 85.2. On SenseNova-U1, Prism beats a control that shuffles training actions among samples, on all seven metrics. Updating the judge along with the model made image output collapse. The final share of training outputs with no image anywhere was 70.59%, against 0.00% with a frozen judge. Plain training on the model's own outputs reaches 87.7 on GenEval, but MME falls to 2276.3. Our reading: GenEval can improve without judging or rewriting.",
+          "limitations": "The authors concede three limits. The method targets tasks that mix text and images. It needs starting task prompts supplied from outside. When both parts fail, it penalizes the whole text part, not just the wrong spans. The frozen SenseNova-U1 judge also makes mistakes. On 200 sampled training outputs, it agreed with human labels on 79.8% of 400 judgments, covering each text part and each image part. Some other tests get worse. All three image editing scores fall on SenseNova-U1. For example, ImgEdit, scored from 1 to 5, drops from 3.58 to 3.47. On BAGEL, the TIIF-Bench instruction following score for short prompts falls from 0.699 to 0.664. For long prompts it falls from 0.699 to 0.681. Also on BAGEL, the text rendering score in OneIG, an image generation test, falls from 0.366 to 0.339.",
+          "why_it_matters": "Writing correct example answers for further training is costly. This work suggests that task prompts alone can be enough for modest gains in both understanding and generation. Teams building self-training loops should also consider keeping their judge frozen, because that choice mattered a lot here."
+        }
+      }
+    },
+    {
+      "step": "gpt-review-2",
+      "output": {
+        "verdict": "approve",
+        "in_scope": true,
+        "issues": [],
+        "notes": "All six round-one issues are resolved. Table 6 supports the revised reading that GenEval can improve with plain self-training. The November 2026 date and the evaluation on two backbones support the emerging tier. Appendix C also reports that human annotators found flaws in 14.4% of chains the frozen SenseNova-U1 judge accepted as reliable. That figure complements the 79.8% agreement rate by showing how often judged-reliable chains were flawed in the audit.",
+        "model": "codex default"
+      }
+    },
+    {
+      "step": "claude-final",
+      "output": {
+        "decision": "approve",
+        "reason": "I checked every number and claim in the entry against the paper, and all are supported. This covers Tables 1 to 6, 9 to 11, 14 and 17, plus the training setup and Appendix F. The entry reports the unfavourable results fairly: UniCorn and SRUM score higher on some generation tests, editing scores fall on SenseNova-U1, TIIF-Bench and text rendering fall on BAGEL, and the frozen judge makes mistakes. The three limitations the authors concede are stated correctly. The GenEval interpretation is labelled as our reading and is supported by the self-training control. The evidence section is under 220 words. The emerging tier fits a November 2026 paper, and the unified-models line fits its core bet. The reviewer's notes point to no error. The 14.4% false discovery rate they mention would be a useful addition, but the 79.8% agreement figure already conveys judge error, so leaving it out does not mislead."
+      }
+    }
+  ],
+  "source": "https://arxiv.org/html/2611.06343",
+  "depth": "full-text",
+  "truncated": false,
+  "reviewer": "GPT via Codex checked",
+  "paper_id": "prism-2026",
+  "outcome": "published",
+  "reason": "approved by GPT, then by Claude at final approval"
+}
